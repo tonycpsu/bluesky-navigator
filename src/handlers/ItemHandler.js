@@ -39,6 +39,13 @@ import { isDarkTheme, getThemeBackground } from '../theme.js';
 import { watchService, WATCH_CHANGED_EVENT } from '../watch/WatchService.js';
 import { WATCH_LIMIT_MESSAGE } from '../watch/watchCopy.js';
 import {
+  periodToMs,
+  refreshTimestampAges,
+  tagTimestampAge,
+  TIMESTAMP_LINK_SELECTOR,
+  TIMESTAMP_AGE_SELECTOR,
+} from '../timestampAge.js';
+import {
   WATCH_BUTTON_CLASS,
   ensureWatchButton,
   findWatchButton,
@@ -1631,6 +1638,7 @@ export class ItemHandler extends Handler {
 
     // Update the panel content
     contentContainer.html(sidecarContent);
+    this.refreshRenderedTimestampAges(contentContainer);
 
     // Initialize event handlers for sidecar posts and collapsible sections
     this.bindSidecarHandlers(contentContainer);
@@ -1825,6 +1833,7 @@ export class ItemHandler extends Handler {
         );
         reply.append($(this.bodyTemplate(this.formatPostData(p))));
         reply.append($(this.footerTemplate(this.formatPostData(p))));
+        this.refreshRenderedTimestampAges(reply);
         div.append(reply);
       });
       this._markUnrollContainer(item, parent);
@@ -2056,6 +2065,7 @@ export class ItemHandler extends Handler {
       if (isStale()) return false;
       const contentContainer = $('#fixed-sidecar-panel .fixed-sidecar-panel-content');
       contentContainer.html(html);
+      this.refreshRenderedTimestampAges(contentContainer);
       this.bindSidecarHandlers(contentContainer);
       return true;
     }
@@ -2078,6 +2088,7 @@ export class ItemHandler extends Handler {
     const sidecar = $(html);
     if (display) sidecar.css('display', display);
     container.append(sidecar);
+    this.refreshRenderedTimestampAges(sidecar);
     this.bindSidecarHandlers(container);
     return true;
   }
@@ -2375,7 +2386,9 @@ export class ItemHandler extends Handler {
         // Ignore - element may have been removed by React
       }
     });
-    container.append($(sidecarContent));
+    const sidecarEl = $(sidecarContent);
+    container.append(sidecarEl);
+    this.refreshRenderedTimestampAges(sidecarEl);
 
     // Check if sidecar has actual content (replies or parent context)
     const hasSidecarContent = container.find('.sidecar-post').length > 0;
@@ -3668,8 +3681,10 @@ export class ItemHandler extends Handler {
         'item-selection-active', 'item-selection-inactive', 'item-selection-child-focused',
         'reply-selection-active', 'reply-selection-child-focused',
         'thread-selection-active', 'thread-selection-inactive',
-        'item-read', 'item-unread', 'item'
+        'item-read', 'item-unread', 'item', 'bsky-nav-ts-age'
       ];
+      const ageAttr = 'data-bsky-nav-age-level';
+      const removedAgeLevels = []; // Array of { el, value } pairs
       const removedClasses = []; // Array of { el, cls } pairs
       const hiddenElements = [];
       const unwrappedHighlights = [];
@@ -3683,6 +3698,10 @@ export class ItemHandler extends Handler {
               el.classList.remove(cls);
             }
           });
+          if (el.hasAttribute(ageAttr)) {
+            removedAgeLevels.push({ el, value: el.getAttribute(ageAttr) });
+            el.removeAttribute(ageAttr);
+          }
         });
 
         // Temporarily unwrap highlight elements (rule-content-highlight, filter-highlight)
@@ -3786,6 +3805,7 @@ export class ItemHandler extends Handler {
       if (clean) {
         // Restore classes to their respective elements
         removedClasses.forEach(({ el, cls }) => el.classList.add(cls));
+        removedAgeLevels.forEach(({ el, value }) => el.setAttribute(ageAttr, value));
 
         // Restore hidden elements and inline styles
         hiddenElements.forEach(item => {
@@ -7516,7 +7536,7 @@ export class ItemHandler extends Handler {
   }
 
   getTimestampForItem(item) {
-    const postTimestampElement = $(item).find('a[href^="/profile/"][data-tooltip*=" at "]').first();
+    const postTimestampElement = $(item).find(TIMESTAMP_LINK_SELECTOR).first();
     const postTimeString = postTimestampElement.attr('aria-label');
     if (!postTimeString) return null;
     return new Date(postTimeString.replace(' at', ''));
@@ -7668,10 +7688,19 @@ export class ItemHandler extends Handler {
     });
   }
 
+  /**
+   * Level the timestamps in freshly rendered template HTML right away, instead of
+   * waiting for the periodic refresh. Accepts a jQuery collection or an element.
+   */
+  refreshRenderedTimestampAges(root) {
+    const periodMs = periodToMs(this.config.get('timestampAgePeriod'));
+    $(root).each((_, el) => {
+      if (el.nodeType === 1) refreshTimestampAges(el, Date.now(), periodMs);
+    });
+  }
+
   applyTimestampFormat(element) {
-    const postTimestampElement = $(element)
-      .find('a[href^="/profile/"][data-tooltip*=" at "]')
-      .first();
+    const postTimestampElement = $(element).find(TIMESTAMP_LINK_SELECTOR).first();
     if (!postTimestampElement.attr('data-bsky-navigator-age')) {
       postTimestampElement.attr('data-bsky-navigator-age', postTimestampElement.text());
     }
@@ -7692,6 +7721,13 @@ export class ItemHandler extends Handler {
         postTimestampElement.text(formattedDate);
       }
     }
+
+    // Tag on every pass so ages stay current; CSS only shows it when the setting is on.
+    // Every timestamp counts (links and quote/focused-post divs), so each gets its own level.
+    const periodMs = periodToMs(this.config.get('timestampAgePeriod'));
+    $(element)
+      .find(TIMESTAMP_AGE_SELECTOR)
+      .each((_, link) => tagTimestampAge(link, Date.now(), periodMs));
   }
 
   applyThreadStyling(element, selected) {
@@ -8899,6 +8935,7 @@ export class ItemHandler extends Handler {
     rootDiv.append($(`<a href="${this.escapeHtml(rootPostUrl)}" class="unrolled-post-number unrolled-post-first" title="Post 1 of ${totalPosts}">1<span class="unrolled-post-total">/${totalPosts}</span></a>`));
     rootDiv.append($(this.bodyTemplate(this.formatPostData(rootPost))));
     rootDiv.append($(this.footerTemplate(this.formatPostData(rootPost))));
+    this.refreshRenderedTimestampAges(rootDiv);
     parent.prepend(rootDiv);
 
     // Mark root post as read (since it was likely already read/filtered)
@@ -8932,6 +8969,7 @@ export class ItemHandler extends Handler {
       );
       reply.append($(this.bodyTemplate(this.formatPostData(p))));
       reply.append($(this.footerTemplate(this.formatPostData(p))));
+      this.refreshRenderedTimestampAges(reply);
 
       // Apply read status
       if (this.state.seen[postId]) {

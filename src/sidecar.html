@@ -84,7 +84,7 @@
   <a class="sidecar-post-handle-link" href="https://bsky.app/profile/{{handle}}"><span class="sidecar-post-handle">@{{handle}}</span></a>
   <span class="sidecar-post-dot" aria-hidden="true">·</span>
   </span>
-  <span class="sidecar-post-timestamp"><a href="{{postUrl}}">{{timestamp}}</a></span>
+  <span class="sidecar-post-timestamp"><a href="{{postUrl}}" class="bsky-nav-ts-age"{{#if postedMs}} data-bsky-nav-posted="{{postedMs}}"{{/if}}>{{timestamp}}</a></span>
   </div>
   {{> bodyTemplate this}}
   {{> footerTemplate this hideTimestamp=true}}
@@ -100,7 +100,7 @@
   <div class="sidecar-post-footer">
   {{#unless hideTimestamp}}
   <div class="sidecar-post-timestamp">
-  <a href="{{postUrl}}">
+  <a href="{{postUrl}}" class="bsky-nav-ts-age"{{#if postedMs}} data-bsky-nav-posted="{{postedMs}}"{{/if}}>
   {{timestamp}}
   </a>
   </div>

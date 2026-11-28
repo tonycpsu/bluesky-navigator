@@ -29,6 +29,7 @@ import ProfileUIAdapter from './components/ui-adapters/ProfileUIAdapter.js';
 import SavedUIAdapter from './components/ui-adapters/SavedUIAdapter.js';
 import LeftSidebar from './components/LeftSidebar.js';
 import { startThemeWatcher } from './theme.js';
+import { periodToMs, refreshTimestampAges, timestampAgeColorVars } from './timestampAge.js';
 import { setFitPostsEnabled } from './fitPosts.js';
 import { watchService, WATCH_CHANGED_EVENT } from './watch/WatchService.js';
 import { WatchStore } from './watch/WatchStore.js';
@@ -337,6 +338,30 @@ function getScreenFromElement(element) {
     }
   }
 
+  /** Turn the timestamp age styling on or off and re-level the tagged timestamps. */
+  function syncTimestampAge() {
+    const root = document.documentElement;
+    if (config.get('timestampAgeHighlight')) root.setAttribute('data-bsky-nav-ts-age', '');
+    else root.removeAttribute('data-bsky-nav-ts-age');
+    const colorVars = timestampAgeColorVars({
+      themeColors: config.get('timestampAgeThemeColors'),
+      freshColor: config.get('timestampAgeFreshColor'),
+      oldColor: config.get('timestampAgeOldColor'),
+    });
+    for (const name of ['--bsky-nav-ts-fresh', '--bsky-nav-ts-old']) {
+      if (colorVars[name]) root.style.setProperty(name, colorVars[name]);
+      else root.style.removeProperty(name);
+    }
+    refreshTimestampAges(document, Date.now(), periodToMs(config.get('timestampAgePeriod')));
+  }
+
+  /** Re-level timestamps as time passes, only while the highlight is on. */
+  function refreshTimestampAgesIfOn() {
+    if (config.get('timestampAgeHighlight') && document.visibilityState === 'visible') {
+      refreshTimestampAges(document, Date.now(), periodToMs(config.get('timestampAgePeriod')));
+    }
+  }
+
   function onConfigSave() {
     // config is the editing source of truth for rules; state.rulesConfig carries them
     // through remote sync and is copied back into config on load, so keep it in step
@@ -360,6 +385,7 @@ function getScreenFromElement(element) {
       else watchedTab.stop();
     }
     syncWatchBadge();
+    syncTimestampAge();
     // Update content width dynamically
     // (also re-applies the left sidebar mode against the new width)
     updateContentWidth();
@@ -1168,6 +1194,10 @@ function getScreenFromElement(element) {
     watchedTab = new WatchedTab({ service: watchService, config });
     if (config.get('watchThreads')) watchedTab.start();
     syncWatchBadge();
+    syncTimestampAge();
+    // Ages advance while the page is open
+    setInterval(refreshTimestampAgesIfOn, 60000);
+    document.addEventListener('visibilitychange', refreshTimestampAgesIfOn);
 
     // Initialize mobileView early so handlers can use it in their constructors
     state.mobileView = window.innerWidth <= 800;

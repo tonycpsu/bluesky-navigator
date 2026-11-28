@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        bluesky-navigator
 // @description Adds Vim-like navigation, read/unread post-tracking, and other features to Bluesky
-// @version     1.0.37+679.6fea2c67
+// @version     1.0.38+678.35ef8601
 // @author      https://bsky.app/profile/tonyc.org
 // @namespace   https://tonyc.org/
 // @match       https://bsky.app/*
@@ -45752,6 +45752,80 @@ if (cid) {
     splitTerms,
     waitForElement: waitForElement$3
   }, Symbol.toStringTag, { value: "Module" }));
+  function showWhenMatches(showWhen, getValue) {
+    return Object.entries(showWhen).every(([key, required]) => getValue(key) === required);
+  }
+  const TIMESTAMP_AGE_PERIODS = ["1 day", "3 days", "1 week", "2 weeks", "1 month"];
+  const DEFAULT_TIMESTAMP_AGE_PERIOD = "1 week";
+  const OLD_LEVEL = 5;
+  const HOUR_MS = 36e5;
+  const DAY_MS = 24 * HOUR_MS;
+  const PERIOD_MS = {
+    "1 day": DAY_MS,
+    "3 days": 3 * DAY_MS,
+    "1 week": 7 * DAY_MS,
+    "2 weeks": 14 * DAY_MS,
+    "1 month": 30 * DAY_MS
+  };
+  const FIXED_BOUNDS_MS = [HOUR_MS, 6 * HOUR_MS, DAY_MS];
+  function periodToMs(option) {
+    return PERIOD_MS[option] ?? PERIOD_MS[DEFAULT_TIMESTAMP_AGE_PERIOD];
+  }
+  function timestampAgeLevel(ageMs, periodMs) {
+    if (!Number.isFinite(ageMs) || !(periodMs > 0)) return null;
+    if (ageMs >= periodMs) return OLD_LEVEL;
+    const age = Math.max(0, ageMs);
+    const bounds = [
+      ...FIXED_BOUNDS_MS.filter((bound) => bound < periodMs / 2),
+      periodMs / 2,
+      periodMs
+    ];
+    const index = bounds.findIndex((bound) => age < bound);
+    return Math.round(index * 4 / (bounds.length - 1));
+  }
+  function parsePostTime(label) {
+    if (!label) return null;
+    const time = new Date(label.replace(" at", "")).getTime();
+    return Number.isNaN(time) ? null : time;
+  }
+  const TIMESTAMP_LINK_SELECTOR = 'a[href^="/profile/"][data-tooltip*=" at "]';
+  const TIMESTAMP_AGE_SELECTOR = '[data-tooltip*=" at "]';
+  function tagTimestampAgeAt(el, postedMs, nowMs, periodMs) {
+    el.classList.add("bsky-nav-ts-age");
+    const level = postedMs === null ? null : timestampAgeLevel(nowMs - postedMs, periodMs);
+    if (postedMs === null || level === null) {
+      el.removeAttribute("data-bsky-nav-posted");
+      el.removeAttribute("data-bsky-nav-age-level");
+      return;
+    }
+    el.setAttribute("data-bsky-nav-posted", String(postedMs));
+    el.setAttribute("data-bsky-nav-age-level", String(level));
+  }
+  function tagTimestampAge(link, nowMs, periodMs) {
+    const label = link.getAttribute("aria-label") ?? link.getAttribute("data-tooltip");
+    tagTimestampAgeAt(link, parsePostTime(label), nowMs, periodMs);
+  }
+  function refreshTimestampAges(root, nowMs, periodMs) {
+    for (const link of root.querySelectorAll("[data-bsky-nav-posted]")) {
+      const level = timestampAgeLevel(
+        nowMs - Number(link.getAttribute("data-bsky-nav-posted")),
+        periodMs
+      );
+      if (level === null) link.removeAttribute("data-bsky-nav-age-level");
+      else link.setAttribute("data-bsky-nav-age-level", String(level));
+    }
+  }
+  function stripTimestampAge(root) {
+    root.querySelectorAll(".bsky-nav-ts-age, [data-bsky-nav-age-level], [data-bsky-nav-posted]").forEach((el) => {
+      el.classList.remove("bsky-nav-ts-age");
+      el.removeAttribute("data-bsky-nav-age-level");
+      el.removeAttribute("data-bsky-nav-posted");
+    });
+  }
+  function timestampAgeColorVars({ themeColors, freshColor, oldColor }) {
+    if (themeColors) return {};
+    return { "--bsky-nav-ts-fresh": freshColor, "--bsky-nav-ts-old": oldColor };
+  }
   const CONFIG_SCHEMA = {
     Display: {
       icon: "\u{1F5A5}\uFE0F",
@@ -45802,6 +45876,41 @@ if (cid) {
           type: "text",
           default: "'$age'",
           help: "Timestamp format on mobile devices"
+        },
+        timestampAgeHighlight: {
+          label: "Highlight timestamp age",
+          type: "checkbox",
+          default: false,
+          help: "Brighter timestamps for newer posts; a background on posts older than the period below"
+        },
+        timestampAgePeriod: {
+          label: "Old after",
+          type: "select",
+          options: TIMESTAMP_AGE_PERIODS,
+          default: DEFAULT_TIMESTAMP_AGE_PERIOD,
+          help: "Posts older than this get a background on their timestamp",
+          showWhen: { timestampAgeHighlight: true }
+        },
+        timestampAgeThemeColors: {
+          label: "Use theme colors",
+          type: "checkbox",
+          default: true,
+          help: "Turn off to pick your own colors",
+          showWhen: { timestampAgeHighlight: true }
+        },
+        timestampAgeFreshColor: {
+          label: "Fresh color",
+          type: "color",
+          default: "#1085fe",
+          help: "Color for the newest timestamps; may be hard to read in some themes",
+          showWhen: { timestampAgeHighlight: true, timestampAgeThemeColors: false }
+        },
+        timestampAgeOldColor: {
+          label: "Old color",
+          type: "color",
+          default: "#ffc404",
+          help: "Background for timestamps older than the period; may be hard to read in some themes",
+          showWhen: { timestampAgeHighlight: true, timestampAgeThemeColors: false }
         },
         videoPreviewPlayback: {
           label: "Video playback",
@@ -46762,10 +46871,8 @@ if (cid) {
       let showWhenAttrs = "";
       let isHidden = false;
       if (field.showWhen) {
-        const [depKey, depValue] = Object.entries(field.showWhen)[0];
-        const currentDepValue = this.getValue(depKey) ?? CONFIG_SCHEMA[this.activeTab]?.fields[depKey]?.default;
-        isHidden = currentDepValue !== depValue;
-        showWhenAttrs = `data-show-when-key="${depKey}" data-show-when-value="${depValue}"`;
+        isHidden = !showWhenMatches(field.showWhen, (depKey) => this.getConditionValue(depKey));
+        showWhenAttrs = `data-show-when="${this.escapeHtml(JSON.stringify(field.showWhen))}"`;
       }
       let inputHtml = "";
       switch (field.type) {
@@ -47767,14 +47874,17 @@ if (cid) {
           resetBtn.classList.toggle("hidden", !isModified);
         }
       }
-      this.updateConditionalFields(name, newValue);
+      this.updateConditionalFields();
     }
-    updateConditionalFields(changedKey, newValue) {
+    /** Pending-or-saved value of a key, falling back to its schema default. */
+    getConditionValue(key) {
+      return this.getValue(key) ?? CONFIG_SCHEMA[this.activeTab]?.fields[key]?.default;
+    }
+    updateConditionalFields() {
       if (!this.modalEl) return;
-      const conditionalFields = this.modalEl.querySelectorAll(`[data-show-when-key="${changedKey}"]`);
-      conditionalFields.forEach((field) => {
-        const requiredValue = field.dataset.showWhenValue;
-        const shouldShow = String(newValue) === requiredValue;
+      this.modalEl.querySelectorAll("[data-show-when]").forEach((field) => {
+        const showWhen = JSON.parse(field.dataset.showWhen);
+        const shouldShow = showWhenMatches(showWhen, (key) => this.getConditionValue(key));
         field.classList.toggle("hidden", !shouldShow);
       });
     }
@@ -49092,6 +49202,15 @@ div[data-testid="postThreadScreen"] .sidecar-replies {
   --bsky-nav-positive-soft: color-mix(in srgb, var(--bsky-nav-positive) 12%, transparent);
   --bsky-nav-negative-soft: color-mix(in srgb, var(--bsky-nav-negative) 12%, transparent);
   --bsky-nav-warning-soft: color-mix(in srgb, var(--bsky-nav-warning) 18%, transparent);
+
+  /* Timestamp age highlight: base is the gray Bluesky uses for timestamps */
+  --bsky-nav-ts-age-base: var(--bsky-nav-text-medium);
+  --bsky-nav-ts-old-bg: color-mix(in srgb, var(--bsky-nav-ts-old, var(--bsky-nav-warning)) 22%, transparent);
+  --bsky-nav-ts-old-text: color-mix(
+    in srgb,
+    var(--bsky-nav-ts-old, var(--bsky-nav-warning)) 45%,
+    var(--bsky-nav-text)
+  );
 
   /* Radii (ALF) */
   --bsky-nav-radius-xs: 4px;
@@ -56355,6 +56474,41 @@ html[data-bsky-nav-theme="dark"] {
 .bsky-nav-watch-nav-badge[hidden] {
   display: none;
 }
+
+/* ==========================================================================
+   Timestamp age highlight
+   Levels 0-3 step from the theme text color toward Bluesky's timestamp gray;
+   level 4 keeps Bluesky's own gray; level 5 (older than the period) gets a pill.
+   color and padding use !important because Bluesky sets them in an inline style
+   on each timestamp link.
+   ========================================================================== */
+
+html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="0"] {
+  color: color-mix(in srgb, var(--bsky-nav-ts-fresh, var(--bsky-nav-text)) 100%, var(--bsky-nav-ts-age-base)) !important;
+}
+
+html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="1"] {
+  color: color-mix(in srgb, var(--bsky-nav-ts-fresh, var(--bsky-nav-text)) 75%, var(--bsky-nav-ts-age-base)) !important;
+}
+
+html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="2"] {
+  color: color-mix(in srgb, var(--bsky-nav-ts-fresh, var(--bsky-nav-text)) 50%, var(--bsky-nav-ts-age-base)) !important;
+}
+
+html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="3"] {
+  color: color-mix(in srgb, var(--bsky-nav-ts-fresh, var(--bsky-nav-text)) 25%, var(--bsky-nav-ts-age-base)) !important;
+}
+
+html[data-bsky-nav-ts-age] div[data-bsky-nav-age-level="5"] {
+  width: fit-content;
+}
+
+html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
+  background: var(--bsky-nav-ts-old-bg);
+  color: var(--bsky-nav-ts-old-text) !important;
+  border-radius: 999px;
+  padding: 0 6px !important;
+}
 `;
   const sidecarTemplatesHtml = `<script id="sidecar-replies-template" type="text/x-handlebars-template">
   {{#if this.postId}}
@@ -56442,7 +56596,7 @@ html[data-bsky-nav-theme="dark"] {
   <a class="sidecar-post-handle-link" href="https://bsky.app/profile/{{handle}}"><span class="sidecar-post-handle">@{{handle}}</span></a>
   <span class="sidecar-post-dot" aria-hidden="true">\xB7</span>
   </span>
-  <span class="sidecar-post-timestamp"><a href="{{postUrl}}">{{timestamp}}</a></span>
+  <span class="sidecar-post-timestamp"><a href="{{postUrl}}" class="bsky-nav-ts-age"{{#if postedMs}} data-bsky-nav-posted="{{postedMs}}"{{/if}}>{{timestamp}}</a></span>
   </div>
   {{> bodyTemplate this}}
   {{> footerTemplate this hideTimestamp=true}}
@@ -56458,7 +56612,7 @@ html[data-bsky-nav-theme="dark"] {
   <div class="sidecar-post-footer">
   {{#unless hideTimestamp}}
   <div class="sidecar-post-timestamp">
-  <a href="{{postUrl}}">
+  <a href="{{postUrl}}" class="bsky-nav-ts-age"{{#if postedMs}} data-bsky-nav-posted="{{postedMs}}"{{/if}}>
   {{timestamp}}
   </a>
   </div>
@@ -66480,6 +66634,7 @@ html[data-bsky-nav-theme="dark"] {
     return date.toLocaleString();
   }
   function formatPost(post2, options = {}) {
+    const postedMs = Date.parse(post2.record.createdAt);
     const formatter = Intl.NumberFormat("en", { notation: "compact" });
     return {
       postId: post2.cid,
@@ -66492,6 +66647,7 @@ html[data-bsky-nav-theme="dark"] {
       quotedPost: extractQuotedPost(post2.embed),
       externalLink: extractExternalLink(post2.embed),
       timestamp: formatPostTimestamp(post2.record.createdAt, options.timestampFormat),
+      postedMs: Number.isNaN(postedMs) ? null : postedMs,
       replySvg: constants.SIDECAR_SVG_REPLY,
       replyCount: formatter.format(post2.replyCount),
       repostSvg: constants.SIDECAR_SVG_REPOST[post2.viewer.repost ? 1 : 0],
@@ -67361,6 +67517,7 @@ html[data-bsky-nav-theme="dark"] {
       postClone.removeAttribute("data-testid");
       postClone.removeAttribute("tabindex");
       postClone.removeAttribute("role");
+      stripTimestampAge(postClone);
       postClone.style.border = "none";
       postClone.style.width = "100%";
       postClone.style.maxWidth = "100%";
@@ -67384,6 +67541,7 @@ html[data-bsky-nav-theme="dark"] {
       const sidecarContainer = modal.querySelector(".post-view-modal-sidecar");
       if (sidecarHtml) {
         sidecarContainer.innerHTML = sidecarHtml;
+        stripTimestampAge(sidecarContainer);
       } else {
         sidecarContainer.innerHTML = '<div class="post-view-modal-loading">Loading replies...</div>';
       }
@@ -67439,6 +67597,7 @@ html[data-bsky-nav-theme="dark"] {
       const sidecarContainer = this.modalEl.querySelector(".post-view-modal-sidecar");
       if (sidecarContainer) {
         sidecarContainer.innerHTML = sidecarHtml;
+        stripTimestampAge(sidecarContainer);
         if (this.isUnrolledThread) {
           this.sidecarNavList = new NavigableList({
             itemSelector: ".sidecar-post",
@@ -69115,6 +69274,7 @@ html[data-bsky-nav-theme="dark"] {
       this.showFixedSidecarPanel();
       const sidecarContent = await this.getSidecarContent(item, thread, drillStack);
       contentContainer.html(sidecarContent);
+      this.refreshRenderedTimestampAges(contentContainer);
       this.bindSidecarHandlers(contentContainer);
       this.restoreSidecarFocus();
     }
@@ -69271,6 +69431,7 @@ html[data-bsky-nav-theme="dark"] {
           );
           reply.append($(this.bodyTemplate(this.formatPostData(p))));
           reply.append($(this.footerTemplate(this.formatPostData(p))));
+          this.refreshRenderedTimestampAges(reply);
           div.append(reply);
         });
         this._markUnrollContainer(item, parent);
@@ -69443,6 +69604,7 @@ html[data-bsky-nav-theme="dark"] {
         if (isStale()) return false;
         const contentContainer = $("#fixed-sidecar-panel .fixed-sidecar-panel-content");
         contentContainer.html(html);
+        this.refreshRenderedTimestampAges(contentContainer);
         this.bindSidecarHandlers(contentContainer);
         return true;
       }
@@ -69463,6 +69625,7 @@ html[data-bsky-nav-theme="dark"] {
       const sidecar = $(html);
       if (display) sidecar.css("display", display);
       container.append(sidecar);
+      this.refreshRenderedTimestampAges(sidecar);
       this.bindSidecarHandlers(container);
       return true;
     }
@@ -69699,7 +69862,9 @@ html[data-bsky-nav-theme="dark"] {
         } catch (e) {
         }
       });
-      container.append($(sidecarContent));
+      const sidecarEl = $(sidecarContent);
+      container.append(sidecarEl);
+      this.refreshRenderedTimestampAges(sidecarEl);
       const hasSidecarContent = container.find(".sidecar-post").length > 0;
       if (hasSidecarContent) {
         $(item).addClass("has-sidecar");
@@ -70724,8 +70889,11 @@ html[data-bsky-nav-theme="dark"] {
           "thread-selection-inactive",
           "item-read",
           "item-unread",
-          "item"
+          "item",
+          "bsky-nav-ts-age"
         ];
+        const ageAttr = "data-bsky-nav-age-level";
+        const removedAgeLevels = [];
         const removedClasses = [];
         const hiddenElements = [];
         const unwrappedHighlights = [];
@@ -70738,6 +70906,10 @@ html[data-bsky-nav-theme="dark"] {
                 el.classList.remove(cls);
               }
             });
+            if (el.hasAttribute(ageAttr)) {
+              removedAgeLevels.push({ el, value: el.getAttribute(ageAttr) });
+              el.removeAttribute(ageAttr);
+            }
           });
           const highlights = item.querySelectorAll(".rule-content-highlight, .filter-highlight");
           highlights.forEach((highlight) => {
@@ -70815,6 +70987,7 @@ html[data-bsky-nav-theme="dark"] {
         });
         if (clean) {
           removedClasses.forEach(({ el, cls }) => el.classList.add(cls));
+          removedAgeLevels.forEach(({ el, value }) => el.setAttribute(ageAttr, value));
           hiddenElements.forEach((item2) => {
             if (item2.type === "inline-styles") {
               Object.entries(item2.styles).forEach(([prop, { value, priority }]) => {
@@ -73672,7 +73845,7 @@ ${rule}`;
       return Array.from(uniqueMap.values());
     }
     getTimestampForItem(item) {
-      const postTimestampElement = $(item).find('a[href^="/profile/"][data-tooltip*=" at "]').first();
+      const postTimestampElement = $(item).find(TIMESTAMP_LINK_SELECTOR).first();
       const postTimeString = postTimestampElement.attr("aria-label");
       if (!postTimeString) return null;
       return new Date(postTimeString.replace(" at", ""));
@@ -73803,8 +73976,18 @@ ${rule}`;
         )
       });
     }
+    /**
+     * Level the timestamps in freshly rendered template HTML right away, instead of
+     * waiting for the periodic refresh. Accepts a jQuery collection or an element.
+     */
+    refreshRenderedTimestampAges(root) {
+      const periodMs = periodToMs(this.config.get("timestampAgePeriod"));
+      $(root).each((_, el) => {
+        if (el.nodeType === 1) refreshTimestampAges(el, Date.now(), periodMs);
+      });
+    }
     applyTimestampFormat(element) {
-      const postTimestampElement = $(element).find('a[href^="/profile/"][data-tooltip*=" at "]').first();
+      const postTimestampElement = $(element).find(TIMESTAMP_LINK_SELECTOR).first();
       if (!postTimestampElement.attr("data-bsky-navigator-age")) {
         postTimestampElement.attr("data-bsky-navigator-age", postTimestampElement.text());
       }
@@ -73823,6 +74006,8 @@ ${rule}`;
           postTimestampElement.text(formattedDate);
         }
       }
+      const periodMs = periodToMs(this.config.get("timestampAgePeriod"));
+      $(element).find(TIMESTAMP_AGE_SELECTOR).each((_, link) => tagTimestampAge(link, Date.now(), periodMs));
     }
     applyThreadStyling(element, selected) {
       const threadIndicator = $(element).find("div.r-lchren, div.r-1mhb1uw > svg");
@@ -74701,6 +74886,7 @@ ${rule}`;
       rootDiv.append($(`<a href="${this.escapeHtml(rootPostUrl)}" class="unrolled-post-number unrolled-post-first" title="Post 1 of ${totalPosts}">1<span class="unrolled-post-total">/${totalPosts}</span></a>`));
       rootDiv.append($(this.bodyTemplate(this.formatPostData(rootPost))));
       rootDiv.append($(this.footerTemplate(this.formatPostData(rootPost))));
+      this.refreshRenderedTimestampAges(rootDiv);
       parent.prepend(rootDiv);
       const rootPostId = rootPost.uri.split("/").slice(-1)[0];
       if (this.state.seen[rootPostId]) {
@@ -74727,6 +74913,7 @@ ${rule}`;
         );
         reply.append($(this.bodyTemplate(this.formatPostData(p))));
         reply.append($(this.footerTemplate(this.formatPostData(p))));
+        this.refreshRenderedTimestampAges(reply);
         if (this.state.seen[postId]) {
           reply.addClass("item-read");
         }
@@ -75359,9 +75546,16 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       const displayTime = isEstimated ? `~${formattedRepostTime}` : formattedRepostTime;
       const repostTextDiv = repostLink.children("div").first();
       if (repostTextDiv.length) {
-        repostTextDiv.append(
+        const $span = $(
           `<span class="repost-timestamp" style="margin-left: 4px; opacity: 0.8;">${displayTime}</span>`
         );
+        tagTimestampAgeAt(
+          $span[0],
+          repostTime.getTime(),
+          Date.now(),
+          periodToMs(this.config.get("timestampAgePeriod"))
+        );
+        repostTextDiv.append($span);
       }
     }
     /**
@@ -80409,6 +80603,26 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
         stopWatchBadge = null;
       }
     }
+    function syncTimestampAge() {
+      const root = document.documentElement;
+      if (config.get("timestampAgeHighlight")) root.setAttribute("data-bsky-nav-ts-age", "");
+      else root.removeAttribute("data-bsky-nav-ts-age");
+      const colorVars = timestampAgeColorVars({
+        themeColors: config.get("timestampAgeThemeColors"),
+        freshColor: config.get("timestampAgeFreshColor"),
+        oldColor: config.get("timestampAgeOldColor")
+      });
+      for (const name of ["--bsky-nav-ts-fresh", "--bsky-nav-ts-old"]) {
+        if (colorVars[name]) root.style.setProperty(name, colorVars[name]);
+        else root.style.removeProperty(name);
+      }
+      refreshTimestampAges(document, Date.now(), periodToMs(config.get("timestampAgePeriod")));
+    }
+    function refreshTimestampAgesIfOn() {
+      if (config.get("timestampAgeHighlight") && document.visibilityState === "visible") {
+        refreshTimestampAges(document, Date.now(), periodToMs(config.get("timestampAgePeriod")));
+      }
+    }
     function onConfigSave() {
       const savedRulesConfig = config.get("rulesConfig");
       if (state.rulesConfig !== savedRulesConfig) {
@@ -80427,6 +80641,7 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
         else watchedTab.stop();
       }
       syncWatchBadge();
+      syncTimestampAge();
       updateContentWidth();
       if (config.get("toastNotifications")) {
         createToastContainer();
@@ -81001,6 +81216,9 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       watchedTab = new WatchedTab({ service: watchService, config });
       if (config.get("watchThreads")) watchedTab.start();
       syncWatchBadge();
+      syncTimestampAge();
+      setInterval(refreshTimestampAgesIfOn, 6e4);
+      document.addEventListener("visibilitychange", refreshTimestampAgesIfOn);
       state.mobileView = window.innerWidth <= 800;
       handlers = {
         feed: new FeedItemHandler("feed", config, state, api, constants.FEED_ITEM_SELECTOR),

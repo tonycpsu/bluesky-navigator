@@ -311,9 +311,10 @@ export function formatPostTimestamp(createdAt, userFormat) {
  * @param {Object} post - The raw post object from AT Protocol
  * @param {Object} [options]
  * @param {string} [options.timestampFormat] - date-fns format for the timestamp
- * @returns {Object} Formatted post data for templates
+ * @returns {Object} Formatted post data for templates (postedMs is epoch ms, or null)
  */
 export function formatPost(post, options = {}) {
+  const postedMs = Date.parse(post.record.createdAt);
   const formatter = Intl.NumberFormat('en', { notation: 'compact' });
 
   return {
@@ -327,6 +328,7 @@ export function formatPost(post, options = {}) {
     quotedPost: extractQuotedPost(post.embed),
     externalLink: extractExternalLink(post.embed),
     timestamp: formatPostTimestamp(post.record.createdAt, options.timestampFormat),
+    postedMs: Number.isNaN(postedMs) ? null : postedMs,
     replySvg: constants.SIDECAR_SVG_REPLY,
     replyCount: formatter.format(post.replyCount),
     repostSvg: constants.SIDECAR_SVG_REPOST[post.viewer.repost ? 1 : 0],

@@ -2,6 +2,7 @@
 
 import { announceToScreenReader, getAnimationDuration } from '../utils.js';
 import { NavigableList } from '../utils/NavigableList.js';
+import { stripTimestampAge } from '../timestampAge.js';
 
 // Singleton instance
 let instance = null;
@@ -157,6 +158,8 @@ export class PostViewModal {
     postClone.removeAttribute('data-testid');
     postClone.removeAttribute('tabindex');
     postClone.removeAttribute('role');
+    // Timestamp age highlighting does not carry into the modal
+    stripTimestampAge(postClone);
     postClone.style.border = 'none';
     postClone.style.width = '100%';
     postClone.style.maxWidth = '100%';
@@ -186,6 +189,8 @@ export class PostViewModal {
     const sidecarContainer = modal.querySelector('.post-view-modal-sidecar');
     if (sidecarHtml) {
       sidecarContainer.innerHTML = sidecarHtml;
+      // Timestamp age highlighting does not carry into the modal
+      stripTimestampAge(sidecarContainer);
     } else {
       sidecarContainer.innerHTML = '<div class="post-view-modal-loading">Loading replies...</div>';
     }
@@ -250,6 +255,8 @@ export class PostViewModal {
     const sidecarContainer = this.modalEl.querySelector('.post-view-modal-sidecar');
     if (sidecarContainer) {
       sidecarContainer.innerHTML = sidecarHtml;
+      // Timestamp age highlighting does not carry into the modal
+      stripTimestampAge(sidecarContainer);
 
       // Recreate sidecar nav list now that content is loaded
       if (this.isUnrolledThread) {

@@ -138,6 +138,15 @@ div[data-testid="postThreadScreen"] .sidecar-replies {
   --bsky-nav-negative-soft: color-mix(in srgb, var(--bsky-nav-negative) 12%, transparent);
   --bsky-nav-warning-soft: color-mix(in srgb, var(--bsky-nav-warning) 18%, transparent);
 
+  /* Timestamp age highlight: base is the gray Bluesky uses for timestamps */
+  --bsky-nav-ts-age-base: var(--bsky-nav-text-medium);
+  --bsky-nav-ts-old-bg: color-mix(in srgb, var(--bsky-nav-ts-old, var(--bsky-nav-warning)) 22%, transparent);
+  --bsky-nav-ts-old-text: color-mix(
+    in srgb,
+    var(--bsky-nav-ts-old, var(--bsky-nav-warning)) 45%,
+    var(--bsky-nav-text)
+  );
+
   /* Radii (ALF) */
   --bsky-nav-radius-xs: 4px;
   --bsky-nav-radius-sm: 8px;
@@ -7399,4 +7408,39 @@ html[data-bsky-nav-theme="dark"] {
 
 .bsky-nav-watch-nav-badge[hidden] {
   display: none;
+}
+
+/* ==========================================================================
+   Timestamp age highlight
+   Levels 0-3 step from the theme text color toward Bluesky's timestamp gray;
+   level 4 keeps Bluesky's own gray; level 5 (older than the period) gets a pill.
+   color and padding use !important because Bluesky sets them in an inline style
+   on each timestamp link.
+   ========================================================================== */
+
+html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="0"] {
+  color: color-mix(in srgb, var(--bsky-nav-ts-fresh, var(--bsky-nav-text)) 100%, var(--bsky-nav-ts-age-base)) !important;
+}
+
+html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="1"] {
+  color: color-mix(in srgb, var(--bsky-nav-ts-fresh, var(--bsky-nav-text)) 75%, var(--bsky-nav-ts-age-base)) !important;
+}
+
+html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="2"] {
+  color: color-mix(in srgb, var(--bsky-nav-ts-fresh, var(--bsky-nav-text)) 50%, var(--bsky-nav-ts-age-base)) !important;
+}
+
+html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="3"] {
+  color: color-mix(in srgb, var(--bsky-nav-ts-fresh, var(--bsky-nav-text)) 25%, var(--bsky-nav-ts-age-base)) !important;
+}
+
+html[data-bsky-nav-ts-age] div[data-bsky-nav-age-level="5"] {
+  width: fit-content;
+}
+
+html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
+  background: var(--bsky-nav-ts-old-bg);
+  color: var(--bsky-nav-ts-old-text) !important;
+  border-radius: 999px;
+  padding: 0 6px !important;
 }

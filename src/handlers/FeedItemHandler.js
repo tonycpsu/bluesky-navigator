@@ -3,6 +3,7 @@
 import constants from '../constants.js';
 import * as utils from '../utils.js';
 import { ItemHandler } from './ItemHandler.js';
+import { periodToMs, tagTimestampAgeAt } from '../timestampAge.js';
 import { format, formatDistanceToNowStrict } from 'date-fns';
 import icons from '../icons.js';
 import { LAYOUT_CHANGED_EVENT } from '../components/LeftSidebar.js';
@@ -267,9 +268,17 @@ export class FeedItemHandler extends ItemHandler {
     // Structure: <a><svg/><div>Reposted by <div><div><a>Name</a></div></div></div></a>
     const repostTextDiv = repostLink.children('div').first();
     if (repostTextDiv.length) {
-      repostTextDiv.append(
+      const $span = $(
         `<span class="repost-timestamp" style="margin-left: 4px; opacity: 0.8;">${displayTime}</span>`
       );
+      // Tagged once here; the minute refresh in main.js keeps the level current
+      tagTimestampAgeAt(
+        $span[0],
+        repostTime.getTime(),
+        Date.now(),
+        periodToMs(this.config.get('timestampAgePeriod'))
+      );
+      repostTextDiv.append($span);
     }
   }
 

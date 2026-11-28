@@ -3,6 +3,8 @@
 import { announceToScreenReader, escapeHtml, getAnimationDuration } from '../utils.js';
 import constants from '../constants.js';
 import { state } from '../state.js';
+import { showWhenMatches } from '../showWhen.js';
+import { TIMESTAMP_AGE_PERIODS, DEFAULT_TIMESTAMP_AGE_PERIOD } from '../timestampAge.js';
 
 /**
  * Configuration schema organized by tabs
@@ -57,6 +59,41 @@ const CONFIG_SCHEMA = {
         type: 'text',
         default: "'$age'",
         help: 'Timestamp format on mobile devices',
+      },
+      timestampAgeHighlight: {
+        label: 'Highlight timestamp age',
+        type: 'checkbox',
+        default: false,
+        help: 'Brighter timestamps for newer posts; a background on posts older than the period below',
+      },
+      timestampAgePeriod: {
+        label: 'Old after',
+        type: 'select',
+        options: TIMESTAMP_AGE_PERIODS,
+        default: DEFAULT_TIMESTAMP_AGE_PERIOD,
+        help: 'Posts older than this get a background on their timestamp',
+        showWhen: { timestampAgeHighlight: true },
+      },
+      timestampAgeThemeColors: {
+        label: 'Use theme colors',
+        type: 'checkbox',
+        default: true,
+        help: 'Turn off to pick your own colors',
+        showWhen: { timestampAgeHighlight: true },
+      },
+      timestampAgeFreshColor: {
+        label: 'Fresh color',
+        type: 'color',
+        default: '#1085fe',
+        help: 'Color for the newest timestamps; may be hard to read in some themes',
+        showWhen: { timestampAgeHighlight: true, timestampAgeThemeColors: false },
+      },
+      timestampAgeOldColor: {
+        label: 'Old color',
+        type: 'color',
+        default: '#ffc404',
+        help: 'Background for timestamps older than the period; may be hard to read in some themes',
+        showWhen: { timestampAgeHighlight: true, timestampAgeThemeColors: false },
       },
       videoPreviewPlayback: {
         label: 'Video playback',
@@ -1120,10 +1157,8 @@ export class ConfigModal {
     let showWhenAttrs = '';
     let isHidden = false;
     if (field.showWhen) {
-      const [depKey, depValue] = Object.entries(field.showWhen)[0];
-      const currentDepValue = this.getValue(depKey) ?? CONFIG_SCHEMA[this.activeTab]?.fields[depKey]?.default;
-      isHidden = currentDepValue !== depValue;
-      showWhenAttrs = `data-show-when-key="${depKey}" data-show-when-value="${depValue}"`;
+      isHidden = !showWhenMatches(field.showWhen, (depKey) => this.getConditionValue(depKey));
+      showWhenAttrs = `data-show-when="${this.escapeHtml(JSON.stringify(field.showWhen))}"`;
     }
 
     let inputHtml = '';
@@ -2350,18 +2385,21 @@ export class ConfigModal {
     }
 
     // Update conditional field visibility
-    this.updateConditionalFields(name, newValue);
+    this.updateConditionalFields();
   }
 
-  updateConditionalFields(changedKey, newValue) {
+  /** Pending-or-saved value of a key, falling back to its schema default. */
+  getConditionValue(key) {
+    return this.getValue(key) ?? CONFIG_SCHEMA[this.activeTab]?.fields[key]?.default;
+  }
+
+  updateConditionalFields() {
     if (!this.modalEl) return;
 
-    // Find all fields that depend on the changed key
-    const conditionalFields = this.modalEl.querySelectorAll(`[data-show-when-key="${changedKey}"]`);
-    conditionalFields.forEach((field) => {
-      const requiredValue = field.dataset.showWhenValue;
-      // Convert newValue to string for comparison (dataset values are always strings)
-      const shouldShow = String(newValue) === requiredValue;
+    // Re-check every conditional field: a field can depend on several keys
+    this.modalEl.querySelectorAll('[data-show-when]').forEach((field) => {
+      const showWhen = JSON.parse(field.dataset.showWhen);
+      const shouldShow = showWhenMatches(showWhen, (key) => this.getConditionValue(key));
       field.classList.toggle('hidden', !shouldShow);
     });
   }

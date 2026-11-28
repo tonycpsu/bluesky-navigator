@@ -34,6 +34,8 @@ Features
     - optionally show only unread posts
     - optionally move position of like/reply/repost buttons
     - configurable formatting of post timestamps
+    - optionally highlight timestamp age (in feeds, reposts, quoted posts, the sidecar and
+      post pages), with an "old" marker past a chosen period and optional custom colors
     - optionally hide right sidebar
     - repost timestamps showing when content was reposted
 - Additional functionality (`(*)` = requires AT protocol agent, see below):

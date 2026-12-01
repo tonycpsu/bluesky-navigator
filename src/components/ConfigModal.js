@@ -95,6 +95,12 @@ const CONFIG_SCHEMA = {
         help: 'Background for timestamps older than the period; may be hard to read in some themes',
         showWhen: { timestampAgeHighlight: true, timestampAgeThemeColors: false },
       },
+      markdownLinks: {
+        label: 'Markdown links in posts',
+        type: 'checkbox',
+        default: true,
+        help: 'Write [text](https://…) in the composer to post a link with custom text',
+      },
       videoPreviewPlayback: {
         label: 'Video playback',
         type: 'select',

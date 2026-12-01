@@ -1,10 +1,11 @@
 // ==UserScript==
 // @name        bluesky-navigator
 // @description Adds Vim-like navigation, read/unread post-tracking, and other features to Bluesky
-// @version     1.0.38+678.35ef8601
+// @version     1.0.39+680.6a60fa67
 // @author      https://bsky.app/profile/tonyc.org
 // @namespace   https://tonyc.org/
 // @match       https://bsky.app/*
+// @run-at      document-start
 // @require     https://code.jquery.com/jquery-3.7.1.min.js
 // @require     https://code.jquery.com/ui/1.14.2/jquery-ui.min.js
 // @downloadURL https://github.com/tonycpsu/bluesky-navigator/raw/refs/heads/main/dist/bluesky-navigator.user.js
@@ -6238,9 +6239,9 @@
   var complex = {};
   var blob = {};
   var blobRefs = {};
-  var encode_1 = encode$2;
+  var encode_1 = encode$4;
   var MSB = 128, MSBALL = -128, INT = Math.pow(2, 31);
-  function encode$2(num, out, offset) {
+  function encode$4(num, out, offset) {
     out = out || [];
     offset = offset || 0;
     var oldOffset = offset;
@@ -6253,19 +6254,19 @@
       num >>>= 7;
     }
     out[offset] = num | 0;
-    encode$2.bytes = offset - oldOffset + 1;
+    encode$4.bytes = offset - oldOffset + 1;
     return out;
   }
   var decode$4 = read;
   var MSB$1 = 128, REST$1 = 127;
-  function read(buf, offset) {
-    var res = 0, offset = offset || 0, shift = 0, counter = offset, b, l = buf.length;
+  function read(buf2, offset) {
+    var res = 0, offset = offset || 0, shift = 0, counter = offset, b, l = buf2.length;
     do {
       if (counter >= l) {
         read.bytes = 0;
         throw new RangeError("Could not decode varint");
       }
-      b = buf[counter++];
+      b = buf2[counter++];
       res += shift < 28 ? (b & REST$1) << shift : (b & REST$1) * Math.pow(2, shift);
       shift += 7;
     } while (b >= MSB$1);
@@ -6291,9 +6292,9 @@
   };
   var _brrp_varint = varint;
   const decode$3 = (data, offset = 0) => {
-    const code = _brrp_varint.decode(data, offset);
+    const code2 = _brrp_varint.decode(data, offset);
     return [
-      code,
+      code2,
       _brrp_varint.decode.bytes
     ];
   };
@@ -6327,27 +6328,27 @@
     }
     throw new Error("Unknown type, must be binary type");
   };
-  const fromString$1 = (str) => new TextEncoder().encode(str);
+  const fromString$2 = (str) => new TextEncoder().encode(str);
   const toString$1 = (b) => new TextDecoder().decode(b);
-  const create = (code, digest) => {
+  const create = (code2, digest) => {
     const size = digest.byteLength;
-    const sizeOffset = encodingLength(code);
+    const sizeOffset = encodingLength(code2);
     const digestOffset = sizeOffset + encodingLength(size);
     const bytes = new Uint8Array(digestOffset + size);
-    encodeTo(code, bytes, 0);
+    encodeTo(code2, bytes, 0);
     encodeTo(size, bytes, sizeOffset);
     bytes.set(digest, digestOffset);
-    return new Digest(code, size, digest, bytes);
+    return new Digest(code2, size, digest, bytes);
   };
   const decode$2 = (multihash) => {
     const bytes = coerce(multihash);
-    const [code, sizeOffset] = decode$3(bytes);
+    const [code2, sizeOffset] = decode$3(bytes);
     const [size, digestOffset] = decode$3(bytes.subarray(sizeOffset));
     const digest = bytes.subarray(sizeOffset + digestOffset);
     if (digest.byteLength !== size) {
       throw new Error("Incorrect length");
     }
-    return new Digest(code, size, digest, bytes);
+    return new Digest(code2, size, digest, bytes);
   };
   const equals$1 = (a, b) => {
     if (a === b) {
@@ -6357,8 +6358,8 @@
     }
   };
   class Digest {
-    constructor(code, size, digest, bytes) {
-      this.code = code;
+    constructor(code2, size, digest, bytes) {
+      this.code = code2;
       this.size = size;
       this.digest = digest;
       this.bytes = bytes;
@@ -6482,9 +6483,9 @@
       return vch;
     }
     function decode2(string2) {
-      var buffer = decodeUnsafe(string2);
-      if (buffer) {
-        return buffer;
+      var buffer2 = decodeUnsafe(string2);
+      if (buffer2) {
+        return buffer2;
       }
       throw new Error(`Non-${name} character`);
     }
@@ -6571,10 +6572,10 @@
       return this.decoder.decode(input);
     }
   }
-  const from = ({ name, prefix, encode: encode2, decode: decode2 }) => new Codec(name, prefix, encode2, decode2);
+  const from$1 = ({ name, prefix, encode: encode2, decode: decode2 }) => new Codec(name, prefix, encode2, decode2);
   const baseX = ({ prefix, name, alphabet: alphabet2 }) => {
     const { encode: encode2, decode: decode2 } = _brrp__multiformats_scope_baseX(alphabet2, name);
-    return from({
+    return from$1({
       prefix,
       name,
       encode: encode2,
@@ -6592,41 +6593,41 @@
     }
     const out = new Uint8Array(end * bitsPerChar / 8 | 0);
     let bits = 0;
-    let buffer = 0;
+    let buffer2 = 0;
     let written = 0;
     for (let i = 0; i < end; ++i) {
       const value = codes[string2[i]];
       if (value === void 0) {
         throw new SyntaxError(`Non-${name} character`);
       }
-      buffer = buffer << bitsPerChar | value;
+      buffer2 = buffer2 << bitsPerChar | value;
       bits += bitsPerChar;
       if (bits >= 8) {
         bits -= 8;
-        out[written++] = 255 & buffer >> bits;
+        out[written++] = 255 & buffer2 >> bits;
       }
     }
-    if (bits >= bitsPerChar || 255 & buffer << 8 - bits) {
+    if (bits >= bitsPerChar || 255 & buffer2 << 8 - bits) {
       throw new SyntaxError("Unexpected end of data");
     }
     return out;
   };
-  const encode$1 = (data, alphabet2, bitsPerChar) => {
+  const encode$3 = (data, alphabet2, bitsPerChar) => {
     const pad = alphabet2[alphabet2.length - 1] === "=";
     const mask = (1 << bitsPerChar) - 1;
     let out = "";
     let bits = 0;
-    let buffer = 0;
+    let buffer2 = 0;
     for (let i = 0; i < data.length; ++i) {
-      buffer = buffer << 8 | data[i];
+      buffer2 = buffer2 << 8 | data[i];
       bits += 8;
       while (bits > bitsPerChar) {
         bits -= bitsPerChar;
-        out += alphabet2[mask & buffer >> bits];
+        out += alphabet2[mask & buffer2 >> bits];
       }
     }
     if (bits) {
-      out += alphabet2[mask & buffer << bitsPerChar - bits];
+      out += alphabet2[mask & buffer2 << bitsPerChar - bits];
     }
     if (pad) {
       while (out.length * bitsPerChar & 7) {
@@ -6636,11 +6637,11 @@
     return out;
   };
   const rfc4648 = ({ name, prefix, bitsPerChar, alphabet: alphabet2 }) => {
-    return from({
+    return from$1({
       prefix,
       name,
       encode(input) {
-        return encode$1(input, alphabet2, bitsPerChar);
+        return encode$3(input, alphabet2, bitsPerChar);
       },
       decode(input) {
         return decode$1(input, alphabet2, bitsPerChar, name);
@@ -6729,8 +6730,8 @@
     base32z
   }, Symbol.toStringTag, { value: "Module" }));
   class CID {
-    constructor(version2, code, multihash, bytes) {
-      this.code = code;
+    constructor(version2, code2, multihash, bytes) {
+      this.code = code2;
       this.version = version2;
       this.multihash = multihash;
       this.bytes = bytes;
@@ -6755,8 +6756,8 @@
           return this;
         }
         default: {
-          const { code, multihash } = this;
-          if (code !== DAG_PB_CODE) {
+          const { code: code2, multihash } = this;
+          if (code2 !== DAG_PB_CODE) {
             throw new Error("Cannot convert a non dag-pb CID to CIDv0");
           }
           if (multihash.code !== SHA_256_CODE) {
@@ -6769,8 +6770,8 @@
     toV1() {
       switch (this.version) {
         case 0: {
-          const { code, digest } = this.multihash;
-          const multihash = create(code, digest);
+          const { code: code2, digest } = this.multihash;
+          const multihash = create(code2, digest);
           return CID.createV1(this.code, multihash);
         }
         case 1: {
@@ -6829,31 +6830,31 @@
       if (value instanceof CID) {
         return value;
       } else if (value != null && value.asCID === value) {
-        const { version: version2, code, multihash, bytes } = value;
-        return new CID(version2, code, multihash, bytes || encodeCID(version2, code, multihash.bytes));
+        const { version: version2, code: code2, multihash, bytes } = value;
+        return new CID(version2, code2, multihash, bytes || encodeCID(version2, code2, multihash.bytes));
       } else if (value != null && value[cidSymbol] === true) {
-        const { version: version2, multihash, code } = value;
+        const { version: version2, multihash, code: code2 } = value;
         const digest = decode$2(multihash);
-        return CID.create(version2, code, digest);
+        return CID.create(version2, code2, digest);
       } else {
         return null;
       }
     }
-    static create(version2, code, digest) {
-      if (typeof code !== "number") {
+    static create(version2, code2, digest) {
+      if (typeof code2 !== "number") {
         throw new Error("String codecs are no longer supported");
       }
       switch (version2) {
         case 0: {
-          if (code !== DAG_PB_CODE) {
+          if (code2 !== DAG_PB_CODE) {
             throw new Error(`Version 0 CID must use dag-pb (code: ${DAG_PB_CODE}) block encoding`);
           } else {
-            return new CID(version2, code, digest, digest.bytes);
+            return new CID(version2, code2, digest, digest.bytes);
           }
         }
         case 1: {
-          const bytes = encodeCID(version2, code, digest.bytes);
-          return new CID(version2, code, digest, bytes);
+          const bytes = encodeCID(version2, code2, digest.bytes);
+          return new CID(version2, code2, digest, bytes);
         }
         default: {
           throw new Error("Invalid version");
@@ -6863,8 +6864,8 @@
     static createV0(digest) {
       return CID.create(0, DAG_PB_CODE, digest);
     }
-    static createV1(code, digest) {
-      return CID.create(1, code, digest);
+    static createV1(code2, digest) {
+      return CID.create(1, code2, digest);
     }
     static decode(bytes) {
       const [cid2, remainder] = CID.decodeFirst(bytes);
@@ -6988,12 +6989,12 @@
   };
   const DAG_PB_CODE = 112;
   const SHA_256_CODE = 18;
-  const encodeCID = (version2, code, multihash) => {
+  const encodeCID = (version2, code2, multihash) => {
     const codeOffset = encodingLength(version2);
-    const hashOffset = codeOffset + encodingLength(code);
+    const hashOffset = codeOffset + encodingLength(code2);
     const bytes = new Uint8Array(hashOffset + multihash.byteLength);
     encodeTo(version2, bytes, 0);
-    encodeTo(code, bytes, codeOffset);
+    encodeTo(code2, bytes, codeOffset);
     bytes.set(multihash, hashOffset);
     return bytes;
   };
@@ -7044,10 +7045,10 @@ if (cid) {
     hasRequiredCheck = 1;
     Object.defineProperty(check, "__esModule", { value: true });
     check.isObject = check.assure = check.create = check.is = void 0;
-    const is = (obj, def) => {
+    const is2 = (obj, def) => {
       return def.safeParse(obj).success;
     };
-    check.is = is;
+    check.is = is2;
     const create2 = (def) => (v) => def.safeParse(v).success;
     check.create = create2;
     const assure = (def, obj) => {
@@ -7095,10 +7096,10 @@ if (cid) {
         return Math.round((Math.random() - 0.5) * maxMs * 2);
       };
       exports$1.jitter = jitter;
-      const wait = (ms) => {
+      const wait2 = (ms) => {
         return new Promise((res) => setTimeout(res, ms));
       };
-      exports$1.wait = wait;
+      exports$1.wait = wait2;
       const bailableWait = (ms) => {
         let bail;
         const waitPromise = new Promise((res) => {
@@ -7235,7 +7236,7 @@ if (cid) {
       exports$1.isRejectedResult = isRejectedResult;
       exports$1.isFulfilledResult = isFulfilledResult;
       const util_1 = requireUtil$6();
-      const readFromGenerator = async (gen, isDone, waitFor = Promise.resolve(), maxLength = Number.MAX_SAFE_INTEGER) => {
+      const readFromGenerator = async (gen, isDone, waitFor2 = Promise.resolve(), maxLength = Number.MAX_SAFE_INTEGER) => {
         const evts = [];
         let bail;
         let hasBroke = false;
@@ -7251,7 +7252,7 @@ if (cid) {
           return await awaitDone();
         };
         const breakOn = new Promise((resolve) => {
-          waitFor.then(() => {
+          waitFor2.then(() => {
             awaitDone().then(() => resolve());
           });
         });
@@ -7529,7 +7530,7 @@ if (cid) {
     return tid;
   }
   var ipld = {};
-  function compare(a, b) {
+  function compare$1(a, b) {
     for (let i = 0; i < a.byteLength; i++) {
       if (a[i] < b[i]) {
         return -1;
@@ -7546,7 +7547,7 @@ if (cid) {
     }
     return 0;
   }
-  function concat(arrays2, length2) {
+  function concat$1(arrays2, length2) {
     if (!length2) {
       length2 = arrays2.reduce((acc, curr) => acc + curr.length, 0);
     }
@@ -7572,11 +7573,11 @@ if (cid) {
     }
     return true;
   }
-  const identity = from({
+  const identity = from$1({
     prefix: "\0",
     name: "identity",
-    encode: (buf) => toString$1(buf),
-    decode: (str) => fromString$1(str)
+    encode: (buf2) => toString$1(buf2),
+    decode: (str) => fromString$2(str)
   });
   const identityBase = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Object.defineProperty({
     __proto__: null,
@@ -7683,7 +7684,7 @@ if (cid) {
     p[c.codePointAt(0)] = i;
     return p;
   }, []);
-  function encode(data) {
+  function encode$2(data) {
     return data.reduce((p, c) => {
       p += alphabetBytesToChars[c];
       return p;
@@ -7700,16 +7701,38 @@ if (cid) {
     }
     return new Uint8Array(byts);
   }
-  const base256emoji = from({
+  const base256emoji = from$1({
     prefix: "\u{1F680}",
     name: "base256emoji",
-    encode,
+    encode: encode$2,
     decode
   });
   const base256emoji$1 = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Object.defineProperty({
     __proto__: null,
     base256emoji
   }, Symbol.toStringTag, { value: "Module" }));
+  const from = ({ name, code: code2, encode: encode2 }) => new Hasher(name, code2, encode2);
+  class Hasher {
+    constructor(name, code2, encode2) {
+      this.name = name;
+      this.code = code2;
+      this.encode = encode2;
+    }
+    digest(input) {
+      if (input instanceof Uint8Array) {
+        const result = this.encode(input);
+        return result instanceof Uint8Array ? create(this.code, result) : result.then((digest) => create(this.code, digest));
+      } else {
+        throw Error("Unknown type, must be binary type");
+      }
+    }
+  }
+  const sha = (name) => async (data) => new Uint8Array(await crypto.subtle.digest(name, data));
+  const sha256 = from({
+    name: "sha2-256",
+    code: 18,
+    encode: sha("SHA-256")
+  });
   new TextEncoder();
   new TextDecoder();
   const bases = {
@@ -7736,26 +7759,26 @@ if (cid) {
       decoder: { decode: decode2 }
     };
   }
-  const string = createCodec("utf8", "u", (buf) => {
+  const string = createCodec("utf8", "u", (buf2) => {
     const decoder = new TextDecoder("utf8");
-    return "u" + decoder.decode(buf);
+    return "u" + decoder.decode(buf2);
   }, (str) => {
     const encoder = new TextEncoder();
     return encoder.encode(str.substring(1));
   });
-  const ascii = createCodec("ascii", "a", (buf) => {
+  const ascii = createCodec("ascii", "a", (buf2) => {
     let string2 = "a";
-    for (let i = 0; i < buf.length; i++) {
-      string2 += String.fromCharCode(buf[i]);
+    for (let i = 0; i < buf2.length; i++) {
+      string2 += String.fromCharCode(buf2[i]);
     }
     return string2;
   }, (str) => {
     str = str.substring(1);
-    const buf = new Uint8Array(str.length);
+    const buf2 = new Uint8Array(str.length);
     for (let i = 0; i < str.length; i++) {
-      buf[i] = str.charCodeAt(i);
+      buf2[i] = str.charCodeAt(i);
     }
-    return buf;
+    return buf2;
   });
   const BASES = {
     utf8: string,
@@ -7766,7 +7789,7 @@ if (cid) {
     binary: ascii,
     ...bases
   };
-  function fromString(string2, encoding = "utf8") {
+  function fromString$1(string2, encoding = "utf8") {
     const base3 = BASES[encoding];
     if (!base3) {
       throw new Error(`Unsupported encoding "${encoding}"`);
@@ -7792,10 +7815,10 @@ if (cid) {
   }
   const src = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Object.defineProperty({
     __proto__: null,
-    compare,
-    concat,
+    compare: compare$1,
+    concat: concat$1,
     equals,
-    fromString,
+    fromString: fromString$1,
     toString,
     xor
   }, Symbol.toStringTag, { value: "Module" }));
@@ -8101,24 +8124,24 @@ if (cid) {
         if (idx === void 0) {
           idx = 0;
         }
-        const code = str.charCodeAt(idx);
-        if (55296 <= code && code <= 56319 && idx < str.length - 1) {
-          const hi = code;
+        const code2 = str.charCodeAt(idx);
+        if (55296 <= code2 && code2 <= 56319 && idx < str.length - 1) {
+          const hi = code2;
           const low = str.charCodeAt(idx + 1);
           if (56320 <= low && low <= 57343) {
             return (hi - 55296) * 1024 + (low - 56320) + 65536;
           }
           return hi;
         }
-        if (56320 <= code && code <= 57343 && idx >= 1) {
+        if (56320 <= code2 && code2 <= 57343 && idx >= 1) {
           const hi = str.charCodeAt(idx - 1);
-          const low = code;
+          const low = code2;
           if (55296 <= hi && hi <= 56319) {
             return (hi - 55296) * 1024 + (low - 56320) + 65536;
           }
           return low;
         }
-        return code;
+        return code2;
       }
       //
       /**
@@ -8317,65 +8340,65 @@ if (cid) {
        * @param code {number} Unicode code point
        * @returns {number}
        */
-      static getGraphemeBreakProperty(code) {
-        if (code < 48905) {
-          if (code < 44116) {
-            if (code < 4141) {
-              if (code < 2818) {
-                if (code < 2363) {
-                  if (code < 1759) {
-                    if (code < 1471) {
-                      if (code < 127) {
-                        if (code < 11) {
-                          if (code < 10) {
-                            if (0 <= code && code <= 9) {
+      static getGraphemeBreakProperty(code2) {
+        if (code2 < 48905) {
+          if (code2 < 44116) {
+            if (code2 < 4141) {
+              if (code2 < 2818) {
+                if (code2 < 2363) {
+                  if (code2 < 1759) {
+                    if (code2 < 1471) {
+                      if (code2 < 127) {
+                        if (code2 < 11) {
+                          if (code2 < 10) {
+                            if (0 <= code2 && code2 <= 9) {
                               return boundaries_1.CLUSTER_BREAK.CONTROL;
                             }
                           } else {
-                            if (10 === code) {
+                            if (10 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LF;
                             }
                           }
                         } else {
-                          if (code < 13) {
-                            if (11 <= code && code <= 12) {
+                          if (code2 < 13) {
+                            if (11 <= code2 && code2 <= 12) {
                               return boundaries_1.CLUSTER_BREAK.CONTROL;
                             }
                           } else {
-                            if (code < 14) {
-                              if (13 === code) {
+                            if (code2 < 14) {
+                              if (13 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.CR;
                               }
                             } else {
-                              if (14 <= code && code <= 31) {
+                              if (14 <= code2 && code2 <= 31) {
                                 return boundaries_1.CLUSTER_BREAK.CONTROL;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 768) {
-                          if (code < 173) {
-                            if (127 <= code && code <= 159) {
+                        if (code2 < 768) {
+                          if (code2 < 173) {
+                            if (127 <= code2 && code2 <= 159) {
                               return boundaries_1.CLUSTER_BREAK.CONTROL;
                             }
                           } else {
-                            if (173 === code) {
+                            if (173 === code2) {
                               return boundaries_1.CLUSTER_BREAK.CONTROL;
                             }
                           }
                         } else {
-                          if (code < 1155) {
-                            if (768 <= code && code <= 879) {
+                          if (code2 < 1155) {
+                            if (768 <= code2 && code2 <= 879) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 1425) {
-                              if (1155 <= code && code <= 1161) {
+                            if (code2 < 1425) {
+                              if (1155 <= code2 && code2 <= 1161) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (1425 <= code && code <= 1469) {
+                              if (1425 <= code2 && code2 <= 1469) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
@@ -8383,63 +8406,63 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 1552) {
-                        if (code < 1476) {
-                          if (code < 1473) {
-                            if (1471 === code) {
+                      if (code2 < 1552) {
+                        if (code2 < 1476) {
+                          if (code2 < 1473) {
+                            if (1471 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (1473 <= code && code <= 1474) {
+                            if (1473 <= code2 && code2 <= 1474) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           }
                         } else {
-                          if (code < 1479) {
-                            if (1476 <= code && code <= 1477) {
+                          if (code2 < 1479) {
+                            if (1476 <= code2 && code2 <= 1477) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 1536) {
-                              if (1479 === code) {
+                            if (code2 < 1536) {
+                              if (1479 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (1536 <= code && code <= 1541) {
+                              if (1536 <= code2 && code2 <= 1541) {
                                 return boundaries_1.CLUSTER_BREAK.PREPEND;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 1648) {
-                          if (code < 1564) {
-                            if (1552 <= code && code <= 1562) {
+                        if (code2 < 1648) {
+                          if (code2 < 1564) {
+                            if (1552 <= code2 && code2 <= 1562) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 1611) {
-                              if (1564 === code) {
+                            if (code2 < 1611) {
+                              if (1564 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.CONTROL;
                               }
                             } else {
-                              if (1611 <= code && code <= 1631) {
+                              if (1611 <= code2 && code2 <= 1631) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
                           }
                         } else {
-                          if (code < 1750) {
-                            if (1648 === code) {
+                          if (code2 < 1750) {
+                            if (1648 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 1757) {
-                              if (1750 <= code && code <= 1756) {
+                            if (code2 < 1757) {
+                              if (1750 <= code2 && code2 <= 1756) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (1757 === code) {
+                              if (1757 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.PREPEND;
                               }
                             }
@@ -8448,55 +8471,55 @@ if (cid) {
                       }
                     }
                   } else {
-                    if (code < 2075) {
-                      if (code < 1840) {
-                        if (code < 1770) {
-                          if (code < 1767) {
-                            if (1759 <= code && code <= 1764) {
+                    if (code2 < 2075) {
+                      if (code2 < 1840) {
+                        if (code2 < 1770) {
+                          if (code2 < 1767) {
+                            if (1759 <= code2 && code2 <= 1764) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (1767 <= code && code <= 1768) {
+                            if (1767 <= code2 && code2 <= 1768) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           }
                         } else {
-                          if (code < 1807) {
-                            if (1770 <= code && code <= 1773) {
+                          if (code2 < 1807) {
+                            if (1770 <= code2 && code2 <= 1773) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (1807 === code) {
+                            if (1807 === code2) {
                               return boundaries_1.CLUSTER_BREAK.PREPEND;
                             }
-                            if (1809 === code) {
+                            if (1809 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           }
                         }
                       } else {
-                        if (code < 2027) {
-                          if (code < 1958) {
-                            if (1840 <= code && code <= 1866) {
+                        if (code2 < 2027) {
+                          if (code2 < 1958) {
+                            if (1840 <= code2 && code2 <= 1866) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (1958 <= code && code <= 1968) {
+                            if (1958 <= code2 && code2 <= 1968) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           }
                         } else {
-                          if (code < 2045) {
-                            if (2027 <= code && code <= 2035) {
+                          if (code2 < 2045) {
+                            if (2027 <= code2 && code2 <= 2035) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 2070) {
-                              if (2045 === code) {
+                            if (code2 < 2070) {
+                              if (2045 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (2070 <= code && code <= 2073) {
+                              if (2070 <= code2 && code2 <= 2073) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
@@ -8504,61 +8527,61 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 2200) {
-                        if (code < 2089) {
-                          if (code < 2085) {
-                            if (2075 <= code && code <= 2083) {
+                      if (code2 < 2200) {
+                        if (code2 < 2089) {
+                          if (code2 < 2085) {
+                            if (2075 <= code2 && code2 <= 2083) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (2085 <= code && code <= 2087) {
+                            if (2085 <= code2 && code2 <= 2087) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           }
                         } else {
-                          if (code < 2137) {
-                            if (2089 <= code && code <= 2093) {
+                          if (code2 < 2137) {
+                            if (2089 <= code2 && code2 <= 2093) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 2192) {
-                              if (2137 <= code && code <= 2139) {
+                            if (code2 < 2192) {
+                              if (2137 <= code2 && code2 <= 2139) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (2192 <= code && code <= 2193) {
+                              if (2192 <= code2 && code2 <= 2193) {
                                 return boundaries_1.CLUSTER_BREAK.PREPEND;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 2275) {
-                          if (code < 2250) {
-                            if (2200 <= code && code <= 2207) {
+                        if (code2 < 2275) {
+                          if (code2 < 2250) {
+                            if (2200 <= code2 && code2 <= 2207) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 2274) {
-                              if (2250 <= code && code <= 2273) {
+                            if (code2 < 2274) {
+                              if (2250 <= code2 && code2 <= 2273) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (2274 === code) {
+                              if (2274 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.PREPEND;
                               }
                             }
                           }
                         } else {
-                          if (code < 2307) {
-                            if (2275 <= code && code <= 2306) {
+                          if (code2 < 2307) {
+                            if (2275 <= code2 && code2 <= 2306) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (2307 === code) {
+                            if (2307 === code2) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
-                            if (2362 === code) {
+                            if (2362 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           }
@@ -8567,56 +8590,56 @@ if (cid) {
                     }
                   }
                 } else {
-                  if (code < 2561) {
-                    if (code < 2434) {
-                      if (code < 2381) {
-                        if (code < 2366) {
-                          if (2363 === code) {
+                  if (code2 < 2561) {
+                    if (code2 < 2434) {
+                      if (code2 < 2381) {
+                        if (code2 < 2366) {
+                          if (2363 === code2) {
                             return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                           }
-                          if (2364 === code) {
+                          if (2364 === code2) {
                             return boundaries_1.CLUSTER_BREAK.EXTEND;
                           }
                         } else {
-                          if (code < 2369) {
-                            if (2366 <= code && code <= 2368) {
+                          if (code2 < 2369) {
+                            if (2366 <= code2 && code2 <= 2368) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (code < 2377) {
-                              if (2369 <= code && code <= 2376) {
+                            if (code2 < 2377) {
+                              if (2369 <= code2 && code2 <= 2376) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (2377 <= code && code <= 2380) {
+                              if (2377 <= code2 && code2 <= 2380) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 2385) {
-                          if (code < 2382) {
-                            if (2381 === code) {
+                        if (code2 < 2385) {
+                          if (code2 < 2382) {
+                            if (2381 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (2382 <= code && code <= 2383) {
+                            if (2382 <= code2 && code2 <= 2383) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           }
                         } else {
-                          if (code < 2402) {
-                            if (2385 <= code && code <= 2391) {
+                          if (code2 < 2402) {
+                            if (2385 <= code2 && code2 <= 2391) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 2433) {
-                              if (2402 <= code && code <= 2403) {
+                            if (code2 < 2433) {
+                              if (2402 <= code2 && code2 <= 2403) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (2433 === code) {
+                              if (2433 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
@@ -8624,63 +8647,63 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 2503) {
-                        if (code < 2494) {
-                          if (code < 2492) {
-                            if (2434 <= code && code <= 2435) {
+                      if (code2 < 2503) {
+                        if (code2 < 2494) {
+                          if (code2 < 2492) {
+                            if (2434 <= code2 && code2 <= 2435) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (2492 === code) {
+                            if (2492 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           }
                         } else {
-                          if (code < 2495) {
-                            if (2494 === code) {
+                          if (code2 < 2495) {
+                            if (2494 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 2497) {
-                              if (2495 <= code && code <= 2496) {
+                            if (code2 < 2497) {
+                              if (2495 <= code2 && code2 <= 2496) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             } else {
-                              if (2497 <= code && code <= 2500) {
+                              if (2497 <= code2 && code2 <= 2500) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 2519) {
-                          if (code < 2507) {
-                            if (2503 <= code && code <= 2504) {
+                        if (code2 < 2519) {
+                          if (code2 < 2507) {
+                            if (2503 <= code2 && code2 <= 2504) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (code < 2509) {
-                              if (2507 <= code && code <= 2508) {
+                            if (code2 < 2509) {
+                              if (2507 <= code2 && code2 <= 2508) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             } else {
-                              if (2509 === code) {
+                              if (2509 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
                           }
                         } else {
-                          if (code < 2530) {
-                            if (2519 === code) {
+                          if (code2 < 2530) {
+                            if (2519 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 2558) {
-                              if (2530 <= code && code <= 2531) {
+                            if (code2 < 2558) {
+                              if (2530 <= code2 && code2 <= 2531) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (2558 === code) {
+                              if (2558 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
@@ -8689,64 +8712,64 @@ if (cid) {
                       }
                     }
                   } else {
-                    if (code < 2691) {
-                      if (code < 2631) {
-                        if (code < 2620) {
-                          if (code < 2563) {
-                            if (2561 <= code && code <= 2562) {
+                    if (code2 < 2691) {
+                      if (code2 < 2631) {
+                        if (code2 < 2620) {
+                          if (code2 < 2563) {
+                            if (2561 <= code2 && code2 <= 2562) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (2563 === code) {
+                            if (2563 === code2) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           }
                         } else {
-                          if (code < 2622) {
-                            if (2620 === code) {
+                          if (code2 < 2622) {
+                            if (2620 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 2625) {
-                              if (2622 <= code && code <= 2624) {
+                            if (code2 < 2625) {
+                              if (2622 <= code2 && code2 <= 2624) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             } else {
-                              if (2625 <= code && code <= 2626) {
+                              if (2625 <= code2 && code2 <= 2626) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 2672) {
-                          if (code < 2635) {
-                            if (2631 <= code && code <= 2632) {
+                        if (code2 < 2672) {
+                          if (code2 < 2635) {
+                            if (2631 <= code2 && code2 <= 2632) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 2641) {
-                              if (2635 <= code && code <= 2637) {
+                            if (code2 < 2641) {
+                              if (2635 <= code2 && code2 <= 2637) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (2641 === code) {
+                              if (2641 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
                           }
                         } else {
-                          if (code < 2677) {
-                            if (2672 <= code && code <= 2673) {
+                          if (code2 < 2677) {
+                            if (2672 <= code2 && code2 <= 2673) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 2689) {
-                              if (2677 === code) {
+                            if (code2 < 2689) {
+                              if (2677 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (2689 <= code && code <= 2690) {
+                              if (2689 <= code2 && code2 <= 2690) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
@@ -8754,60 +8777,60 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 2761) {
-                        if (code < 2750) {
-                          if (2691 === code) {
+                      if (code2 < 2761) {
+                        if (code2 < 2750) {
+                          if (2691 === code2) {
                             return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                           }
-                          if (2748 === code) {
+                          if (2748 === code2) {
                             return boundaries_1.CLUSTER_BREAK.EXTEND;
                           }
                         } else {
-                          if (code < 2753) {
-                            if (2750 <= code && code <= 2752) {
+                          if (code2 < 2753) {
+                            if (2750 <= code2 && code2 <= 2752) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (code < 2759) {
-                              if (2753 <= code && code <= 2757) {
+                            if (code2 < 2759) {
+                              if (2753 <= code2 && code2 <= 2757) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (2759 <= code && code <= 2760) {
+                              if (2759 <= code2 && code2 <= 2760) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 2786) {
-                          if (code < 2763) {
-                            if (2761 === code) {
+                        if (code2 < 2786) {
+                          if (code2 < 2763) {
+                            if (2761 === code2) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (code < 2765) {
-                              if (2763 <= code && code <= 2764) {
+                            if (code2 < 2765) {
+                              if (2763 <= code2 && code2 <= 2764) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             } else {
-                              if (2765 === code) {
+                              if (2765 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
                           }
                         } else {
-                          if (code < 2810) {
-                            if (2786 <= code && code <= 2787) {
+                          if (code2 < 2810) {
+                            if (2786 <= code2 && code2 <= 2787) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 2817) {
-                              if (2810 <= code && code <= 2815) {
+                            if (code2 < 2817) {
+                              if (2810 <= code2 && code2 <= 2815) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (2817 === code) {
+                              if (2817 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
@@ -8818,60 +8841,60 @@ if (cid) {
                   }
                 }
               } else {
-                if (code < 3315) {
-                  if (code < 3076) {
-                    if (code < 2946) {
-                      if (code < 2887) {
-                        if (code < 2878) {
-                          if (code < 2876) {
-                            if (2818 <= code && code <= 2819) {
+                if (code2 < 3315) {
+                  if (code2 < 3076) {
+                    if (code2 < 2946) {
+                      if (code2 < 2887) {
+                        if (code2 < 2878) {
+                          if (code2 < 2876) {
+                            if (2818 <= code2 && code2 <= 2819) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (2876 === code) {
+                            if (2876 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           }
                         } else {
-                          if (code < 2880) {
-                            if (2878 <= code && code <= 2879) {
+                          if (code2 < 2880) {
+                            if (2878 <= code2 && code2 <= 2879) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 2881) {
-                              if (2880 === code) {
+                            if (code2 < 2881) {
+                              if (2880 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             } else {
-                              if (2881 <= code && code <= 2884) {
+                              if (2881 <= code2 && code2 <= 2884) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 2893) {
-                          if (code < 2891) {
-                            if (2887 <= code && code <= 2888) {
+                        if (code2 < 2893) {
+                          if (code2 < 2891) {
+                            if (2887 <= code2 && code2 <= 2888) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (2891 <= code && code <= 2892) {
+                            if (2891 <= code2 && code2 <= 2892) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           }
                         } else {
-                          if (code < 2901) {
-                            if (2893 === code) {
+                          if (code2 < 2901) {
+                            if (2893 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 2914) {
-                              if (2901 <= code && code <= 2903) {
+                            if (code2 < 2914) {
+                              if (2901 <= code2 && code2 <= 2903) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (2914 <= code && code <= 2915) {
+                              if (2914 <= code2 && code2 <= 2915) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
@@ -8879,60 +8902,60 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 3014) {
-                        if (code < 3007) {
-                          if (2946 === code) {
+                      if (code2 < 3014) {
+                        if (code2 < 3007) {
+                          if (2946 === code2) {
                             return boundaries_1.CLUSTER_BREAK.EXTEND;
                           }
-                          if (3006 === code) {
+                          if (3006 === code2) {
                             return boundaries_1.CLUSTER_BREAK.EXTEND;
                           }
                         } else {
-                          if (code < 3008) {
-                            if (3007 === code) {
+                          if (code2 < 3008) {
+                            if (3007 === code2) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (code < 3009) {
-                              if (3008 === code) {
+                            if (code2 < 3009) {
+                              if (3008 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (3009 <= code && code <= 3010) {
+                              if (3009 <= code2 && code2 <= 3010) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 3031) {
-                          if (code < 3018) {
-                            if (3014 <= code && code <= 3016) {
+                        if (code2 < 3031) {
+                          if (code2 < 3018) {
+                            if (3014 <= code2 && code2 <= 3016) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (code < 3021) {
-                              if (3018 <= code && code <= 3020) {
+                            if (code2 < 3021) {
+                              if (3018 <= code2 && code2 <= 3020) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             } else {
-                              if (3021 === code) {
+                              if (3021 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
                           }
                         } else {
-                          if (code < 3072) {
-                            if (3031 === code) {
+                          if (code2 < 3072) {
+                            if (3031 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 3073) {
-                              if (3072 === code) {
+                            if (code2 < 3073) {
+                              if (3072 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (3073 <= code && code <= 3075) {
+                              if (3073 <= code2 && code2 <= 3075) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             }
@@ -8941,61 +8964,61 @@ if (cid) {
                       }
                     }
                   } else {
-                    if (code < 3262) {
-                      if (code < 3146) {
-                        if (code < 3134) {
-                          if (3076 === code) {
+                    if (code2 < 3262) {
+                      if (code2 < 3146) {
+                        if (code2 < 3134) {
+                          if (3076 === code2) {
                             return boundaries_1.CLUSTER_BREAK.EXTEND;
                           }
-                          if (3132 === code) {
+                          if (3132 === code2) {
                             return boundaries_1.CLUSTER_BREAK.EXTEND;
                           }
                         } else {
-                          if (code < 3137) {
-                            if (3134 <= code && code <= 3136) {
+                          if (code2 < 3137) {
+                            if (3134 <= code2 && code2 <= 3136) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 3142) {
-                              if (3137 <= code && code <= 3140) {
+                            if (code2 < 3142) {
+                              if (3137 <= code2 && code2 <= 3140) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             } else {
-                              if (3142 <= code && code <= 3144) {
+                              if (3142 <= code2 && code2 <= 3144) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 3201) {
-                          if (code < 3157) {
-                            if (3146 <= code && code <= 3149) {
+                        if (code2 < 3201) {
+                          if (code2 < 3157) {
+                            if (3146 <= code2 && code2 <= 3149) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 3170) {
-                              if (3157 <= code && code <= 3158) {
+                            if (code2 < 3170) {
+                              if (3157 <= code2 && code2 <= 3158) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (3170 <= code && code <= 3171) {
+                              if (3170 <= code2 && code2 <= 3171) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
                           }
                         } else {
-                          if (code < 3202) {
-                            if (3201 === code) {
+                          if (code2 < 3202) {
+                            if (3201 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 3260) {
-                              if (3202 <= code && code <= 3203) {
+                            if (code2 < 3260) {
+                              if (3202 <= code2 && code2 <= 3203) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             } else {
-                              if (3260 === code) {
+                              if (3260 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
@@ -9003,60 +9026,60 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 3270) {
-                        if (code < 3264) {
-                          if (3262 === code) {
+                      if (code2 < 3270) {
+                        if (code2 < 3264) {
+                          if (3262 === code2) {
                             return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                           }
-                          if (3263 === code) {
+                          if (3263 === code2) {
                             return boundaries_1.CLUSTER_BREAK.EXTEND;
                           }
                         } else {
-                          if (code < 3266) {
-                            if (3264 <= code && code <= 3265) {
+                          if (code2 < 3266) {
+                            if (3264 <= code2 && code2 <= 3265) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (code < 3267) {
-                              if (3266 === code) {
+                            if (code2 < 3267) {
+                              if (3266 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (3267 <= code && code <= 3268) {
+                              if (3267 <= code2 && code2 <= 3268) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 3276) {
-                          if (code < 3271) {
-                            if (3270 === code) {
+                        if (code2 < 3276) {
+                          if (code2 < 3271) {
+                            if (3270 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 3274) {
-                              if (3271 <= code && code <= 3272) {
+                            if (code2 < 3274) {
+                              if (3271 <= code2 && code2 <= 3272) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             } else {
-                              if (3274 <= code && code <= 3275) {
+                              if (3274 <= code2 && code2 <= 3275) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             }
                           }
                         } else {
-                          if (code < 3285) {
-                            if (3276 <= code && code <= 3277) {
+                          if (code2 < 3285) {
+                            if (3276 <= code2 && code2 <= 3277) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 3298) {
-                              if (3285 <= code && code <= 3286) {
+                            if (code2 < 3298) {
+                              if (3285 <= code2 && code2 <= 3286) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (3298 <= code && code <= 3299) {
+                              if (3298 <= code2 && code2 <= 3299) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
@@ -9066,59 +9089,59 @@ if (cid) {
                     }
                   }
                 } else {
-                  if (code < 3551) {
-                    if (code < 3406) {
-                      if (code < 3391) {
-                        if (code < 3330) {
-                          if (code < 3328) {
-                            if (3315 === code) {
+                  if (code2 < 3551) {
+                    if (code2 < 3406) {
+                      if (code2 < 3391) {
+                        if (code2 < 3330) {
+                          if (code2 < 3328) {
+                            if (3315 === code2) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (3328 <= code && code <= 3329) {
+                            if (3328 <= code2 && code2 <= 3329) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           }
                         } else {
-                          if (code < 3387) {
-                            if (3330 <= code && code <= 3331) {
+                          if (code2 < 3387) {
+                            if (3330 <= code2 && code2 <= 3331) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (code < 3390) {
-                              if (3387 <= code && code <= 3388) {
+                            if (code2 < 3390) {
+                              if (3387 <= code2 && code2 <= 3388) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (3390 === code) {
+                              if (3390 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 3398) {
-                          if (code < 3393) {
-                            if (3391 <= code && code <= 3392) {
+                        if (code2 < 3398) {
+                          if (code2 < 3393) {
+                            if (3391 <= code2 && code2 <= 3392) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (3393 <= code && code <= 3396) {
+                            if (3393 <= code2 && code2 <= 3396) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           }
                         } else {
-                          if (code < 3402) {
-                            if (3398 <= code && code <= 3400) {
+                          if (code2 < 3402) {
+                            if (3398 <= code2 && code2 <= 3400) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (code < 3405) {
-                              if (3402 <= code && code <= 3404) {
+                            if (code2 < 3405) {
+                              if (3402 <= code2 && code2 <= 3404) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             } else {
-                              if (3405 === code) {
+                              if (3405 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
@@ -9126,60 +9149,60 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 3530) {
-                        if (code < 3426) {
-                          if (3406 === code) {
+                      if (code2 < 3530) {
+                        if (code2 < 3426) {
+                          if (3406 === code2) {
                             return boundaries_1.CLUSTER_BREAK.PREPEND;
                           }
-                          if (3415 === code) {
+                          if (3415 === code2) {
                             return boundaries_1.CLUSTER_BREAK.EXTEND;
                           }
                         } else {
-                          if (code < 3457) {
-                            if (3426 <= code && code <= 3427) {
+                          if (code2 < 3457) {
+                            if (3426 <= code2 && code2 <= 3427) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 3458) {
-                              if (3457 === code) {
+                            if (code2 < 3458) {
+                              if (3457 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (3458 <= code && code <= 3459) {
+                              if (3458 <= code2 && code2 <= 3459) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 3538) {
-                          if (code < 3535) {
-                            if (3530 === code) {
+                        if (code2 < 3538) {
+                          if (code2 < 3535) {
+                            if (3530 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 3536) {
-                              if (3535 === code) {
+                            if (code2 < 3536) {
+                              if (3535 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (3536 <= code && code <= 3537) {
+                              if (3536 <= code2 && code2 <= 3537) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             }
                           }
                         } else {
-                          if (code < 3542) {
-                            if (3538 <= code && code <= 3540) {
+                          if (code2 < 3542) {
+                            if (3538 <= code2 && code2 <= 3540) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 3544) {
-                              if (3542 === code) {
+                            if (code2 < 3544) {
+                              if (3542 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (3544 <= code && code <= 3550) {
+                              if (3544 <= code2 && code2 <= 3550) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             }
@@ -9188,61 +9211,61 @@ if (cid) {
                       }
                     }
                   } else {
-                    if (code < 3893) {
-                      if (code < 3655) {
-                        if (code < 3633) {
-                          if (code < 3570) {
-                            if (3551 === code) {
+                    if (code2 < 3893) {
+                      if (code2 < 3655) {
+                        if (code2 < 3633) {
+                          if (code2 < 3570) {
+                            if (3551 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (3570 <= code && code <= 3571) {
+                            if (3570 <= code2 && code2 <= 3571) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           }
                         } else {
-                          if (code < 3635) {
-                            if (3633 === code) {
+                          if (code2 < 3635) {
+                            if (3633 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 3636) {
-                              if (3635 === code) {
+                            if (code2 < 3636) {
+                              if (3635 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             } else {
-                              if (3636 <= code && code <= 3642) {
+                              if (3636 <= code2 && code2 <= 3642) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 3764) {
-                          if (code < 3761) {
-                            if (3655 <= code && code <= 3662) {
+                        if (code2 < 3764) {
+                          if (code2 < 3761) {
+                            if (3655 <= code2 && code2 <= 3662) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (3761 === code) {
+                            if (3761 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
-                            if (3763 === code) {
+                            if (3763 === code2) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           }
                         } else {
-                          if (code < 3784) {
-                            if (3764 <= code && code <= 3772) {
+                          if (code2 < 3784) {
+                            if (3764 <= code2 && code2 <= 3772) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 3864) {
-                              if (3784 <= code && code <= 3790) {
+                            if (code2 < 3864) {
+                              if (3784 <= code2 && code2 <= 3790) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (3864 <= code && code <= 3865) {
+                              if (3864 <= code2 && code2 <= 3865) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
@@ -9250,60 +9273,60 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 3967) {
-                        if (code < 3897) {
-                          if (3893 === code) {
+                      if (code2 < 3967) {
+                        if (code2 < 3897) {
+                          if (3893 === code2) {
                             return boundaries_1.CLUSTER_BREAK.EXTEND;
                           }
-                          if (3895 === code) {
+                          if (3895 === code2) {
                             return boundaries_1.CLUSTER_BREAK.EXTEND;
                           }
                         } else {
-                          if (code < 3902) {
-                            if (3897 === code) {
+                          if (code2 < 3902) {
+                            if (3897 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 3953) {
-                              if (3902 <= code && code <= 3903) {
+                            if (code2 < 3953) {
+                              if (3902 <= code2 && code2 <= 3903) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             } else {
-                              if (3953 <= code && code <= 3966) {
+                              if (3953 <= code2 && code2 <= 3966) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 3981) {
-                          if (code < 3968) {
-                            if (3967 === code) {
+                        if (code2 < 3981) {
+                          if (code2 < 3968) {
+                            if (3967 === code2) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (code < 3974) {
-                              if (3968 <= code && code <= 3972) {
+                            if (code2 < 3974) {
+                              if (3968 <= code2 && code2 <= 3972) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (3974 <= code && code <= 3975) {
+                              if (3974 <= code2 && code2 <= 3975) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
                           }
                         } else {
-                          if (code < 3993) {
-                            if (3981 <= code && code <= 3991) {
+                          if (code2 < 3993) {
+                            if (3981 <= code2 && code2 <= 3991) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 4038) {
-                              if (3993 <= code && code <= 4028) {
+                            if (code2 < 4038) {
+                              if (3993 <= code2 && code2 <= 4028) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (4038 === code) {
+                              if (4038 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
@@ -9315,61 +9338,61 @@ if (cid) {
                 }
               }
             } else {
-              if (code < 7204) {
-                if (code < 6448) {
-                  if (code < 5938) {
-                    if (code < 4226) {
-                      if (code < 4157) {
-                        if (code < 4146) {
-                          if (code < 4145) {
-                            if (4141 <= code && code <= 4144) {
+              if (code2 < 7204) {
+                if (code2 < 6448) {
+                  if (code2 < 5938) {
+                    if (code2 < 4226) {
+                      if (code2 < 4157) {
+                        if (code2 < 4146) {
+                          if (code2 < 4145) {
+                            if (4141 <= code2 && code2 <= 4144) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (4145 === code) {
+                            if (4145 === code2) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           }
                         } else {
-                          if (code < 4153) {
-                            if (4146 <= code && code <= 4151) {
+                          if (code2 < 4153) {
+                            if (4146 <= code2 && code2 <= 4151) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 4155) {
-                              if (4153 <= code && code <= 4154) {
+                            if (code2 < 4155) {
+                              if (4153 <= code2 && code2 <= 4154) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (4155 <= code && code <= 4156) {
+                              if (4155 <= code2 && code2 <= 4156) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 4184) {
-                          if (code < 4182) {
-                            if (4157 <= code && code <= 4158) {
+                        if (code2 < 4184) {
+                          if (code2 < 4182) {
+                            if (4157 <= code2 && code2 <= 4158) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (4182 <= code && code <= 4183) {
+                            if (4182 <= code2 && code2 <= 4183) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           }
                         } else {
-                          if (code < 4190) {
-                            if (4184 <= code && code <= 4185) {
+                          if (code2 < 4190) {
+                            if (4184 <= code2 && code2 <= 4185) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 4209) {
-                              if (4190 <= code && code <= 4192) {
+                            if (code2 < 4209) {
+                              if (4190 <= code2 && code2 <= 4192) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (4209 <= code && code <= 4212) {
+                              if (4209 <= code2 && code2 <= 4212) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
@@ -9377,57 +9400,57 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 4352) {
-                        if (code < 4229) {
-                          if (4226 === code) {
+                      if (code2 < 4352) {
+                        if (code2 < 4229) {
+                          if (4226 === code2) {
                             return boundaries_1.CLUSTER_BREAK.EXTEND;
                           }
-                          if (4228 === code) {
+                          if (4228 === code2) {
                             return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                           }
                         } else {
-                          if (code < 4237) {
-                            if (4229 <= code && code <= 4230) {
+                          if (code2 < 4237) {
+                            if (4229 <= code2 && code2 <= 4230) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (4237 === code) {
+                            if (4237 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
-                            if (4253 === code) {
+                            if (4253 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           }
                         }
                       } else {
-                        if (code < 4957) {
-                          if (code < 4448) {
-                            if (4352 <= code && code <= 4447) {
+                        if (code2 < 4957) {
+                          if (code2 < 4448) {
+                            if (4352 <= code2 && code2 <= 4447) {
                               return boundaries_1.CLUSTER_BREAK.L;
                             }
                           } else {
-                            if (code < 4520) {
-                              if (4448 <= code && code <= 4519) {
+                            if (code2 < 4520) {
+                              if (4448 <= code2 && code2 <= 4519) {
                                 return boundaries_1.CLUSTER_BREAK.V;
                               }
                             } else {
-                              if (4520 <= code && code <= 4607) {
+                              if (4520 <= code2 && code2 <= 4607) {
                                 return boundaries_1.CLUSTER_BREAK.T;
                               }
                             }
                           }
                         } else {
-                          if (code < 5906) {
-                            if (4957 <= code && code <= 4959) {
+                          if (code2 < 5906) {
+                            if (4957 <= code2 && code2 <= 4959) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 5909) {
-                              if (5906 <= code && code <= 5908) {
+                            if (code2 < 5909) {
+                              if (5906 <= code2 && code2 <= 5908) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (5909 === code) {
+                              if (5909 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             }
@@ -9436,58 +9459,58 @@ if (cid) {
                       }
                     }
                   } else {
-                    if (code < 6089) {
-                      if (code < 6070) {
-                        if (code < 5970) {
-                          if (code < 5940) {
-                            if (5938 <= code && code <= 5939) {
+                    if (code2 < 6089) {
+                      if (code2 < 6070) {
+                        if (code2 < 5970) {
+                          if (code2 < 5940) {
+                            if (5938 <= code2 && code2 <= 5939) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (5940 === code) {
+                            if (5940 === code2) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           }
                         } else {
-                          if (code < 6002) {
-                            if (5970 <= code && code <= 5971) {
+                          if (code2 < 6002) {
+                            if (5970 <= code2 && code2 <= 5971) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 6068) {
-                              if (6002 <= code && code <= 6003) {
+                            if (code2 < 6068) {
+                              if (6002 <= code2 && code2 <= 6003) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (6068 <= code && code <= 6069) {
+                              if (6068 <= code2 && code2 <= 6069) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 6078) {
-                          if (code < 6071) {
-                            if (6070 === code) {
+                        if (code2 < 6078) {
+                          if (code2 < 6071) {
+                            if (6070 === code2) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (6071 <= code && code <= 6077) {
+                            if (6071 <= code2 && code2 <= 6077) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           }
                         } else {
-                          if (code < 6086) {
-                            if (6078 <= code && code <= 6085) {
+                          if (code2 < 6086) {
+                            if (6078 <= code2 && code2 <= 6085) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (code < 6087) {
-                              if (6086 === code) {
+                            if (code2 < 6087) {
+                              if (6086 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (6087 <= code && code <= 6088) {
+                              if (6087 <= code2 && code2 <= 6088) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             }
@@ -9495,60 +9518,60 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 6277) {
-                        if (code < 6155) {
-                          if (code < 6109) {
-                            if (6089 <= code && code <= 6099) {
+                      if (code2 < 6277) {
+                        if (code2 < 6155) {
+                          if (code2 < 6109) {
+                            if (6089 <= code2 && code2 <= 6099) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (6109 === code) {
+                            if (6109 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           }
                         } else {
-                          if (code < 6158) {
-                            if (6155 <= code && code <= 6157) {
+                          if (code2 < 6158) {
+                            if (6155 <= code2 && code2 <= 6157) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (6158 === code) {
+                            if (6158 === code2) {
                               return boundaries_1.CLUSTER_BREAK.CONTROL;
                             }
-                            if (6159 === code) {
+                            if (6159 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           }
                         }
                       } else {
-                        if (code < 6435) {
-                          if (code < 6313) {
-                            if (6277 <= code && code <= 6278) {
+                        if (code2 < 6435) {
+                          if (code2 < 6313) {
+                            if (6277 <= code2 && code2 <= 6278) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 6432) {
-                              if (6313 === code) {
+                            if (code2 < 6432) {
+                              if (6313 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (6432 <= code && code <= 6434) {
+                              if (6432 <= code2 && code2 <= 6434) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
                           }
                         } else {
-                          if (code < 6439) {
-                            if (6435 <= code && code <= 6438) {
+                          if (code2 < 6439) {
+                            if (6435 <= code2 && code2 <= 6438) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (code < 6441) {
-                              if (6439 <= code && code <= 6440) {
+                            if (code2 < 6441) {
+                              if (6439 <= code2 && code2 <= 6440) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (6441 <= code && code <= 6443) {
+                              if (6441 <= code2 && code2 <= 6443) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             }
@@ -9558,120 +9581,120 @@ if (cid) {
                     }
                   }
                 } else {
-                  if (code < 6971) {
-                    if (code < 6744) {
-                      if (code < 6681) {
-                        if (code < 6451) {
-                          if (code < 6450) {
-                            if (6448 <= code && code <= 6449) {
+                  if (code2 < 6971) {
+                    if (code2 < 6744) {
+                      if (code2 < 6681) {
+                        if (code2 < 6451) {
+                          if (code2 < 6450) {
+                            if (6448 <= code2 && code2 <= 6449) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (6450 === code) {
+                            if (6450 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           }
                         } else {
-                          if (code < 6457) {
-                            if (6451 <= code && code <= 6456) {
+                          if (code2 < 6457) {
+                            if (6451 <= code2 && code2 <= 6456) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (code < 6679) {
-                              if (6457 <= code && code <= 6459) {
+                            if (code2 < 6679) {
+                              if (6457 <= code2 && code2 <= 6459) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (6679 <= code && code <= 6680) {
+                              if (6679 <= code2 && code2 <= 6680) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 6741) {
-                          if (code < 6683) {
-                            if (6681 <= code && code <= 6682) {
+                        if (code2 < 6741) {
+                          if (code2 < 6683) {
+                            if (6681 <= code2 && code2 <= 6682) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (6683 === code) {
+                            if (6683 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           }
                         } else {
-                          if (code < 6742) {
-                            if (6741 === code) {
+                          if (code2 < 6742) {
+                            if (6741 === code2) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (6742 === code) {
+                            if (6742 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
-                            if (6743 === code) {
+                            if (6743 === code2) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           }
                         }
                       }
                     } else {
-                      if (code < 6771) {
-                        if (code < 6754) {
-                          if (code < 6752) {
-                            if (6744 <= code && code <= 6750) {
+                      if (code2 < 6771) {
+                        if (code2 < 6754) {
+                          if (code2 < 6752) {
+                            if (6744 <= code2 && code2 <= 6750) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (6752 === code) {
+                            if (6752 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           }
                         } else {
-                          if (code < 6757) {
-                            if (6754 === code) {
+                          if (code2 < 6757) {
+                            if (6754 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 6765) {
-                              if (6757 <= code && code <= 6764) {
+                            if (code2 < 6765) {
+                              if (6757 <= code2 && code2 <= 6764) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (6765 <= code && code <= 6770) {
+                              if (6765 <= code2 && code2 <= 6770) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 6912) {
-                          if (code < 6783) {
-                            if (6771 <= code && code <= 6780) {
+                        if (code2 < 6912) {
+                          if (code2 < 6783) {
+                            if (6771 <= code2 && code2 <= 6780) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 6832) {
-                              if (6783 === code) {
+                            if (code2 < 6832) {
+                              if (6783 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (6832 <= code && code <= 6862) {
+                              if (6832 <= code2 && code2 <= 6862) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
                           }
                         } else {
-                          if (code < 6916) {
-                            if (6912 <= code && code <= 6915) {
+                          if (code2 < 6916) {
+                            if (6912 <= code2 && code2 <= 6915) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 6964) {
-                              if (6916 === code) {
+                            if (code2 < 6964) {
+                              if (6916 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             } else {
-                              if (6964 <= code && code <= 6970) {
+                              if (6964 <= code2 && code2 <= 6970) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
@@ -9680,61 +9703,61 @@ if (cid) {
                       }
                     }
                   } else {
-                    if (code < 7080) {
-                      if (code < 7019) {
-                        if (code < 6973) {
-                          if (6971 === code) {
+                    if (code2 < 7080) {
+                      if (code2 < 7019) {
+                        if (code2 < 6973) {
+                          if (6971 === code2) {
                             return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                           }
-                          if (6972 === code) {
+                          if (6972 === code2) {
                             return boundaries_1.CLUSTER_BREAK.EXTEND;
                           }
                         } else {
-                          if (code < 6978) {
-                            if (6973 <= code && code <= 6977) {
+                          if (code2 < 6978) {
+                            if (6973 <= code2 && code2 <= 6977) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (code < 6979) {
-                              if (6978 === code) {
+                            if (code2 < 6979) {
+                              if (6978 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (6979 <= code && code <= 6980) {
+                              if (6979 <= code2 && code2 <= 6980) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 7073) {
-                          if (code < 7040) {
-                            if (7019 <= code && code <= 7027) {
+                        if (code2 < 7073) {
+                          if (code2 < 7040) {
+                            if (7019 <= code2 && code2 <= 7027) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 7042) {
-                              if (7040 <= code && code <= 7041) {
+                            if (code2 < 7042) {
+                              if (7040 <= code2 && code2 <= 7041) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (7042 === code) {
+                              if (7042 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             }
                           }
                         } else {
-                          if (code < 7074) {
-                            if (7073 === code) {
+                          if (code2 < 7074) {
+                            if (7073 === code2) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (code < 7078) {
-                              if (7074 <= code && code <= 7077) {
+                            if (code2 < 7078) {
+                              if (7074 <= code2 && code2 <= 7077) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (7078 <= code && code <= 7079) {
+                              if (7078 <= code2 && code2 <= 7079) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             }
@@ -9742,60 +9765,60 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 7144) {
-                        if (code < 7083) {
-                          if (code < 7082) {
-                            if (7080 <= code && code <= 7081) {
+                      if (code2 < 7144) {
+                        if (code2 < 7083) {
+                          if (code2 < 7082) {
+                            if (7080 <= code2 && code2 <= 7081) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (7082 === code) {
+                            if (7082 === code2) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           }
                         } else {
-                          if (code < 7142) {
-                            if (7083 <= code && code <= 7085) {
+                          if (code2 < 7142) {
+                            if (7083 <= code2 && code2 <= 7085) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (7142 === code) {
+                            if (7142 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
-                            if (7143 === code) {
+                            if (7143 === code2) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           }
                         }
                       } else {
-                        if (code < 7150) {
-                          if (code < 7146) {
-                            if (7144 <= code && code <= 7145) {
+                        if (code2 < 7150) {
+                          if (code2 < 7146) {
+                            if (7144 <= code2 && code2 <= 7145) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 7149) {
-                              if (7146 <= code && code <= 7148) {
+                            if (code2 < 7149) {
+                              if (7146 <= code2 && code2 <= 7148) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             } else {
-                              if (7149 === code) {
+                              if (7149 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
                           }
                         } else {
-                          if (code < 7151) {
-                            if (7150 === code) {
+                          if (code2 < 7151) {
+                            if (7150 === code2) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (code < 7154) {
-                              if (7151 <= code && code <= 7153) {
+                            if (code2 < 7154) {
+                              if (7151 <= code2 && code2 <= 7153) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (7154 <= code && code <= 7155) {
+                              if (7154 <= code2 && code2 <= 7155) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             }
@@ -9806,118 +9829,118 @@ if (cid) {
                   }
                 }
               } else {
-                if (code < 43346) {
-                  if (code < 11647) {
-                    if (code < 7415) {
-                      if (code < 7380) {
-                        if (code < 7220) {
-                          if (code < 7212) {
-                            if (7204 <= code && code <= 7211) {
+                if (code2 < 43346) {
+                  if (code2 < 11647) {
+                    if (code2 < 7415) {
+                      if (code2 < 7380) {
+                        if (code2 < 7220) {
+                          if (code2 < 7212) {
+                            if (7204 <= code2 && code2 <= 7211) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (7212 <= code && code <= 7219) {
+                            if (7212 <= code2 && code2 <= 7219) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           }
                         } else {
-                          if (code < 7222) {
-                            if (7220 <= code && code <= 7221) {
+                          if (code2 < 7222) {
+                            if (7220 <= code2 && code2 <= 7221) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (code < 7376) {
-                              if (7222 <= code && code <= 7223) {
+                            if (code2 < 7376) {
+                              if (7222 <= code2 && code2 <= 7223) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (7376 <= code && code <= 7378) {
+                              if (7376 <= code2 && code2 <= 7378) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 7394) {
-                          if (code < 7393) {
-                            if (7380 <= code && code <= 7392) {
+                        if (code2 < 7394) {
+                          if (code2 < 7393) {
+                            if (7380 <= code2 && code2 <= 7392) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (7393 === code) {
+                            if (7393 === code2) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           }
                         } else {
-                          if (code < 7405) {
-                            if (7394 <= code && code <= 7400) {
+                          if (code2 < 7405) {
+                            if (7394 <= code2 && code2 <= 7400) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (7405 === code) {
+                            if (7405 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
-                            if (7412 === code) {
+                            if (7412 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           }
                         }
                       }
                     } else {
-                      if (code < 8205) {
-                        if (code < 7616) {
-                          if (code < 7416) {
-                            if (7415 === code) {
+                      if (code2 < 8205) {
+                        if (code2 < 7616) {
+                          if (code2 < 7416) {
+                            if (7415 === code2) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (7416 <= code && code <= 7417) {
+                            if (7416 <= code2 && code2 <= 7417) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           }
                         } else {
-                          if (code < 8203) {
-                            if (7616 <= code && code <= 7679) {
+                          if (code2 < 8203) {
+                            if (7616 <= code2 && code2 <= 7679) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (8203 === code) {
+                            if (8203 === code2) {
                               return boundaries_1.CLUSTER_BREAK.CONTROL;
                             }
-                            if (8204 === code) {
+                            if (8204 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           }
                         }
                       } else {
-                        if (code < 8288) {
-                          if (code < 8206) {
-                            if (8205 === code) {
+                        if (code2 < 8288) {
+                          if (code2 < 8206) {
+                            if (8205 === code2) {
                               return boundaries_1.CLUSTER_BREAK.ZWJ;
                             }
                           } else {
-                            if (code < 8232) {
-                              if (8206 <= code && code <= 8207) {
+                            if (code2 < 8232) {
+                              if (8206 <= code2 && code2 <= 8207) {
                                 return boundaries_1.CLUSTER_BREAK.CONTROL;
                               }
                             } else {
-                              if (8232 <= code && code <= 8238) {
+                              if (8232 <= code2 && code2 <= 8238) {
                                 return boundaries_1.CLUSTER_BREAK.CONTROL;
                               }
                             }
                           }
                         } else {
-                          if (code < 8400) {
-                            if (8288 <= code && code <= 8303) {
+                          if (code2 < 8400) {
+                            if (8288 <= code2 && code2 <= 8303) {
                               return boundaries_1.CLUSTER_BREAK.CONTROL;
                             }
                           } else {
-                            if (code < 11503) {
-                              if (8400 <= code && code <= 8432) {
+                            if (code2 < 11503) {
+                              if (8400 <= code2 && code2 <= 8432) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (11503 <= code && code <= 11505) {
+                              if (11503 <= code2 && code2 <= 11505) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
@@ -9926,125 +9949,125 @@ if (cid) {
                       }
                     }
                   } else {
-                    if (code < 43043) {
-                      if (code < 42612) {
-                        if (code < 12330) {
-                          if (code < 11744) {
-                            if (11647 === code) {
+                    if (code2 < 43043) {
+                      if (code2 < 42612) {
+                        if (code2 < 12330) {
+                          if (code2 < 11744) {
+                            if (11647 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (11744 <= code && code <= 11775) {
+                            if (11744 <= code2 && code2 <= 11775) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           }
                         } else {
-                          if (code < 12441) {
-                            if (12330 <= code && code <= 12335) {
+                          if (code2 < 12441) {
+                            if (12330 <= code2 && code2 <= 12335) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 42607) {
-                              if (12441 <= code && code <= 12442) {
+                            if (code2 < 42607) {
+                              if (12441 <= code2 && code2 <= 12442) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (42607 <= code && code <= 42610) {
+                              if (42607 <= code2 && code2 <= 42610) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 43010) {
-                          if (code < 42654) {
-                            if (42612 <= code && code <= 42621) {
+                        if (code2 < 43010) {
+                          if (code2 < 42654) {
+                            if (42612 <= code2 && code2 <= 42621) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 42736) {
-                              if (42654 <= code && code <= 42655) {
+                            if (code2 < 42736) {
+                              if (42654 <= code2 && code2 <= 42655) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (42736 <= code && code <= 42737) {
+                              if (42736 <= code2 && code2 <= 42737) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
                           }
                         } else {
-                          if (code < 43014) {
-                            if (43010 === code) {
+                          if (code2 < 43014) {
+                            if (43010 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (43014 === code) {
+                            if (43014 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
-                            if (43019 === code) {
+                            if (43019 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           }
                         }
                       }
                     } else {
-                      if (code < 43188) {
-                        if (code < 43047) {
-                          if (code < 43045) {
-                            if (43043 <= code && code <= 43044) {
+                      if (code2 < 43188) {
+                        if (code2 < 43047) {
+                          if (code2 < 43045) {
+                            if (43043 <= code2 && code2 <= 43044) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (43045 <= code && code <= 43046) {
+                            if (43045 <= code2 && code2 <= 43046) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           }
                         } else {
-                          if (code < 43052) {
-                            if (43047 === code) {
+                          if (code2 < 43052) {
+                            if (43047 === code2) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (code < 43136) {
-                              if (43052 === code) {
+                            if (code2 < 43136) {
+                              if (43052 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (43136 <= code && code <= 43137) {
+                              if (43136 <= code2 && code2 <= 43137) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 43263) {
-                          if (code < 43204) {
-                            if (43188 <= code && code <= 43203) {
+                        if (code2 < 43263) {
+                          if (code2 < 43204) {
+                            if (43188 <= code2 && code2 <= 43203) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (code < 43232) {
-                              if (43204 <= code && code <= 43205) {
+                            if (code2 < 43232) {
+                              if (43204 <= code2 && code2 <= 43205) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (43232 <= code && code <= 43249) {
+                              if (43232 <= code2 && code2 <= 43249) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
                           }
                         } else {
-                          if (code < 43302) {
-                            if (43263 === code) {
+                          if (code2 < 43302) {
+                            if (43263 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 43335) {
-                              if (43302 <= code && code <= 43309) {
+                            if (code2 < 43335) {
+                              if (43302 <= code2 && code2 <= 43309) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (43335 <= code && code <= 43345) {
+                              if (43335 <= code2 && code2 <= 43345) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
@@ -10054,56 +10077,56 @@ if (cid) {
                     }
                   }
                 } else {
-                  if (code < 43698) {
-                    if (code < 43493) {
-                      if (code < 43444) {
-                        if (code < 43392) {
-                          if (code < 43360) {
-                            if (43346 <= code && code <= 43347) {
+                  if (code2 < 43698) {
+                    if (code2 < 43493) {
+                      if (code2 < 43444) {
+                        if (code2 < 43392) {
+                          if (code2 < 43360) {
+                            if (43346 <= code2 && code2 <= 43347) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (43360 <= code && code <= 43388) {
+                            if (43360 <= code2 && code2 <= 43388) {
                               return boundaries_1.CLUSTER_BREAK.L;
                             }
                           }
                         } else {
-                          if (code < 43395) {
-                            if (43392 <= code && code <= 43394) {
+                          if (code2 < 43395) {
+                            if (43392 <= code2 && code2 <= 43394) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (43395 === code) {
+                            if (43395 === code2) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
-                            if (43443 === code) {
+                            if (43443 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           }
                         }
                       } else {
-                        if (code < 43450) {
-                          if (code < 43446) {
-                            if (43444 <= code && code <= 43445) {
+                        if (code2 < 43450) {
+                          if (code2 < 43446) {
+                            if (43444 <= code2 && code2 <= 43445) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (43446 <= code && code <= 43449) {
+                            if (43446 <= code2 && code2 <= 43449) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           }
                         } else {
-                          if (code < 43452) {
-                            if (43450 <= code && code <= 43451) {
+                          if (code2 < 43452) {
+                            if (43450 <= code2 && code2 <= 43451) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (code < 43454) {
-                              if (43452 <= code && code <= 43453) {
+                            if (code2 < 43454) {
+                              if (43452 <= code2 && code2 <= 43453) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (43454 <= code && code <= 43456) {
+                              if (43454 <= code2 && code2 <= 43456) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             }
@@ -10111,58 +10134,58 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 43573) {
-                        if (code < 43567) {
-                          if (code < 43561) {
-                            if (43493 === code) {
+                      if (code2 < 43573) {
+                        if (code2 < 43567) {
+                          if (code2 < 43561) {
+                            if (43493 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (43561 <= code && code <= 43566) {
+                            if (43561 <= code2 && code2 <= 43566) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           }
                         } else {
-                          if (code < 43569) {
-                            if (43567 <= code && code <= 43568) {
+                          if (code2 < 43569) {
+                            if (43567 <= code2 && code2 <= 43568) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (code < 43571) {
-                              if (43569 <= code && code <= 43570) {
+                            if (code2 < 43571) {
+                              if (43569 <= code2 && code2 <= 43570) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (43571 <= code && code <= 43572) {
+                              if (43571 <= code2 && code2 <= 43572) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 43597) {
-                          if (code < 43587) {
-                            if (43573 <= code && code <= 43574) {
+                        if (code2 < 43597) {
+                          if (code2 < 43587) {
+                            if (43573 <= code2 && code2 <= 43574) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (43587 === code) {
+                            if (43587 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
-                            if (43596 === code) {
+                            if (43596 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           }
                         } else {
-                          if (code < 43644) {
-                            if (43597 === code) {
+                          if (code2 < 43644) {
+                            if (43597 === code2) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (43644 === code) {
+                            if (43644 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
-                            if (43696 === code) {
+                            if (43696 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           }
@@ -10170,61 +10193,61 @@ if (cid) {
                       }
                     }
                   } else {
-                    if (code < 44006) {
-                      if (code < 43756) {
-                        if (code < 43710) {
-                          if (code < 43703) {
-                            if (43698 <= code && code <= 43700) {
+                    if (code2 < 44006) {
+                      if (code2 < 43756) {
+                        if (code2 < 43710) {
+                          if (code2 < 43703) {
+                            if (43698 <= code2 && code2 <= 43700) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (43703 <= code && code <= 43704) {
+                            if (43703 <= code2 && code2 <= 43704) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           }
                         } else {
-                          if (code < 43713) {
-                            if (43710 <= code && code <= 43711) {
+                          if (code2 < 43713) {
+                            if (43710 <= code2 && code2 <= 43711) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (43713 === code) {
+                            if (43713 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
-                            if (43755 === code) {
+                            if (43755 === code2) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           }
                         }
                       } else {
-                        if (code < 43766) {
-                          if (code < 43758) {
-                            if (43756 <= code && code <= 43757) {
+                        if (code2 < 43766) {
+                          if (code2 < 43758) {
+                            if (43756 <= code2 && code2 <= 43757) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 43765) {
-                              if (43758 <= code && code <= 43759) {
+                            if (code2 < 43765) {
+                              if (43758 <= code2 && code2 <= 43759) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             } else {
-                              if (43765 === code) {
+                              if (43765 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             }
                           }
                         } else {
-                          if (code < 44003) {
-                            if (43766 === code) {
+                          if (code2 < 44003) {
+                            if (43766 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 44005) {
-                              if (44003 <= code && code <= 44004) {
+                            if (code2 < 44005) {
+                              if (44003 <= code2 && code2 <= 44004) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             } else {
-                              if (44005 === code) {
+                              if (44005 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
@@ -10232,60 +10255,60 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 44032) {
-                        if (code < 44009) {
-                          if (code < 44008) {
-                            if (44006 <= code && code <= 44007) {
+                      if (code2 < 44032) {
+                        if (code2 < 44009) {
+                          if (code2 < 44008) {
+                            if (44006 <= code2 && code2 <= 44007) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (44008 === code) {
+                            if (44008 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           }
                         } else {
-                          if (code < 44012) {
-                            if (44009 <= code && code <= 44010) {
+                          if (code2 < 44012) {
+                            if (44009 <= code2 && code2 <= 44010) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (44012 === code) {
+                            if (44012 === code2) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
-                            if (44013 === code) {
+                            if (44013 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           }
                         }
                       } else {
-                        if (code < 44061) {
-                          if (code < 44033) {
-                            if (44032 === code) {
+                        if (code2 < 44061) {
+                          if (code2 < 44033) {
+                            if (44032 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 44060) {
-                              if (44033 <= code && code <= 44059) {
+                            if (code2 < 44060) {
+                              if (44033 <= code2 && code2 <= 44059) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (44060 === code) {
+                              if (44060 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         } else {
-                          if (code < 44088) {
-                            if (44061 <= code && code <= 44087) {
+                          if (code2 < 44088) {
+                            if (44061 <= code2 && code2 <= 44087) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 44089) {
-                              if (44088 === code) {
+                            if (code2 < 44089) {
+                              if (44088 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (44089 <= code && code <= 44115) {
+                              if (44089 <= code2 && code2 <= 44115) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
@@ -10298,62 +10321,62 @@ if (cid) {
               }
             }
           } else {
-            if (code < 46497) {
-              if (code < 45293) {
-                if (code < 44704) {
-                  if (code < 44397) {
-                    if (code < 44256) {
-                      if (code < 44173) {
-                        if (code < 44144) {
-                          if (code < 44117) {
-                            if (44116 === code) {
+            if (code2 < 46497) {
+              if (code2 < 45293) {
+                if (code2 < 44704) {
+                  if (code2 < 44397) {
+                    if (code2 < 44256) {
+                      if (code2 < 44173) {
+                        if (code2 < 44144) {
+                          if (code2 < 44117) {
+                            if (44116 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (44117 <= code && code <= 44143) {
+                            if (44117 <= code2 && code2 <= 44143) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           }
                         } else {
-                          if (code < 44145) {
-                            if (44144 === code) {
+                          if (code2 < 44145) {
+                            if (44144 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 44172) {
-                              if (44145 <= code && code <= 44171) {
+                            if (code2 < 44172) {
+                              if (44145 <= code2 && code2 <= 44171) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (44172 === code) {
+                              if (44172 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 44201) {
-                          if (code < 44200) {
-                            if (44173 <= code && code <= 44199) {
+                        if (code2 < 44201) {
+                          if (code2 < 44200) {
+                            if (44173 <= code2 && code2 <= 44199) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (44200 === code) {
+                            if (44200 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           }
                         } else {
-                          if (code < 44228) {
-                            if (44201 <= code && code <= 44227) {
+                          if (code2 < 44228) {
+                            if (44201 <= code2 && code2 <= 44227) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 44229) {
-                              if (44228 === code) {
+                            if (code2 < 44229) {
+                              if (44228 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (44229 <= code && code <= 44255) {
+                              if (44229 <= code2 && code2 <= 44255) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
@@ -10361,63 +10384,63 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 44313) {
-                        if (code < 44284) {
-                          if (code < 44257) {
-                            if (44256 === code) {
+                      if (code2 < 44313) {
+                        if (code2 < 44284) {
+                          if (code2 < 44257) {
+                            if (44256 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (44257 <= code && code <= 44283) {
+                            if (44257 <= code2 && code2 <= 44283) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           }
                         } else {
-                          if (code < 44285) {
-                            if (44284 === code) {
+                          if (code2 < 44285) {
+                            if (44284 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 44312) {
-                              if (44285 <= code && code <= 44311) {
+                            if (code2 < 44312) {
+                              if (44285 <= code2 && code2 <= 44311) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (44312 === code) {
+                              if (44312 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 44368) {
-                          if (code < 44340) {
-                            if (44313 <= code && code <= 44339) {
+                        if (code2 < 44368) {
+                          if (code2 < 44340) {
+                            if (44313 <= code2 && code2 <= 44339) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 44341) {
-                              if (44340 === code) {
+                            if (code2 < 44341) {
+                              if (44340 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (44341 <= code && code <= 44367) {
+                              if (44341 <= code2 && code2 <= 44367) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         } else {
-                          if (code < 44369) {
-                            if (44368 === code) {
+                          if (code2 < 44369) {
+                            if (44368 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 44396) {
-                              if (44369 <= code && code <= 44395) {
+                            if (code2 < 44396) {
+                              if (44369 <= code2 && code2 <= 44395) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (44396 === code) {
+                              if (44396 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
@@ -10426,58 +10449,58 @@ if (cid) {
                       }
                     }
                   } else {
-                    if (code < 44537) {
-                      if (code < 44480) {
-                        if (code < 44425) {
-                          if (code < 44424) {
-                            if (44397 <= code && code <= 44423) {
+                    if (code2 < 44537) {
+                      if (code2 < 44480) {
+                        if (code2 < 44425) {
+                          if (code2 < 44424) {
+                            if (44397 <= code2 && code2 <= 44423) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (44424 === code) {
+                            if (44424 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           }
                         } else {
-                          if (code < 44452) {
-                            if (44425 <= code && code <= 44451) {
+                          if (code2 < 44452) {
+                            if (44425 <= code2 && code2 <= 44451) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 44453) {
-                              if (44452 === code) {
+                            if (code2 < 44453) {
+                              if (44452 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (44453 <= code && code <= 44479) {
+                              if (44453 <= code2 && code2 <= 44479) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 44508) {
-                          if (code < 44481) {
-                            if (44480 === code) {
+                        if (code2 < 44508) {
+                          if (code2 < 44481) {
+                            if (44480 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (44481 <= code && code <= 44507) {
+                            if (44481 <= code2 && code2 <= 44507) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           }
                         } else {
-                          if (code < 44509) {
-                            if (44508 === code) {
+                          if (code2 < 44509) {
+                            if (44508 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 44536) {
-                              if (44509 <= code && code <= 44535) {
+                            if (code2 < 44536) {
+                              if (44509 <= code2 && code2 <= 44535) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (44536 === code) {
+                              if (44536 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
@@ -10485,63 +10508,63 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 44620) {
-                        if (code < 44565) {
-                          if (code < 44564) {
-                            if (44537 <= code && code <= 44563) {
+                      if (code2 < 44620) {
+                        if (code2 < 44565) {
+                          if (code2 < 44564) {
+                            if (44537 <= code2 && code2 <= 44563) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (44564 === code) {
+                            if (44564 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           }
                         } else {
-                          if (code < 44592) {
-                            if (44565 <= code && code <= 44591) {
+                          if (code2 < 44592) {
+                            if (44565 <= code2 && code2 <= 44591) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 44593) {
-                              if (44592 === code) {
+                            if (code2 < 44593) {
+                              if (44592 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (44593 <= code && code <= 44619) {
+                              if (44593 <= code2 && code2 <= 44619) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 44649) {
-                          if (code < 44621) {
-                            if (44620 === code) {
+                        if (code2 < 44649) {
+                          if (code2 < 44621) {
+                            if (44620 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 44648) {
-                              if (44621 <= code && code <= 44647) {
+                            if (code2 < 44648) {
+                              if (44621 <= code2 && code2 <= 44647) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (44648 === code) {
+                              if (44648 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         } else {
-                          if (code < 44676) {
-                            if (44649 <= code && code <= 44675) {
+                          if (code2 < 44676) {
+                            if (44649 <= code2 && code2 <= 44675) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 44677) {
-                              if (44676 === code) {
+                            if (code2 < 44677) {
+                              if (44676 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (44677 <= code && code <= 44703) {
+                              if (44677 <= code2 && code2 <= 44703) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
@@ -10551,59 +10574,59 @@ if (cid) {
                     }
                   }
                 } else {
-                  if (code < 44985) {
-                    if (code < 44844) {
-                      if (code < 44761) {
-                        if (code < 44732) {
-                          if (code < 44705) {
-                            if (44704 === code) {
+                  if (code2 < 44985) {
+                    if (code2 < 44844) {
+                      if (code2 < 44761) {
+                        if (code2 < 44732) {
+                          if (code2 < 44705) {
+                            if (44704 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (44705 <= code && code <= 44731) {
+                            if (44705 <= code2 && code2 <= 44731) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           }
                         } else {
-                          if (code < 44733) {
-                            if (44732 === code) {
+                          if (code2 < 44733) {
+                            if (44732 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 44760) {
-                              if (44733 <= code && code <= 44759) {
+                            if (code2 < 44760) {
+                              if (44733 <= code2 && code2 <= 44759) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (44760 === code) {
+                              if (44760 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 44789) {
-                          if (code < 44788) {
-                            if (44761 <= code && code <= 44787) {
+                        if (code2 < 44789) {
+                          if (code2 < 44788) {
+                            if (44761 <= code2 && code2 <= 44787) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (44788 === code) {
+                            if (44788 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           }
                         } else {
-                          if (code < 44816) {
-                            if (44789 <= code && code <= 44815) {
+                          if (code2 < 44816) {
+                            if (44789 <= code2 && code2 <= 44815) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 44817) {
-                              if (44816 === code) {
+                            if (code2 < 44817) {
+                              if (44816 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (44817 <= code && code <= 44843) {
+                              if (44817 <= code2 && code2 <= 44843) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
@@ -10611,63 +10634,63 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 44901) {
-                        if (code < 44872) {
-                          if (code < 44845) {
-                            if (44844 === code) {
+                      if (code2 < 44901) {
+                        if (code2 < 44872) {
+                          if (code2 < 44845) {
+                            if (44844 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (44845 <= code && code <= 44871) {
+                            if (44845 <= code2 && code2 <= 44871) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           }
                         } else {
-                          if (code < 44873) {
-                            if (44872 === code) {
+                          if (code2 < 44873) {
+                            if (44872 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 44900) {
-                              if (44873 <= code && code <= 44899) {
+                            if (code2 < 44900) {
+                              if (44873 <= code2 && code2 <= 44899) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (44900 === code) {
+                              if (44900 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 44956) {
-                          if (code < 44928) {
-                            if (44901 <= code && code <= 44927) {
+                        if (code2 < 44956) {
+                          if (code2 < 44928) {
+                            if (44901 <= code2 && code2 <= 44927) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 44929) {
-                              if (44928 === code) {
+                            if (code2 < 44929) {
+                              if (44928 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (44929 <= code && code <= 44955) {
+                              if (44929 <= code2 && code2 <= 44955) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         } else {
-                          if (code < 44957) {
-                            if (44956 === code) {
+                          if (code2 < 44957) {
+                            if (44956 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 44984) {
-                              if (44957 <= code && code <= 44983) {
+                            if (code2 < 44984) {
+                              if (44957 <= code2 && code2 <= 44983) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (44984 === code) {
+                              if (44984 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
@@ -10676,64 +10699,64 @@ if (cid) {
                       }
                     }
                   } else {
-                    if (code < 45152) {
-                      if (code < 45068) {
-                        if (code < 45013) {
-                          if (code < 45012) {
-                            if (44985 <= code && code <= 45011) {
+                    if (code2 < 45152) {
+                      if (code2 < 45068) {
+                        if (code2 < 45013) {
+                          if (code2 < 45012) {
+                            if (44985 <= code2 && code2 <= 45011) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (45012 === code) {
+                            if (45012 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           }
                         } else {
-                          if (code < 45040) {
-                            if (45013 <= code && code <= 45039) {
+                          if (code2 < 45040) {
+                            if (45013 <= code2 && code2 <= 45039) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 45041) {
-                              if (45040 === code) {
+                            if (code2 < 45041) {
+                              if (45040 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (45041 <= code && code <= 45067) {
+                              if (45041 <= code2 && code2 <= 45067) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 45097) {
-                          if (code < 45069) {
-                            if (45068 === code) {
+                        if (code2 < 45097) {
+                          if (code2 < 45069) {
+                            if (45068 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 45096) {
-                              if (45069 <= code && code <= 45095) {
+                            if (code2 < 45096) {
+                              if (45069 <= code2 && code2 <= 45095) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (45096 === code) {
+                              if (45096 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         } else {
-                          if (code < 45124) {
-                            if (45097 <= code && code <= 45123) {
+                          if (code2 < 45124) {
+                            if (45097 <= code2 && code2 <= 45123) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 45125) {
-                              if (45124 === code) {
+                            if (code2 < 45125) {
+                              if (45124 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (45125 <= code && code <= 45151) {
+                              if (45125 <= code2 && code2 <= 45151) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
@@ -10741,63 +10764,63 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 45209) {
-                        if (code < 45180) {
-                          if (code < 45153) {
-                            if (45152 === code) {
+                      if (code2 < 45209) {
+                        if (code2 < 45180) {
+                          if (code2 < 45153) {
+                            if (45152 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (45153 <= code && code <= 45179) {
+                            if (45153 <= code2 && code2 <= 45179) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           }
                         } else {
-                          if (code < 45181) {
-                            if (45180 === code) {
+                          if (code2 < 45181) {
+                            if (45180 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 45208) {
-                              if (45181 <= code && code <= 45207) {
+                            if (code2 < 45208) {
+                              if (45181 <= code2 && code2 <= 45207) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (45208 === code) {
+                              if (45208 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 45264) {
-                          if (code < 45236) {
-                            if (45209 <= code && code <= 45235) {
+                        if (code2 < 45264) {
+                          if (code2 < 45236) {
+                            if (45209 <= code2 && code2 <= 45235) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 45237) {
-                              if (45236 === code) {
+                            if (code2 < 45237) {
+                              if (45236 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (45237 <= code && code <= 45263) {
+                              if (45237 <= code2 && code2 <= 45263) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         } else {
-                          if (code < 45265) {
-                            if (45264 === code) {
+                          if (code2 < 45265) {
+                            if (45264 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 45292) {
-                              if (45265 <= code && code <= 45291) {
+                            if (code2 < 45292) {
+                              if (45265 <= code2 && code2 <= 45291) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (45292 === code) {
+                              if (45292 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
@@ -10808,60 +10831,60 @@ if (cid) {
                   }
                 }
               } else {
-                if (code < 45908) {
-                  if (code < 45600) {
-                    if (code < 45433) {
-                      if (code < 45376) {
-                        if (code < 45321) {
-                          if (code < 45320) {
-                            if (45293 <= code && code <= 45319) {
+                if (code2 < 45908) {
+                  if (code2 < 45600) {
+                    if (code2 < 45433) {
+                      if (code2 < 45376) {
+                        if (code2 < 45321) {
+                          if (code2 < 45320) {
+                            if (45293 <= code2 && code2 <= 45319) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (45320 === code) {
+                            if (45320 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           }
                         } else {
-                          if (code < 45348) {
-                            if (45321 <= code && code <= 45347) {
+                          if (code2 < 45348) {
+                            if (45321 <= code2 && code2 <= 45347) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 45349) {
-                              if (45348 === code) {
+                            if (code2 < 45349) {
+                              if (45348 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (45349 <= code && code <= 45375) {
+                              if (45349 <= code2 && code2 <= 45375) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 45404) {
-                          if (code < 45377) {
-                            if (45376 === code) {
+                        if (code2 < 45404) {
+                          if (code2 < 45377) {
+                            if (45376 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (45377 <= code && code <= 45403) {
+                            if (45377 <= code2 && code2 <= 45403) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           }
                         } else {
-                          if (code < 45405) {
-                            if (45404 === code) {
+                          if (code2 < 45405) {
+                            if (45404 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 45432) {
-                              if (45405 <= code && code <= 45431) {
+                            if (code2 < 45432) {
+                              if (45405 <= code2 && code2 <= 45431) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (45432 === code) {
+                              if (45432 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
@@ -10869,63 +10892,63 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 45516) {
-                        if (code < 45461) {
-                          if (code < 45460) {
-                            if (45433 <= code && code <= 45459) {
+                      if (code2 < 45516) {
+                        if (code2 < 45461) {
+                          if (code2 < 45460) {
+                            if (45433 <= code2 && code2 <= 45459) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (45460 === code) {
+                            if (45460 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           }
                         } else {
-                          if (code < 45488) {
-                            if (45461 <= code && code <= 45487) {
+                          if (code2 < 45488) {
+                            if (45461 <= code2 && code2 <= 45487) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 45489) {
-                              if (45488 === code) {
+                            if (code2 < 45489) {
+                              if (45488 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (45489 <= code && code <= 45515) {
+                              if (45489 <= code2 && code2 <= 45515) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 45545) {
-                          if (code < 45517) {
-                            if (45516 === code) {
+                        if (code2 < 45545) {
+                          if (code2 < 45517) {
+                            if (45516 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 45544) {
-                              if (45517 <= code && code <= 45543) {
+                            if (code2 < 45544) {
+                              if (45517 <= code2 && code2 <= 45543) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (45544 === code) {
+                              if (45544 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         } else {
-                          if (code < 45572) {
-                            if (45545 <= code && code <= 45571) {
+                          if (code2 < 45572) {
+                            if (45545 <= code2 && code2 <= 45571) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 45573) {
-                              if (45572 === code) {
+                            if (code2 < 45573) {
+                              if (45572 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (45573 <= code && code <= 45599) {
+                              if (45573 <= code2 && code2 <= 45599) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
@@ -10934,64 +10957,64 @@ if (cid) {
                       }
                     }
                   } else {
-                    if (code < 45741) {
-                      if (code < 45657) {
-                        if (code < 45628) {
-                          if (code < 45601) {
-                            if (45600 === code) {
+                    if (code2 < 45741) {
+                      if (code2 < 45657) {
+                        if (code2 < 45628) {
+                          if (code2 < 45601) {
+                            if (45600 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (45601 <= code && code <= 45627) {
+                            if (45601 <= code2 && code2 <= 45627) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           }
                         } else {
-                          if (code < 45629) {
-                            if (45628 === code) {
+                          if (code2 < 45629) {
+                            if (45628 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 45656) {
-                              if (45629 <= code && code <= 45655) {
+                            if (code2 < 45656) {
+                              if (45629 <= code2 && code2 <= 45655) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (45656 === code) {
+                              if (45656 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 45712) {
-                          if (code < 45684) {
-                            if (45657 <= code && code <= 45683) {
+                        if (code2 < 45712) {
+                          if (code2 < 45684) {
+                            if (45657 <= code2 && code2 <= 45683) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 45685) {
-                              if (45684 === code) {
+                            if (code2 < 45685) {
+                              if (45684 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (45685 <= code && code <= 45711) {
+                              if (45685 <= code2 && code2 <= 45711) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         } else {
-                          if (code < 45713) {
-                            if (45712 === code) {
+                          if (code2 < 45713) {
+                            if (45712 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 45740) {
-                              if (45713 <= code && code <= 45739) {
+                            if (code2 < 45740) {
+                              if (45713 <= code2 && code2 <= 45739) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (45740 === code) {
+                              if (45740 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
@@ -10999,63 +11022,63 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 45824) {
-                        if (code < 45769) {
-                          if (code < 45768) {
-                            if (45741 <= code && code <= 45767) {
+                      if (code2 < 45824) {
+                        if (code2 < 45769) {
+                          if (code2 < 45768) {
+                            if (45741 <= code2 && code2 <= 45767) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (45768 === code) {
+                            if (45768 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           }
                         } else {
-                          if (code < 45796) {
-                            if (45769 <= code && code <= 45795) {
+                          if (code2 < 45796) {
+                            if (45769 <= code2 && code2 <= 45795) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 45797) {
-                              if (45796 === code) {
+                            if (code2 < 45797) {
+                              if (45796 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (45797 <= code && code <= 45823) {
+                              if (45797 <= code2 && code2 <= 45823) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 45853) {
-                          if (code < 45825) {
-                            if (45824 === code) {
+                        if (code2 < 45853) {
+                          if (code2 < 45825) {
+                            if (45824 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 45852) {
-                              if (45825 <= code && code <= 45851) {
+                            if (code2 < 45852) {
+                              if (45825 <= code2 && code2 <= 45851) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (45852 === code) {
+                              if (45852 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         } else {
-                          if (code < 45880) {
-                            if (45853 <= code && code <= 45879) {
+                          if (code2 < 45880) {
+                            if (45853 <= code2 && code2 <= 45879) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 45881) {
-                              if (45880 === code) {
+                            if (code2 < 45881) {
+                              if (45880 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (45881 <= code && code <= 45907) {
+                              if (45881 <= code2 && code2 <= 45907) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
@@ -11065,59 +11088,59 @@ if (cid) {
                     }
                   }
                 } else {
-                  if (code < 46189) {
-                    if (code < 46048) {
-                      if (code < 45965) {
-                        if (code < 45936) {
-                          if (code < 45909) {
-                            if (45908 === code) {
+                  if (code2 < 46189) {
+                    if (code2 < 46048) {
+                      if (code2 < 45965) {
+                        if (code2 < 45936) {
+                          if (code2 < 45909) {
+                            if (45908 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (45909 <= code && code <= 45935) {
+                            if (45909 <= code2 && code2 <= 45935) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           }
                         } else {
-                          if (code < 45937) {
-                            if (45936 === code) {
+                          if (code2 < 45937) {
+                            if (45936 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 45964) {
-                              if (45937 <= code && code <= 45963) {
+                            if (code2 < 45964) {
+                              if (45937 <= code2 && code2 <= 45963) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (45964 === code) {
+                              if (45964 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 45993) {
-                          if (code < 45992) {
-                            if (45965 <= code && code <= 45991) {
+                        if (code2 < 45993) {
+                          if (code2 < 45992) {
+                            if (45965 <= code2 && code2 <= 45991) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (45992 === code) {
+                            if (45992 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           }
                         } else {
-                          if (code < 46020) {
-                            if (45993 <= code && code <= 46019) {
+                          if (code2 < 46020) {
+                            if (45993 <= code2 && code2 <= 46019) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 46021) {
-                              if (46020 === code) {
+                            if (code2 < 46021) {
+                              if (46020 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (46021 <= code && code <= 46047) {
+                              if (46021 <= code2 && code2 <= 46047) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
@@ -11125,63 +11148,63 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 46105) {
-                        if (code < 46076) {
-                          if (code < 46049) {
-                            if (46048 === code) {
+                      if (code2 < 46105) {
+                        if (code2 < 46076) {
+                          if (code2 < 46049) {
+                            if (46048 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (46049 <= code && code <= 46075) {
+                            if (46049 <= code2 && code2 <= 46075) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           }
                         } else {
-                          if (code < 46077) {
-                            if (46076 === code) {
+                          if (code2 < 46077) {
+                            if (46076 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 46104) {
-                              if (46077 <= code && code <= 46103) {
+                            if (code2 < 46104) {
+                              if (46077 <= code2 && code2 <= 46103) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (46104 === code) {
+                              if (46104 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 46160) {
-                          if (code < 46132) {
-                            if (46105 <= code && code <= 46131) {
+                        if (code2 < 46160) {
+                          if (code2 < 46132) {
+                            if (46105 <= code2 && code2 <= 46131) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 46133) {
-                              if (46132 === code) {
+                            if (code2 < 46133) {
+                              if (46132 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (46133 <= code && code <= 46159) {
+                              if (46133 <= code2 && code2 <= 46159) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         } else {
-                          if (code < 46161) {
-                            if (46160 === code) {
+                          if (code2 < 46161) {
+                            if (46160 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 46188) {
-                              if (46161 <= code && code <= 46187) {
+                            if (code2 < 46188) {
+                              if (46161 <= code2 && code2 <= 46187) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (46188 === code) {
+                              if (46188 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
@@ -11190,64 +11213,64 @@ if (cid) {
                       }
                     }
                   } else {
-                    if (code < 46356) {
-                      if (code < 46272) {
-                        if (code < 46217) {
-                          if (code < 46216) {
-                            if (46189 <= code && code <= 46215) {
+                    if (code2 < 46356) {
+                      if (code2 < 46272) {
+                        if (code2 < 46217) {
+                          if (code2 < 46216) {
+                            if (46189 <= code2 && code2 <= 46215) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (46216 === code) {
+                            if (46216 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           }
                         } else {
-                          if (code < 46244) {
-                            if (46217 <= code && code <= 46243) {
+                          if (code2 < 46244) {
+                            if (46217 <= code2 && code2 <= 46243) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 46245) {
-                              if (46244 === code) {
+                            if (code2 < 46245) {
+                              if (46244 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (46245 <= code && code <= 46271) {
+                              if (46245 <= code2 && code2 <= 46271) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 46301) {
-                          if (code < 46273) {
-                            if (46272 === code) {
+                        if (code2 < 46301) {
+                          if (code2 < 46273) {
+                            if (46272 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 46300) {
-                              if (46273 <= code && code <= 46299) {
+                            if (code2 < 46300) {
+                              if (46273 <= code2 && code2 <= 46299) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (46300 === code) {
+                              if (46300 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         } else {
-                          if (code < 46328) {
-                            if (46301 <= code && code <= 46327) {
+                          if (code2 < 46328) {
+                            if (46301 <= code2 && code2 <= 46327) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 46329) {
-                              if (46328 === code) {
+                            if (code2 < 46329) {
+                              if (46328 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (46329 <= code && code <= 46355) {
+                              if (46329 <= code2 && code2 <= 46355) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
@@ -11255,63 +11278,63 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 46413) {
-                        if (code < 46384) {
-                          if (code < 46357) {
-                            if (46356 === code) {
+                      if (code2 < 46413) {
+                        if (code2 < 46384) {
+                          if (code2 < 46357) {
+                            if (46356 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (46357 <= code && code <= 46383) {
+                            if (46357 <= code2 && code2 <= 46383) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           }
                         } else {
-                          if (code < 46385) {
-                            if (46384 === code) {
+                          if (code2 < 46385) {
+                            if (46384 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 46412) {
-                              if (46385 <= code && code <= 46411) {
+                            if (code2 < 46412) {
+                              if (46385 <= code2 && code2 <= 46411) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (46412 === code) {
+                              if (46412 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 46468) {
-                          if (code < 46440) {
-                            if (46413 <= code && code <= 46439) {
+                        if (code2 < 46468) {
+                          if (code2 < 46440) {
+                            if (46413 <= code2 && code2 <= 46439) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 46441) {
-                              if (46440 === code) {
+                            if (code2 < 46441) {
+                              if (46440 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (46441 <= code && code <= 46467) {
+                              if (46441 <= code2 && code2 <= 46467) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         } else {
-                          if (code < 46469) {
-                            if (46468 === code) {
+                          if (code2 < 46469) {
+                            if (46468 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 46496) {
-                              if (46469 <= code && code <= 46495) {
+                            if (code2 < 46496) {
+                              if (46469 <= code2 && code2 <= 46495) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (46496 === code) {
+                              if (46496 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
@@ -11323,61 +11346,61 @@ if (cid) {
                 }
               }
             } else {
-              if (code < 47701) {
-                if (code < 47112) {
-                  if (code < 46804) {
-                    if (code < 46637) {
-                      if (code < 46580) {
-                        if (code < 46525) {
-                          if (code < 46524) {
-                            if (46497 <= code && code <= 46523) {
+              if (code2 < 47701) {
+                if (code2 < 47112) {
+                  if (code2 < 46804) {
+                    if (code2 < 46637) {
+                      if (code2 < 46580) {
+                        if (code2 < 46525) {
+                          if (code2 < 46524) {
+                            if (46497 <= code2 && code2 <= 46523) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (46524 === code) {
+                            if (46524 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           }
                         } else {
-                          if (code < 46552) {
-                            if (46525 <= code && code <= 46551) {
+                          if (code2 < 46552) {
+                            if (46525 <= code2 && code2 <= 46551) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 46553) {
-                              if (46552 === code) {
+                            if (code2 < 46553) {
+                              if (46552 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (46553 <= code && code <= 46579) {
+                              if (46553 <= code2 && code2 <= 46579) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 46608) {
-                          if (code < 46581) {
-                            if (46580 === code) {
+                        if (code2 < 46608) {
+                          if (code2 < 46581) {
+                            if (46580 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (46581 <= code && code <= 46607) {
+                            if (46581 <= code2 && code2 <= 46607) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           }
                         } else {
-                          if (code < 46609) {
-                            if (46608 === code) {
+                          if (code2 < 46609) {
+                            if (46608 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 46636) {
-                              if (46609 <= code && code <= 46635) {
+                            if (code2 < 46636) {
+                              if (46609 <= code2 && code2 <= 46635) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (46636 === code) {
+                              if (46636 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
@@ -11385,63 +11408,63 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 46720) {
-                        if (code < 46665) {
-                          if (code < 46664) {
-                            if (46637 <= code && code <= 46663) {
+                      if (code2 < 46720) {
+                        if (code2 < 46665) {
+                          if (code2 < 46664) {
+                            if (46637 <= code2 && code2 <= 46663) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (46664 === code) {
+                            if (46664 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           }
                         } else {
-                          if (code < 46692) {
-                            if (46665 <= code && code <= 46691) {
+                          if (code2 < 46692) {
+                            if (46665 <= code2 && code2 <= 46691) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 46693) {
-                              if (46692 === code) {
+                            if (code2 < 46693) {
+                              if (46692 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (46693 <= code && code <= 46719) {
+                              if (46693 <= code2 && code2 <= 46719) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 46749) {
-                          if (code < 46721) {
-                            if (46720 === code) {
+                        if (code2 < 46749) {
+                          if (code2 < 46721) {
+                            if (46720 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 46748) {
-                              if (46721 <= code && code <= 46747) {
+                            if (code2 < 46748) {
+                              if (46721 <= code2 && code2 <= 46747) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (46748 === code) {
+                              if (46748 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         } else {
-                          if (code < 46776) {
-                            if (46749 <= code && code <= 46775) {
+                          if (code2 < 46776) {
+                            if (46749 <= code2 && code2 <= 46775) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 46777) {
-                              if (46776 === code) {
+                            if (code2 < 46777) {
+                              if (46776 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (46777 <= code && code <= 46803) {
+                              if (46777 <= code2 && code2 <= 46803) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
@@ -11450,64 +11473,64 @@ if (cid) {
                       }
                     }
                   } else {
-                    if (code < 46945) {
-                      if (code < 46861) {
-                        if (code < 46832) {
-                          if (code < 46805) {
-                            if (46804 === code) {
+                    if (code2 < 46945) {
+                      if (code2 < 46861) {
+                        if (code2 < 46832) {
+                          if (code2 < 46805) {
+                            if (46804 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (46805 <= code && code <= 46831) {
+                            if (46805 <= code2 && code2 <= 46831) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           }
                         } else {
-                          if (code < 46833) {
-                            if (46832 === code) {
+                          if (code2 < 46833) {
+                            if (46832 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 46860) {
-                              if (46833 <= code && code <= 46859) {
+                            if (code2 < 46860) {
+                              if (46833 <= code2 && code2 <= 46859) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (46860 === code) {
+                              if (46860 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 46916) {
-                          if (code < 46888) {
-                            if (46861 <= code && code <= 46887) {
+                        if (code2 < 46916) {
+                          if (code2 < 46888) {
+                            if (46861 <= code2 && code2 <= 46887) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 46889) {
-                              if (46888 === code) {
+                            if (code2 < 46889) {
+                              if (46888 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (46889 <= code && code <= 46915) {
+                              if (46889 <= code2 && code2 <= 46915) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         } else {
-                          if (code < 46917) {
-                            if (46916 === code) {
+                          if (code2 < 46917) {
+                            if (46916 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 46944) {
-                              if (46917 <= code && code <= 46943) {
+                            if (code2 < 46944) {
+                              if (46917 <= code2 && code2 <= 46943) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (46944 === code) {
+                              if (46944 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
@@ -11515,63 +11538,63 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 47028) {
-                        if (code < 46973) {
-                          if (code < 46972) {
-                            if (46945 <= code && code <= 46971) {
+                      if (code2 < 47028) {
+                        if (code2 < 46973) {
+                          if (code2 < 46972) {
+                            if (46945 <= code2 && code2 <= 46971) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (46972 === code) {
+                            if (46972 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           }
                         } else {
-                          if (code < 47e3) {
-                            if (46973 <= code && code <= 46999) {
+                          if (code2 < 47e3) {
+                            if (46973 <= code2 && code2 <= 46999) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 47001) {
-                              if (47e3 === code) {
+                            if (code2 < 47001) {
+                              if (47e3 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (47001 <= code && code <= 47027) {
+                              if (47001 <= code2 && code2 <= 47027) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 47057) {
-                          if (code < 47029) {
-                            if (47028 === code) {
+                        if (code2 < 47057) {
+                          if (code2 < 47029) {
+                            if (47028 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 47056) {
-                              if (47029 <= code && code <= 47055) {
+                            if (code2 < 47056) {
+                              if (47029 <= code2 && code2 <= 47055) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (47056 === code) {
+                              if (47056 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         } else {
-                          if (code < 47084) {
-                            if (47057 <= code && code <= 47083) {
+                          if (code2 < 47084) {
+                            if (47057 <= code2 && code2 <= 47083) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 47085) {
-                              if (47084 === code) {
+                            if (code2 < 47085) {
+                              if (47084 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (47085 <= code && code <= 47111) {
+                              if (47085 <= code2 && code2 <= 47111) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
@@ -11581,59 +11604,59 @@ if (cid) {
                     }
                   }
                 } else {
-                  if (code < 47393) {
-                    if (code < 47252) {
-                      if (code < 47169) {
-                        if (code < 47140) {
-                          if (code < 47113) {
-                            if (47112 === code) {
+                  if (code2 < 47393) {
+                    if (code2 < 47252) {
+                      if (code2 < 47169) {
+                        if (code2 < 47140) {
+                          if (code2 < 47113) {
+                            if (47112 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (47113 <= code && code <= 47139) {
+                            if (47113 <= code2 && code2 <= 47139) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           }
                         } else {
-                          if (code < 47141) {
-                            if (47140 === code) {
+                          if (code2 < 47141) {
+                            if (47140 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 47168) {
-                              if (47141 <= code && code <= 47167) {
+                            if (code2 < 47168) {
+                              if (47141 <= code2 && code2 <= 47167) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (47168 === code) {
+                              if (47168 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 47197) {
-                          if (code < 47196) {
-                            if (47169 <= code && code <= 47195) {
+                        if (code2 < 47197) {
+                          if (code2 < 47196) {
+                            if (47169 <= code2 && code2 <= 47195) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (47196 === code) {
+                            if (47196 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           }
                         } else {
-                          if (code < 47224) {
-                            if (47197 <= code && code <= 47223) {
+                          if (code2 < 47224) {
+                            if (47197 <= code2 && code2 <= 47223) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 47225) {
-                              if (47224 === code) {
+                            if (code2 < 47225) {
+                              if (47224 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (47225 <= code && code <= 47251) {
+                              if (47225 <= code2 && code2 <= 47251) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
@@ -11641,63 +11664,63 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 47309) {
-                        if (code < 47280) {
-                          if (code < 47253) {
-                            if (47252 === code) {
+                      if (code2 < 47309) {
+                        if (code2 < 47280) {
+                          if (code2 < 47253) {
+                            if (47252 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (47253 <= code && code <= 47279) {
+                            if (47253 <= code2 && code2 <= 47279) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           }
                         } else {
-                          if (code < 47281) {
-                            if (47280 === code) {
+                          if (code2 < 47281) {
+                            if (47280 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 47308) {
-                              if (47281 <= code && code <= 47307) {
+                            if (code2 < 47308) {
+                              if (47281 <= code2 && code2 <= 47307) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (47308 === code) {
+                              if (47308 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 47364) {
-                          if (code < 47336) {
-                            if (47309 <= code && code <= 47335) {
+                        if (code2 < 47364) {
+                          if (code2 < 47336) {
+                            if (47309 <= code2 && code2 <= 47335) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 47337) {
-                              if (47336 === code) {
+                            if (code2 < 47337) {
+                              if (47336 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (47337 <= code && code <= 47363) {
+                              if (47337 <= code2 && code2 <= 47363) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         } else {
-                          if (code < 47365) {
-                            if (47364 === code) {
+                          if (code2 < 47365) {
+                            if (47364 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 47392) {
-                              if (47365 <= code && code <= 47391) {
+                            if (code2 < 47392) {
+                              if (47365 <= code2 && code2 <= 47391) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (47392 === code) {
+                              if (47392 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
@@ -11706,64 +11729,64 @@ if (cid) {
                       }
                     }
                   } else {
-                    if (code < 47560) {
-                      if (code < 47476) {
-                        if (code < 47421) {
-                          if (code < 47420) {
-                            if (47393 <= code && code <= 47419) {
+                    if (code2 < 47560) {
+                      if (code2 < 47476) {
+                        if (code2 < 47421) {
+                          if (code2 < 47420) {
+                            if (47393 <= code2 && code2 <= 47419) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (47420 === code) {
+                            if (47420 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           }
                         } else {
-                          if (code < 47448) {
-                            if (47421 <= code && code <= 47447) {
+                          if (code2 < 47448) {
+                            if (47421 <= code2 && code2 <= 47447) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 47449) {
-                              if (47448 === code) {
+                            if (code2 < 47449) {
+                              if (47448 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (47449 <= code && code <= 47475) {
+                              if (47449 <= code2 && code2 <= 47475) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 47505) {
-                          if (code < 47477) {
-                            if (47476 === code) {
+                        if (code2 < 47505) {
+                          if (code2 < 47477) {
+                            if (47476 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 47504) {
-                              if (47477 <= code && code <= 47503) {
+                            if (code2 < 47504) {
+                              if (47477 <= code2 && code2 <= 47503) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (47504 === code) {
+                              if (47504 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         } else {
-                          if (code < 47532) {
-                            if (47505 <= code && code <= 47531) {
+                          if (code2 < 47532) {
+                            if (47505 <= code2 && code2 <= 47531) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 47533) {
-                              if (47532 === code) {
+                            if (code2 < 47533) {
+                              if (47532 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (47533 <= code && code <= 47559) {
+                              if (47533 <= code2 && code2 <= 47559) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
@@ -11771,63 +11794,63 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 47617) {
-                        if (code < 47588) {
-                          if (code < 47561) {
-                            if (47560 === code) {
+                      if (code2 < 47617) {
+                        if (code2 < 47588) {
+                          if (code2 < 47561) {
+                            if (47560 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (47561 <= code && code <= 47587) {
+                            if (47561 <= code2 && code2 <= 47587) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           }
                         } else {
-                          if (code < 47589) {
-                            if (47588 === code) {
+                          if (code2 < 47589) {
+                            if (47588 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 47616) {
-                              if (47589 <= code && code <= 47615) {
+                            if (code2 < 47616) {
+                              if (47589 <= code2 && code2 <= 47615) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (47616 === code) {
+                              if (47616 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 47672) {
-                          if (code < 47644) {
-                            if (47617 <= code && code <= 47643) {
+                        if (code2 < 47672) {
+                          if (code2 < 47644) {
+                            if (47617 <= code2 && code2 <= 47643) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 47645) {
-                              if (47644 === code) {
+                            if (code2 < 47645) {
+                              if (47644 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (47645 <= code && code <= 47671) {
+                              if (47645 <= code2 && code2 <= 47671) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         } else {
-                          if (code < 47673) {
-                            if (47672 === code) {
+                          if (code2 < 47673) {
+                            if (47672 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 47700) {
-                              if (47673 <= code && code <= 47699) {
+                            if (code2 < 47700) {
+                              if (47673 <= code2 && code2 <= 47699) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (47700 === code) {
+                              if (47700 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
@@ -11838,60 +11861,60 @@ if (cid) {
                   }
                 }
               } else {
-                if (code < 48316) {
-                  if (code < 48008) {
-                    if (code < 47841) {
-                      if (code < 47784) {
-                        if (code < 47729) {
-                          if (code < 47728) {
-                            if (47701 <= code && code <= 47727) {
+                if (code2 < 48316) {
+                  if (code2 < 48008) {
+                    if (code2 < 47841) {
+                      if (code2 < 47784) {
+                        if (code2 < 47729) {
+                          if (code2 < 47728) {
+                            if (47701 <= code2 && code2 <= 47727) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (47728 === code) {
+                            if (47728 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           }
                         } else {
-                          if (code < 47756) {
-                            if (47729 <= code && code <= 47755) {
+                          if (code2 < 47756) {
+                            if (47729 <= code2 && code2 <= 47755) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 47757) {
-                              if (47756 === code) {
+                            if (code2 < 47757) {
+                              if (47756 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (47757 <= code && code <= 47783) {
+                              if (47757 <= code2 && code2 <= 47783) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 47812) {
-                          if (code < 47785) {
-                            if (47784 === code) {
+                        if (code2 < 47812) {
+                          if (code2 < 47785) {
+                            if (47784 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (47785 <= code && code <= 47811) {
+                            if (47785 <= code2 && code2 <= 47811) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           }
                         } else {
-                          if (code < 47813) {
-                            if (47812 === code) {
+                          if (code2 < 47813) {
+                            if (47812 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 47840) {
-                              if (47813 <= code && code <= 47839) {
+                            if (code2 < 47840) {
+                              if (47813 <= code2 && code2 <= 47839) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (47840 === code) {
+                              if (47840 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
@@ -11899,63 +11922,63 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 47924) {
-                        if (code < 47869) {
-                          if (code < 47868) {
-                            if (47841 <= code && code <= 47867) {
+                      if (code2 < 47924) {
+                        if (code2 < 47869) {
+                          if (code2 < 47868) {
+                            if (47841 <= code2 && code2 <= 47867) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (47868 === code) {
+                            if (47868 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           }
                         } else {
-                          if (code < 47896) {
-                            if (47869 <= code && code <= 47895) {
+                          if (code2 < 47896) {
+                            if (47869 <= code2 && code2 <= 47895) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 47897) {
-                              if (47896 === code) {
+                            if (code2 < 47897) {
+                              if (47896 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (47897 <= code && code <= 47923) {
+                              if (47897 <= code2 && code2 <= 47923) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 47953) {
-                          if (code < 47925) {
-                            if (47924 === code) {
+                        if (code2 < 47953) {
+                          if (code2 < 47925) {
+                            if (47924 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 47952) {
-                              if (47925 <= code && code <= 47951) {
+                            if (code2 < 47952) {
+                              if (47925 <= code2 && code2 <= 47951) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (47952 === code) {
+                              if (47952 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         } else {
-                          if (code < 47980) {
-                            if (47953 <= code && code <= 47979) {
+                          if (code2 < 47980) {
+                            if (47953 <= code2 && code2 <= 47979) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 47981) {
-                              if (47980 === code) {
+                            if (code2 < 47981) {
+                              if (47980 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (47981 <= code && code <= 48007) {
+                              if (47981 <= code2 && code2 <= 48007) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
@@ -11964,64 +11987,64 @@ if (cid) {
                       }
                     }
                   } else {
-                    if (code < 48149) {
-                      if (code < 48065) {
-                        if (code < 48036) {
-                          if (code < 48009) {
-                            if (48008 === code) {
+                    if (code2 < 48149) {
+                      if (code2 < 48065) {
+                        if (code2 < 48036) {
+                          if (code2 < 48009) {
+                            if (48008 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (48009 <= code && code <= 48035) {
+                            if (48009 <= code2 && code2 <= 48035) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           }
                         } else {
-                          if (code < 48037) {
-                            if (48036 === code) {
+                          if (code2 < 48037) {
+                            if (48036 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 48064) {
-                              if (48037 <= code && code <= 48063) {
+                            if (code2 < 48064) {
+                              if (48037 <= code2 && code2 <= 48063) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (48064 === code) {
+                              if (48064 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 48120) {
-                          if (code < 48092) {
-                            if (48065 <= code && code <= 48091) {
+                        if (code2 < 48120) {
+                          if (code2 < 48092) {
+                            if (48065 <= code2 && code2 <= 48091) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 48093) {
-                              if (48092 === code) {
+                            if (code2 < 48093) {
+                              if (48092 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (48093 <= code && code <= 48119) {
+                              if (48093 <= code2 && code2 <= 48119) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         } else {
-                          if (code < 48121) {
-                            if (48120 === code) {
+                          if (code2 < 48121) {
+                            if (48120 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 48148) {
-                              if (48121 <= code && code <= 48147) {
+                            if (code2 < 48148) {
+                              if (48121 <= code2 && code2 <= 48147) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (48148 === code) {
+                              if (48148 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
@@ -12029,63 +12052,63 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 48232) {
-                        if (code < 48177) {
-                          if (code < 48176) {
-                            if (48149 <= code && code <= 48175) {
+                      if (code2 < 48232) {
+                        if (code2 < 48177) {
+                          if (code2 < 48176) {
+                            if (48149 <= code2 && code2 <= 48175) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (48176 === code) {
+                            if (48176 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           }
                         } else {
-                          if (code < 48204) {
-                            if (48177 <= code && code <= 48203) {
+                          if (code2 < 48204) {
+                            if (48177 <= code2 && code2 <= 48203) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 48205) {
-                              if (48204 === code) {
+                            if (code2 < 48205) {
+                              if (48204 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (48205 <= code && code <= 48231) {
+                              if (48205 <= code2 && code2 <= 48231) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 48261) {
-                          if (code < 48233) {
-                            if (48232 === code) {
+                        if (code2 < 48261) {
+                          if (code2 < 48233) {
+                            if (48232 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 48260) {
-                              if (48233 <= code && code <= 48259) {
+                            if (code2 < 48260) {
+                              if (48233 <= code2 && code2 <= 48259) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (48260 === code) {
+                              if (48260 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         } else {
-                          if (code < 48288) {
-                            if (48261 <= code && code <= 48287) {
+                          if (code2 < 48288) {
+                            if (48261 <= code2 && code2 <= 48287) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 48289) {
-                              if (48288 === code) {
+                            if (code2 < 48289) {
+                              if (48288 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (48289 <= code && code <= 48315) {
+                              if (48289 <= code2 && code2 <= 48315) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
@@ -12095,59 +12118,59 @@ if (cid) {
                     }
                   }
                 } else {
-                  if (code < 48597) {
-                    if (code < 48456) {
-                      if (code < 48373) {
-                        if (code < 48344) {
-                          if (code < 48317) {
-                            if (48316 === code) {
+                  if (code2 < 48597) {
+                    if (code2 < 48456) {
+                      if (code2 < 48373) {
+                        if (code2 < 48344) {
+                          if (code2 < 48317) {
+                            if (48316 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (48317 <= code && code <= 48343) {
+                            if (48317 <= code2 && code2 <= 48343) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           }
                         } else {
-                          if (code < 48345) {
-                            if (48344 === code) {
+                          if (code2 < 48345) {
+                            if (48344 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 48372) {
-                              if (48345 <= code && code <= 48371) {
+                            if (code2 < 48372) {
+                              if (48345 <= code2 && code2 <= 48371) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (48372 === code) {
+                              if (48372 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 48401) {
-                          if (code < 48400) {
-                            if (48373 <= code && code <= 48399) {
+                        if (code2 < 48401) {
+                          if (code2 < 48400) {
+                            if (48373 <= code2 && code2 <= 48399) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (48400 === code) {
+                            if (48400 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           }
                         } else {
-                          if (code < 48428) {
-                            if (48401 <= code && code <= 48427) {
+                          if (code2 < 48428) {
+                            if (48401 <= code2 && code2 <= 48427) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 48429) {
-                              if (48428 === code) {
+                            if (code2 < 48429) {
+                              if (48428 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (48429 <= code && code <= 48455) {
+                              if (48429 <= code2 && code2 <= 48455) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
@@ -12155,63 +12178,63 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 48513) {
-                        if (code < 48484) {
-                          if (code < 48457) {
-                            if (48456 === code) {
+                      if (code2 < 48513) {
+                        if (code2 < 48484) {
+                          if (code2 < 48457) {
+                            if (48456 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (48457 <= code && code <= 48483) {
+                            if (48457 <= code2 && code2 <= 48483) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           }
                         } else {
-                          if (code < 48485) {
-                            if (48484 === code) {
+                          if (code2 < 48485) {
+                            if (48484 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 48512) {
-                              if (48485 <= code && code <= 48511) {
+                            if (code2 < 48512) {
+                              if (48485 <= code2 && code2 <= 48511) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (48512 === code) {
+                              if (48512 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 48568) {
-                          if (code < 48540) {
-                            if (48513 <= code && code <= 48539) {
+                        if (code2 < 48568) {
+                          if (code2 < 48540) {
+                            if (48513 <= code2 && code2 <= 48539) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 48541) {
-                              if (48540 === code) {
+                            if (code2 < 48541) {
+                              if (48540 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (48541 <= code && code <= 48567) {
+                              if (48541 <= code2 && code2 <= 48567) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         } else {
-                          if (code < 48569) {
-                            if (48568 === code) {
+                          if (code2 < 48569) {
+                            if (48568 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 48596) {
-                              if (48569 <= code && code <= 48595) {
+                            if (code2 < 48596) {
+                              if (48569 <= code2 && code2 <= 48595) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (48596 === code) {
+                              if (48596 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
@@ -12220,64 +12243,64 @@ if (cid) {
                       }
                     }
                   } else {
-                    if (code < 48764) {
-                      if (code < 48680) {
-                        if (code < 48625) {
-                          if (code < 48624) {
-                            if (48597 <= code && code <= 48623) {
+                    if (code2 < 48764) {
+                      if (code2 < 48680) {
+                        if (code2 < 48625) {
+                          if (code2 < 48624) {
+                            if (48597 <= code2 && code2 <= 48623) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (48624 === code) {
+                            if (48624 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           }
                         } else {
-                          if (code < 48652) {
-                            if (48625 <= code && code <= 48651) {
+                          if (code2 < 48652) {
+                            if (48625 <= code2 && code2 <= 48651) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 48653) {
-                              if (48652 === code) {
+                            if (code2 < 48653) {
+                              if (48652 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (48653 <= code && code <= 48679) {
+                              if (48653 <= code2 && code2 <= 48679) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 48709) {
-                          if (code < 48681) {
-                            if (48680 === code) {
+                        if (code2 < 48709) {
+                          if (code2 < 48681) {
+                            if (48680 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 48708) {
-                              if (48681 <= code && code <= 48707) {
+                            if (code2 < 48708) {
+                              if (48681 <= code2 && code2 <= 48707) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (48708 === code) {
+                              if (48708 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         } else {
-                          if (code < 48736) {
-                            if (48709 <= code && code <= 48735) {
+                          if (code2 < 48736) {
+                            if (48709 <= code2 && code2 <= 48735) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 48737) {
-                              if (48736 === code) {
+                            if (code2 < 48737) {
+                              if (48736 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (48737 <= code && code <= 48763) {
+                              if (48737 <= code2 && code2 <= 48763) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
@@ -12285,63 +12308,63 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 48821) {
-                        if (code < 48792) {
-                          if (code < 48765) {
-                            if (48764 === code) {
+                      if (code2 < 48821) {
+                        if (code2 < 48792) {
+                          if (code2 < 48765) {
+                            if (48764 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (48765 <= code && code <= 48791) {
+                            if (48765 <= code2 && code2 <= 48791) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           }
                         } else {
-                          if (code < 48793) {
-                            if (48792 === code) {
+                          if (code2 < 48793) {
+                            if (48792 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 48820) {
-                              if (48793 <= code && code <= 48819) {
+                            if (code2 < 48820) {
+                              if (48793 <= code2 && code2 <= 48819) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (48820 === code) {
+                              if (48820 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 48876) {
-                          if (code < 48848) {
-                            if (48821 <= code && code <= 48847) {
+                        if (code2 < 48876) {
+                          if (code2 < 48848) {
+                            if (48821 <= code2 && code2 <= 48847) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 48849) {
-                              if (48848 === code) {
+                            if (code2 < 48849) {
+                              if (48848 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (48849 <= code && code <= 48875) {
+                              if (48849 <= code2 && code2 <= 48875) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         } else {
-                          if (code < 48877) {
-                            if (48876 === code) {
+                          if (code2 < 48877) {
+                            if (48876 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 48904) {
-                              if (48877 <= code && code <= 48903) {
+                            if (code2 < 48904) {
+                              if (48877 <= code2 && code2 <= 48903) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (48904 === code) {
+                              if (48904 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
@@ -12355,63 +12378,63 @@ if (cid) {
             }
           }
         } else {
-          if (code < 53720) {
-            if (code < 51312) {
-              if (code < 50108) {
-                if (code < 49493) {
-                  if (code < 49212) {
-                    if (code < 49045) {
-                      if (code < 48988) {
-                        if (code < 48933) {
-                          if (code < 48932) {
-                            if (48905 <= code && code <= 48931) {
+          if (code2 < 53720) {
+            if (code2 < 51312) {
+              if (code2 < 50108) {
+                if (code2 < 49493) {
+                  if (code2 < 49212) {
+                    if (code2 < 49045) {
+                      if (code2 < 48988) {
+                        if (code2 < 48933) {
+                          if (code2 < 48932) {
+                            if (48905 <= code2 && code2 <= 48931) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (48932 === code) {
+                            if (48932 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           }
                         } else {
-                          if (code < 48960) {
-                            if (48933 <= code && code <= 48959) {
+                          if (code2 < 48960) {
+                            if (48933 <= code2 && code2 <= 48959) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 48961) {
-                              if (48960 === code) {
+                            if (code2 < 48961) {
+                              if (48960 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (48961 <= code && code <= 48987) {
+                              if (48961 <= code2 && code2 <= 48987) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 49016) {
-                          if (code < 48989) {
-                            if (48988 === code) {
+                        if (code2 < 49016) {
+                          if (code2 < 48989) {
+                            if (48988 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (48989 <= code && code <= 49015) {
+                            if (48989 <= code2 && code2 <= 49015) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           }
                         } else {
-                          if (code < 49017) {
-                            if (49016 === code) {
+                          if (code2 < 49017) {
+                            if (49016 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 49044) {
-                              if (49017 <= code && code <= 49043) {
+                            if (code2 < 49044) {
+                              if (49017 <= code2 && code2 <= 49043) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (49044 === code) {
+                              if (49044 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
@@ -12419,63 +12442,63 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 49128) {
-                        if (code < 49073) {
-                          if (code < 49072) {
-                            if (49045 <= code && code <= 49071) {
+                      if (code2 < 49128) {
+                        if (code2 < 49073) {
+                          if (code2 < 49072) {
+                            if (49045 <= code2 && code2 <= 49071) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (49072 === code) {
+                            if (49072 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           }
                         } else {
-                          if (code < 49100) {
-                            if (49073 <= code && code <= 49099) {
+                          if (code2 < 49100) {
+                            if (49073 <= code2 && code2 <= 49099) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 49101) {
-                              if (49100 === code) {
+                            if (code2 < 49101) {
+                              if (49100 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (49101 <= code && code <= 49127) {
+                              if (49101 <= code2 && code2 <= 49127) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 49157) {
-                          if (code < 49129) {
-                            if (49128 === code) {
+                        if (code2 < 49157) {
+                          if (code2 < 49129) {
+                            if (49128 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 49156) {
-                              if (49129 <= code && code <= 49155) {
+                            if (code2 < 49156) {
+                              if (49129 <= code2 && code2 <= 49155) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (49156 === code) {
+                              if (49156 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         } else {
-                          if (code < 49184) {
-                            if (49157 <= code && code <= 49183) {
+                          if (code2 < 49184) {
+                            if (49157 <= code2 && code2 <= 49183) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 49185) {
-                              if (49184 === code) {
+                            if (code2 < 49185) {
+                              if (49184 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (49185 <= code && code <= 49211) {
+                              if (49185 <= code2 && code2 <= 49211) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
@@ -12484,58 +12507,58 @@ if (cid) {
                       }
                     }
                   } else {
-                    if (code < 49352) {
-                      if (code < 49269) {
-                        if (code < 49240) {
-                          if (code < 49213) {
-                            if (49212 === code) {
+                    if (code2 < 49352) {
+                      if (code2 < 49269) {
+                        if (code2 < 49240) {
+                          if (code2 < 49213) {
+                            if (49212 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (49213 <= code && code <= 49239) {
+                            if (49213 <= code2 && code2 <= 49239) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           }
                         } else {
-                          if (code < 49241) {
-                            if (49240 === code) {
+                          if (code2 < 49241) {
+                            if (49240 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 49268) {
-                              if (49241 <= code && code <= 49267) {
+                            if (code2 < 49268) {
+                              if (49241 <= code2 && code2 <= 49267) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (49268 === code) {
+                              if (49268 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 49297) {
-                          if (code < 49296) {
-                            if (49269 <= code && code <= 49295) {
+                        if (code2 < 49297) {
+                          if (code2 < 49296) {
+                            if (49269 <= code2 && code2 <= 49295) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (49296 === code) {
+                            if (49296 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           }
                         } else {
-                          if (code < 49324) {
-                            if (49297 <= code && code <= 49323) {
+                          if (code2 < 49324) {
+                            if (49297 <= code2 && code2 <= 49323) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 49325) {
-                              if (49324 === code) {
+                            if (code2 < 49325) {
+                              if (49324 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (49325 <= code && code <= 49351) {
+                              if (49325 <= code2 && code2 <= 49351) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
@@ -12543,63 +12566,63 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 49409) {
-                        if (code < 49380) {
-                          if (code < 49353) {
-                            if (49352 === code) {
+                      if (code2 < 49409) {
+                        if (code2 < 49380) {
+                          if (code2 < 49353) {
+                            if (49352 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (49353 <= code && code <= 49379) {
+                            if (49353 <= code2 && code2 <= 49379) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           }
                         } else {
-                          if (code < 49381) {
-                            if (49380 === code) {
+                          if (code2 < 49381) {
+                            if (49380 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 49408) {
-                              if (49381 <= code && code <= 49407) {
+                            if (code2 < 49408) {
+                              if (49381 <= code2 && code2 <= 49407) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (49408 === code) {
+                              if (49408 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 49464) {
-                          if (code < 49436) {
-                            if (49409 <= code && code <= 49435) {
+                        if (code2 < 49464) {
+                          if (code2 < 49436) {
+                            if (49409 <= code2 && code2 <= 49435) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 49437) {
-                              if (49436 === code) {
+                            if (code2 < 49437) {
+                              if (49436 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (49437 <= code && code <= 49463) {
+                              if (49437 <= code2 && code2 <= 49463) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         } else {
-                          if (code < 49465) {
-                            if (49464 === code) {
+                          if (code2 < 49465) {
+                            if (49464 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 49492) {
-                              if (49465 <= code && code <= 49491) {
+                            if (code2 < 49492) {
+                              if (49465 <= code2 && code2 <= 49491) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (49492 === code) {
+                              if (49492 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
@@ -12609,59 +12632,59 @@ if (cid) {
                     }
                   }
                 } else {
-                  if (code < 49800) {
-                    if (code < 49633) {
-                      if (code < 49576) {
-                        if (code < 49521) {
-                          if (code < 49520) {
-                            if (49493 <= code && code <= 49519) {
+                  if (code2 < 49800) {
+                    if (code2 < 49633) {
+                      if (code2 < 49576) {
+                        if (code2 < 49521) {
+                          if (code2 < 49520) {
+                            if (49493 <= code2 && code2 <= 49519) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (49520 === code) {
+                            if (49520 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           }
                         } else {
-                          if (code < 49548) {
-                            if (49521 <= code && code <= 49547) {
+                          if (code2 < 49548) {
+                            if (49521 <= code2 && code2 <= 49547) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 49549) {
-                              if (49548 === code) {
+                            if (code2 < 49549) {
+                              if (49548 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (49549 <= code && code <= 49575) {
+                              if (49549 <= code2 && code2 <= 49575) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 49604) {
-                          if (code < 49577) {
-                            if (49576 === code) {
+                        if (code2 < 49604) {
+                          if (code2 < 49577) {
+                            if (49576 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (49577 <= code && code <= 49603) {
+                            if (49577 <= code2 && code2 <= 49603) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           }
                         } else {
-                          if (code < 49605) {
-                            if (49604 === code) {
+                          if (code2 < 49605) {
+                            if (49604 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 49632) {
-                              if (49605 <= code && code <= 49631) {
+                            if (code2 < 49632) {
+                              if (49605 <= code2 && code2 <= 49631) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (49632 === code) {
+                              if (49632 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
@@ -12669,63 +12692,63 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 49716) {
-                        if (code < 49661) {
-                          if (code < 49660) {
-                            if (49633 <= code && code <= 49659) {
+                      if (code2 < 49716) {
+                        if (code2 < 49661) {
+                          if (code2 < 49660) {
+                            if (49633 <= code2 && code2 <= 49659) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (49660 === code) {
+                            if (49660 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           }
                         } else {
-                          if (code < 49688) {
-                            if (49661 <= code && code <= 49687) {
+                          if (code2 < 49688) {
+                            if (49661 <= code2 && code2 <= 49687) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 49689) {
-                              if (49688 === code) {
+                            if (code2 < 49689) {
+                              if (49688 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (49689 <= code && code <= 49715) {
+                              if (49689 <= code2 && code2 <= 49715) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 49745) {
-                          if (code < 49717) {
-                            if (49716 === code) {
+                        if (code2 < 49745) {
+                          if (code2 < 49717) {
+                            if (49716 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 49744) {
-                              if (49717 <= code && code <= 49743) {
+                            if (code2 < 49744) {
+                              if (49717 <= code2 && code2 <= 49743) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (49744 === code) {
+                              if (49744 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         } else {
-                          if (code < 49772) {
-                            if (49745 <= code && code <= 49771) {
+                          if (code2 < 49772) {
+                            if (49745 <= code2 && code2 <= 49771) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 49773) {
-                              if (49772 === code) {
+                            if (code2 < 49773) {
+                              if (49772 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (49773 <= code && code <= 49799) {
+                              if (49773 <= code2 && code2 <= 49799) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
@@ -12734,64 +12757,64 @@ if (cid) {
                       }
                     }
                   } else {
-                    if (code < 49941) {
-                      if (code < 49857) {
-                        if (code < 49828) {
-                          if (code < 49801) {
-                            if (49800 === code) {
+                    if (code2 < 49941) {
+                      if (code2 < 49857) {
+                        if (code2 < 49828) {
+                          if (code2 < 49801) {
+                            if (49800 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (49801 <= code && code <= 49827) {
+                            if (49801 <= code2 && code2 <= 49827) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           }
                         } else {
-                          if (code < 49829) {
-                            if (49828 === code) {
+                          if (code2 < 49829) {
+                            if (49828 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 49856) {
-                              if (49829 <= code && code <= 49855) {
+                            if (code2 < 49856) {
+                              if (49829 <= code2 && code2 <= 49855) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (49856 === code) {
+                              if (49856 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 49912) {
-                          if (code < 49884) {
-                            if (49857 <= code && code <= 49883) {
+                        if (code2 < 49912) {
+                          if (code2 < 49884) {
+                            if (49857 <= code2 && code2 <= 49883) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 49885) {
-                              if (49884 === code) {
+                            if (code2 < 49885) {
+                              if (49884 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (49885 <= code && code <= 49911) {
+                              if (49885 <= code2 && code2 <= 49911) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         } else {
-                          if (code < 49913) {
-                            if (49912 === code) {
+                          if (code2 < 49913) {
+                            if (49912 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 49940) {
-                              if (49913 <= code && code <= 49939) {
+                            if (code2 < 49940) {
+                              if (49913 <= code2 && code2 <= 49939) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (49940 === code) {
+                              if (49940 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
@@ -12799,63 +12822,63 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 50024) {
-                        if (code < 49969) {
-                          if (code < 49968) {
-                            if (49941 <= code && code <= 49967) {
+                      if (code2 < 50024) {
+                        if (code2 < 49969) {
+                          if (code2 < 49968) {
+                            if (49941 <= code2 && code2 <= 49967) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (49968 === code) {
+                            if (49968 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           }
                         } else {
-                          if (code < 49996) {
-                            if (49969 <= code && code <= 49995) {
+                          if (code2 < 49996) {
+                            if (49969 <= code2 && code2 <= 49995) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 49997) {
-                              if (49996 === code) {
+                            if (code2 < 49997) {
+                              if (49996 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (49997 <= code && code <= 50023) {
+                              if (49997 <= code2 && code2 <= 50023) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 50053) {
-                          if (code < 50025) {
-                            if (50024 === code) {
+                        if (code2 < 50053) {
+                          if (code2 < 50025) {
+                            if (50024 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 50052) {
-                              if (50025 <= code && code <= 50051) {
+                            if (code2 < 50052) {
+                              if (50025 <= code2 && code2 <= 50051) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (50052 === code) {
+                              if (50052 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         } else {
-                          if (code < 50080) {
-                            if (50053 <= code && code <= 50079) {
+                          if (code2 < 50080) {
+                            if (50053 <= code2 && code2 <= 50079) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 50081) {
-                              if (50080 === code) {
+                            if (code2 < 50081) {
+                              if (50080 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (50081 <= code && code <= 50107) {
+                              if (50081 <= code2 && code2 <= 50107) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
@@ -12866,60 +12889,60 @@ if (cid) {
                   }
                 }
               } else {
-                if (code < 50697) {
-                  if (code < 50389) {
-                    if (code < 50248) {
-                      if (code < 50165) {
-                        if (code < 50136) {
-                          if (code < 50109) {
-                            if (50108 === code) {
+                if (code2 < 50697) {
+                  if (code2 < 50389) {
+                    if (code2 < 50248) {
+                      if (code2 < 50165) {
+                        if (code2 < 50136) {
+                          if (code2 < 50109) {
+                            if (50108 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (50109 <= code && code <= 50135) {
+                            if (50109 <= code2 && code2 <= 50135) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           }
                         } else {
-                          if (code < 50137) {
-                            if (50136 === code) {
+                          if (code2 < 50137) {
+                            if (50136 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 50164) {
-                              if (50137 <= code && code <= 50163) {
+                            if (code2 < 50164) {
+                              if (50137 <= code2 && code2 <= 50163) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (50164 === code) {
+                              if (50164 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 50193) {
-                          if (code < 50192) {
-                            if (50165 <= code && code <= 50191) {
+                        if (code2 < 50193) {
+                          if (code2 < 50192) {
+                            if (50165 <= code2 && code2 <= 50191) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (50192 === code) {
+                            if (50192 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           }
                         } else {
-                          if (code < 50220) {
-                            if (50193 <= code && code <= 50219) {
+                          if (code2 < 50220) {
+                            if (50193 <= code2 && code2 <= 50219) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 50221) {
-                              if (50220 === code) {
+                            if (code2 < 50221) {
+                              if (50220 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (50221 <= code && code <= 50247) {
+                              if (50221 <= code2 && code2 <= 50247) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
@@ -12927,63 +12950,63 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 50305) {
-                        if (code < 50276) {
-                          if (code < 50249) {
-                            if (50248 === code) {
+                      if (code2 < 50305) {
+                        if (code2 < 50276) {
+                          if (code2 < 50249) {
+                            if (50248 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (50249 <= code && code <= 50275) {
+                            if (50249 <= code2 && code2 <= 50275) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           }
                         } else {
-                          if (code < 50277) {
-                            if (50276 === code) {
+                          if (code2 < 50277) {
+                            if (50276 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 50304) {
-                              if (50277 <= code && code <= 50303) {
+                            if (code2 < 50304) {
+                              if (50277 <= code2 && code2 <= 50303) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (50304 === code) {
+                              if (50304 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 50360) {
-                          if (code < 50332) {
-                            if (50305 <= code && code <= 50331) {
+                        if (code2 < 50360) {
+                          if (code2 < 50332) {
+                            if (50305 <= code2 && code2 <= 50331) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 50333) {
-                              if (50332 === code) {
+                            if (code2 < 50333) {
+                              if (50332 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (50333 <= code && code <= 50359) {
+                              if (50333 <= code2 && code2 <= 50359) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         } else {
-                          if (code < 50361) {
-                            if (50360 === code) {
+                          if (code2 < 50361) {
+                            if (50360 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 50388) {
-                              if (50361 <= code && code <= 50387) {
+                            if (code2 < 50388) {
+                              if (50361 <= code2 && code2 <= 50387) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (50388 === code) {
+                              if (50388 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
@@ -12992,64 +13015,64 @@ if (cid) {
                       }
                     }
                   } else {
-                    if (code < 50556) {
-                      if (code < 50472) {
-                        if (code < 50417) {
-                          if (code < 50416) {
-                            if (50389 <= code && code <= 50415) {
+                    if (code2 < 50556) {
+                      if (code2 < 50472) {
+                        if (code2 < 50417) {
+                          if (code2 < 50416) {
+                            if (50389 <= code2 && code2 <= 50415) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (50416 === code) {
+                            if (50416 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           }
                         } else {
-                          if (code < 50444) {
-                            if (50417 <= code && code <= 50443) {
+                          if (code2 < 50444) {
+                            if (50417 <= code2 && code2 <= 50443) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 50445) {
-                              if (50444 === code) {
+                            if (code2 < 50445) {
+                              if (50444 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (50445 <= code && code <= 50471) {
+                              if (50445 <= code2 && code2 <= 50471) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 50501) {
-                          if (code < 50473) {
-                            if (50472 === code) {
+                        if (code2 < 50501) {
+                          if (code2 < 50473) {
+                            if (50472 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 50500) {
-                              if (50473 <= code && code <= 50499) {
+                            if (code2 < 50500) {
+                              if (50473 <= code2 && code2 <= 50499) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (50500 === code) {
+                              if (50500 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         } else {
-                          if (code < 50528) {
-                            if (50501 <= code && code <= 50527) {
+                          if (code2 < 50528) {
+                            if (50501 <= code2 && code2 <= 50527) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 50529) {
-                              if (50528 === code) {
+                            if (code2 < 50529) {
+                              if (50528 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (50529 <= code && code <= 50555) {
+                              if (50529 <= code2 && code2 <= 50555) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
@@ -13057,63 +13080,63 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 50613) {
-                        if (code < 50584) {
-                          if (code < 50557) {
-                            if (50556 === code) {
+                      if (code2 < 50613) {
+                        if (code2 < 50584) {
+                          if (code2 < 50557) {
+                            if (50556 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (50557 <= code && code <= 50583) {
+                            if (50557 <= code2 && code2 <= 50583) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           }
                         } else {
-                          if (code < 50585) {
-                            if (50584 === code) {
+                          if (code2 < 50585) {
+                            if (50584 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 50612) {
-                              if (50585 <= code && code <= 50611) {
+                            if (code2 < 50612) {
+                              if (50585 <= code2 && code2 <= 50611) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (50612 === code) {
+                              if (50612 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 50668) {
-                          if (code < 50640) {
-                            if (50613 <= code && code <= 50639) {
+                        if (code2 < 50668) {
+                          if (code2 < 50640) {
+                            if (50613 <= code2 && code2 <= 50639) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 50641) {
-                              if (50640 === code) {
+                            if (code2 < 50641) {
+                              if (50640 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (50641 <= code && code <= 50667) {
+                              if (50641 <= code2 && code2 <= 50667) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         } else {
-                          if (code < 50669) {
-                            if (50668 === code) {
+                          if (code2 < 50669) {
+                            if (50668 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 50696) {
-                              if (50669 <= code && code <= 50695) {
+                            if (code2 < 50696) {
+                              if (50669 <= code2 && code2 <= 50695) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (50696 === code) {
+                              if (50696 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
@@ -13123,59 +13146,59 @@ if (cid) {
                     }
                   }
                 } else {
-                  if (code < 51004) {
-                    if (code < 50837) {
-                      if (code < 50780) {
-                        if (code < 50725) {
-                          if (code < 50724) {
-                            if (50697 <= code && code <= 50723) {
+                  if (code2 < 51004) {
+                    if (code2 < 50837) {
+                      if (code2 < 50780) {
+                        if (code2 < 50725) {
+                          if (code2 < 50724) {
+                            if (50697 <= code2 && code2 <= 50723) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (50724 === code) {
+                            if (50724 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           }
                         } else {
-                          if (code < 50752) {
-                            if (50725 <= code && code <= 50751) {
+                          if (code2 < 50752) {
+                            if (50725 <= code2 && code2 <= 50751) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 50753) {
-                              if (50752 === code) {
+                            if (code2 < 50753) {
+                              if (50752 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (50753 <= code && code <= 50779) {
+                              if (50753 <= code2 && code2 <= 50779) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 50808) {
-                          if (code < 50781) {
-                            if (50780 === code) {
+                        if (code2 < 50808) {
+                          if (code2 < 50781) {
+                            if (50780 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (50781 <= code && code <= 50807) {
+                            if (50781 <= code2 && code2 <= 50807) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           }
                         } else {
-                          if (code < 50809) {
-                            if (50808 === code) {
+                          if (code2 < 50809) {
+                            if (50808 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 50836) {
-                              if (50809 <= code && code <= 50835) {
+                            if (code2 < 50836) {
+                              if (50809 <= code2 && code2 <= 50835) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (50836 === code) {
+                              if (50836 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
@@ -13183,63 +13206,63 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 50920) {
-                        if (code < 50865) {
-                          if (code < 50864) {
-                            if (50837 <= code && code <= 50863) {
+                      if (code2 < 50920) {
+                        if (code2 < 50865) {
+                          if (code2 < 50864) {
+                            if (50837 <= code2 && code2 <= 50863) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (50864 === code) {
+                            if (50864 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           }
                         } else {
-                          if (code < 50892) {
-                            if (50865 <= code && code <= 50891) {
+                          if (code2 < 50892) {
+                            if (50865 <= code2 && code2 <= 50891) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 50893) {
-                              if (50892 === code) {
+                            if (code2 < 50893) {
+                              if (50892 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (50893 <= code && code <= 50919) {
+                              if (50893 <= code2 && code2 <= 50919) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 50949) {
-                          if (code < 50921) {
-                            if (50920 === code) {
+                        if (code2 < 50949) {
+                          if (code2 < 50921) {
+                            if (50920 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 50948) {
-                              if (50921 <= code && code <= 50947) {
+                            if (code2 < 50948) {
+                              if (50921 <= code2 && code2 <= 50947) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (50948 === code) {
+                              if (50948 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         } else {
-                          if (code < 50976) {
-                            if (50949 <= code && code <= 50975) {
+                          if (code2 < 50976) {
+                            if (50949 <= code2 && code2 <= 50975) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 50977) {
-                              if (50976 === code) {
+                            if (code2 < 50977) {
+                              if (50976 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (50977 <= code && code <= 51003) {
+                              if (50977 <= code2 && code2 <= 51003) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
@@ -13248,64 +13271,64 @@ if (cid) {
                       }
                     }
                   } else {
-                    if (code < 51145) {
-                      if (code < 51061) {
-                        if (code < 51032) {
-                          if (code < 51005) {
-                            if (51004 === code) {
+                    if (code2 < 51145) {
+                      if (code2 < 51061) {
+                        if (code2 < 51032) {
+                          if (code2 < 51005) {
+                            if (51004 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (51005 <= code && code <= 51031) {
+                            if (51005 <= code2 && code2 <= 51031) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           }
                         } else {
-                          if (code < 51033) {
-                            if (51032 === code) {
+                          if (code2 < 51033) {
+                            if (51032 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 51060) {
-                              if (51033 <= code && code <= 51059) {
+                            if (code2 < 51060) {
+                              if (51033 <= code2 && code2 <= 51059) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (51060 === code) {
+                              if (51060 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 51116) {
-                          if (code < 51088) {
-                            if (51061 <= code && code <= 51087) {
+                        if (code2 < 51116) {
+                          if (code2 < 51088) {
+                            if (51061 <= code2 && code2 <= 51087) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 51089) {
-                              if (51088 === code) {
+                            if (code2 < 51089) {
+                              if (51088 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (51089 <= code && code <= 51115) {
+                              if (51089 <= code2 && code2 <= 51115) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         } else {
-                          if (code < 51117) {
-                            if (51116 === code) {
+                          if (code2 < 51117) {
+                            if (51116 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 51144) {
-                              if (51117 <= code && code <= 51143) {
+                            if (code2 < 51144) {
+                              if (51117 <= code2 && code2 <= 51143) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (51144 === code) {
+                              if (51144 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
@@ -13313,63 +13336,63 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 51228) {
-                        if (code < 51173) {
-                          if (code < 51172) {
-                            if (51145 <= code && code <= 51171) {
+                      if (code2 < 51228) {
+                        if (code2 < 51173) {
+                          if (code2 < 51172) {
+                            if (51145 <= code2 && code2 <= 51171) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (51172 === code) {
+                            if (51172 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           }
                         } else {
-                          if (code < 51200) {
-                            if (51173 <= code && code <= 51199) {
+                          if (code2 < 51200) {
+                            if (51173 <= code2 && code2 <= 51199) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 51201) {
-                              if (51200 === code) {
+                            if (code2 < 51201) {
+                              if (51200 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (51201 <= code && code <= 51227) {
+                              if (51201 <= code2 && code2 <= 51227) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 51257) {
-                          if (code < 51229) {
-                            if (51228 === code) {
+                        if (code2 < 51257) {
+                          if (code2 < 51229) {
+                            if (51228 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 51256) {
-                              if (51229 <= code && code <= 51255) {
+                            if (code2 < 51256) {
+                              if (51229 <= code2 && code2 <= 51255) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (51256 === code) {
+                              if (51256 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         } else {
-                          if (code < 51284) {
-                            if (51257 <= code && code <= 51283) {
+                          if (code2 < 51284) {
+                            if (51257 <= code2 && code2 <= 51283) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 51285) {
-                              if (51284 === code) {
+                            if (code2 < 51285) {
+                              if (51284 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (51285 <= code && code <= 51311) {
+                              if (51285 <= code2 && code2 <= 51311) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
@@ -13381,61 +13404,61 @@ if (cid) {
                 }
               }
             } else {
-              if (code < 52516) {
-                if (code < 51901) {
-                  if (code < 51593) {
-                    if (code < 51452) {
-                      if (code < 51369) {
-                        if (code < 51340) {
-                          if (code < 51313) {
-                            if (51312 === code) {
+              if (code2 < 52516) {
+                if (code2 < 51901) {
+                  if (code2 < 51593) {
+                    if (code2 < 51452) {
+                      if (code2 < 51369) {
+                        if (code2 < 51340) {
+                          if (code2 < 51313) {
+                            if (51312 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (51313 <= code && code <= 51339) {
+                            if (51313 <= code2 && code2 <= 51339) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           }
                         } else {
-                          if (code < 51341) {
-                            if (51340 === code) {
+                          if (code2 < 51341) {
+                            if (51340 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 51368) {
-                              if (51341 <= code && code <= 51367) {
+                            if (code2 < 51368) {
+                              if (51341 <= code2 && code2 <= 51367) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (51368 === code) {
+                              if (51368 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 51397) {
-                          if (code < 51396) {
-                            if (51369 <= code && code <= 51395) {
+                        if (code2 < 51397) {
+                          if (code2 < 51396) {
+                            if (51369 <= code2 && code2 <= 51395) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (51396 === code) {
+                            if (51396 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           }
                         } else {
-                          if (code < 51424) {
-                            if (51397 <= code && code <= 51423) {
+                          if (code2 < 51424) {
+                            if (51397 <= code2 && code2 <= 51423) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 51425) {
-                              if (51424 === code) {
+                            if (code2 < 51425) {
+                              if (51424 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (51425 <= code && code <= 51451) {
+                              if (51425 <= code2 && code2 <= 51451) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
@@ -13443,63 +13466,63 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 51509) {
-                        if (code < 51480) {
-                          if (code < 51453) {
-                            if (51452 === code) {
+                      if (code2 < 51509) {
+                        if (code2 < 51480) {
+                          if (code2 < 51453) {
+                            if (51452 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (51453 <= code && code <= 51479) {
+                            if (51453 <= code2 && code2 <= 51479) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           }
                         } else {
-                          if (code < 51481) {
-                            if (51480 === code) {
+                          if (code2 < 51481) {
+                            if (51480 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 51508) {
-                              if (51481 <= code && code <= 51507) {
+                            if (code2 < 51508) {
+                              if (51481 <= code2 && code2 <= 51507) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (51508 === code) {
+                              if (51508 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 51564) {
-                          if (code < 51536) {
-                            if (51509 <= code && code <= 51535) {
+                        if (code2 < 51564) {
+                          if (code2 < 51536) {
+                            if (51509 <= code2 && code2 <= 51535) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 51537) {
-                              if (51536 === code) {
+                            if (code2 < 51537) {
+                              if (51536 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (51537 <= code && code <= 51563) {
+                              if (51537 <= code2 && code2 <= 51563) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         } else {
-                          if (code < 51565) {
-                            if (51564 === code) {
+                          if (code2 < 51565) {
+                            if (51564 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 51592) {
-                              if (51565 <= code && code <= 51591) {
+                            if (code2 < 51592) {
+                              if (51565 <= code2 && code2 <= 51591) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (51592 === code) {
+                              if (51592 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
@@ -13508,64 +13531,64 @@ if (cid) {
                       }
                     }
                   } else {
-                    if (code < 51760) {
-                      if (code < 51676) {
-                        if (code < 51621) {
-                          if (code < 51620) {
-                            if (51593 <= code && code <= 51619) {
+                    if (code2 < 51760) {
+                      if (code2 < 51676) {
+                        if (code2 < 51621) {
+                          if (code2 < 51620) {
+                            if (51593 <= code2 && code2 <= 51619) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (51620 === code) {
+                            if (51620 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           }
                         } else {
-                          if (code < 51648) {
-                            if (51621 <= code && code <= 51647) {
+                          if (code2 < 51648) {
+                            if (51621 <= code2 && code2 <= 51647) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 51649) {
-                              if (51648 === code) {
+                            if (code2 < 51649) {
+                              if (51648 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (51649 <= code && code <= 51675) {
+                              if (51649 <= code2 && code2 <= 51675) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 51705) {
-                          if (code < 51677) {
-                            if (51676 === code) {
+                        if (code2 < 51705) {
+                          if (code2 < 51677) {
+                            if (51676 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 51704) {
-                              if (51677 <= code && code <= 51703) {
+                            if (code2 < 51704) {
+                              if (51677 <= code2 && code2 <= 51703) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (51704 === code) {
+                              if (51704 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         } else {
-                          if (code < 51732) {
-                            if (51705 <= code && code <= 51731) {
+                          if (code2 < 51732) {
+                            if (51705 <= code2 && code2 <= 51731) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 51733) {
-                              if (51732 === code) {
+                            if (code2 < 51733) {
+                              if (51732 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (51733 <= code && code <= 51759) {
+                              if (51733 <= code2 && code2 <= 51759) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
@@ -13573,63 +13596,63 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 51817) {
-                        if (code < 51788) {
-                          if (code < 51761) {
-                            if (51760 === code) {
+                      if (code2 < 51817) {
+                        if (code2 < 51788) {
+                          if (code2 < 51761) {
+                            if (51760 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (51761 <= code && code <= 51787) {
+                            if (51761 <= code2 && code2 <= 51787) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           }
                         } else {
-                          if (code < 51789) {
-                            if (51788 === code) {
+                          if (code2 < 51789) {
+                            if (51788 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 51816) {
-                              if (51789 <= code && code <= 51815) {
+                            if (code2 < 51816) {
+                              if (51789 <= code2 && code2 <= 51815) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (51816 === code) {
+                              if (51816 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 51872) {
-                          if (code < 51844) {
-                            if (51817 <= code && code <= 51843) {
+                        if (code2 < 51872) {
+                          if (code2 < 51844) {
+                            if (51817 <= code2 && code2 <= 51843) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 51845) {
-                              if (51844 === code) {
+                            if (code2 < 51845) {
+                              if (51844 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (51845 <= code && code <= 51871) {
+                              if (51845 <= code2 && code2 <= 51871) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         } else {
-                          if (code < 51873) {
-                            if (51872 === code) {
+                          if (code2 < 51873) {
+                            if (51872 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 51900) {
-                              if (51873 <= code && code <= 51899) {
+                            if (code2 < 51900) {
+                              if (51873 <= code2 && code2 <= 51899) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (51900 === code) {
+                              if (51900 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
@@ -13639,59 +13662,59 @@ if (cid) {
                     }
                   }
                 } else {
-                  if (code < 52208) {
-                    if (code < 52041) {
-                      if (code < 51984) {
-                        if (code < 51929) {
-                          if (code < 51928) {
-                            if (51901 <= code && code <= 51927) {
+                  if (code2 < 52208) {
+                    if (code2 < 52041) {
+                      if (code2 < 51984) {
+                        if (code2 < 51929) {
+                          if (code2 < 51928) {
+                            if (51901 <= code2 && code2 <= 51927) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (51928 === code) {
+                            if (51928 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           }
                         } else {
-                          if (code < 51956) {
-                            if (51929 <= code && code <= 51955) {
+                          if (code2 < 51956) {
+                            if (51929 <= code2 && code2 <= 51955) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 51957) {
-                              if (51956 === code) {
+                            if (code2 < 51957) {
+                              if (51956 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (51957 <= code && code <= 51983) {
+                              if (51957 <= code2 && code2 <= 51983) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 52012) {
-                          if (code < 51985) {
-                            if (51984 === code) {
+                        if (code2 < 52012) {
+                          if (code2 < 51985) {
+                            if (51984 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (51985 <= code && code <= 52011) {
+                            if (51985 <= code2 && code2 <= 52011) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           }
                         } else {
-                          if (code < 52013) {
-                            if (52012 === code) {
+                          if (code2 < 52013) {
+                            if (52012 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 52040) {
-                              if (52013 <= code && code <= 52039) {
+                            if (code2 < 52040) {
+                              if (52013 <= code2 && code2 <= 52039) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (52040 === code) {
+                              if (52040 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
@@ -13699,63 +13722,63 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 52124) {
-                        if (code < 52069) {
-                          if (code < 52068) {
-                            if (52041 <= code && code <= 52067) {
+                      if (code2 < 52124) {
+                        if (code2 < 52069) {
+                          if (code2 < 52068) {
+                            if (52041 <= code2 && code2 <= 52067) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (52068 === code) {
+                            if (52068 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           }
                         } else {
-                          if (code < 52096) {
-                            if (52069 <= code && code <= 52095) {
+                          if (code2 < 52096) {
+                            if (52069 <= code2 && code2 <= 52095) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 52097) {
-                              if (52096 === code) {
+                            if (code2 < 52097) {
+                              if (52096 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (52097 <= code && code <= 52123) {
+                              if (52097 <= code2 && code2 <= 52123) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 52153) {
-                          if (code < 52125) {
-                            if (52124 === code) {
+                        if (code2 < 52153) {
+                          if (code2 < 52125) {
+                            if (52124 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 52152) {
-                              if (52125 <= code && code <= 52151) {
+                            if (code2 < 52152) {
+                              if (52125 <= code2 && code2 <= 52151) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (52152 === code) {
+                              if (52152 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         } else {
-                          if (code < 52180) {
-                            if (52153 <= code && code <= 52179) {
+                          if (code2 < 52180) {
+                            if (52153 <= code2 && code2 <= 52179) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 52181) {
-                              if (52180 === code) {
+                            if (code2 < 52181) {
+                              if (52180 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (52181 <= code && code <= 52207) {
+                              if (52181 <= code2 && code2 <= 52207) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
@@ -13764,64 +13787,64 @@ if (cid) {
                       }
                     }
                   } else {
-                    if (code < 52349) {
-                      if (code < 52265) {
-                        if (code < 52236) {
-                          if (code < 52209) {
-                            if (52208 === code) {
+                    if (code2 < 52349) {
+                      if (code2 < 52265) {
+                        if (code2 < 52236) {
+                          if (code2 < 52209) {
+                            if (52208 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (52209 <= code && code <= 52235) {
+                            if (52209 <= code2 && code2 <= 52235) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           }
                         } else {
-                          if (code < 52237) {
-                            if (52236 === code) {
+                          if (code2 < 52237) {
+                            if (52236 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 52264) {
-                              if (52237 <= code && code <= 52263) {
+                            if (code2 < 52264) {
+                              if (52237 <= code2 && code2 <= 52263) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (52264 === code) {
+                              if (52264 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 52320) {
-                          if (code < 52292) {
-                            if (52265 <= code && code <= 52291) {
+                        if (code2 < 52320) {
+                          if (code2 < 52292) {
+                            if (52265 <= code2 && code2 <= 52291) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 52293) {
-                              if (52292 === code) {
+                            if (code2 < 52293) {
+                              if (52292 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (52293 <= code && code <= 52319) {
+                              if (52293 <= code2 && code2 <= 52319) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         } else {
-                          if (code < 52321) {
-                            if (52320 === code) {
+                          if (code2 < 52321) {
+                            if (52320 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 52348) {
-                              if (52321 <= code && code <= 52347) {
+                            if (code2 < 52348) {
+                              if (52321 <= code2 && code2 <= 52347) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (52348 === code) {
+                              if (52348 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
@@ -13829,63 +13852,63 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 52432) {
-                        if (code < 52377) {
-                          if (code < 52376) {
-                            if (52349 <= code && code <= 52375) {
+                      if (code2 < 52432) {
+                        if (code2 < 52377) {
+                          if (code2 < 52376) {
+                            if (52349 <= code2 && code2 <= 52375) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (52376 === code) {
+                            if (52376 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           }
                         } else {
-                          if (code < 52404) {
-                            if (52377 <= code && code <= 52403) {
+                          if (code2 < 52404) {
+                            if (52377 <= code2 && code2 <= 52403) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 52405) {
-                              if (52404 === code) {
+                            if (code2 < 52405) {
+                              if (52404 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (52405 <= code && code <= 52431) {
+                              if (52405 <= code2 && code2 <= 52431) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 52461) {
-                          if (code < 52433) {
-                            if (52432 === code) {
+                        if (code2 < 52461) {
+                          if (code2 < 52433) {
+                            if (52432 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 52460) {
-                              if (52433 <= code && code <= 52459) {
+                            if (code2 < 52460) {
+                              if (52433 <= code2 && code2 <= 52459) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (52460 === code) {
+                              if (52460 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         } else {
-                          if (code < 52488) {
-                            if (52461 <= code && code <= 52487) {
+                          if (code2 < 52488) {
+                            if (52461 <= code2 && code2 <= 52487) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 52489) {
-                              if (52488 === code) {
+                            if (code2 < 52489) {
+                              if (52488 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (52489 <= code && code <= 52515) {
+                              if (52489 <= code2 && code2 <= 52515) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
@@ -13896,60 +13919,60 @@ if (cid) {
                   }
                 }
               } else {
-                if (code < 53105) {
-                  if (code < 52797) {
-                    if (code < 52656) {
-                      if (code < 52573) {
-                        if (code < 52544) {
-                          if (code < 52517) {
-                            if (52516 === code) {
+                if (code2 < 53105) {
+                  if (code2 < 52797) {
+                    if (code2 < 52656) {
+                      if (code2 < 52573) {
+                        if (code2 < 52544) {
+                          if (code2 < 52517) {
+                            if (52516 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (52517 <= code && code <= 52543) {
+                            if (52517 <= code2 && code2 <= 52543) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           }
                         } else {
-                          if (code < 52545) {
-                            if (52544 === code) {
+                          if (code2 < 52545) {
+                            if (52544 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 52572) {
-                              if (52545 <= code && code <= 52571) {
+                            if (code2 < 52572) {
+                              if (52545 <= code2 && code2 <= 52571) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (52572 === code) {
+                              if (52572 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 52601) {
-                          if (code < 52600) {
-                            if (52573 <= code && code <= 52599) {
+                        if (code2 < 52601) {
+                          if (code2 < 52600) {
+                            if (52573 <= code2 && code2 <= 52599) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (52600 === code) {
+                            if (52600 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           }
                         } else {
-                          if (code < 52628) {
-                            if (52601 <= code && code <= 52627) {
+                          if (code2 < 52628) {
+                            if (52601 <= code2 && code2 <= 52627) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 52629) {
-                              if (52628 === code) {
+                            if (code2 < 52629) {
+                              if (52628 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (52629 <= code && code <= 52655) {
+                              if (52629 <= code2 && code2 <= 52655) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
@@ -13957,63 +13980,63 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 52713) {
-                        if (code < 52684) {
-                          if (code < 52657) {
-                            if (52656 === code) {
+                      if (code2 < 52713) {
+                        if (code2 < 52684) {
+                          if (code2 < 52657) {
+                            if (52656 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (52657 <= code && code <= 52683) {
+                            if (52657 <= code2 && code2 <= 52683) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           }
                         } else {
-                          if (code < 52685) {
-                            if (52684 === code) {
+                          if (code2 < 52685) {
+                            if (52684 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 52712) {
-                              if (52685 <= code && code <= 52711) {
+                            if (code2 < 52712) {
+                              if (52685 <= code2 && code2 <= 52711) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (52712 === code) {
+                              if (52712 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 52768) {
-                          if (code < 52740) {
-                            if (52713 <= code && code <= 52739) {
+                        if (code2 < 52768) {
+                          if (code2 < 52740) {
+                            if (52713 <= code2 && code2 <= 52739) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 52741) {
-                              if (52740 === code) {
+                            if (code2 < 52741) {
+                              if (52740 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (52741 <= code && code <= 52767) {
+                              if (52741 <= code2 && code2 <= 52767) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         } else {
-                          if (code < 52769) {
-                            if (52768 === code) {
+                          if (code2 < 52769) {
+                            if (52768 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 52796) {
-                              if (52769 <= code && code <= 52795) {
+                            if (code2 < 52796) {
+                              if (52769 <= code2 && code2 <= 52795) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (52796 === code) {
+                              if (52796 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
@@ -14022,64 +14045,64 @@ if (cid) {
                       }
                     }
                   } else {
-                    if (code < 52964) {
-                      if (code < 52880) {
-                        if (code < 52825) {
-                          if (code < 52824) {
-                            if (52797 <= code && code <= 52823) {
+                    if (code2 < 52964) {
+                      if (code2 < 52880) {
+                        if (code2 < 52825) {
+                          if (code2 < 52824) {
+                            if (52797 <= code2 && code2 <= 52823) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (52824 === code) {
+                            if (52824 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           }
                         } else {
-                          if (code < 52852) {
-                            if (52825 <= code && code <= 52851) {
+                          if (code2 < 52852) {
+                            if (52825 <= code2 && code2 <= 52851) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 52853) {
-                              if (52852 === code) {
+                            if (code2 < 52853) {
+                              if (52852 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (52853 <= code && code <= 52879) {
+                              if (52853 <= code2 && code2 <= 52879) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 52909) {
-                          if (code < 52881) {
-                            if (52880 === code) {
+                        if (code2 < 52909) {
+                          if (code2 < 52881) {
+                            if (52880 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 52908) {
-                              if (52881 <= code && code <= 52907) {
+                            if (code2 < 52908) {
+                              if (52881 <= code2 && code2 <= 52907) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (52908 === code) {
+                              if (52908 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         } else {
-                          if (code < 52936) {
-                            if (52909 <= code && code <= 52935) {
+                          if (code2 < 52936) {
+                            if (52909 <= code2 && code2 <= 52935) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 52937) {
-                              if (52936 === code) {
+                            if (code2 < 52937) {
+                              if (52936 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (52937 <= code && code <= 52963) {
+                              if (52937 <= code2 && code2 <= 52963) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
@@ -14087,63 +14110,63 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 53021) {
-                        if (code < 52992) {
-                          if (code < 52965) {
-                            if (52964 === code) {
+                      if (code2 < 53021) {
+                        if (code2 < 52992) {
+                          if (code2 < 52965) {
+                            if (52964 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (52965 <= code && code <= 52991) {
+                            if (52965 <= code2 && code2 <= 52991) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           }
                         } else {
-                          if (code < 52993) {
-                            if (52992 === code) {
+                          if (code2 < 52993) {
+                            if (52992 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 53020) {
-                              if (52993 <= code && code <= 53019) {
+                            if (code2 < 53020) {
+                              if (52993 <= code2 && code2 <= 53019) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (53020 === code) {
+                              if (53020 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 53076) {
-                          if (code < 53048) {
-                            if (53021 <= code && code <= 53047) {
+                        if (code2 < 53076) {
+                          if (code2 < 53048) {
+                            if (53021 <= code2 && code2 <= 53047) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 53049) {
-                              if (53048 === code) {
+                            if (code2 < 53049) {
+                              if (53048 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (53049 <= code && code <= 53075) {
+                              if (53049 <= code2 && code2 <= 53075) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         } else {
-                          if (code < 53077) {
-                            if (53076 === code) {
+                          if (code2 < 53077) {
+                            if (53076 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 53104) {
-                              if (53077 <= code && code <= 53103) {
+                            if (code2 < 53104) {
+                              if (53077 <= code2 && code2 <= 53103) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (53104 === code) {
+                              if (53104 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
@@ -14153,59 +14176,59 @@ if (cid) {
                     }
                   }
                 } else {
-                  if (code < 53412) {
-                    if (code < 53245) {
-                      if (code < 53188) {
-                        if (code < 53133) {
-                          if (code < 53132) {
-                            if (53105 <= code && code <= 53131) {
+                  if (code2 < 53412) {
+                    if (code2 < 53245) {
+                      if (code2 < 53188) {
+                        if (code2 < 53133) {
+                          if (code2 < 53132) {
+                            if (53105 <= code2 && code2 <= 53131) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (53132 === code) {
+                            if (53132 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           }
                         } else {
-                          if (code < 53160) {
-                            if (53133 <= code && code <= 53159) {
+                          if (code2 < 53160) {
+                            if (53133 <= code2 && code2 <= 53159) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 53161) {
-                              if (53160 === code) {
+                            if (code2 < 53161) {
+                              if (53160 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (53161 <= code && code <= 53187) {
+                              if (53161 <= code2 && code2 <= 53187) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 53216) {
-                          if (code < 53189) {
-                            if (53188 === code) {
+                        if (code2 < 53216) {
+                          if (code2 < 53189) {
+                            if (53188 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (53189 <= code && code <= 53215) {
+                            if (53189 <= code2 && code2 <= 53215) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           }
                         } else {
-                          if (code < 53217) {
-                            if (53216 === code) {
+                          if (code2 < 53217) {
+                            if (53216 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 53244) {
-                              if (53217 <= code && code <= 53243) {
+                            if (code2 < 53244) {
+                              if (53217 <= code2 && code2 <= 53243) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (53244 === code) {
+                              if (53244 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
@@ -14213,63 +14236,63 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 53328) {
-                        if (code < 53273) {
-                          if (code < 53272) {
-                            if (53245 <= code && code <= 53271) {
+                      if (code2 < 53328) {
+                        if (code2 < 53273) {
+                          if (code2 < 53272) {
+                            if (53245 <= code2 && code2 <= 53271) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (53272 === code) {
+                            if (53272 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           }
                         } else {
-                          if (code < 53300) {
-                            if (53273 <= code && code <= 53299) {
+                          if (code2 < 53300) {
+                            if (53273 <= code2 && code2 <= 53299) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 53301) {
-                              if (53300 === code) {
+                            if (code2 < 53301) {
+                              if (53300 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (53301 <= code && code <= 53327) {
+                              if (53301 <= code2 && code2 <= 53327) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 53357) {
-                          if (code < 53329) {
-                            if (53328 === code) {
+                        if (code2 < 53357) {
+                          if (code2 < 53329) {
+                            if (53328 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 53356) {
-                              if (53329 <= code && code <= 53355) {
+                            if (code2 < 53356) {
+                              if (53329 <= code2 && code2 <= 53355) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (53356 === code) {
+                              if (53356 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         } else {
-                          if (code < 53384) {
-                            if (53357 <= code && code <= 53383) {
+                          if (code2 < 53384) {
+                            if (53357 <= code2 && code2 <= 53383) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 53385) {
-                              if (53384 === code) {
+                            if (code2 < 53385) {
+                              if (53384 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (53385 <= code && code <= 53411) {
+                              if (53385 <= code2 && code2 <= 53411) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
@@ -14278,64 +14301,64 @@ if (cid) {
                       }
                     }
                   } else {
-                    if (code < 53553) {
-                      if (code < 53469) {
-                        if (code < 53440) {
-                          if (code < 53413) {
-                            if (53412 === code) {
+                    if (code2 < 53553) {
+                      if (code2 < 53469) {
+                        if (code2 < 53440) {
+                          if (code2 < 53413) {
+                            if (53412 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (53413 <= code && code <= 53439) {
+                            if (53413 <= code2 && code2 <= 53439) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           }
                         } else {
-                          if (code < 53441) {
-                            if (53440 === code) {
+                          if (code2 < 53441) {
+                            if (53440 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 53468) {
-                              if (53441 <= code && code <= 53467) {
+                            if (code2 < 53468) {
+                              if (53441 <= code2 && code2 <= 53467) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (53468 === code) {
+                              if (53468 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 53524) {
-                          if (code < 53496) {
-                            if (53469 <= code && code <= 53495) {
+                        if (code2 < 53524) {
+                          if (code2 < 53496) {
+                            if (53469 <= code2 && code2 <= 53495) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 53497) {
-                              if (53496 === code) {
+                            if (code2 < 53497) {
+                              if (53496 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (53497 <= code && code <= 53523) {
+                              if (53497 <= code2 && code2 <= 53523) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         } else {
-                          if (code < 53525) {
-                            if (53524 === code) {
+                          if (code2 < 53525) {
+                            if (53524 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 53552) {
-                              if (53525 <= code && code <= 53551) {
+                            if (code2 < 53552) {
+                              if (53525 <= code2 && code2 <= 53551) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (53552 === code) {
+                              if (53552 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
@@ -14343,63 +14366,63 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 53636) {
-                        if (code < 53581) {
-                          if (code < 53580) {
-                            if (53553 <= code && code <= 53579) {
+                      if (code2 < 53636) {
+                        if (code2 < 53581) {
+                          if (code2 < 53580) {
+                            if (53553 <= code2 && code2 <= 53579) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (53580 === code) {
+                            if (53580 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           }
                         } else {
-                          if (code < 53608) {
-                            if (53581 <= code && code <= 53607) {
+                          if (code2 < 53608) {
+                            if (53581 <= code2 && code2 <= 53607) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 53609) {
-                              if (53608 === code) {
+                            if (code2 < 53609) {
+                              if (53608 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (53609 <= code && code <= 53635) {
+                              if (53609 <= code2 && code2 <= 53635) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 53665) {
-                          if (code < 53637) {
-                            if (53636 === code) {
+                        if (code2 < 53665) {
+                          if (code2 < 53637) {
+                            if (53636 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 53664) {
-                              if (53637 <= code && code <= 53663) {
+                            if (code2 < 53664) {
+                              if (53637 <= code2 && code2 <= 53663) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (53664 === code) {
+                              if (53664 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         } else {
-                          if (code < 53692) {
-                            if (53665 <= code && code <= 53691) {
+                          if (code2 < 53692) {
+                            if (53665 <= code2 && code2 <= 53691) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 53693) {
-                              if (53692 === code) {
+                            if (code2 < 53693) {
+                              if (53692 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (53693 <= code && code <= 53719) {
+                              if (53693 <= code2 && code2 <= 53719) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
@@ -14412,62 +14435,62 @@ if (cid) {
               }
             }
           } else {
-            if (code < 70459) {
-              if (code < 54897) {
-                if (code < 54308) {
-                  if (code < 54001) {
-                    if (code < 53860) {
-                      if (code < 53777) {
-                        if (code < 53748) {
-                          if (code < 53721) {
-                            if (53720 === code) {
+            if (code2 < 70459) {
+              if (code2 < 54897) {
+                if (code2 < 54308) {
+                  if (code2 < 54001) {
+                    if (code2 < 53860) {
+                      if (code2 < 53777) {
+                        if (code2 < 53748) {
+                          if (code2 < 53721) {
+                            if (53720 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (53721 <= code && code <= 53747) {
+                            if (53721 <= code2 && code2 <= 53747) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           }
                         } else {
-                          if (code < 53749) {
-                            if (53748 === code) {
+                          if (code2 < 53749) {
+                            if (53748 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 53776) {
-                              if (53749 <= code && code <= 53775) {
+                            if (code2 < 53776) {
+                              if (53749 <= code2 && code2 <= 53775) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (53776 === code) {
+                              if (53776 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 53805) {
-                          if (code < 53804) {
-                            if (53777 <= code && code <= 53803) {
+                        if (code2 < 53805) {
+                          if (code2 < 53804) {
+                            if (53777 <= code2 && code2 <= 53803) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (53804 === code) {
+                            if (53804 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           }
                         } else {
-                          if (code < 53832) {
-                            if (53805 <= code && code <= 53831) {
+                          if (code2 < 53832) {
+                            if (53805 <= code2 && code2 <= 53831) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 53833) {
-                              if (53832 === code) {
+                            if (code2 < 53833) {
+                              if (53832 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (53833 <= code && code <= 53859) {
+                              if (53833 <= code2 && code2 <= 53859) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
@@ -14475,63 +14498,63 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 53917) {
-                        if (code < 53888) {
-                          if (code < 53861) {
-                            if (53860 === code) {
+                      if (code2 < 53917) {
+                        if (code2 < 53888) {
+                          if (code2 < 53861) {
+                            if (53860 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (53861 <= code && code <= 53887) {
+                            if (53861 <= code2 && code2 <= 53887) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           }
                         } else {
-                          if (code < 53889) {
-                            if (53888 === code) {
+                          if (code2 < 53889) {
+                            if (53888 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 53916) {
-                              if (53889 <= code && code <= 53915) {
+                            if (code2 < 53916) {
+                              if (53889 <= code2 && code2 <= 53915) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (53916 === code) {
+                              if (53916 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 53972) {
-                          if (code < 53944) {
-                            if (53917 <= code && code <= 53943) {
+                        if (code2 < 53972) {
+                          if (code2 < 53944) {
+                            if (53917 <= code2 && code2 <= 53943) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 53945) {
-                              if (53944 === code) {
+                            if (code2 < 53945) {
+                              if (53944 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (53945 <= code && code <= 53971) {
+                              if (53945 <= code2 && code2 <= 53971) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         } else {
-                          if (code < 53973) {
-                            if (53972 === code) {
+                          if (code2 < 53973) {
+                            if (53972 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 54e3) {
-                              if (53973 <= code && code <= 53999) {
+                            if (code2 < 54e3) {
+                              if (53973 <= code2 && code2 <= 53999) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (54e3 === code) {
+                              if (54e3 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
@@ -14540,58 +14563,58 @@ if (cid) {
                       }
                     }
                   } else {
-                    if (code < 54141) {
-                      if (code < 54084) {
-                        if (code < 54029) {
-                          if (code < 54028) {
-                            if (54001 <= code && code <= 54027) {
+                    if (code2 < 54141) {
+                      if (code2 < 54084) {
+                        if (code2 < 54029) {
+                          if (code2 < 54028) {
+                            if (54001 <= code2 && code2 <= 54027) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (54028 === code) {
+                            if (54028 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           }
                         } else {
-                          if (code < 54056) {
-                            if (54029 <= code && code <= 54055) {
+                          if (code2 < 54056) {
+                            if (54029 <= code2 && code2 <= 54055) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 54057) {
-                              if (54056 === code) {
+                            if (code2 < 54057) {
+                              if (54056 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (54057 <= code && code <= 54083) {
+                              if (54057 <= code2 && code2 <= 54083) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 54112) {
-                          if (code < 54085) {
-                            if (54084 === code) {
+                        if (code2 < 54112) {
+                          if (code2 < 54085) {
+                            if (54084 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (54085 <= code && code <= 54111) {
+                            if (54085 <= code2 && code2 <= 54111) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           }
                         } else {
-                          if (code < 54113) {
-                            if (54112 === code) {
+                          if (code2 < 54113) {
+                            if (54112 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 54140) {
-                              if (54113 <= code && code <= 54139) {
+                            if (code2 < 54140) {
+                              if (54113 <= code2 && code2 <= 54139) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (54140 === code) {
+                              if (54140 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
@@ -14599,63 +14622,63 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 54224) {
-                        if (code < 54169) {
-                          if (code < 54168) {
-                            if (54141 <= code && code <= 54167) {
+                      if (code2 < 54224) {
+                        if (code2 < 54169) {
+                          if (code2 < 54168) {
+                            if (54141 <= code2 && code2 <= 54167) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (54168 === code) {
+                            if (54168 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           }
                         } else {
-                          if (code < 54196) {
-                            if (54169 <= code && code <= 54195) {
+                          if (code2 < 54196) {
+                            if (54169 <= code2 && code2 <= 54195) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 54197) {
-                              if (54196 === code) {
+                            if (code2 < 54197) {
+                              if (54196 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (54197 <= code && code <= 54223) {
+                              if (54197 <= code2 && code2 <= 54223) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 54253) {
-                          if (code < 54225) {
-                            if (54224 === code) {
+                        if (code2 < 54253) {
+                          if (code2 < 54225) {
+                            if (54224 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 54252) {
-                              if (54225 <= code && code <= 54251) {
+                            if (code2 < 54252) {
+                              if (54225 <= code2 && code2 <= 54251) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (54252 === code) {
+                              if (54252 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         } else {
-                          if (code < 54280) {
-                            if (54253 <= code && code <= 54279) {
+                          if (code2 < 54280) {
+                            if (54253 <= code2 && code2 <= 54279) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 54281) {
-                              if (54280 === code) {
+                            if (code2 < 54281) {
+                              if (54280 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (54281 <= code && code <= 54307) {
+                              if (54281 <= code2 && code2 <= 54307) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
@@ -14665,59 +14688,59 @@ if (cid) {
                     }
                   }
                 } else {
-                  if (code < 54589) {
-                    if (code < 54448) {
-                      if (code < 54365) {
-                        if (code < 54336) {
-                          if (code < 54309) {
-                            if (54308 === code) {
+                  if (code2 < 54589) {
+                    if (code2 < 54448) {
+                      if (code2 < 54365) {
+                        if (code2 < 54336) {
+                          if (code2 < 54309) {
+                            if (54308 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (54309 <= code && code <= 54335) {
+                            if (54309 <= code2 && code2 <= 54335) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           }
                         } else {
-                          if (code < 54337) {
-                            if (54336 === code) {
+                          if (code2 < 54337) {
+                            if (54336 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 54364) {
-                              if (54337 <= code && code <= 54363) {
+                            if (code2 < 54364) {
+                              if (54337 <= code2 && code2 <= 54363) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (54364 === code) {
+                              if (54364 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 54393) {
-                          if (code < 54392) {
-                            if (54365 <= code && code <= 54391) {
+                        if (code2 < 54393) {
+                          if (code2 < 54392) {
+                            if (54365 <= code2 && code2 <= 54391) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (54392 === code) {
+                            if (54392 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           }
                         } else {
-                          if (code < 54420) {
-                            if (54393 <= code && code <= 54419) {
+                          if (code2 < 54420) {
+                            if (54393 <= code2 && code2 <= 54419) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 54421) {
-                              if (54420 === code) {
+                            if (code2 < 54421) {
+                              if (54420 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (54421 <= code && code <= 54447) {
+                              if (54421 <= code2 && code2 <= 54447) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
@@ -14725,63 +14748,63 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 54505) {
-                        if (code < 54476) {
-                          if (code < 54449) {
-                            if (54448 === code) {
+                      if (code2 < 54505) {
+                        if (code2 < 54476) {
+                          if (code2 < 54449) {
+                            if (54448 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (54449 <= code && code <= 54475) {
+                            if (54449 <= code2 && code2 <= 54475) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           }
                         } else {
-                          if (code < 54477) {
-                            if (54476 === code) {
+                          if (code2 < 54477) {
+                            if (54476 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 54504) {
-                              if (54477 <= code && code <= 54503) {
+                            if (code2 < 54504) {
+                              if (54477 <= code2 && code2 <= 54503) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (54504 === code) {
+                              if (54504 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 54560) {
-                          if (code < 54532) {
-                            if (54505 <= code && code <= 54531) {
+                        if (code2 < 54560) {
+                          if (code2 < 54532) {
+                            if (54505 <= code2 && code2 <= 54531) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 54533) {
-                              if (54532 === code) {
+                            if (code2 < 54533) {
+                              if (54532 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (54533 <= code && code <= 54559) {
+                              if (54533 <= code2 && code2 <= 54559) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         } else {
-                          if (code < 54561) {
-                            if (54560 === code) {
+                          if (code2 < 54561) {
+                            if (54560 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 54588) {
-                              if (54561 <= code && code <= 54587) {
+                            if (code2 < 54588) {
+                              if (54561 <= code2 && code2 <= 54587) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (54588 === code) {
+                              if (54588 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
@@ -14790,64 +14813,64 @@ if (cid) {
                       }
                     }
                   } else {
-                    if (code < 54756) {
-                      if (code < 54672) {
-                        if (code < 54617) {
-                          if (code < 54616) {
-                            if (54589 <= code && code <= 54615) {
+                    if (code2 < 54756) {
+                      if (code2 < 54672) {
+                        if (code2 < 54617) {
+                          if (code2 < 54616) {
+                            if (54589 <= code2 && code2 <= 54615) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (54616 === code) {
+                            if (54616 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           }
                         } else {
-                          if (code < 54644) {
-                            if (54617 <= code && code <= 54643) {
+                          if (code2 < 54644) {
+                            if (54617 <= code2 && code2 <= 54643) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 54645) {
-                              if (54644 === code) {
+                            if (code2 < 54645) {
+                              if (54644 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (54645 <= code && code <= 54671) {
+                              if (54645 <= code2 && code2 <= 54671) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 54701) {
-                          if (code < 54673) {
-                            if (54672 === code) {
+                        if (code2 < 54701) {
+                          if (code2 < 54673) {
+                            if (54672 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 54700) {
-                              if (54673 <= code && code <= 54699) {
+                            if (code2 < 54700) {
+                              if (54673 <= code2 && code2 <= 54699) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (54700 === code) {
+                              if (54700 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         } else {
-                          if (code < 54728) {
-                            if (54701 <= code && code <= 54727) {
+                          if (code2 < 54728) {
+                            if (54701 <= code2 && code2 <= 54727) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 54729) {
-                              if (54728 === code) {
+                            if (code2 < 54729) {
+                              if (54728 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (54729 <= code && code <= 54755) {
+                              if (54729 <= code2 && code2 <= 54755) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
@@ -14855,63 +14878,63 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 54813) {
-                        if (code < 54784) {
-                          if (code < 54757) {
-                            if (54756 === code) {
+                      if (code2 < 54813) {
+                        if (code2 < 54784) {
+                          if (code2 < 54757) {
+                            if (54756 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (54757 <= code && code <= 54783) {
+                            if (54757 <= code2 && code2 <= 54783) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           }
                         } else {
-                          if (code < 54785) {
-                            if (54784 === code) {
+                          if (code2 < 54785) {
+                            if (54784 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 54812) {
-                              if (54785 <= code && code <= 54811) {
+                            if (code2 < 54812) {
+                              if (54785 <= code2 && code2 <= 54811) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (54812 === code) {
+                              if (54812 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 54868) {
-                          if (code < 54840) {
-                            if (54813 <= code && code <= 54839) {
+                        if (code2 < 54868) {
+                          if (code2 < 54840) {
+                            if (54813 <= code2 && code2 <= 54839) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 54841) {
-                              if (54840 === code) {
+                            if (code2 < 54841) {
+                              if (54840 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (54841 <= code && code <= 54867) {
+                              if (54841 <= code2 && code2 <= 54867) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         } else {
-                          if (code < 54869) {
-                            if (54868 === code) {
+                          if (code2 < 54869) {
+                            if (54868 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 54896) {
-                              if (54869 <= code && code <= 54895) {
+                            if (code2 < 54896) {
+                              if (54869 <= code2 && code2 <= 54895) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (54896 === code) {
+                              if (54896 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
@@ -14922,60 +14945,60 @@ if (cid) {
                   }
                 }
               } else {
-                if (code < 69632) {
-                  if (code < 55216) {
-                    if (code < 55037) {
-                      if (code < 54980) {
-                        if (code < 54925) {
-                          if (code < 54924) {
-                            if (54897 <= code && code <= 54923) {
+                if (code2 < 69632) {
+                  if (code2 < 55216) {
+                    if (code2 < 55037) {
+                      if (code2 < 54980) {
+                        if (code2 < 54925) {
+                          if (code2 < 54924) {
+                            if (54897 <= code2 && code2 <= 54923) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (54924 === code) {
+                            if (54924 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           }
                         } else {
-                          if (code < 54952) {
-                            if (54925 <= code && code <= 54951) {
+                          if (code2 < 54952) {
+                            if (54925 <= code2 && code2 <= 54951) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 54953) {
-                              if (54952 === code) {
+                            if (code2 < 54953) {
+                              if (54952 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (54953 <= code && code <= 54979) {
+                              if (54953 <= code2 && code2 <= 54979) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 55008) {
-                          if (code < 54981) {
-                            if (54980 === code) {
+                        if (code2 < 55008) {
+                          if (code2 < 54981) {
+                            if (54980 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (54981 <= code && code <= 55007) {
+                            if (54981 <= code2 && code2 <= 55007) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           }
                         } else {
-                          if (code < 55009) {
-                            if (55008 === code) {
+                          if (code2 < 55009) {
+                            if (55008 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 55036) {
-                              if (55009 <= code && code <= 55035) {
+                            if (code2 < 55036) {
+                              if (55009 <= code2 && code2 <= 55035) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (55036 === code) {
+                              if (55036 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
@@ -14983,63 +15006,63 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 55120) {
-                        if (code < 55065) {
-                          if (code < 55064) {
-                            if (55037 <= code && code <= 55063) {
+                      if (code2 < 55120) {
+                        if (code2 < 55065) {
+                          if (code2 < 55064) {
+                            if (55037 <= code2 && code2 <= 55063) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (55064 === code) {
+                            if (55064 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           }
                         } else {
-                          if (code < 55092) {
-                            if (55065 <= code && code <= 55091) {
+                          if (code2 < 55092) {
+                            if (55065 <= code2 && code2 <= 55091) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 55093) {
-                              if (55092 === code) {
+                            if (code2 < 55093) {
+                              if (55092 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (55093 <= code && code <= 55119) {
+                              if (55093 <= code2 && code2 <= 55119) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 55149) {
-                          if (code < 55121) {
-                            if (55120 === code) {
+                        if (code2 < 55149) {
+                          if (code2 < 55121) {
+                            if (55120 === code2) {
                               return boundaries_1.CLUSTER_BREAK.LV;
                             }
                           } else {
-                            if (code < 55148) {
-                              if (55121 <= code && code <= 55147) {
+                            if (code2 < 55148) {
+                              if (55121 <= code2 && code2 <= 55147) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             } else {
-                              if (55148 === code) {
+                              if (55148 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             }
                           }
                         } else {
-                          if (code < 55176) {
-                            if (55149 <= code && code <= 55175) {
+                          if (code2 < 55176) {
+                            if (55149 <= code2 && code2 <= 55175) {
                               return boundaries_1.CLUSTER_BREAK.LVT;
                             }
                           } else {
-                            if (code < 55177) {
-                              if (55176 === code) {
+                            if (code2 < 55177) {
+                              if (55176 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.LV;
                               }
                             } else {
-                              if (55177 <= code && code <= 55203) {
+                              if (55177 <= code2 && code2 <= 55203) {
                                 return boundaries_1.CLUSTER_BREAK.LVT;
                               }
                             }
@@ -15048,64 +15071,64 @@ if (cid) {
                       }
                     }
                   } else {
-                    if (code < 68097) {
-                      if (code < 65279) {
-                        if (code < 64286) {
-                          if (code < 55243) {
-                            if (55216 <= code && code <= 55238) {
+                    if (code2 < 68097) {
+                      if (code2 < 65279) {
+                        if (code2 < 64286) {
+                          if (code2 < 55243) {
+                            if (55216 <= code2 && code2 <= 55238) {
                               return boundaries_1.CLUSTER_BREAK.V;
                             }
                           } else {
-                            if (55243 <= code && code <= 55291) {
+                            if (55243 <= code2 && code2 <= 55291) {
                               return boundaries_1.CLUSTER_BREAK.T;
                             }
                           }
                         } else {
-                          if (code < 65024) {
-                            if (64286 === code) {
+                          if (code2 < 65024) {
+                            if (64286 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 65056) {
-                              if (65024 <= code && code <= 65039) {
+                            if (code2 < 65056) {
+                              if (65024 <= code2 && code2 <= 65039) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (65056 <= code && code <= 65071) {
+                              if (65056 <= code2 && code2 <= 65071) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 66045) {
-                          if (code < 65438) {
-                            if (65279 === code) {
+                        if (code2 < 66045) {
+                          if (code2 < 65438) {
+                            if (65279 === code2) {
                               return boundaries_1.CLUSTER_BREAK.CONTROL;
                             }
                           } else {
-                            if (code < 65520) {
-                              if (65438 <= code && code <= 65439) {
+                            if (code2 < 65520) {
+                              if (65438 <= code2 && code2 <= 65439) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (65520 <= code && code <= 65531) {
+                              if (65520 <= code2 && code2 <= 65531) {
                                 return boundaries_1.CLUSTER_BREAK.CONTROL;
                               }
                             }
                           }
                         } else {
-                          if (code < 66272) {
-                            if (66045 === code) {
+                          if (code2 < 66272) {
+                            if (66045 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 66422) {
-                              if (66272 === code) {
+                            if (code2 < 66422) {
+                              if (66272 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (66422 <= code && code <= 66426) {
+                              if (66422 <= code2 && code2 <= 66426) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
@@ -15113,63 +15136,63 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 68325) {
-                        if (code < 68108) {
-                          if (code < 68101) {
-                            if (68097 <= code && code <= 68099) {
+                      if (code2 < 68325) {
+                        if (code2 < 68108) {
+                          if (code2 < 68101) {
+                            if (68097 <= code2 && code2 <= 68099) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (68101 <= code && code <= 68102) {
+                            if (68101 <= code2 && code2 <= 68102) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           }
                         } else {
-                          if (code < 68152) {
-                            if (68108 <= code && code <= 68111) {
+                          if (code2 < 68152) {
+                            if (68108 <= code2 && code2 <= 68111) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 68159) {
-                              if (68152 <= code && code <= 68154) {
+                            if (code2 < 68159) {
+                              if (68152 <= code2 && code2 <= 68154) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (68159 === code) {
+                              if (68159 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 69373) {
-                          if (code < 68900) {
-                            if (68325 <= code && code <= 68326) {
+                        if (code2 < 69373) {
+                          if (code2 < 68900) {
+                            if (68325 <= code2 && code2 <= 68326) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 69291) {
-                              if (68900 <= code && code <= 68903) {
+                            if (code2 < 69291) {
+                              if (68900 <= code2 && code2 <= 68903) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (69291 <= code && code <= 69292) {
+                              if (69291 <= code2 && code2 <= 69292) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
                           }
                         } else {
-                          if (code < 69446) {
-                            if (69373 <= code && code <= 69375) {
+                          if (code2 < 69446) {
+                            if (69373 <= code2 && code2 <= 69375) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 69506) {
-                              if (69446 <= code && code <= 69456) {
+                            if (code2 < 69506) {
+                              if (69446 <= code2 && code2 <= 69456) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (69506 <= code && code <= 69509) {
+                              if (69506 <= code2 && code2 <= 69509) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
@@ -15179,56 +15202,56 @@ if (cid) {
                     }
                   }
                 } else {
-                  if (code < 70016) {
-                    if (code < 69815) {
-                      if (code < 69747) {
-                        if (code < 69634) {
-                          if (69632 === code) {
+                  if (code2 < 70016) {
+                    if (code2 < 69815) {
+                      if (code2 < 69747) {
+                        if (code2 < 69634) {
+                          if (69632 === code2) {
                             return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                           }
-                          if (69633 === code) {
+                          if (69633 === code2) {
                             return boundaries_1.CLUSTER_BREAK.EXTEND;
                           }
                         } else {
-                          if (code < 69688) {
-                            if (69634 === code) {
+                          if (code2 < 69688) {
+                            if (69634 === code2) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (code < 69744) {
-                              if (69688 <= code && code <= 69702) {
+                            if (code2 < 69744) {
+                              if (69688 <= code2 && code2 <= 69702) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (69744 === code) {
+                              if (69744 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 69762) {
-                          if (code < 69759) {
-                            if (69747 <= code && code <= 69748) {
+                        if (code2 < 69762) {
+                          if (code2 < 69759) {
+                            if (69747 <= code2 && code2 <= 69748) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (69759 <= code && code <= 69761) {
+                            if (69759 <= code2 && code2 <= 69761) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           }
                         } else {
-                          if (code < 69808) {
-                            if (69762 === code) {
+                          if (code2 < 69808) {
+                            if (69762 === code2) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (code < 69811) {
-                              if (69808 <= code && code <= 69810) {
+                            if (code2 < 69811) {
+                              if (69808 <= code2 && code2 <= 69810) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             } else {
-                              if (69811 <= code && code <= 69814) {
+                              if (69811 <= code2 && code2 <= 69814) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
@@ -15236,60 +15259,60 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 69888) {
-                        if (code < 69821) {
-                          if (code < 69817) {
-                            if (69815 <= code && code <= 69816) {
+                      if (code2 < 69888) {
+                        if (code2 < 69821) {
+                          if (code2 < 69817) {
+                            if (69815 <= code2 && code2 <= 69816) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (69817 <= code && code <= 69818) {
+                            if (69817 <= code2 && code2 <= 69818) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           }
                         } else {
-                          if (code < 69826) {
-                            if (69821 === code) {
+                          if (code2 < 69826) {
+                            if (69821 === code2) {
                               return boundaries_1.CLUSTER_BREAK.PREPEND;
                             }
                           } else {
-                            if (69826 === code) {
+                            if (69826 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
-                            if (69837 === code) {
+                            if (69837 === code2) {
                               return boundaries_1.CLUSTER_BREAK.PREPEND;
                             }
                           }
                         }
                       } else {
-                        if (code < 69933) {
-                          if (code < 69927) {
-                            if (69888 <= code && code <= 69890) {
+                        if (code2 < 69933) {
+                          if (code2 < 69927) {
+                            if (69888 <= code2 && code2 <= 69890) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 69932) {
-                              if (69927 <= code && code <= 69931) {
+                            if (code2 < 69932) {
+                              if (69927 <= code2 && code2 <= 69931) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (69932 === code) {
+                              if (69932 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             }
                           }
                         } else {
-                          if (code < 69957) {
-                            if (69933 <= code && code <= 69940) {
+                          if (code2 < 69957) {
+                            if (69933 <= code2 && code2 <= 69940) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 70003) {
-                              if (69957 <= code && code <= 69958) {
+                            if (code2 < 70003) {
+                              if (69957 <= code2 && code2 <= 69958) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             } else {
-                              if (70003 === code) {
+                              if (70003 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
@@ -15298,64 +15321,64 @@ if (cid) {
                       }
                     }
                   } else {
-                    if (code < 70194) {
-                      if (code < 70082) {
-                        if (code < 70067) {
-                          if (code < 70018) {
-                            if (70016 <= code && code <= 70017) {
+                    if (code2 < 70194) {
+                      if (code2 < 70082) {
+                        if (code2 < 70067) {
+                          if (code2 < 70018) {
+                            if (70016 <= code2 && code2 <= 70017) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (70018 === code) {
+                            if (70018 === code2) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           }
                         } else {
-                          if (code < 70070) {
-                            if (70067 <= code && code <= 70069) {
+                          if (code2 < 70070) {
+                            if (70067 <= code2 && code2 <= 70069) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (code < 70079) {
-                              if (70070 <= code && code <= 70078) {
+                            if (code2 < 70079) {
+                              if (70070 <= code2 && code2 <= 70078) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (70079 <= code && code <= 70080) {
+                              if (70079 <= code2 && code2 <= 70080) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 70095) {
-                          if (code < 70089) {
-                            if (70082 <= code && code <= 70083) {
+                        if (code2 < 70095) {
+                          if (code2 < 70089) {
+                            if (70082 <= code2 && code2 <= 70083) {
                               return boundaries_1.CLUSTER_BREAK.PREPEND;
                             }
                           } else {
-                            if (code < 70094) {
-                              if (70089 <= code && code <= 70092) {
+                            if (code2 < 70094) {
+                              if (70089 <= code2 && code2 <= 70092) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (70094 === code) {
+                              if (70094 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             }
                           }
                         } else {
-                          if (code < 70188) {
-                            if (70095 === code) {
+                          if (code2 < 70188) {
+                            if (70095 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 70191) {
-                              if (70188 <= code && code <= 70190) {
+                            if (code2 < 70191) {
+                              if (70188 <= code2 && code2 <= 70190) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             } else {
-                              if (70191 <= code && code <= 70193) {
+                              if (70191 <= code2 && code2 <= 70193) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
@@ -15363,63 +15386,63 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 70209) {
-                        if (code < 70197) {
-                          if (code < 70196) {
-                            if (70194 <= code && code <= 70195) {
+                      if (code2 < 70209) {
+                        if (code2 < 70197) {
+                          if (code2 < 70196) {
+                            if (70194 <= code2 && code2 <= 70195) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (70196 === code) {
+                            if (70196 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           }
                         } else {
-                          if (code < 70198) {
-                            if (70197 === code) {
+                          if (code2 < 70198) {
+                            if (70197 === code2) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (code < 70206) {
-                              if (70198 <= code && code <= 70199) {
+                            if (code2 < 70206) {
+                              if (70198 <= code2 && code2 <= 70199) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (70206 === code) {
+                              if (70206 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 70371) {
-                          if (code < 70367) {
-                            if (70209 === code) {
+                        if (code2 < 70371) {
+                          if (code2 < 70367) {
+                            if (70209 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 70368) {
-                              if (70367 === code) {
+                            if (code2 < 70368) {
+                              if (70367 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (70368 <= code && code <= 70370) {
+                              if (70368 <= code2 && code2 <= 70370) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             }
                           }
                         } else {
-                          if (code < 70400) {
-                            if (70371 <= code && code <= 70378) {
+                          if (code2 < 70400) {
+                            if (70371 <= code2 && code2 <= 70378) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 70402) {
-                              if (70400 <= code && code <= 70401) {
+                            if (code2 < 70402) {
+                              if (70400 <= code2 && code2 <= 70401) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (70402 <= code && code <= 70403) {
+                              if (70402 <= code2 && code2 <= 70403) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             }
@@ -15431,61 +15454,61 @@ if (cid) {
                 }
               }
             } else {
-              if (code < 72343) {
-                if (code < 71339) {
-                  if (code < 70841) {
-                    if (code < 70512) {
-                      if (code < 70471) {
-                        if (code < 70463) {
-                          if (code < 70462) {
-                            if (70459 <= code && code <= 70460) {
+              if (code2 < 72343) {
+                if (code2 < 71339) {
+                  if (code2 < 70841) {
+                    if (code2 < 70512) {
+                      if (code2 < 70471) {
+                        if (code2 < 70463) {
+                          if (code2 < 70462) {
+                            if (70459 <= code2 && code2 <= 70460) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (70462 === code) {
+                            if (70462 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           }
                         } else {
-                          if (code < 70464) {
-                            if (70463 === code) {
+                          if (code2 < 70464) {
+                            if (70463 === code2) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (code < 70465) {
-                              if (70464 === code) {
+                            if (code2 < 70465) {
+                              if (70464 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (70465 <= code && code <= 70468) {
+                              if (70465 <= code2 && code2 <= 70468) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 70487) {
-                          if (code < 70475) {
-                            if (70471 <= code && code <= 70472) {
+                        if (code2 < 70487) {
+                          if (code2 < 70475) {
+                            if (70471 <= code2 && code2 <= 70472) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (70475 <= code && code <= 70477) {
+                            if (70475 <= code2 && code2 <= 70477) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           }
                         } else {
-                          if (code < 70498) {
-                            if (70487 === code) {
+                          if (code2 < 70498) {
+                            if (70487 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 70502) {
-                              if (70498 <= code && code <= 70499) {
+                            if (code2 < 70502) {
+                              if (70498 <= code2 && code2 <= 70499) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             } else {
-                              if (70502 <= code && code <= 70508) {
+                              if (70502 <= code2 && code2 <= 70508) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
@@ -15493,60 +15516,60 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 70725) {
-                        if (code < 70712) {
-                          if (code < 70709) {
-                            if (70512 <= code && code <= 70516) {
+                      if (code2 < 70725) {
+                        if (code2 < 70712) {
+                          if (code2 < 70709) {
+                            if (70512 <= code2 && code2 <= 70516) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (70709 <= code && code <= 70711) {
+                            if (70709 <= code2 && code2 <= 70711) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           }
                         } else {
-                          if (code < 70720) {
-                            if (70712 <= code && code <= 70719) {
+                          if (code2 < 70720) {
+                            if (70712 <= code2 && code2 <= 70719) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 70722) {
-                              if (70720 <= code && code <= 70721) {
+                            if (code2 < 70722) {
+                              if (70720 <= code2 && code2 <= 70721) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             } else {
-                              if (70722 <= code && code <= 70724) {
+                              if (70722 <= code2 && code2 <= 70724) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 70832) {
-                          if (code < 70726) {
-                            if (70725 === code) {
+                        if (code2 < 70832) {
+                          if (code2 < 70726) {
+                            if (70725 === code2) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (70726 === code) {
+                            if (70726 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
-                            if (70750 === code) {
+                            if (70750 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           }
                         } else {
-                          if (code < 70833) {
-                            if (70832 === code) {
+                          if (code2 < 70833) {
+                            if (70832 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 70835) {
-                              if (70833 <= code && code <= 70834) {
+                            if (code2 < 70835) {
+                              if (70833 <= code2 && code2 <= 70834) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             } else {
-                              if (70835 <= code && code <= 70840) {
+                              if (70835 <= code2 && code2 <= 70840) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
@@ -15555,58 +15578,58 @@ if (cid) {
                       }
                     }
                   } else {
-                    if (code < 71096) {
-                      if (code < 70847) {
-                        if (code < 70843) {
-                          if (70841 === code) {
+                    if (code2 < 71096) {
+                      if (code2 < 70847) {
+                        if (code2 < 70843) {
+                          if (70841 === code2) {
                             return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                           }
-                          if (70842 === code) {
+                          if (70842 === code2) {
                             return boundaries_1.CLUSTER_BREAK.EXTEND;
                           }
                         } else {
-                          if (code < 70845) {
-                            if (70843 <= code && code <= 70844) {
+                          if (code2 < 70845) {
+                            if (70843 <= code2 && code2 <= 70844) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (70845 === code) {
+                            if (70845 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
-                            if (70846 === code) {
+                            if (70846 === code2) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           }
                         }
                       } else {
-                        if (code < 71087) {
-                          if (code < 70849) {
-                            if (70847 <= code && code <= 70848) {
+                        if (code2 < 71087) {
+                          if (code2 < 70849) {
+                            if (70847 <= code2 && code2 <= 70848) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 70850) {
-                              if (70849 === code) {
+                            if (code2 < 70850) {
+                              if (70849 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             } else {
-                              if (70850 <= code && code <= 70851) {
+                              if (70850 <= code2 && code2 <= 70851) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
                           }
                         } else {
-                          if (code < 71088) {
-                            if (71087 === code) {
+                          if (code2 < 71088) {
+                            if (71087 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 71090) {
-                              if (71088 <= code && code <= 71089) {
+                            if (code2 < 71090) {
+                              if (71088 <= code2 && code2 <= 71089) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             } else {
-                              if (71090 <= code && code <= 71093) {
+                              if (71090 <= code2 && code2 <= 71093) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
@@ -15614,63 +15637,63 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 71216) {
-                        if (code < 71102) {
-                          if (code < 71100) {
-                            if (71096 <= code && code <= 71099) {
+                      if (code2 < 71216) {
+                        if (code2 < 71102) {
+                          if (code2 < 71100) {
+                            if (71096 <= code2 && code2 <= 71099) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (71100 <= code && code <= 71101) {
+                            if (71100 <= code2 && code2 <= 71101) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           }
                         } else {
-                          if (code < 71103) {
-                            if (71102 === code) {
+                          if (code2 < 71103) {
+                            if (71102 === code2) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (code < 71132) {
-                              if (71103 <= code && code <= 71104) {
+                            if (code2 < 71132) {
+                              if (71103 <= code2 && code2 <= 71104) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (71132 <= code && code <= 71133) {
+                              if (71132 <= code2 && code2 <= 71133) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 71229) {
-                          if (code < 71219) {
-                            if (71216 <= code && code <= 71218) {
+                        if (code2 < 71229) {
+                          if (code2 < 71219) {
+                            if (71216 <= code2 && code2 <= 71218) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (code < 71227) {
-                              if (71219 <= code && code <= 71226) {
+                            if (code2 < 71227) {
+                              if (71219 <= code2 && code2 <= 71226) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (71227 <= code && code <= 71228) {
+                              if (71227 <= code2 && code2 <= 71228) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             }
                           }
                         } else {
-                          if (code < 71230) {
-                            if (71229 === code) {
+                          if (code2 < 71230) {
+                            if (71229 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 71231) {
-                              if (71230 === code) {
+                            if (code2 < 71231) {
+                              if (71230 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             } else {
-                              if (71231 <= code && code <= 71232) {
+                              if (71231 <= code2 && code2 <= 71232) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
@@ -15680,53 +15703,53 @@ if (cid) {
                     }
                   }
                 } else {
-                  if (code < 71999) {
-                    if (code < 71463) {
-                      if (code < 71350) {
-                        if (code < 71341) {
-                          if (71339 === code) {
+                  if (code2 < 71999) {
+                    if (code2 < 71463) {
+                      if (code2 < 71350) {
+                        if (code2 < 71341) {
+                          if (71339 === code2) {
                             return boundaries_1.CLUSTER_BREAK.EXTEND;
                           }
-                          if (71340 === code) {
+                          if (71340 === code2) {
                             return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                           }
                         } else {
-                          if (code < 71342) {
-                            if (71341 === code) {
+                          if (code2 < 71342) {
+                            if (71341 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 71344) {
-                              if (71342 <= code && code <= 71343) {
+                            if (code2 < 71344) {
+                              if (71342 <= code2 && code2 <= 71343) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             } else {
-                              if (71344 <= code && code <= 71349) {
+                              if (71344 <= code2 && code2 <= 71349) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 71453) {
-                          if (71350 === code) {
+                        if (code2 < 71453) {
+                          if (71350 === code2) {
                             return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                           }
-                          if (71351 === code) {
+                          if (71351 === code2) {
                             return boundaries_1.CLUSTER_BREAK.EXTEND;
                           }
                         } else {
-                          if (code < 71458) {
-                            if (71453 <= code && code <= 71455) {
+                          if (code2 < 71458) {
+                            if (71453 <= code2 && code2 <= 71455) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 71462) {
-                              if (71458 <= code && code <= 71461) {
+                            if (code2 < 71462) {
+                              if (71458 <= code2 && code2 <= 71461) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (71462 === code) {
+                              if (71462 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             }
@@ -15734,61 +15757,61 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 71984) {
-                        if (code < 71727) {
-                          if (code < 71724) {
-                            if (71463 <= code && code <= 71467) {
+                      if (code2 < 71984) {
+                        if (code2 < 71727) {
+                          if (code2 < 71724) {
+                            if (71463 <= code2 && code2 <= 71467) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (71724 <= code && code <= 71726) {
+                            if (71724 <= code2 && code2 <= 71726) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           }
                         } else {
-                          if (code < 71736) {
-                            if (71727 <= code && code <= 71735) {
+                          if (code2 < 71736) {
+                            if (71727 <= code2 && code2 <= 71735) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 71737) {
-                              if (71736 === code) {
+                            if (code2 < 71737) {
+                              if (71736 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             } else {
-                              if (71737 <= code && code <= 71738) {
+                              if (71737 <= code2 && code2 <= 71738) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 71995) {
-                          if (code < 71985) {
-                            if (71984 === code) {
+                        if (code2 < 71995) {
+                          if (code2 < 71985) {
+                            if (71984 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 71991) {
-                              if (71985 <= code && code <= 71989) {
+                            if (code2 < 71991) {
+                              if (71985 <= code2 && code2 <= 71989) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             } else {
-                              if (71991 <= code && code <= 71992) {
+                              if (71991 <= code2 && code2 <= 71992) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             }
                           }
                         } else {
-                          if (code < 71997) {
-                            if (71995 <= code && code <= 71996) {
+                          if (code2 < 71997) {
+                            if (71995 <= code2 && code2 <= 71996) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (71997 === code) {
+                            if (71997 === code2) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
-                            if (71998 === code) {
+                            if (71998 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           }
@@ -15796,119 +15819,119 @@ if (cid) {
                       }
                     }
                   } else {
-                    if (code < 72193) {
-                      if (code < 72145) {
-                        if (code < 72001) {
-                          if (71999 === code) {
+                    if (code2 < 72193) {
+                      if (code2 < 72145) {
+                        if (code2 < 72001) {
+                          if (71999 === code2) {
                             return boundaries_1.CLUSTER_BREAK.PREPEND;
                           }
-                          if (72e3 === code) {
+                          if (72e3 === code2) {
                             return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                           }
                         } else {
-                          if (code < 72002) {
-                            if (72001 === code) {
+                          if (code2 < 72002) {
+                            if (72001 === code2) {
                               return boundaries_1.CLUSTER_BREAK.PREPEND;
                             }
                           } else {
-                            if (72002 === code) {
+                            if (72002 === code2) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
-                            if (72003 === code) {
+                            if (72003 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           }
                         }
                       } else {
-                        if (code < 72156) {
-                          if (code < 72148) {
-                            if (72145 <= code && code <= 72147) {
+                        if (code2 < 72156) {
+                          if (code2 < 72148) {
+                            if (72145 <= code2 && code2 <= 72147) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (code < 72154) {
-                              if (72148 <= code && code <= 72151) {
+                            if (code2 < 72154) {
+                              if (72148 <= code2 && code2 <= 72151) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (72154 <= code && code <= 72155) {
+                              if (72154 <= code2 && code2 <= 72155) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
                           }
                         } else {
-                          if (code < 72160) {
-                            if (72156 <= code && code <= 72159) {
+                          if (code2 < 72160) {
+                            if (72156 <= code2 && code2 <= 72159) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (72160 === code) {
+                            if (72160 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
-                            if (72164 === code) {
+                            if (72164 === code2) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           }
                         }
                       }
                     } else {
-                      if (code < 72263) {
-                        if (code < 72249) {
-                          if (code < 72243) {
-                            if (72193 <= code && code <= 72202) {
+                      if (code2 < 72263) {
+                        if (code2 < 72249) {
+                          if (code2 < 72243) {
+                            if (72193 <= code2 && code2 <= 72202) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (72243 <= code && code <= 72248) {
+                            if (72243 <= code2 && code2 <= 72248) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           }
                         } else {
-                          if (code < 72250) {
-                            if (72249 === code) {
+                          if (code2 < 72250) {
+                            if (72249 === code2) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (code < 72251) {
-                              if (72250 === code) {
+                            if (code2 < 72251) {
+                              if (72250 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.PREPEND;
                               }
                             } else {
-                              if (72251 <= code && code <= 72254) {
+                              if (72251 <= code2 && code2 <= 72254) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 72281) {
-                          if (code < 72273) {
-                            if (72263 === code) {
+                        if (code2 < 72281) {
+                          if (code2 < 72273) {
+                            if (72263 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 72279) {
-                              if (72273 <= code && code <= 72278) {
+                            if (code2 < 72279) {
+                              if (72273 <= code2 && code2 <= 72278) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (72279 <= code && code <= 72280) {
+                              if (72279 <= code2 && code2 <= 72280) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             }
                           }
                         } else {
-                          if (code < 72324) {
-                            if (72281 <= code && code <= 72283) {
+                          if (code2 < 72324) {
+                            if (72281 <= code2 && code2 <= 72283) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 72330) {
-                              if (72324 <= code && code <= 72329) {
+                            if (code2 < 72330) {
+                              if (72324 <= code2 && code2 <= 72329) {
                                 return boundaries_1.CLUSTER_BREAK.PREPEND;
                               }
                             } else {
-                              if (72330 <= code && code <= 72342) {
+                              if (72330 <= code2 && code2 <= 72342) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
@@ -15919,57 +15942,57 @@ if (cid) {
                   }
                 }
               } else {
-                if (code < 94033) {
-                  if (code < 73104) {
-                    if (code < 72881) {
-                      if (code < 72766) {
-                        if (code < 72751) {
-                          if (code < 72344) {
-                            if (72343 === code) {
+                if (code2 < 94033) {
+                  if (code2 < 73104) {
+                    if (code2 < 72881) {
+                      if (code2 < 72766) {
+                        if (code2 < 72751) {
+                          if (code2 < 72344) {
+                            if (72343 === code2) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (72344 <= code && code <= 72345) {
+                            if (72344 <= code2 && code2 <= 72345) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           }
                         } else {
-                          if (code < 72752) {
-                            if (72751 === code) {
+                          if (code2 < 72752) {
+                            if (72751 === code2) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (code < 72760) {
-                              if (72752 <= code && code <= 72758) {
+                            if (code2 < 72760) {
+                              if (72752 <= code2 && code2 <= 72758) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (72760 <= code && code <= 72765) {
+                              if (72760 <= code2 && code2 <= 72765) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 72850) {
-                          if (72766 === code) {
+                        if (code2 < 72850) {
+                          if (72766 === code2) {
                             return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                           }
-                          if (72767 === code) {
+                          if (72767 === code2) {
                             return boundaries_1.CLUSTER_BREAK.EXTEND;
                           }
                         } else {
-                          if (code < 72873) {
-                            if (72850 <= code && code <= 72871) {
+                          if (code2 < 72873) {
+                            if (72850 <= code2 && code2 <= 72871) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 72874) {
-                              if (72873 === code) {
+                            if (code2 < 72874) {
+                              if (72873 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             } else {
-                              if (72874 <= code && code <= 72880) {
+                              if (72874 <= code2 && code2 <= 72880) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
@@ -15977,63 +16000,63 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 73018) {
-                        if (code < 72884) {
-                          if (code < 72882) {
-                            if (72881 === code) {
+                      if (code2 < 73018) {
+                        if (code2 < 72884) {
+                          if (code2 < 72882) {
+                            if (72881 === code2) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (72882 <= code && code <= 72883) {
+                            if (72882 <= code2 && code2 <= 72883) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           }
                         } else {
-                          if (code < 72885) {
-                            if (72884 === code) {
+                          if (code2 < 72885) {
+                            if (72884 === code2) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (code < 73009) {
-                              if (72885 <= code && code <= 72886) {
+                            if (code2 < 73009) {
+                              if (72885 <= code2 && code2 <= 72886) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (73009 <= code && code <= 73014) {
+                              if (73009 <= code2 && code2 <= 73014) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 73030) {
-                          if (code < 73020) {
-                            if (73018 === code) {
+                        if (code2 < 73030) {
+                          if (code2 < 73020) {
+                            if (73018 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 73023) {
-                              if (73020 <= code && code <= 73021) {
+                            if (code2 < 73023) {
+                              if (73020 <= code2 && code2 <= 73021) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (73023 <= code && code <= 73029) {
+                              if (73023 <= code2 && code2 <= 73029) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
                           }
                         } else {
-                          if (code < 73031) {
-                            if (73030 === code) {
+                          if (code2 < 73031) {
+                            if (73030 === code2) {
                               return boundaries_1.CLUSTER_BREAK.PREPEND;
                             }
                           } else {
-                            if (code < 73098) {
-                              if (73031 === code) {
+                            if (code2 < 73098) {
+                              if (73031 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (73098 <= code && code <= 73102) {
+                              if (73098 <= code2 && code2 <= 73102) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             }
@@ -16042,61 +16065,61 @@ if (cid) {
                       }
                     }
                   } else {
-                    if (code < 73526) {
-                      if (code < 73459) {
-                        if (code < 73109) {
-                          if (code < 73107) {
-                            if (73104 <= code && code <= 73105) {
+                    if (code2 < 73526) {
+                      if (code2 < 73459) {
+                        if (code2 < 73109) {
+                          if (code2 < 73107) {
+                            if (73104 <= code2 && code2 <= 73105) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (73107 <= code && code <= 73108) {
+                            if (73107 <= code2 && code2 <= 73108) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           }
                         } else {
-                          if (code < 73110) {
-                            if (73109 === code) {
+                          if (code2 < 73110) {
+                            if (73109 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (73110 === code) {
+                            if (73110 === code2) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
-                            if (73111 === code) {
+                            if (73111 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           }
                         }
                       } else {
-                        if (code < 73474) {
-                          if (code < 73461) {
-                            if (73459 <= code && code <= 73460) {
+                        if (code2 < 73474) {
+                          if (code2 < 73461) {
+                            if (73459 <= code2 && code2 <= 73460) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 73472) {
-                              if (73461 <= code && code <= 73462) {
+                            if (code2 < 73472) {
+                              if (73461 <= code2 && code2 <= 73462) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             } else {
-                              if (73472 <= code && code <= 73473) {
+                              if (73472 <= code2 && code2 <= 73473) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
                           }
                         } else {
-                          if (code < 73475) {
-                            if (73474 === code) {
+                          if (code2 < 73475) {
+                            if (73474 === code2) {
                               return boundaries_1.CLUSTER_BREAK.PREPEND;
                             }
                           } else {
-                            if (code < 73524) {
-                              if (73475 === code) {
+                            if (code2 < 73524) {
+                              if (73475 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             } else {
-                              if (73524 <= code && code <= 73525) {
+                              if (73524 <= code2 && code2 <= 73525) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             }
@@ -16104,60 +16127,60 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 78896) {
-                        if (code < 73536) {
-                          if (code < 73534) {
-                            if (73526 <= code && code <= 73530) {
+                      if (code2 < 78896) {
+                        if (code2 < 73536) {
+                          if (code2 < 73534) {
+                            if (73526 <= code2 && code2 <= 73530) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (73534 <= code && code <= 73535) {
+                            if (73534 <= code2 && code2 <= 73535) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           }
                         } else {
-                          if (code < 73537) {
-                            if (73536 === code) {
+                          if (code2 < 73537) {
+                            if (73536 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (73537 === code) {
+                            if (73537 === code2) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
-                            if (73538 === code) {
+                            if (73538 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           }
                         }
                       } else {
-                        if (code < 92912) {
-                          if (code < 78912) {
-                            if (78896 <= code && code <= 78911) {
+                        if (code2 < 92912) {
+                          if (code2 < 78912) {
+                            if (78896 <= code2 && code2 <= 78911) {
                               return boundaries_1.CLUSTER_BREAK.CONTROL;
                             }
                           } else {
-                            if (code < 78919) {
-                              if (78912 === code) {
+                            if (code2 < 78919) {
+                              if (78912 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (78919 <= code && code <= 78933) {
+                              if (78919 <= code2 && code2 <= 78933) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
                           }
                         } else {
-                          if (code < 92976) {
-                            if (92912 <= code && code <= 92916) {
+                          if (code2 < 92976) {
+                            if (92912 <= code2 && code2 <= 92916) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 94031) {
-                              if (92976 <= code && code <= 92982) {
+                            if (code2 < 94031) {
+                              if (92976 <= code2 && code2 <= 92982) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (94031 === code) {
+                              if (94031 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
@@ -16167,120 +16190,120 @@ if (cid) {
                     }
                   }
                 } else {
-                  if (code < 121476) {
-                    if (code < 119143) {
-                      if (code < 113824) {
-                        if (code < 94180) {
-                          if (code < 94095) {
-                            if (94033 <= code && code <= 94087) {
+                  if (code2 < 121476) {
+                    if (code2 < 119143) {
+                      if (code2 < 113824) {
+                        if (code2 < 94180) {
+                          if (code2 < 94095) {
+                            if (94033 <= code2 && code2 <= 94087) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           } else {
-                            if (94095 <= code && code <= 94098) {
+                            if (94095 <= code2 && code2 <= 94098) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           }
                         } else {
-                          if (code < 94192) {
-                            if (94180 === code) {
+                          if (code2 < 94192) {
+                            if (94180 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 113821) {
-                              if (94192 <= code && code <= 94193) {
+                            if (code2 < 113821) {
+                              if (94192 <= code2 && code2 <= 94193) {
                                 return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                               }
                             } else {
-                              if (113821 <= code && code <= 113822) {
+                              if (113821 <= code2 && code2 <= 113822) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 118576) {
-                          if (code < 118528) {
-                            if (113824 <= code && code <= 113827) {
+                        if (code2 < 118576) {
+                          if (code2 < 118528) {
+                            if (113824 <= code2 && code2 <= 113827) {
                               return boundaries_1.CLUSTER_BREAK.CONTROL;
                             }
                           } else {
-                            if (118528 <= code && code <= 118573) {
+                            if (118528 <= code2 && code2 <= 118573) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           }
                         } else {
-                          if (code < 119141) {
-                            if (118576 <= code && code <= 118598) {
+                          if (code2 < 119141) {
+                            if (118576 <= code2 && code2 <= 118598) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (119141 === code) {
+                            if (119141 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
-                            if (119142 === code) {
+                            if (119142 === code2) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           }
                         }
                       }
                     } else {
-                      if (code < 119173) {
-                        if (code < 119150) {
-                          if (code < 119149) {
-                            if (119143 <= code && code <= 119145) {
+                      if (code2 < 119173) {
+                        if (code2 < 119150) {
+                          if (code2 < 119149) {
+                            if (119143 <= code2 && code2 <= 119145) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (119149 === code) {
+                            if (119149 === code2) {
                               return boundaries_1.CLUSTER_BREAK.SPACINGMARK;
                             }
                           }
                         } else {
-                          if (code < 119155) {
-                            if (119150 <= code && code <= 119154) {
+                          if (code2 < 119155) {
+                            if (119150 <= code2 && code2 <= 119154) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 119163) {
-                              if (119155 <= code && code <= 119162) {
+                            if (code2 < 119163) {
+                              if (119155 <= code2 && code2 <= 119162) {
                                 return boundaries_1.CLUSTER_BREAK.CONTROL;
                               }
                             } else {
-                              if (119163 <= code && code <= 119170) {
+                              if (119163 <= code2 && code2 <= 119170) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 121344) {
-                          if (code < 119210) {
-                            if (119173 <= code && code <= 119179) {
+                        if (code2 < 121344) {
+                          if (code2 < 119210) {
+                            if (119173 <= code2 && code2 <= 119179) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 119362) {
-                              if (119210 <= code && code <= 119213) {
+                            if (code2 < 119362) {
+                              if (119210 <= code2 && code2 <= 119213) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (119362 <= code && code <= 119364) {
+                              if (119362 <= code2 && code2 <= 119364) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
                           }
                         } else {
-                          if (code < 121403) {
-                            if (121344 <= code && code <= 121398) {
+                          if (code2 < 121403) {
+                            if (121344 <= code2 && code2 <= 121398) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 121461) {
-                              if (121403 <= code && code <= 121452) {
+                            if (code2 < 121461) {
+                              if (121403 <= code2 && code2 <= 121452) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (121461 === code) {
+                              if (121461 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
@@ -16289,64 +16312,64 @@ if (cid) {
                       }
                     }
                   } else {
-                    if (code < 123628) {
-                      if (code < 122907) {
-                        if (code < 121505) {
-                          if (code < 121499) {
-                            if (121476 === code) {
+                    if (code2 < 123628) {
+                      if (code2 < 122907) {
+                        if (code2 < 121505) {
+                          if (code2 < 121499) {
+                            if (121476 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (121499 <= code && code <= 121503) {
+                            if (121499 <= code2 && code2 <= 121503) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           }
                         } else {
-                          if (code < 122880) {
-                            if (121505 <= code && code <= 121519) {
+                          if (code2 < 122880) {
+                            if (121505 <= code2 && code2 <= 121519) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 122888) {
-                              if (122880 <= code && code <= 122886) {
+                            if (code2 < 122888) {
+                              if (122880 <= code2 && code2 <= 122886) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (122888 <= code && code <= 122904) {
+                              if (122888 <= code2 && code2 <= 122904) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 123023) {
-                          if (code < 122915) {
-                            if (122907 <= code && code <= 122913) {
+                        if (code2 < 123023) {
+                          if (code2 < 122915) {
+                            if (122907 <= code2 && code2 <= 122913) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 122918) {
-                              if (122915 <= code && code <= 122916) {
+                            if (code2 < 122918) {
+                              if (122915 <= code2 && code2 <= 122916) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (122918 <= code && code <= 122922) {
+                              if (122918 <= code2 && code2 <= 122922) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
                           }
                         } else {
-                          if (code < 123184) {
-                            if (123023 === code) {
+                          if (code2 < 123184) {
+                            if (123023 === code2) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 123566) {
-                              if (123184 <= code && code <= 123190) {
+                            if (code2 < 123566) {
+                              if (123184 <= code2 && code2 <= 123190) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (123566 === code) {
+                              if (123566 === code2) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
@@ -16354,63 +16377,63 @@ if (cid) {
                         }
                       }
                     } else {
-                      if (code < 127995) {
-                        if (code < 125136) {
-                          if (code < 124140) {
-                            if (123628 <= code && code <= 123631) {
+                      if (code2 < 127995) {
+                        if (code2 < 125136) {
+                          if (code2 < 124140) {
+                            if (123628 <= code2 && code2 <= 123631) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (124140 <= code && code <= 124143) {
+                            if (124140 <= code2 && code2 <= 124143) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           }
                         } else {
-                          if (code < 125252) {
-                            if (125136 <= code && code <= 125142) {
+                          if (code2 < 125252) {
+                            if (125136 <= code2 && code2 <= 125142) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 127462) {
-                              if (125252 <= code && code <= 125258) {
+                            if (code2 < 127462) {
+                              if (125252 <= code2 && code2 <= 125258) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (127462 <= code && code <= 127487) {
+                              if (127462 <= code2 && code2 <= 127487) {
                                 return boundaries_1.CLUSTER_BREAK.REGIONAL_INDICATOR;
                               }
                             }
                           }
                         }
                       } else {
-                        if (code < 917632) {
-                          if (code < 917504) {
-                            if (127995 <= code && code <= 127999) {
+                        if (code2 < 917632) {
+                          if (code2 < 917504) {
+                            if (127995 <= code2 && code2 <= 127999) {
                               return boundaries_1.CLUSTER_BREAK.EXTEND;
                             }
                           } else {
-                            if (code < 917536) {
-                              if (917504 <= code && code <= 917535) {
+                            if (code2 < 917536) {
+                              if (917504 <= code2 && code2 <= 917535) {
                                 return boundaries_1.CLUSTER_BREAK.CONTROL;
                               }
                             } else {
-                              if (917536 <= code && code <= 917631) {
+                              if (917536 <= code2 && code2 <= 917631) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             }
                           }
                         } else {
-                          if (code < 917760) {
-                            if (917632 <= code && code <= 917759) {
+                          if (code2 < 917760) {
+                            if (917632 <= code2 && code2 <= 917759) {
                               return boundaries_1.CLUSTER_BREAK.CONTROL;
                             }
                           } else {
-                            if (code < 918e3) {
-                              if (917760 <= code && code <= 917999) {
+                            if (code2 < 918e3) {
+                              if (917760 <= code2 && code2 <= 917999) {
                                 return boundaries_1.CLUSTER_BREAK.EXTEND;
                               }
                             } else {
-                              if (918e3 <= code && code <= 921599) {
+                              if (918e3 <= code2 && code2 <= 921599) {
                                 return boundaries_1.CLUSTER_BREAK.CONTROL;
                               }
                             }
@@ -16431,46 +16454,46 @@ if (cid) {
        * @param code {number} Unicode code point
        * @returns {number}
        */
-      static getEmojiProperty(code) {
-        if (code < 10160) {
-          if (code < 9728) {
-            if (code < 9e3) {
-              if (code < 8482) {
-                if (code < 8252) {
-                  if (169 === code) {
+      static getEmojiProperty(code2) {
+        if (code2 < 10160) {
+          if (code2 < 9728) {
+            if (code2 < 9e3) {
+              if (code2 < 8482) {
+                if (code2 < 8252) {
+                  if (169 === code2) {
                     return boundaries_1.EXTENDED_PICTOGRAPHIC;
                   }
-                  if (174 === code) {
+                  if (174 === code2) {
                     return boundaries_1.EXTENDED_PICTOGRAPHIC;
                   }
                 } else {
-                  if (8252 === code) {
+                  if (8252 === code2) {
                     return boundaries_1.EXTENDED_PICTOGRAPHIC;
                   }
-                  if (8265 === code) {
+                  if (8265 === code2) {
                     return boundaries_1.EXTENDED_PICTOGRAPHIC;
                   }
                 }
               } else {
-                if (code < 8596) {
-                  if (8482 === code) {
+                if (code2 < 8596) {
+                  if (8482 === code2) {
                     return boundaries_1.EXTENDED_PICTOGRAPHIC;
                   }
-                  if (8505 === code) {
+                  if (8505 === code2) {
                     return boundaries_1.EXTENDED_PICTOGRAPHIC;
                   }
                 } else {
-                  if (code < 8617) {
-                    if (8596 <= code && code <= 8601) {
+                  if (code2 < 8617) {
+                    if (8596 <= code2 && code2 <= 8601) {
                       return boundaries_1.EXTENDED_PICTOGRAPHIC;
                     }
                   } else {
-                    if (code < 8986) {
-                      if (8617 <= code && code <= 8618) {
+                    if (code2 < 8986) {
+                      if (8617 <= code2 && code2 <= 8618) {
                         return boundaries_1.EXTENDED_PICTOGRAPHIC;
                       }
                     } else {
-                      if (8986 <= code && code <= 8987) {
+                      if (8986 <= code2 && code2 <= 8987) {
                         return boundaries_1.EXTENDED_PICTOGRAPHIC;
                       }
                     }
@@ -16478,54 +16501,54 @@ if (cid) {
                 }
               }
             } else {
-              if (code < 9410) {
-                if (code < 9167) {
-                  if (9e3 === code) {
+              if (code2 < 9410) {
+                if (code2 < 9167) {
+                  if (9e3 === code2) {
                     return boundaries_1.EXTENDED_PICTOGRAPHIC;
                   }
-                  if (9096 === code) {
+                  if (9096 === code2) {
                     return boundaries_1.EXTENDED_PICTOGRAPHIC;
                   }
                 } else {
-                  if (code < 9193) {
-                    if (9167 === code) {
+                  if (code2 < 9193) {
+                    if (9167 === code2) {
                       return boundaries_1.EXTENDED_PICTOGRAPHIC;
                     }
                   } else {
-                    if (code < 9208) {
-                      if (9193 <= code && code <= 9203) {
+                    if (code2 < 9208) {
+                      if (9193 <= code2 && code2 <= 9203) {
                         return boundaries_1.EXTENDED_PICTOGRAPHIC;
                       }
                     } else {
-                      if (9208 <= code && code <= 9210) {
+                      if (9208 <= code2 && code2 <= 9210) {
                         return boundaries_1.EXTENDED_PICTOGRAPHIC;
                       }
                     }
                   }
                 }
               } else {
-                if (code < 9654) {
-                  if (code < 9642) {
-                    if (9410 === code) {
+                if (code2 < 9654) {
+                  if (code2 < 9642) {
+                    if (9410 === code2) {
                       return boundaries_1.EXTENDED_PICTOGRAPHIC;
                     }
                   } else {
-                    if (9642 <= code && code <= 9643) {
+                    if (9642 <= code2 && code2 <= 9643) {
                       return boundaries_1.EXTENDED_PICTOGRAPHIC;
                     }
                   }
                 } else {
-                  if (code < 9664) {
-                    if (9654 === code) {
+                  if (code2 < 9664) {
+                    if (9654 === code2) {
                       return boundaries_1.EXTENDED_PICTOGRAPHIC;
                     }
                   } else {
-                    if (code < 9723) {
-                      if (9664 === code) {
+                    if (code2 < 9723) {
+                      if (9664 === code2) {
                         return boundaries_1.EXTENDED_PICTOGRAPHIC;
                       }
                     } else {
-                      if (9723 <= code && code <= 9726) {
+                      if (9723 <= code2 && code2 <= 9726) {
                         return boundaries_1.EXTENDED_PICTOGRAPHIC;
                       }
                     }
@@ -16534,107 +16557,107 @@ if (cid) {
               }
             }
           } else {
-            if (code < 10035) {
-              if (code < 10004) {
-                if (code < 9748) {
-                  if (code < 9735) {
-                    if (9728 <= code && code <= 9733) {
+            if (code2 < 10035) {
+              if (code2 < 10004) {
+                if (code2 < 9748) {
+                  if (code2 < 9735) {
+                    if (9728 <= code2 && code2 <= 9733) {
                       return boundaries_1.EXTENDED_PICTOGRAPHIC;
                     }
                   } else {
-                    if (9735 <= code && code <= 9746) {
+                    if (9735 <= code2 && code2 <= 9746) {
                       return boundaries_1.EXTENDED_PICTOGRAPHIC;
                     }
                   }
                 } else {
-                  if (code < 9872) {
-                    if (9748 <= code && code <= 9861) {
+                  if (code2 < 9872) {
+                    if (9748 <= code2 && code2 <= 9861) {
                       return boundaries_1.EXTENDED_PICTOGRAPHIC;
                     }
                   } else {
-                    if (code < 9992) {
-                      if (9872 <= code && code <= 9989) {
+                    if (code2 < 9992) {
+                      if (9872 <= code2 && code2 <= 9989) {
                         return boundaries_1.EXTENDED_PICTOGRAPHIC;
                       }
                     } else {
-                      if (9992 <= code && code <= 10002) {
+                      if (9992 <= code2 && code2 <= 10002) {
                         return boundaries_1.EXTENDED_PICTOGRAPHIC;
                       }
                     }
                   }
                 }
               } else {
-                if (code < 10013) {
-                  if (10004 === code) {
+                if (code2 < 10013) {
+                  if (10004 === code2) {
                     return boundaries_1.EXTENDED_PICTOGRAPHIC;
                   }
-                  if (10006 === code) {
+                  if (10006 === code2) {
                     return boundaries_1.EXTENDED_PICTOGRAPHIC;
                   }
                 } else {
-                  if (code < 10017) {
-                    if (10013 === code) {
+                  if (code2 < 10017) {
+                    if (10013 === code2) {
                       return boundaries_1.EXTENDED_PICTOGRAPHIC;
                     }
                   } else {
-                    if (10017 === code) {
+                    if (10017 === code2) {
                       return boundaries_1.EXTENDED_PICTOGRAPHIC;
                     }
-                    if (10024 === code) {
+                    if (10024 === code2) {
                       return boundaries_1.EXTENDED_PICTOGRAPHIC;
                     }
                   }
                 }
               }
             } else {
-              if (code < 10067) {
-                if (code < 10055) {
-                  if (code < 10052) {
-                    if (10035 <= code && code <= 10036) {
+              if (code2 < 10067) {
+                if (code2 < 10055) {
+                  if (code2 < 10052) {
+                    if (10035 <= code2 && code2 <= 10036) {
                       return boundaries_1.EXTENDED_PICTOGRAPHIC;
                     }
                   } else {
-                    if (10052 === code) {
+                    if (10052 === code2) {
                       return boundaries_1.EXTENDED_PICTOGRAPHIC;
                     }
                   }
                 } else {
-                  if (code < 10060) {
-                    if (10055 === code) {
+                  if (code2 < 10060) {
+                    if (10055 === code2) {
                       return boundaries_1.EXTENDED_PICTOGRAPHIC;
                     }
                   } else {
-                    if (10060 === code) {
+                    if (10060 === code2) {
                       return boundaries_1.EXTENDED_PICTOGRAPHIC;
                     }
-                    if (10062 === code) {
+                    if (10062 === code2) {
                       return boundaries_1.EXTENDED_PICTOGRAPHIC;
                     }
                   }
                 }
               } else {
-                if (code < 10083) {
-                  if (code < 10071) {
-                    if (10067 <= code && code <= 10069) {
+                if (code2 < 10083) {
+                  if (code2 < 10071) {
+                    if (10067 <= code2 && code2 <= 10069) {
                       return boundaries_1.EXTENDED_PICTOGRAPHIC;
                     }
                   } else {
-                    if (10071 === code) {
+                    if (10071 === code2) {
                       return boundaries_1.EXTENDED_PICTOGRAPHIC;
                     }
                   }
                 } else {
-                  if (code < 10133) {
-                    if (10083 <= code && code <= 10087) {
+                  if (code2 < 10133) {
+                    if (10083 <= code2 && code2 <= 10087) {
                       return boundaries_1.EXTENDED_PICTOGRAPHIC;
                     }
                   } else {
-                    if (code < 10145) {
-                      if (10133 <= code && code <= 10135) {
+                    if (code2 < 10145) {
+                      if (10133 <= code2 && code2 <= 10135) {
                         return boundaries_1.EXTENDED_PICTOGRAPHIC;
                       }
                     } else {
-                      if (10145 === code) {
+                      if (10145 === code2) {
                         return boundaries_1.EXTENDED_PICTOGRAPHIC;
                       }
                     }
@@ -16644,102 +16667,102 @@ if (cid) {
             }
           }
         } else {
-          if (code < 127489) {
-            if (code < 12951) {
-              if (code < 11035) {
-                if (code < 10548) {
-                  if (10160 === code) {
+          if (code2 < 127489) {
+            if (code2 < 12951) {
+              if (code2 < 11035) {
+                if (code2 < 10548) {
+                  if (10160 === code2) {
                     return boundaries_1.EXTENDED_PICTOGRAPHIC;
                   }
-                  if (10175 === code) {
+                  if (10175 === code2) {
                     return boundaries_1.EXTENDED_PICTOGRAPHIC;
                   }
                 } else {
-                  if (code < 11013) {
-                    if (10548 <= code && code <= 10549) {
+                  if (code2 < 11013) {
+                    if (10548 <= code2 && code2 <= 10549) {
                       return boundaries_1.EXTENDED_PICTOGRAPHIC;
                     }
                   } else {
-                    if (11013 <= code && code <= 11015) {
+                    if (11013 <= code2 && code2 <= 11015) {
                       return boundaries_1.EXTENDED_PICTOGRAPHIC;
                     }
                   }
                 }
               } else {
-                if (code < 11093) {
-                  if (code < 11088) {
-                    if (11035 <= code && code <= 11036) {
+                if (code2 < 11093) {
+                  if (code2 < 11088) {
+                    if (11035 <= code2 && code2 <= 11036) {
                       return boundaries_1.EXTENDED_PICTOGRAPHIC;
                     }
                   } else {
-                    if (11088 === code) {
+                    if (11088 === code2) {
                       return boundaries_1.EXTENDED_PICTOGRAPHIC;
                     }
                   }
                 } else {
-                  if (code < 12336) {
-                    if (11093 === code) {
+                  if (code2 < 12336) {
+                    if (11093 === code2) {
                       return boundaries_1.EXTENDED_PICTOGRAPHIC;
                     }
                   } else {
-                    if (12336 === code) {
+                    if (12336 === code2) {
                       return boundaries_1.EXTENDED_PICTOGRAPHIC;
                     }
-                    if (12349 === code) {
+                    if (12349 === code2) {
                       return boundaries_1.EXTENDED_PICTOGRAPHIC;
                     }
                   }
                 }
               }
             } else {
-              if (code < 127340) {
-                if (code < 126976) {
-                  if (12951 === code) {
+              if (code2 < 127340) {
+                if (code2 < 126976) {
+                  if (12951 === code2) {
                     return boundaries_1.EXTENDED_PICTOGRAPHIC;
                   }
-                  if (12953 === code) {
+                  if (12953 === code2) {
                     return boundaries_1.EXTENDED_PICTOGRAPHIC;
                   }
                 } else {
-                  if (code < 127245) {
-                    if (126976 <= code && code <= 127231) {
+                  if (code2 < 127245) {
+                    if (126976 <= code2 && code2 <= 127231) {
                       return boundaries_1.EXTENDED_PICTOGRAPHIC;
                     }
                   } else {
-                    if (code < 127279) {
-                      if (127245 <= code && code <= 127247) {
+                    if (code2 < 127279) {
+                      if (127245 <= code2 && code2 <= 127247) {
                         return boundaries_1.EXTENDED_PICTOGRAPHIC;
                       }
                     } else {
-                      if (127279 === code) {
+                      if (127279 === code2) {
                         return boundaries_1.EXTENDED_PICTOGRAPHIC;
                       }
                     }
                   }
                 }
               } else {
-                if (code < 127374) {
-                  if (code < 127358) {
-                    if (127340 <= code && code <= 127345) {
+                if (code2 < 127374) {
+                  if (code2 < 127358) {
+                    if (127340 <= code2 && code2 <= 127345) {
                       return boundaries_1.EXTENDED_PICTOGRAPHIC;
                     }
                   } else {
-                    if (127358 <= code && code <= 127359) {
+                    if (127358 <= code2 && code2 <= 127359) {
                       return boundaries_1.EXTENDED_PICTOGRAPHIC;
                     }
                   }
                 } else {
-                  if (code < 127377) {
-                    if (127374 === code) {
+                  if (code2 < 127377) {
+                    if (127374 === code2) {
                       return boundaries_1.EXTENDED_PICTOGRAPHIC;
                     }
                   } else {
-                    if (code < 127405) {
-                      if (127377 <= code && code <= 127386) {
+                    if (code2 < 127405) {
+                      if (127377 <= code2 && code2 <= 127386) {
                         return boundaries_1.EXTENDED_PICTOGRAPHIC;
                       }
                     } else {
-                      if (127405 <= code && code <= 127461) {
+                      if (127405 <= code2 && code2 <= 127461) {
                         return boundaries_1.EXTENDED_PICTOGRAPHIC;
                       }
                     }
@@ -16748,58 +16771,58 @@ if (cid) {
               }
             }
           } else {
-            if (code < 128981) {
-              if (code < 127561) {
-                if (code < 127535) {
-                  if (code < 127514) {
-                    if (127489 <= code && code <= 127503) {
+            if (code2 < 128981) {
+              if (code2 < 127561) {
+                if (code2 < 127535) {
+                  if (code2 < 127514) {
+                    if (127489 <= code2 && code2 <= 127503) {
                       return boundaries_1.EXTENDED_PICTOGRAPHIC;
                     }
                   } else {
-                    if (127514 === code) {
+                    if (127514 === code2) {
                       return boundaries_1.EXTENDED_PICTOGRAPHIC;
                     }
                   }
                 } else {
-                  if (code < 127538) {
-                    if (127535 === code) {
+                  if (code2 < 127538) {
+                    if (127535 === code2) {
                       return boundaries_1.EXTENDED_PICTOGRAPHIC;
                     }
                   } else {
-                    if (code < 127548) {
-                      if (127538 <= code && code <= 127546) {
+                    if (code2 < 127548) {
+                      if (127538 <= code2 && code2 <= 127546) {
                         return boundaries_1.EXTENDED_PICTOGRAPHIC;
                       }
                     } else {
-                      if (127548 <= code && code <= 127551) {
+                      if (127548 <= code2 && code2 <= 127551) {
                         return boundaries_1.EXTENDED_PICTOGRAPHIC;
                       }
                     }
                   }
                 }
               } else {
-                if (code < 128326) {
-                  if (code < 128e3) {
-                    if (127561 <= code && code <= 127994) {
+                if (code2 < 128326) {
+                  if (code2 < 128e3) {
+                    if (127561 <= code2 && code2 <= 127994) {
                       return boundaries_1.EXTENDED_PICTOGRAPHIC;
                     }
                   } else {
-                    if (128e3 <= code && code <= 128317) {
+                    if (128e3 <= code2 && code2 <= 128317) {
                       return boundaries_1.EXTENDED_PICTOGRAPHIC;
                     }
                   }
                 } else {
-                  if (code < 128640) {
-                    if (128326 <= code && code <= 128591) {
+                  if (code2 < 128640) {
+                    if (128326 <= code2 && code2 <= 128591) {
                       return boundaries_1.EXTENDED_PICTOGRAPHIC;
                     }
                   } else {
-                    if (code < 128884) {
-                      if (128640 <= code && code <= 128767) {
+                    if (code2 < 128884) {
+                      if (128640 <= code2 && code2 <= 128767) {
                         return boundaries_1.EXTENDED_PICTOGRAPHIC;
                       }
                     } else {
-                      if (128884 <= code && code <= 128895) {
+                      if (128884 <= code2 && code2 <= 128895) {
                         return boundaries_1.EXTENDED_PICTOGRAPHIC;
                       }
                     }
@@ -16807,57 +16830,57 @@ if (cid) {
                 }
               }
             } else {
-              if (code < 129198) {
-                if (code < 129096) {
-                  if (code < 129036) {
-                    if (128981 <= code && code <= 129023) {
+              if (code2 < 129198) {
+                if (code2 < 129096) {
+                  if (code2 < 129036) {
+                    if (128981 <= code2 && code2 <= 129023) {
                       return boundaries_1.EXTENDED_PICTOGRAPHIC;
                     }
                   } else {
-                    if (129036 <= code && code <= 129039) {
+                    if (129036 <= code2 && code2 <= 129039) {
                       return boundaries_1.EXTENDED_PICTOGRAPHIC;
                     }
                   }
                 } else {
-                  if (code < 129114) {
-                    if (129096 <= code && code <= 129103) {
+                  if (code2 < 129114) {
+                    if (129096 <= code2 && code2 <= 129103) {
                       return boundaries_1.EXTENDED_PICTOGRAPHIC;
                     }
                   } else {
-                    if (code < 129160) {
-                      if (129114 <= code && code <= 129119) {
+                    if (code2 < 129160) {
+                      if (129114 <= code2 && code2 <= 129119) {
                         return boundaries_1.EXTENDED_PICTOGRAPHIC;
                       }
                     } else {
-                      if (129160 <= code && code <= 129167) {
+                      if (129160 <= code2 && code2 <= 129167) {
                         return boundaries_1.EXTENDED_PICTOGRAPHIC;
                       }
                     }
                   }
                 }
               } else {
-                if (code < 129340) {
-                  if (code < 129292) {
-                    if (129198 <= code && code <= 129279) {
+                if (code2 < 129340) {
+                  if (code2 < 129292) {
+                    if (129198 <= code2 && code2 <= 129279) {
                       return boundaries_1.EXTENDED_PICTOGRAPHIC;
                     }
                   } else {
-                    if (129292 <= code && code <= 129338) {
+                    if (129292 <= code2 && code2 <= 129338) {
                       return boundaries_1.EXTENDED_PICTOGRAPHIC;
                     }
                   }
                 } else {
-                  if (code < 129351) {
-                    if (129340 <= code && code <= 129349) {
+                  if (code2 < 129351) {
+                    if (129340 <= code2 && code2 <= 129349) {
                       return boundaries_1.EXTENDED_PICTOGRAPHIC;
                     }
                   } else {
-                    if (code < 130048) {
-                      if (129351 <= code && code <= 129791) {
+                    if (code2 < 130048) {
+                      if (129351 <= code2 && code2 <= 129791) {
                         return boundaries_1.EXTENDED_PICTOGRAPHIC;
                       }
                     } else {
-                      if (130048 <= code && code <= 131069) {
+                      if (130048 <= code2 && code2 <= 131069) {
                         return boundaries_1.EXTENDED_PICTOGRAPHIC;
                       }
                     }
@@ -45100,13 +45123,13 @@ if (cid) {
     })(dist$5);
     return dist$5;
   }
-  var distExports = requireDist();
+  var distExports$1 = requireDist();
   class BlueskyAPI {
     constructor(service2 = "https://bsky.social", identifier, password) {
       this.service = service2;
       this.identifier = identifier;
       this.password = password;
-      this.agent = new distExports.BskyAgent({ service: this.service });
+      this.agent = new distExports$1.BskyAgent({ service: this.service });
       this.rateLimitedAt = null;
       this.rateLimitCooldownMs = 60 * 1e3;
       this.pendingLogin = null;
@@ -45380,6 +45403,25 @@ if (cid) {
           record: record2
         });
         return data.uri;
+      } catch (error) {
+        this.handleApiError(error);
+      }
+    }
+    /**
+     * Creates a post in the logged-in user's repo
+     * @param {Object} record - app.bsky.feed.post record
+     * @returns {Promise<{uri: string, cid: string}>} The new post's URI and CID
+     */
+    async createPost(record2) {
+      this.checkRateLimit();
+      const repo = this.requireSession();
+      try {
+        const { data } = await this.agent.com.atproto.repo.createRecord({
+          repo,
+          collection: "app.bsky.feed.post",
+          record: record2
+        });
+        return { uri: data.uri, cid: data.cid };
       } catch (error) {
         this.handleApiError(error);
       }
@@ -45788,7 +45830,7 @@ if (cid) {
     const time = new Date(label.replace(" at", "")).getTime();
     return Number.isNaN(time) ? null : time;
   }
-  const TIMESTAMP_LINK_SELECTOR = 'a[href^="/profile/"][data-tooltip*=" at "]';
+  const TIMESTAMP_LINK_SELECTOR$1 = 'a[href^="/profile/"][data-tooltip*=" at "]';
   const TIMESTAMP_AGE_SELECTOR = '[data-tooltip*=" at "]';
   function tagTimestampAgeAt(el, postedMs, nowMs, periodMs) {
     el.classList.add("bsky-nav-ts-age");
@@ -45911,6 +45953,12 @@ if (cid) {
           default: "#ffc404",
           help: "Background for timestamps older than the period; may be hard to read in some themes",
           showWhen: { timestampAgeHighlight: true, timestampAgeThemeColors: false }
+        },
+        markdownLinks: {
+          label: "Markdown links in posts",
+          type: "checkbox",
+          default: true,
+          help: "Write [text](https://\u2026) in the composer to post a link with custom text"
         },
         videoPreviewPlayback: {
           label: "Video playback",
@@ -56509,6 +56557,97 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
   border-radius: 999px;
   padding: 0 6px !important;
 }
+
+/* Markdown links: preview strip under each composer editor. Theme tokens only, so it reads
+   in Light, Dim and Dark. */
+.bsky-nav-md-preview {
+  margin: var(--bsky-nav-space-xs) var(--bsky-nav-space-lg) var(--bsky-nav-space-sm);
+  padding: var(--bsky-nav-space-sm) var(--bsky-nav-space-md);
+  border: 1px solid var(--bsky-nav-border);
+  border-radius: var(--bsky-nav-radius-sm);
+  background: var(--bsky-nav-bg-subtle);
+  color: var(--bsky-nav-text);
+  font-size: var(--bsky-nav-font-sm);
+  line-height: 1.4;
+}
+
+.bsky-nav-md-preview[hidden],
+.bsky-nav-md-message[hidden] {
+  display: none;
+}
+
+.bsky-nav-md-label {
+  margin-bottom: var(--bsky-nav-space-xs);
+  color: var(--bsky-nav-text-low);
+  font-size: var(--bsky-nav-font-xs);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.bsky-nav-md-body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.bsky-nav-md-link {
+  color: var(--bsky-nav-link);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.bsky-nav-md-domain {
+  color: var(--bsky-nav-text-low);
+}
+
+.bsky-nav-md-problem {
+  background: var(--bsky-nav-negative-soft);
+  color: var(--bsky-nav-negative-text);
+  text-decoration: underline wavy var(--bsky-nav-negative);
+  text-underline-offset: 3px;
+  border-radius: var(--bsky-nav-radius-xs);
+}
+
+.bsky-nav-md-reason {
+  margin-left: var(--bsky-nav-space-xs);
+  padding: 0 var(--bsky-nav-space-xs);
+  border-radius: var(--bsky-nav-radius-xs);
+  background: var(--bsky-nav-negative-soft);
+  color: var(--bsky-nav-negative-text);
+  font-size: var(--bsky-nav-font-xs);
+  font-weight: 600;
+}
+
+.bsky-nav-md-message {
+  margin-top: var(--bsky-nav-space-sm);
+  color: var(--bsky-nav-negative-text);
+  font-weight: 600;
+}
+
+.bsky-nav-md-preview.bsky-nav-md-attention {
+  border-color: var(--bsky-nav-negative);
+  box-shadow: 0 0 0 2px var(--bsky-nav-negative-soft);
+  animation: bsky-nav-md-shake 0.4s ease-in-out;
+}
+
+@keyframes bsky-nav-md-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  25% {
+    transform: translateX(-4px);
+  }
+  75% {
+    transform: translateX(4px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bsky-nav-md-preview.bsky-nav-md-attention {
+    animation: none;
+  }
+}
 `;
   const sidecarTemplatesHtml = `<script id="sidecar-replies-template" type="text/x-handlebars-template">
   {{#if this.postId}}
@@ -62220,7 +62359,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     var _utils = requireUtils();
     var _ast = requireAst();
     var _ast2 = _interopRequireDefault(_ast);
-    var slice = [].slice;
+    var slice2 = [].slice;
     function Compiler() {
     }
     Compiler.prototype = {
@@ -62455,7 +62594,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       opcode: function opcode(name) {
         this.opcodes.push({
           opcode: name,
-          args: slice.call(arguments, 1),
+          args: slice2.call(arguments, 1),
           loc: this.sourceNode[0].loc
         });
       },
@@ -64156,10 +64295,10 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
             lastGeneratedColumn = 0;
           } else {
             var nextLine = remainingLines[remainingLinesIndex] || "";
-            var code = nextLine.substr(0, mapping.generatedColumn - lastGeneratedColumn);
+            var code2 = nextLine.substr(0, mapping.generatedColumn - lastGeneratedColumn);
             remainingLines[remainingLinesIndex] = nextLine.substr(mapping.generatedColumn - lastGeneratedColumn);
             lastGeneratedColumn = mapping.generatedColumn;
-            addMappingWithCode(lastMapping, code);
+            addMappingWithCode(lastMapping, code2);
             lastMapping = mapping;
             return;
           }
@@ -64192,16 +64331,16 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
         }
       });
       return node;
-      function addMappingWithCode(mapping, code) {
+      function addMappingWithCode(mapping, code2) {
         if (mapping === null || mapping.source === void 0) {
-          node.add(code);
+          node.add(code2);
         } else {
           var source = aRelativePath ? util2.join(aRelativePath, mapping.source) : mapping.source;
           node.add(new SourceNode(
             mapping.originalLine,
             mapping.originalColumn,
             source,
-            code,
+            code2,
             mapping.name
           ));
         }
@@ -73845,7 +73984,7 @@ ${rule}`;
       return Array.from(uniqueMap.values());
     }
     getTimestampForItem(item) {
-      const postTimestampElement = $(item).find(TIMESTAMP_LINK_SELECTOR).first();
+      const postTimestampElement = $(item).find(TIMESTAMP_LINK_SELECTOR$1).first();
       const postTimeString = postTimestampElement.attr("aria-label");
       if (!postTimeString) return null;
       return new Date(postTimeString.replace(" at", ""));
@@ -73987,7 +74126,7 @@ ${rule}`;
       });
     }
     applyTimestampFormat(element) {
-      const postTimestampElement = $(element).find(TIMESTAMP_LINK_SELECTOR).first();
+      const postTimestampElement = $(element).find(TIMESTAMP_LINK_SELECTOR$1).first();
       if (!postTimestampElement.attr("data-bsky-navigator-age")) {
         postTimestampElement.attr("data-bsky-navigator-age", postTimestampElement.text());
       }
@@ -74304,11 +74443,11 @@ ${rule}`;
             if (match2.index > lastIndex) {
               fragment.appendChild(document.createTextNode(text.slice(lastIndex, match2.index)));
             }
-            const span = document.createElement("span");
-            span.className = "rule-content-highlight";
-            span.style.cssText = highlightStyle;
-            span.textContent = match2[0];
-            fragment.appendChild(span);
+            const span2 = document.createElement("span");
+            span2.className = "rule-content-highlight";
+            span2.style.cssText = highlightStyle;
+            span2.textContent = match2[0];
+            fragment.appendChild(span2);
             lastIndex = pattern.lastIndex;
           }
           if (lastIndex < text.length) {
@@ -80406,29 +80545,2195 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       for (const badge of document.querySelectorAll(`.${NAV_BADGE_CLASS}`)) badge.remove();
     };
   }
-  const { waitForElement, observeVisibilityChange } = utils$1;
-  GM_addStyle(style);
-  startThemeWatcher();
-  const storedConfig = JSON.parse(GM_getValue("bluesky_navigator_config", "{}"));
-  const showLoadingIndicator = storedConfig.showLoadingIndicator !== false;
-  if (showLoadingIndicator) {
-    const addLoadingClass = () => document.body.classList.add("bsky-nav-loading-enabled");
-    if (document.body) {
-      addLoadingClass();
-    } else {
-      document.addEventListener("DOMContentLoaded", addLoadingClass);
+  const HOOK_REQUEST_EVENT = "bsky-nav-md:request";
+  const HOOK_RESPONSE_EVENT = "bsky-nav-md:response";
+  const HOOK_TIMEOUT_MS = 3e3;
+  function installPageHook(win, opts) {
+    const REQUEST_EVENT = "bsky-nav-md:request";
+    const RESPONSE_EVENT = "bsky-nav-md:response";
+    const TARGET_PATH = "/xrpc/com.atproto.repo.applyWrites";
+    const MARKUP_RE = /\[[^\]\n]+\]\(/;
+    const doc = win.document;
+    const timeoutMs = opts && typeof opts.timeoutMs === "number" ? opts.timeoutMs : 3e3;
+    if (win.fetch && win.fetch.__bskyNavMdHook) return;
+    doc.documentElement.dataset.bskyNavMdHook = "pending";
+    let active = false;
+    const originalFetch = win.fetch;
+    const pending = {};
+    let seq = 0;
+    doc.addEventListener(RESPONSE_EVENT, function(event) {
+      let msg;
+      try {
+        msg = JSON.parse(event.detail);
+      } catch {
+        return;
+      }
+      if (!msg || !Object.prototype.hasOwnProperty.call(pending, msg.id)) return;
+      const settle = pending[msg.id];
+      delete pending[msg.id];
+      settle(msg);
+    });
+    function requestUrl(input) {
+      if (typeof input === "string") return input;
+      if (input && typeof input.href === "string") return input.href;
+      if (input && typeof input.url === "string") return input.url;
+      return String(input);
     }
-    const indicator = document.createElement("div");
-    indicator.id = "feedLoadingIndicator";
-    indicator.style.cssText = "position:fixed;top:0;left:0;right:0;bottom:0;display:flex;flex-direction:column;justify-content:center;align-items:center;background:var(--bsky-nav-bg);z-index:99999;";
-    indicator.innerHTML = `
-    <div class="spinner" style="width:40px;height:40px;border:3px solid var(--bsky-nav-border);border-top-color:var(--bsky-nav-primary);border-radius:50%;animation:spin 0.8s linear infinite;"></div>
-    <div class="loading-text" style="color:var(--bsky-nav-text-medium);font-size:14px;margin-top:12px;">Loading...</div>
-  `;
-    if (document.body) {
-      document.body.appendChild(indicator);
+    function requestMethod(input, init) {
+      if (init && init.method) return String(init.method).toUpperCase();
+      if (input && typeof input === "object" && typeof input.method === "string") {
+        return input.method.toUpperCase();
+      }
+      return "GET";
+    }
+    function isApplyWrites(url) {
+      const path = url.split("#")[0].split("?")[0];
+      return path.slice(-TARGET_PATH.length) === TARGET_PATH;
+    }
+    function askBridge(body) {
+      return new Promise(function(resolve) {
+        seq += 1;
+        const id = "md-" + seq;
+        const timer = setTimeout(function() {
+          delete pending[id];
+          resolve({ timeout: true });
+        }, timeoutMs);
+        pending[id] = function(msg) {
+          clearTimeout(timer);
+          resolve(msg);
+        };
+        doc.dispatchEvent(
+          new win.CustomEvent(REQUEST_EVENT, { detail: JSON.stringify({ id, body }) })
+        );
+      });
+    }
+    function hasInitBody(init) {
+      return !!init && init.body !== void 0 && init.body !== null;
+    }
+    function isRequestLike(input) {
+      return !!input && typeof input === "object" && typeof input.clone === "function";
+    }
+    function readBodyText(input, init) {
+      if (hasInitBody(init)) {
+        if (typeof init.body === "string") return Promise.resolve(init.body);
+        return new win.Response(init.body).text();
+      }
+      if (isRequestLike(input)) return input.clone().text();
+      return Promise.resolve(null);
+    }
+    function headersHaveAuthorization(headers) {
+      if (!headers) return false;
+      if (typeof headers.get === "function") return !!headers.get("authorization");
+      if (Array.isArray(headers)) {
+        return headers.some(function(pair) {
+          return !!pair && String(pair[0]).toLowerCase() === "authorization" && !!pair[1];
+        });
+      }
+      if (typeof headers === "object") {
+        return Object.keys(headers).some(function(key) {
+          return key.toLowerCase() === "authorization" && !!headers[key];
+        });
+      }
+      return false;
+    }
+    function markActiveIfAuthenticated(input, init) {
+      if (active) return;
+      if (requestUrl(input).indexOf("/xrpc/") === -1) return;
+      const authorized = headersHaveAuthorization(init && init.headers) || isRequestLike(input) && headersHaveAuthorization(input.headers);
+      if (!authorized) return;
+      active = true;
+      doc.documentElement.dataset.bskyNavMdHook = "active";
+    }
+    const wrappedFetch = function(input, init) {
+      const args = arguments;
+      try {
+        markActiveIfAuthenticated(input, init);
+      } catch {
+      }
+      let intercept = false;
+      try {
+        intercept = requestMethod(input, init) === "POST" && isApplyWrites(requestUrl(input));
+      } catch {
+        intercept = false;
+      }
+      if (!intercept) return originalFetch.apply(win, args);
+      function sendWithBody(text) {
+        return originalFetch.call(win, input, Object.assign({}, init, { body: text }));
+      }
+      return Promise.resolve().then(function() {
+        return readBodyText(input, init);
+      }).then(
+        function(body) {
+          if (body === null) return originalFetch.apply(win, args);
+          return askBridge(body).then(function(msg) {
+            if (msg && typeof msg.error === "string") throw new Error(msg.error);
+            if (msg && typeof msg.body === "string") return sendWithBody(msg.body);
+            if (MARKUP_RE.test(body)) {
+              throw new Error(
+                "Bluesky Navigator could not convert the Markdown links in this post"
+              );
+            }
+            const streamBody = hasInitBody(init) && typeof init.body === "object" && typeof init.body.getReader === "function";
+            return streamBody ? sendWithBody(body) : originalFetch.apply(win, args);
+          });
+        },
+        function() {
+          throw new Error("Bluesky Navigator could not read this post to check for Markdown links");
+        }
+      );
+    };
+    wrappedFetch.__bskyNavMdHook = true;
+    win.fetch = wrappedFetch;
+  }
+  function injectPageHook(doc) {
+    const script = doc.createElement("script");
+    script.textContent = `(${installPageHook.toString()})(window, {timeoutMs: ${HOOK_TIMEOUT_MS}});`;
+    (doc.head || doc.documentElement).appendChild(script);
+    script.remove();
+  }
+  function hookStatus(doc) {
+    const value = doc.documentElement?.dataset?.bskyNavMdHook;
+    return value === "active" || value === "pending" ? value : "missing";
+  }
+  function toReply(id, result) {
+    if (result && typeof result.error === "string") return { id, error: result.error };
+    if (result && typeof result.body === "string") return { id, body: result.body };
+    return { id, error: "Bluesky Navigator could not prepare this post" };
+  }
+  function startBridge(doc, handler, onError) {
+    const listener = (event) => {
+      let msg;
+      try {
+        msg = JSON.parse(event.detail);
+      } catch {
+        return;
+      }
+      if (!msg || typeof msg.body !== "string") return;
+      Promise.resolve().then(() => handler(msg.body)).then(
+        (result) => toReply(msg.id, result),
+        (err) => ({ id: msg.id, error: err && err.message ? err.message : String(err) })
+      ).then((reply) => {
+        doc.dispatchEvent(new CustomEvent(HOOK_RESPONSE_EVENT, { detail: JSON.stringify(reply) }));
+        if (reply.error && typeof onError === "function") onError(reply.error);
+      }).catch((err) => {
+        console.error("[bluesky-navigator] Markdown links bridge failed to answer", err);
+      });
+    };
+    doc.addEventListener(HOOK_REQUEST_EVENT, listener);
+    return () => doc.removeEventListener(HOOK_REQUEST_EVENT, listener);
+  }
+  var distExports = requireDist$4();
+  const typeofs = [
+    "string",
+    "number",
+    "bigint",
+    "symbol"
+  ];
+  const objectTypeNames = [
+    "Function",
+    "Generator",
+    "AsyncGenerator",
+    "GeneratorFunction",
+    "AsyncGeneratorFunction",
+    "AsyncFunction",
+    "Observable",
+    "Array",
+    "Buffer",
+    "Object",
+    "RegExp",
+    "Date",
+    "Error",
+    "Map",
+    "Set",
+    "WeakMap",
+    "WeakSet",
+    "ArrayBuffer",
+    "SharedArrayBuffer",
+    "DataView",
+    "Promise",
+    "URL",
+    "HTMLElement",
+    "Int8Array",
+    "Uint8Array",
+    "Uint8ClampedArray",
+    "Int16Array",
+    "Uint16Array",
+    "Int32Array",
+    "Uint32Array",
+    "Float32Array",
+    "Float64Array",
+    "BigInt64Array",
+    "BigUint64Array"
+  ];
+  function is(value) {
+    if (value === null) {
+      return "null";
+    }
+    if (value === void 0) {
+      return "undefined";
+    }
+    if (value === true || value === false) {
+      return "boolean";
+    }
+    const typeOf = typeof value;
+    if (typeofs.includes(typeOf)) {
+      return typeOf;
+    }
+    if (typeOf === "function") {
+      return "Function";
+    }
+    if (Array.isArray(value)) {
+      return "Array";
+    }
+    if (isBuffer$1(value)) {
+      return "Buffer";
+    }
+    const objectType = getObjectType(value);
+    if (objectType) {
+      return objectType;
+    }
+    return "Object";
+  }
+  function isBuffer$1(value) {
+    return value && value.constructor && value.constructor.isBuffer && value.constructor.isBuffer.call(null, value);
+  }
+  function getObjectType(value) {
+    const objectTypeName = Object.prototype.toString.call(value).slice(8, -1);
+    if (objectTypeNames.includes(objectTypeName)) {
+      return objectTypeName;
+    }
+    return void 0;
+  }
+  class Type {
+    constructor(major, name, terminal) {
+      this.major = major;
+      this.majorEncoded = major << 5;
+      this.name = name;
+      this.terminal = terminal;
+    }
+    toString() {
+      return `Type[${this.major}].${this.name}`;
+    }
+    compare(typ) {
+      return this.major < typ.major ? -1 : this.major > typ.major ? 1 : 0;
+    }
+  }
+  Type.uint = new Type(0, "uint", true);
+  Type.negint = new Type(1, "negint", true);
+  Type.bytes = new Type(2, "bytes", true);
+  Type.string = new Type(3, "string", true);
+  Type.array = new Type(4, "array", false);
+  Type.map = new Type(5, "map", false);
+  Type.tag = new Type(6, "tag", false);
+  Type.float = new Type(7, "float", true);
+  Type.false = new Type(7, "false", true);
+  Type.true = new Type(7, "true", true);
+  Type.null = new Type(7, "null", true);
+  Type.undefined = new Type(7, "undefined", true);
+  Type.break = new Type(7, "break", true);
+  class Token {
+    constructor(type, value, encodedLength) {
+      this.type = type;
+      this.value = value;
+      this.encodedLength = encodedLength;
+      this.encodedBytes = void 0;
+      this.byteValue = void 0;
+    }
+    toString() {
+      return `Token[${this.type}].${this.value}`;
+    }
+  }
+  const useBuffer = globalThis.process && !globalThis.process.browser && globalThis.Buffer && typeof globalThis.Buffer.isBuffer === "function";
+  new TextDecoder();
+  const textEncoder = new TextEncoder();
+  function isBuffer(buf2) {
+    return useBuffer && globalThis.Buffer.isBuffer(buf2);
+  }
+  function asU8A(buf2) {
+    if (!(buf2 instanceof Uint8Array)) {
+      return Uint8Array.from(buf2);
+    }
+    return isBuffer(buf2) ? new Uint8Array(buf2.buffer, buf2.byteOffset, buf2.byteLength) : buf2;
+  }
+  const fromString = useBuffer ? (string2) => {
+    return string2.length > 64 ? globalThis.Buffer.from(string2) : utf8ToBytes(string2);
+  } : (string2) => {
+    return string2.length > 64 ? textEncoder.encode(string2) : utf8ToBytes(string2);
+  };
+  const fromArray = (arr) => {
+    return Uint8Array.from(arr);
+  };
+  const slice = useBuffer ? (bytes, start, end) => {
+    if (isBuffer(bytes)) {
+      return new Uint8Array(bytes.subarray(start, end));
+    }
+    return bytes.slice(start, end);
+  } : (bytes, start, end) => {
+    return bytes.slice(start, end);
+  };
+  const concat = useBuffer ? (chunks, length2) => {
+    chunks = chunks.map((c) => c instanceof Uint8Array ? c : globalThis.Buffer.from(c));
+    return asU8A(globalThis.Buffer.concat(chunks, length2));
+  } : (chunks, length2) => {
+    const out = new Uint8Array(length2);
+    let off = 0;
+    for (let b of chunks) {
+      if (off + b.length > out.length) {
+        b = b.subarray(0, out.length - off);
+      }
+      out.set(b, off);
+      off += b.length;
+    }
+    return out;
+  };
+  const alloc = useBuffer ? (size) => {
+    return globalThis.Buffer.allocUnsafe(size);
+  } : (size) => {
+    return new Uint8Array(size);
+  };
+  function compare(b1, b2) {
+    if (isBuffer(b1) && isBuffer(b2)) {
+      return b1.compare(b2);
+    }
+    for (let i = 0; i < b1.length; i++) {
+      if (b1[i] === b2[i]) {
+        continue;
+      }
+      return b1[i] < b2[i] ? -1 : 1;
+    }
+    return 0;
+  }
+  function utf8ToBytes(string2, units = Infinity) {
+    let codePoint;
+    const length2 = string2.length;
+    let leadSurrogate = null;
+    const bytes = [];
+    for (let i = 0; i < length2; ++i) {
+      codePoint = string2.charCodeAt(i);
+      if (codePoint > 55295 && codePoint < 57344) {
+        if (!leadSurrogate) {
+          if (codePoint > 56319) {
+            if ((units -= 3) > -1)
+              bytes.push(239, 191, 189);
+            continue;
+          } else if (i + 1 === length2) {
+            if ((units -= 3) > -1)
+              bytes.push(239, 191, 189);
+            continue;
+          }
+          leadSurrogate = codePoint;
+          continue;
+        }
+        if (codePoint < 56320) {
+          if ((units -= 3) > -1)
+            bytes.push(239, 191, 189);
+          leadSurrogate = codePoint;
+          continue;
+        }
+        codePoint = (leadSurrogate - 55296 << 10 | codePoint - 56320) + 65536;
+      } else if (leadSurrogate) {
+        if ((units -= 3) > -1)
+          bytes.push(239, 191, 189);
+      }
+      leadSurrogate = null;
+      if (codePoint < 128) {
+        if ((units -= 1) < 0)
+          break;
+        bytes.push(codePoint);
+      } else if (codePoint < 2048) {
+        if ((units -= 2) < 0)
+          break;
+        bytes.push(codePoint >> 6 | 192, codePoint & 63 | 128);
+      } else if (codePoint < 65536) {
+        if ((units -= 3) < 0)
+          break;
+        bytes.push(codePoint >> 12 | 224, codePoint >> 6 & 63 | 128, codePoint & 63 | 128);
+      } else if (codePoint < 1114112) {
+        if ((units -= 4) < 0)
+          break;
+        bytes.push(codePoint >> 18 | 240, codePoint >> 12 & 63 | 128, codePoint >> 6 & 63 | 128, codePoint & 63 | 128);
+      } else {
+        throw new Error("Invalid code point");
+      }
+    }
+    return bytes;
+  }
+  const defaultChunkSize = 256;
+  class Bl {
+    constructor(chunkSize = defaultChunkSize) {
+      this.chunkSize = chunkSize;
+      this.cursor = 0;
+      this.maxCursor = -1;
+      this.chunks = [];
+      this._initReuseChunk = null;
+    }
+    reset() {
+      this.cursor = 0;
+      this.maxCursor = -1;
+      if (this.chunks.length) {
+        this.chunks = [];
+      }
+      if (this._initReuseChunk !== null) {
+        this.chunks.push(this._initReuseChunk);
+        this.maxCursor = this._initReuseChunk.length - 1;
+      }
+    }
+    push(bytes) {
+      let topChunk = this.chunks[this.chunks.length - 1];
+      const newMax = this.cursor + bytes.length;
+      if (newMax <= this.maxCursor + 1) {
+        const chunkPos = topChunk.length - (this.maxCursor - this.cursor) - 1;
+        topChunk.set(bytes, chunkPos);
+      } else {
+        if (topChunk) {
+          const chunkPos = topChunk.length - (this.maxCursor - this.cursor) - 1;
+          if (chunkPos < topChunk.length) {
+            this.chunks[this.chunks.length - 1] = topChunk.subarray(0, chunkPos);
+            this.maxCursor = this.cursor - 1;
+          }
+        }
+        if (bytes.length < 64 && bytes.length < this.chunkSize) {
+          topChunk = alloc(this.chunkSize);
+          this.chunks.push(topChunk);
+          this.maxCursor += topChunk.length;
+          if (this._initReuseChunk === null) {
+            this._initReuseChunk = topChunk;
+          }
+          topChunk.set(bytes, 0);
+        } else {
+          this.chunks.push(bytes);
+          this.maxCursor += bytes.length;
+        }
+      }
+      this.cursor += bytes.length;
+    }
+    toBytes(reset = false) {
+      let byts;
+      if (this.chunks.length === 1) {
+        const chunk = this.chunks[0];
+        if (reset && this.cursor > chunk.length / 2) {
+          byts = this.cursor === chunk.length ? chunk : chunk.subarray(0, this.cursor);
+          this._initReuseChunk = null;
+          this.chunks = [];
+        } else {
+          byts = slice(chunk, 0, this.cursor);
+        }
+      } else {
+        byts = concat(this.chunks, this.cursor);
+      }
+      if (reset) {
+        this.reset();
+      }
+      return byts;
+    }
+  }
+  const decodeErrPrefix = "CBOR decode error:";
+  const encodeErrPrefix = "CBOR encode error:";
+  const uintBoundaries = [
+    24,
+    256,
+    65536,
+    4294967296,
+    BigInt("18446744073709551616")
+  ];
+  function encodeUint(buf2, token) {
+    return encodeUintValue(buf2, 0, token.value);
+  }
+  function encodeUintValue(buf2, major, uint) {
+    if (uint < uintBoundaries[0]) {
+      const nuint = Number(uint);
+      buf2.push([major | nuint]);
+    } else if (uint < uintBoundaries[1]) {
+      const nuint = Number(uint);
+      buf2.push([
+        major | 24,
+        nuint
+      ]);
+    } else if (uint < uintBoundaries[2]) {
+      const nuint = Number(uint);
+      buf2.push([
+        major | 25,
+        nuint >>> 8,
+        nuint & 255
+      ]);
+    } else if (uint < uintBoundaries[3]) {
+      const nuint = Number(uint);
+      buf2.push([
+        major | 26,
+        nuint >>> 24 & 255,
+        nuint >>> 16 & 255,
+        nuint >>> 8 & 255,
+        nuint & 255
+      ]);
     } else {
-      document.addEventListener("DOMContentLoaded", () => document.body.appendChild(indicator));
+      const buint = BigInt(uint);
+      if (buint < uintBoundaries[4]) {
+        const set = [
+          major | 27,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ];
+        let lo = Number(buint & BigInt(4294967295));
+        let hi = Number(buint >> BigInt(32) & BigInt(4294967295));
+        set[8] = lo & 255;
+        lo = lo >> 8;
+        set[7] = lo & 255;
+        lo = lo >> 8;
+        set[6] = lo & 255;
+        lo = lo >> 8;
+        set[5] = lo & 255;
+        set[4] = hi & 255;
+        hi = hi >> 8;
+        set[3] = hi & 255;
+        hi = hi >> 8;
+        set[2] = hi & 255;
+        hi = hi >> 8;
+        set[1] = hi & 255;
+        buf2.push(set);
+      } else {
+        throw new Error(`${decodeErrPrefix} encountered BigInt larger than allowable range`);
+      }
+    }
+  }
+  encodeUint.encodedSize = function encodedSize(token) {
+    return encodeUintValue.encodedSize(token.value);
+  };
+  encodeUintValue.encodedSize = function encodedSize(uint) {
+    if (uint < uintBoundaries[0]) {
+      return 1;
+    }
+    if (uint < uintBoundaries[1]) {
+      return 2;
+    }
+    if (uint < uintBoundaries[2]) {
+      return 3;
+    }
+    if (uint < uintBoundaries[3]) {
+      return 5;
+    }
+    return 9;
+  };
+  encodeUint.compareTokens = function compareTokens(tok1, tok2) {
+    return tok1.value < tok2.value ? -1 : tok1.value > tok2.value ? 1 : 0;
+  };
+  const neg1b = BigInt(-1);
+  const pos1b = BigInt(1);
+  function encodeNegint(buf2, token) {
+    const negint = token.value;
+    const unsigned = typeof negint === "bigint" ? negint * neg1b - pos1b : negint * -1 - 1;
+    encodeUintValue(buf2, token.type.majorEncoded, unsigned);
+  }
+  encodeNegint.encodedSize = function encodedSize(token) {
+    const negint = token.value;
+    const unsigned = typeof negint === "bigint" ? negint * neg1b - pos1b : negint * -1 - 1;
+    if (unsigned < uintBoundaries[0]) {
+      return 1;
+    }
+    if (unsigned < uintBoundaries[1]) {
+      return 2;
+    }
+    if (unsigned < uintBoundaries[2]) {
+      return 3;
+    }
+    if (unsigned < uintBoundaries[3]) {
+      return 5;
+    }
+    return 9;
+  };
+  encodeNegint.compareTokens = function compareTokens(tok1, tok2) {
+    return tok1.value < tok2.value ? 1 : tok1.value > tok2.value ? -1 : 0;
+  };
+  function tokenBytes(token) {
+    if (token.encodedBytes === void 0) {
+      token.encodedBytes = token.type === Type.string ? fromString(token.value) : token.value;
+    }
+    return token.encodedBytes;
+  }
+  function encodeBytes(buf2, token) {
+    const bytes = tokenBytes(token);
+    encodeUintValue(buf2, token.type.majorEncoded, bytes.length);
+    buf2.push(bytes);
+  }
+  encodeBytes.encodedSize = function encodedSize(token) {
+    const bytes = tokenBytes(token);
+    return encodeUintValue.encodedSize(bytes.length) + bytes.length;
+  };
+  encodeBytes.compareTokens = function compareTokens(tok1, tok2) {
+    return compareBytes(tokenBytes(tok1), tokenBytes(tok2));
+  };
+  function compareBytes(b1, b2) {
+    return b1.length < b2.length ? -1 : b1.length > b2.length ? 1 : compare(b1, b2);
+  }
+  const encodeString = encodeBytes;
+  function encodeArray(buf2, token) {
+    encodeUintValue(buf2, Type.array.majorEncoded, token.value);
+  }
+  encodeArray.compareTokens = encodeUint.compareTokens;
+  encodeArray.encodedSize = function encodedSize(token) {
+    return encodeUintValue.encodedSize(token.value);
+  };
+  function encodeMap(buf2, token) {
+    encodeUintValue(buf2, Type.map.majorEncoded, token.value);
+  }
+  encodeMap.compareTokens = encodeUint.compareTokens;
+  encodeMap.encodedSize = function encodedSize(token) {
+    return encodeUintValue.encodedSize(token.value);
+  };
+  function encodeTag(buf2, token) {
+    encodeUintValue(buf2, Type.tag.majorEncoded, token.value);
+  }
+  encodeTag.compareTokens = encodeUint.compareTokens;
+  encodeTag.encodedSize = function encodedSize(token) {
+    return encodeUintValue.encodedSize(token.value);
+  };
+  const MINOR_FALSE = 20;
+  const MINOR_TRUE = 21;
+  const MINOR_NULL = 22;
+  const MINOR_UNDEFINED = 23;
+  function encodeFloat(buf2, token, options) {
+    const float = token.value;
+    if (float === false) {
+      buf2.push([Type.float.majorEncoded | MINOR_FALSE]);
+    } else if (float === true) {
+      buf2.push([Type.float.majorEncoded | MINOR_TRUE]);
+    } else if (float === null) {
+      buf2.push([Type.float.majorEncoded | MINOR_NULL]);
+    } else if (float === void 0) {
+      buf2.push([Type.float.majorEncoded | MINOR_UNDEFINED]);
+    } else {
+      let decoded;
+      let success = false;
+      if (!options || options.float64 !== true) {
+        encodeFloat16(float);
+        decoded = readFloat16(ui8a, 1);
+        if (float === decoded || Number.isNaN(float)) {
+          ui8a[0] = 249;
+          buf2.push(ui8a.slice(0, 3));
+          success = true;
+        } else {
+          encodeFloat32(float);
+          decoded = readFloat32(ui8a, 1);
+          if (float === decoded) {
+            ui8a[0] = 250;
+            buf2.push(ui8a.slice(0, 5));
+            success = true;
+          }
+        }
+      }
+      if (!success) {
+        encodeFloat64(float);
+        decoded = readFloat64(ui8a, 1);
+        ui8a[0] = 251;
+        buf2.push(ui8a.slice(0, 9));
+      }
+    }
+  }
+  encodeFloat.encodedSize = function encodedSize(token, options) {
+    const float = token.value;
+    if (float === false || float === true || float === null || float === void 0) {
+      return 1;
+    }
+    if (!options || options.float64 !== true) {
+      encodeFloat16(float);
+      let decoded = readFloat16(ui8a, 1);
+      if (float === decoded || Number.isNaN(float)) {
+        return 3;
+      }
+      encodeFloat32(float);
+      decoded = readFloat32(ui8a, 1);
+      if (float === decoded) {
+        return 5;
+      }
+    }
+    return 9;
+  };
+  const buffer = new ArrayBuffer(9);
+  const dataView = new DataView(buffer, 1);
+  const ui8a = new Uint8Array(buffer, 0);
+  function encodeFloat16(inp) {
+    if (inp === Infinity) {
+      dataView.setUint16(0, 31744, false);
+    } else if (inp === -Infinity) {
+      dataView.setUint16(0, 64512, false);
+    } else if (Number.isNaN(inp)) {
+      dataView.setUint16(0, 32256, false);
+    } else {
+      dataView.setFloat32(0, inp);
+      const valu32 = dataView.getUint32(0);
+      const exponent = (valu32 & 2139095040) >> 23;
+      const mantissa = valu32 & 8388607;
+      if (exponent === 255) {
+        dataView.setUint16(0, 31744, false);
+      } else if (exponent === 0) {
+        dataView.setUint16(0, (inp & 2147483648) >> 16 | mantissa >> 13, false);
+      } else {
+        const logicalExponent = exponent - 127;
+        if (logicalExponent < -24) {
+          dataView.setUint16(0, 0);
+        } else if (logicalExponent < -14) {
+          dataView.setUint16(0, (valu32 & 2147483648) >> 16 | 1 << 24 + logicalExponent, false);
+        } else {
+          dataView.setUint16(0, (valu32 & 2147483648) >> 16 | logicalExponent + 15 << 10 | mantissa >> 13, false);
+        }
+      }
+    }
+  }
+  function readFloat16(ui8a2, pos) {
+    if (ui8a2.length - pos < 2) {
+      throw new Error(`${decodeErrPrefix} not enough data for float16`);
+    }
+    const half = (ui8a2[pos] << 8) + ui8a2[pos + 1];
+    if (half === 31744) {
+      return Infinity;
+    }
+    if (half === 64512) {
+      return -Infinity;
+    }
+    if (half === 32256) {
+      return NaN;
+    }
+    const exp = half >> 10 & 31;
+    const mant = half & 1023;
+    let val;
+    if (exp === 0) {
+      val = mant * 2 ** -24;
+    } else if (exp !== 31) {
+      val = (mant + 1024) * 2 ** (exp - 25);
+    } else {
+      val = mant === 0 ? Infinity : NaN;
+    }
+    return half & 32768 ? -val : val;
+  }
+  function encodeFloat32(inp) {
+    dataView.setFloat32(0, inp, false);
+  }
+  function readFloat32(ui8a2, pos) {
+    if (ui8a2.length - pos < 4) {
+      throw new Error(`${decodeErrPrefix} not enough data for float32`);
+    }
+    const offset = (ui8a2.byteOffset || 0) + pos;
+    return new DataView(ui8a2.buffer, offset, 4).getFloat32(0, false);
+  }
+  function encodeFloat64(inp) {
+    dataView.setFloat64(0, inp, false);
+  }
+  function readFloat64(ui8a2, pos) {
+    if (ui8a2.length - pos < 8) {
+      throw new Error(`${decodeErrPrefix} not enough data for float64`);
+    }
+    const offset = (ui8a2.byteOffset || 0) + pos;
+    return new DataView(ui8a2.buffer, offset, 8).getFloat64(0, false);
+  }
+  encodeFloat.compareTokens = encodeUint.compareTokens;
+  function quickEncodeToken(token) {
+    switch (token.type) {
+      case Type.false:
+        return fromArray([244]);
+      case Type.true:
+        return fromArray([245]);
+      case Type.null:
+        return fromArray([246]);
+      case Type.bytes:
+        if (!token.value.length) {
+          return fromArray([64]);
+        }
+        return;
+      case Type.string:
+        if (token.value === "") {
+          return fromArray([96]);
+        }
+        return;
+      case Type.array:
+        if (token.value === 0) {
+          return fromArray([128]);
+        }
+        return;
+      case Type.map:
+        if (token.value === 0) {
+          return fromArray([160]);
+        }
+        return;
+      case Type.uint:
+        if (token.value < 24) {
+          return fromArray([Number(token.value)]);
+        }
+        return;
+      case Type.negint:
+        if (token.value >= -24) {
+          return fromArray([31 - Number(token.value)]);
+        }
+    }
+  }
+  const defaultEncodeOptions = {
+    float64: false,
+    mapSorter,
+    quickEncodeToken
+  };
+  function makeCborEncoders() {
+    const encoders = [];
+    encoders[Type.uint.major] = encodeUint;
+    encoders[Type.negint.major] = encodeNegint;
+    encoders[Type.bytes.major] = encodeBytes;
+    encoders[Type.string.major] = encodeString;
+    encoders[Type.array.major] = encodeArray;
+    encoders[Type.map.major] = encodeMap;
+    encoders[Type.tag.major] = encodeTag;
+    encoders[Type.float.major] = encodeFloat;
+    return encoders;
+  }
+  const cborEncoders = makeCborEncoders();
+  const buf = new Bl();
+  class Ref {
+    constructor(obj, parent) {
+      this.obj = obj;
+      this.parent = parent;
+    }
+    includes(obj) {
+      let p = this;
+      do {
+        if (p.obj === obj) {
+          return true;
+        }
+      } while (p = p.parent);
+      return false;
+    }
+    static createCheck(stack, obj) {
+      if (stack && stack.includes(obj)) {
+        throw new Error(`${encodeErrPrefix} object contains circular references`);
+      }
+      return new Ref(obj, stack);
+    }
+  }
+  const simpleTokens = {
+    null: new Token(Type.null, null),
+    undefined: new Token(Type.undefined, void 0),
+    true: new Token(Type.true, true),
+    false: new Token(Type.false, false),
+    emptyArray: new Token(Type.array, 0),
+    emptyMap: new Token(Type.map, 0)
+  };
+  const typeEncoders = {
+    number(obj, _typ, _options, _refStack) {
+      if (!Number.isInteger(obj) || !Number.isSafeInteger(obj)) {
+        return new Token(Type.float, obj);
+      } else if (obj >= 0) {
+        return new Token(Type.uint, obj);
+      } else {
+        return new Token(Type.negint, obj);
+      }
+    },
+    bigint(obj, _typ, _options, _refStack) {
+      if (obj >= BigInt(0)) {
+        return new Token(Type.uint, obj);
+      } else {
+        return new Token(Type.negint, obj);
+      }
+    },
+    Uint8Array(obj, _typ, _options, _refStack) {
+      return new Token(Type.bytes, obj);
+    },
+    string(obj, _typ, _options, _refStack) {
+      return new Token(Type.string, obj);
+    },
+    boolean(obj, _typ, _options, _refStack) {
+      return obj ? simpleTokens.true : simpleTokens.false;
+    },
+    null(_obj, _typ, _options, _refStack) {
+      return simpleTokens.null;
+    },
+    undefined(_obj, _typ, _options, _refStack) {
+      return simpleTokens.undefined;
+    },
+    ArrayBuffer(obj, _typ, _options, _refStack) {
+      return new Token(Type.bytes, new Uint8Array(obj));
+    },
+    DataView(obj, _typ, _options, _refStack) {
+      return new Token(Type.bytes, new Uint8Array(obj.buffer, obj.byteOffset, obj.byteLength));
+    },
+    Array(obj, _typ, options, refStack) {
+      if (!obj.length) {
+        if (options.addBreakTokens === true) {
+          return [
+            simpleTokens.emptyArray,
+            new Token(Type.break)
+          ];
+        }
+        return simpleTokens.emptyArray;
+      }
+      refStack = Ref.createCheck(refStack, obj);
+      const entries = [];
+      let i = 0;
+      for (const e of obj) {
+        entries[i++] = objectToTokens(e, options, refStack);
+      }
+      if (options.addBreakTokens) {
+        return [
+          new Token(Type.array, obj.length),
+          entries,
+          new Token(Type.break)
+        ];
+      }
+      return [
+        new Token(Type.array, obj.length),
+        entries
+      ];
+    },
+    Object(obj, typ, options, refStack) {
+      const isMap = typ !== "Object";
+      const keys = isMap ? obj.keys() : Object.keys(obj);
+      const length2 = isMap ? obj.size : keys.length;
+      if (!length2) {
+        if (options.addBreakTokens === true) {
+          return [
+            simpleTokens.emptyMap,
+            new Token(Type.break)
+          ];
+        }
+        return simpleTokens.emptyMap;
+      }
+      refStack = Ref.createCheck(refStack, obj);
+      const entries = [];
+      let i = 0;
+      for (const key of keys) {
+        entries[i++] = [
+          objectToTokens(key, options, refStack),
+          objectToTokens(isMap ? obj.get(key) : obj[key], options, refStack)
+        ];
+      }
+      sortMapEntries(entries, options);
+      if (options.addBreakTokens) {
+        return [
+          new Token(Type.map, length2),
+          entries,
+          new Token(Type.break)
+        ];
+      }
+      return [
+        new Token(Type.map, length2),
+        entries
+      ];
+    }
+  };
+  typeEncoders.Map = typeEncoders.Object;
+  typeEncoders.Buffer = typeEncoders.Uint8Array;
+  for (const typ of "Uint8Clamped Uint16 Uint32 Int8 Int16 Int32 BigUint64 BigInt64 Float32 Float64".split(" ")) {
+    typeEncoders[`${typ}Array`] = typeEncoders.DataView;
+  }
+  function objectToTokens(obj, options = {}, refStack) {
+    const typ = is(obj);
+    const customTypeEncoder = options && options.typeEncoders && options.typeEncoders[typ] || typeEncoders[typ];
+    if (typeof customTypeEncoder === "function") {
+      const tokens = customTypeEncoder(obj, typ, options, refStack);
+      if (tokens != null) {
+        return tokens;
+      }
+    }
+    const typeEncoder = typeEncoders[typ];
+    if (!typeEncoder) {
+      throw new Error(`${encodeErrPrefix} unsupported type: ${typ}`);
+    }
+    return typeEncoder(obj, typ, options, refStack);
+  }
+  function sortMapEntries(entries, options) {
+    if (options.mapSorter) {
+      entries.sort(options.mapSorter);
+    }
+  }
+  function mapSorter(e1, e2) {
+    const keyToken1 = Array.isArray(e1[0]) ? e1[0][0] : e1[0];
+    const keyToken2 = Array.isArray(e2[0]) ? e2[0][0] : e2[0];
+    if (keyToken1.type !== keyToken2.type) {
+      return keyToken1.type.compare(keyToken2.type);
+    }
+    const major = keyToken1.type.major;
+    const tcmp = cborEncoders[major].compareTokens(keyToken1, keyToken2);
+    if (tcmp === 0) {
+      console.warn("WARNING: complex key types used, CBOR key sorting guarantees are gone");
+    }
+    return tcmp;
+  }
+  function tokensToEncoded(buf2, tokens, encoders, options) {
+    if (Array.isArray(tokens)) {
+      for (const token of tokens) {
+        tokensToEncoded(buf2, token, encoders, options);
+      }
+    } else {
+      encoders[tokens.type.major](buf2, tokens, options);
+    }
+  }
+  function encodeCustom(data, encoders, options) {
+    const tokens = objectToTokens(data, options);
+    if (!Array.isArray(tokens) && options.quickEncodeToken) {
+      const quickBytes = options.quickEncodeToken(tokens);
+      if (quickBytes) {
+        return quickBytes;
+      }
+      const encoder = encoders[tokens.type.major];
+      if (encoder.encodedSize) {
+        const size = encoder.encodedSize(tokens, options);
+        const buf2 = new Bl(size);
+        encoder(buf2, tokens, options);
+        if (buf2.chunks.length !== 1) {
+          throw new Error(`Unexpected error: pre-calculated length for ${tokens} was wrong`);
+        }
+        return asU8A(buf2.chunks[0]);
+      }
+    }
+    buf.reset();
+    tokensToEncoded(buf, tokens, encoders, options);
+    return buf.toBytes(true);
+  }
+  function encode$1(data, options) {
+    options = Object.assign({}, defaultEncodeOptions, options);
+    return encodeCustom(data, cborEncoders, options);
+  }
+  const CID_CBOR_TAG = 42;
+  function cidEncoder(obj) {
+    if (obj.asCID !== obj) {
+      return null;
+    }
+    const cid2 = CID.asCID(obj);
+    if (!cid2) {
+      return null;
+    }
+    const bytes = new Uint8Array(cid2.bytes.byteLength + 1);
+    bytes.set(cid2.bytes, 1);
+    return [
+      new Token(Type.tag, CID_CBOR_TAG),
+      new Token(Type.bytes, bytes)
+    ];
+  }
+  function undefinedEncoder() {
+    throw new Error("`undefined` is not supported by the IPLD Data Model and cannot be encoded");
+  }
+  function numberEncoder(num) {
+    if (Number.isNaN(num)) {
+      throw new Error("`NaN` is not supported by the IPLD Data Model and cannot be encoded");
+    }
+    if (num === Infinity || num === -Infinity) {
+      throw new Error("`Infinity` and `-Infinity` is not supported by the IPLD Data Model and cannot be encoded");
+    }
+    return null;
+  }
+  const encodeOptions = {
+    float64: true,
+    typeEncoders: {
+      Object: cidEncoder,
+      undefined: undefinedEncoder,
+      number: numberEncoder
+    }
+  };
+  const code = 113;
+  const encode = (node) => encode$1(node, encodeOptions);
+  async function recordCid(record2) {
+    const bytes = encode(distExports.jsonToIpld(record2));
+    const hash = await sha256.digest(bytes);
+    return CID.createV1(code, hash).toString();
+  }
+  const REASONS = {
+    missingParen: 'missing ")"',
+    emptyText: "empty link text",
+    badScheme: "link must start with http:// or https://",
+    space: "link contains a space",
+    spaceBeforeParen: "remove the space between ] and ("
+  };
+  const SCHEME = /^https?:\/\//;
+  const LABEL_STOP = /* @__PURE__ */ new Set(["]", "[", "\n"]);
+  const SPACE_THEN_URL = /^[ \t]+\((https?:\/\/)/;
+  function isHighSurrogate(code2) {
+    return code2 >= 55296 && code2 <= 56319;
+  }
+  function isLowSurrogate(code2) {
+    return code2 >= 56320 && code2 <= 57343;
+  }
+  function charBytes(s, i) {
+    const code2 = s.charCodeAt(i);
+    if (code2 < 128) return [1, 1];
+    if (code2 < 2048) return [2, 1];
+    if (isHighSurrogate(code2) && i + 1 < s.length && isLowSurrogate(s.charCodeAt(i + 1))) {
+      return [4, 2];
+    }
+    return [3, 1];
+  }
+  function utf8Length(s) {
+    let bytes = 0;
+    for (let i = 0; i < s.length; ) {
+      const [n, units] = charBytes(s, i);
+      bytes += n;
+      i += units;
+    }
+    return bytes;
+  }
+  function byteToIndex(s, byte) {
+    let bytes = 0;
+    let i = 0;
+    while (bytes < byte && i < s.length) {
+      const [n, units] = charBytes(s, i);
+      bytes += n;
+      i += units;
+    }
+    return bytes === byte ? i : -1;
+  }
+  function findClosingParen(text, open) {
+    let depth = 0;
+    for (let i = open; i < text.length; i++) {
+      const ch = text[i];
+      if (ch === "\n") return -1;
+      if (ch === "(") depth++;
+      else if (ch === ")") {
+        depth--;
+        if (depth === 0) return i + 1;
+      }
+    }
+    return -1;
+  }
+  function lineEnd(text, from2) {
+    const nl = text.indexOf("\n", from2);
+    return nl === -1 ? text.length : nl;
+  }
+  function parseMarkdownLinks(text) {
+    const links = [];
+    const problems = [];
+    let i = 0;
+    while (i < text.length) {
+      const open = text.indexOf("[", i);
+      if (open === -1) break;
+      let close = open + 1;
+      while (close < text.length && !LABEL_STOP.has(text[close])) close++;
+      if (close >= text.length) break;
+      if (text[close] !== "]") {
+        i = text[close] === "[" ? close : close + 1;
+        continue;
+      }
+      const label = text.slice(open + 1, close);
+      const after = close + 1;
+      if (text[after] === "(") {
+        const end = findClosingParen(text, after);
+        if (end === -1) {
+          const stop = lineEnd(text, after);
+          problems.push({ start: open, end: stop, reason: REASONS.missingParen });
+          i = stop;
+          continue;
+        }
+        const url = text.slice(after + 1, end - 1);
+        let reason = null;
+        if (label.trim() === "") reason = REASONS.emptyText;
+        else if (!SCHEME.test(url)) reason = REASONS.badScheme;
+        else if (/\s/.test(url)) reason = REASONS.space;
+        if (reason) problems.push({ start: open, end, reason });
+        else links.push({ text: label, url, start: open, end });
+        i = end;
+        continue;
+      }
+      const spaced = SPACE_THEN_URL.exec(text.slice(after));
+      if (spaced) {
+        const paren = after + spaced[0].length - spaced[1].length;
+        problems.push({ start: open, end: paren, reason: REASONS.spaceBeforeParen });
+        i = paren;
+        continue;
+      }
+      i = after;
+    }
+    return { links, problems };
+  }
+  const LINK_FEATURE = "app.bsky.richtext.facet#link";
+  const MISMATCH_ERROR = "Could not match links in the post; nothing was sent.";
+  const REF_ERROR = "Could not update the links between the posts in this thread; nothing was sent.";
+  const POST_COLLECTION$1 = "app.bsky.feed.post";
+  const ADDED_SCHEME = "https://";
+  const MAX_TRIES = 1024;
+  const MARKUP_CHARS = /\[|\]\(|\)/;
+  function linkUri(facet2) {
+    if (!facet2 || !facet2.index || !Array.isArray(facet2.features)) return null;
+    const feature = facet2.features.find((f) => f && f.$type === LINK_FEATURE);
+    return feature && typeof feature.uri === "string" ? feature.uri : null;
+  }
+  function insideLabel(text, s) {
+    for (let i = s - 1; i >= 0; i--) {
+      if (text[i] === "[") return true;
+      if (text[i] === "]" || text[i] === "\n") return false;
+    }
+    return false;
+  }
+  function candidateSpan(text, facet2) {
+    const uri = linkUri(facet2);
+    if (uri === null) return null;
+    const s = byteToIndex(text, facet2.index.byteStart);
+    const e = byteToIndex(text, facet2.index.byteEnd);
+    if (s < 0 || e < s) return null;
+    const afterParen = s >= 2 && text.slice(s - 2, s) === "](";
+    if (!afterParen && !insideLabel(text, s) && !MARKUP_CHARS.test(uri)) return null;
+    const options = [uri];
+    if (!afterParen && uri.startsWith(ADDED_SCHEME)) options.push(uri.slice(ADDED_SCHEME.length));
+    return { facet: facet2, s, e, options };
+  }
+  function splice(text, spans) {
+    let out = "";
+    let from2 = 0;
+    const ranges = [];
+    for (const sp of spans) {
+      out += text.slice(from2, sp.s);
+      ranges.push({ start: out.length, end: out.length + sp.raw.length });
+      out += sp.raw;
+      from2 = sp.e;
+    }
+    return { text: out + text.slice(from2), ranges };
+  }
+  function shiftIndex(index, edits) {
+    let delta = 0;
+    for (const e of edits) {
+      if (index.byteStart < e.end && index.byteEnd > e.start) return null;
+      if (e.end <= index.byteStart) delta += e.len - (e.end - e.start);
+    }
+    return { ...index, byteStart: index.byteStart + delta, byteEnd: index.byteEnd + delta };
+  }
+  function linksMatch(links, wanted) {
+    return links.length === wanted.length && links.every((l, n) => wanted[n] && l.text === wanted[n].text && l.url === wanted[n].url);
+  }
+  function attempt(text, facets, picked, wanted) {
+    const first = splice(text, picked);
+    const parsedFirst = parseMarkdownLinks(first.text);
+    const regions = [...parsedFirst.links, ...parsedFirst.problems];
+    const kept = picked.filter(
+      (_, i) => regions.some((r) => r.start < first.ranges[i].end && r.end > first.ranges[i].start)
+    );
+    const rebuilt = splice(text, kept);
+    const { links, problems } = parseMarkdownLinks(rebuilt.text);
+    if (problems.length > 0 || !linksMatch(links, wanted)) return null;
+    if (links.length === 0) return kept.length === 0 ? { unchanged: true } : null;
+    const rebuildEdits = kept.map((sp) => ({
+      start: sp.facet.index.byteStart,
+      end: sp.facet.index.byteEnd,
+      len: utf8Length(sp.raw)
+    }));
+    let out = "";
+    let from2 = 0;
+    const stripEdits = [];
+    const newFacets = [];
+    for (const link of links) {
+      out += rebuilt.text.slice(from2, link.start);
+      const at = utf8Length(out);
+      newFacets.push({
+        index: { byteStart: at, byteEnd: at + utf8Length(link.text) },
+        features: [{ $type: LINK_FEATURE, uri: link.url }]
+      });
+      stripEdits.push({
+        start: utf8Length(rebuilt.text.slice(0, link.start)),
+        end: utf8Length(rebuilt.text.slice(0, link.end)),
+        len: utf8Length(link.text)
+      });
+      out += link.text;
+      from2 = link.end;
+    }
+    out += rebuilt.text.slice(from2);
+    const keptFacets = new Set(kept.map((sp) => sp.facet));
+    for (const facet2 of facets) {
+      if (keptFacets.has(facet2)) continue;
+      if (!facet2 || !facet2.index) {
+        newFacets.push(facet2);
+        continue;
+      }
+      const mid = shiftIndex(facet2.index, rebuildEdits);
+      const index = mid && shiftIndex(mid, stripEdits);
+      if (index) newFacets.push({ ...facet2, index });
+    }
+    newFacets.sort(
+      (a, b) => (a && a.index ? a.index.byteStart : 0) - (b && b.index ? b.index.byteStart : 0)
+    );
+    return { text: out, facets: newFacets };
+  }
+  function rewritePostRecord(record2, typed) {
+    const text = record2 && record2.text;
+    const facets = record2 && Array.isArray(record2.facets) ? record2.facets : [];
+    const wanted = Array.isArray(typed) ? typed : [];
+    const mismatch = { error: MISMATCH_ERROR };
+    if (typeof text !== "string") return wanted.length === 0 ? { record: record2 } : mismatch;
+    const spans = facets.map((facet2) => candidateSpan(text, facet2)).filter(Boolean).sort((a, b) => a.s - b.s);
+    if (spans.length === 0 && wanted.length === 0) return { record: record2 };
+    if (spans.some((sp, i) => i > 0 && sp.s < spans[i - 1].e)) return mismatch;
+    const total = spans.reduce((acc, sp) => acc * sp.options.length, 1);
+    if (total > MAX_TRIES) return mismatch;
+    for (let combo = 0; combo < total; combo++) {
+      let digits = combo;
+      const picked = spans.map((sp) => {
+        const raw = sp.options[digits % sp.options.length];
+        digits = Math.floor(digits / sp.options.length);
+        return { ...sp, raw };
+      });
+      const result = attempt(text, facets, picked, wanted);
+      if (result && result.unchanged) return { record: record2 };
+      if (result) return { record: { ...record2, text: result.text, facets: result.facets } };
+    }
+    return mismatch;
+  }
+  function postRkey(uri) {
+    const m = /^at:\/\/[^/]+\/app\.bsky\.feed\.post\/([^/?#]+)$/.exec(uri);
+    return m ? m[1] : null;
+  }
+  function updateRefs(value, rewritten) {
+    if (Array.isArray(value)) {
+      let out2 = value;
+      for (let i = 0; i < value.length; i++) {
+        const r = updateRefs(value[i], rewritten);
+        if (r.error) return r;
+        if (r.value !== value[i]) {
+          if (out2 === value) out2 = value.slice();
+          out2[i] = r.value;
+        }
+      }
+      return { value: out2 };
+    }
+    if (!value || typeof value !== "object") return { value };
+    if (typeof value.uri === "string" && typeof value.cid === "string") {
+      const rkey = postRkey(value.uri);
+      const entry = rkey !== null ? rewritten.get(rkey) : void 0;
+      if (!entry) return { value };
+      if (value.cid !== entry.oldCid) return { error: REF_ERROR };
+      return { value: value.cid === entry.newCid ? value : { ...value, cid: entry.newCid } };
+    }
+    let out = value;
+    for (const key of Object.keys(value)) {
+      const r = updateRefs(value[key], rewritten);
+      if (r.error) return r;
+      if (r.value !== value[key]) {
+        if (out === value) out = { ...value };
+        out[key] = r.value;
+      }
+    }
+    return { value: out };
+  }
+  async function rewriteApplyWrites(body, typedPerPost) {
+    let parsed;
+    try {
+      parsed = JSON.parse(body);
+    } catch {
+      return { body };
+    }
+    if (!parsed || !Array.isArray(parsed.writes)) return { body };
+    let changed = false;
+    let k = 0;
+    const rewritten = /* @__PURE__ */ new Map();
+    for (const write of parsed.writes) {
+      if (!write || write.collection !== POST_COLLECTION$1 || !write.value) continue;
+      if (write.$type && write.$type !== "com.atproto.repo.applyWrites#create") continue;
+      const typed = Array.isArray(typedPerPost) && typedPerPost[k] || [];
+      k++;
+      const refs = updateRefs(write.value, rewritten);
+      if (refs.error) return { error: refs.error };
+      const result = rewritePostRecord(refs.value, typed);
+      if (result.error) return { error: result.error };
+      if (result.record !== write.value) {
+        const original = write.value;
+        write.value = result.record;
+        changed = true;
+        if (typeof write.rkey === "string") {
+          rewritten.set(write.rkey, {
+            oldCid: await recordCid(original),
+            newCid: await recordCid(write.value)
+          });
+        }
+      }
+    }
+    return changed ? { body: JSON.stringify(parsed) } : { body };
+  }
+  const COMPOSER_SELECTOR = "[data-testid=composePostView]";
+  const EDITOR_SELECTOR = ".ProseMirror";
+  const PUBLISH_SELECTOR = "[data-testid=composerPublishBtn]";
+  const MESSAGES = {
+    problems: "Fix the highlighted link markup before posting.",
+    noHook: "Links can't be converted on this page load. Reload the page, or set an app password in Settings to post them."
+  };
+  const STRIP_CLASS = "bsky-nav-md-preview";
+  const ATTENTION_CLASS = "bsky-nav-md-attention";
+  const ATTENTION_MS = 1200;
+  const WRAPPER_DEPTH = 3;
+  function isTrailingBreak(node) {
+    return typeof node.className === "string" && node.className.includes("ProseMirror-trailingBreak");
+  }
+  function inlineText(node) {
+    if (node.nodeName === "BR") return isTrailingBreak(node) ? "" : "\n";
+    if (node.nodeName === "#text") return node.textContent || "";
+    const children = node.childNodes || [];
+    if (children.length === 0) return node.textContent || "";
+    let out = "";
+    for (const child of children) out += inlineText(child);
+    return out;
+  }
+  function editorText(editorEl) {
+    const lines = [];
+    for (const child of editorEl.childNodes || []) {
+      if (child.nodeName === "#text") {
+        if ((child.textContent || "").trim() !== "") lines.push(child.textContent);
+        continue;
+      }
+      if (child.nodeName === "#comment") continue;
+      lines.push(inlineText(child));
+    }
+    return lines.join("\n");
+  }
+  function sendDecision({ problems, hasMarkup, hook, backupAvailable: backupAvailable2 }) {
+    if (problems > 0) return "block-problems";
+    if (!hasMarkup) return "send";
+    if (hook === "active") return "send";
+    if (backupAvailable2) return "backup";
+    return "block-no-hook";
+  }
+  function linkDomain(url) {
+    try {
+      return new URL(url).hostname.replace(/^www\./, "");
+    } catch {
+      return url;
+    }
+  }
+  function span(doc, className, text) {
+    const node = doc.createElement("span");
+    node.className = className;
+    node.textContent = text;
+    return node;
+  }
+  function renderPreview(doc, body, text, parsed) {
+    const pieces = [
+      ...parsed.links.map((l) => ({ ...l, kind: "link" })),
+      ...parsed.problems.map((p) => ({ ...p, kind: "problem" }))
+    ].sort((a, b) => a.start - b.start);
+    body.replaceChildren();
+    let pos = 0;
+    for (const piece of pieces) {
+      if (piece.start > pos) body.append(doc.createTextNode(text.slice(pos, piece.start)));
+      if (piece.kind === "link") {
+        const link = span(doc, "bsky-nav-md-link", piece.text);
+        link.title = piece.url;
+        body.append(link, span(doc, "bsky-nav-md-domain", ` (${linkDomain(piece.url)})`));
+      } else {
+        body.append(
+          span(doc, "bsky-nav-md-problem", text.slice(piece.start, piece.end)),
+          span(doc, "bsky-nav-md-reason", piece.reason)
+        );
+      }
+      pos = piece.end;
+    }
+    if (pos < text.length) body.append(doc.createTextNode(text.slice(pos)));
+  }
+  function startMarkdownComposer({ config: config2, getTypedLinks, backup } = {}) {
+    const doc = document;
+    const win = window;
+    const tracked = /* @__PURE__ */ new Map();
+    let scanQueued = false;
+    function enabled() {
+      try {
+        return config2?.get("markdownLinks") !== false;
+      } catch {
+        return true;
+      }
+    }
+    function composerEditors() {
+      const composer = doc.querySelector(COMPOSER_SELECTOR);
+      return composer ? Array.from(composer.querySelectorAll(EDITOR_SELECTOR)) : [];
+    }
+    function stripAnchor(editor) {
+      let node = editor;
+      for (let i = 0; i < WRAPPER_DEPTH && node.parentElement; i++) node = node.parentElement;
+      return node;
+    }
+    function createStrip() {
+      const strip = doc.createElement("div");
+      strip.className = STRIP_CLASS;
+      strip.hidden = true;
+      const label = doc.createElement("div");
+      label.className = "bsky-nav-md-label";
+      label.textContent = "Posts as";
+      const body = doc.createElement("div");
+      body.className = "bsky-nav-md-body";
+      const message2 = doc.createElement("div");
+      message2.className = "bsky-nav-md-message";
+      message2.setAttribute("aria-live", "polite");
+      message2.hidden = true;
+      strip.append(label, body, message2);
+      return { strip, body, message: message2 };
+    }
+    function update(entry) {
+      const text = editorText(entry.editor);
+      if (text === entry.text) return;
+      entry.text = text;
+      entry.parsed = parseMarkdownLinks(text);
+      const { links, problems } = entry.parsed;
+      entry.message.hidden = true;
+      entry.message.textContent = "";
+      if (links.length === 0 && problems.length === 0) {
+        entry.strip.hidden = true;
+        entry.body.replaceChildren();
+        return;
+      }
+      renderPreview(doc, entry.body, text, entry.parsed);
+      entry.strip.hidden = false;
+    }
+    function untrack(editor) {
+      const entry = tracked.get(editor);
+      if (!entry) return;
+      entry.observer.disconnect();
+      editor.removeEventListener("input", entry.onInput);
+      entry.strip.remove();
+      tracked.delete(editor);
+    }
+    function track(editor) {
+      const parts = createStrip();
+      const entry = { editor, ...parts, text: null, parsed: { links: [], problems: [] } };
+      let queued = false;
+      const schedule = () => {
+        if (queued) return;
+        queued = true;
+        win.requestAnimationFrame(() => {
+          queued = false;
+          if (tracked.get(editor) === entry) update(entry);
+        });
+      };
+      entry.onInput = schedule;
+      entry.observer = new MutationObserver(schedule);
+      entry.observer.observe(editor, { childList: true, characterData: true, subtree: true });
+      editor.addEventListener("input", schedule);
+      tracked.set(editor, entry);
+      stripAnchor(editor).after(entry.strip);
+      update(entry);
+    }
+    function scan() {
+      if (!enabled()) {
+        for (const editor of [...tracked.keys()]) untrack(editor);
+        return;
+      }
+      backup?.composerSeen?.(doc.querySelector(COMPOSER_SELECTOR));
+      const editors = composerEditors();
+      for (const editor of [...tracked.keys()]) {
+        if (!editor.isConnected || !editors.includes(editor)) untrack(editor);
+      }
+      for (const editor of editors) {
+        const entry = tracked.get(editor);
+        if (!entry) track(editor);
+        else if (!entry.strip.isConnected) stripAnchor(editor).after(entry.strip);
+      }
+    }
+    function scheduleScan() {
+      if (scanQueued) return;
+      scanQueued = true;
+      win.requestAnimationFrame(() => {
+        scanQueued = false;
+        scan();
+      });
+    }
+    function readTypedLinks() {
+      return composerEditors().map(
+        (editor) => parseMarkdownLinks(editorText(editor)).links.map(({ text, url }) => ({ text, url }))
+      );
+    }
+    function showBlocked(entry, message2) {
+      if (!entry) return;
+      entry.message.textContent = message2;
+      entry.message.hidden = false;
+      entry.strip.hidden = false;
+      entry.strip.classList.remove(ATTENTION_CLASS);
+      void entry.strip.offsetWidth;
+      entry.strip.classList.add(ATTENTION_CLASS);
+      clearTimeout(entry.attentionTimer);
+      entry.attentionTimer = setTimeout(
+        () => entry.strip.classList.remove(ATTENTION_CLASS),
+        ATTENTION_MS
+      );
+      entry.strip.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      if (doc.activeElement !== entry.editor) entry.editor.focus({ preventScroll: true });
+    }
+    function blockSend() {
+      const claimed = backup?.claim?.(doc.querySelector(COMPOSER_SELECTOR));
+      if (claimed) {
+        const editor = composerEditors()[0];
+        if (editor && !tracked.has(editor)) track(editor);
+        showBlocked(editor && tracked.get(editor), claimed);
+        return true;
+      }
+      if (!enabled()) return false;
+      const entries = composerEditors().map((editor) => {
+        if (!tracked.has(editor)) track(editor);
+        const entry = tracked.get(editor);
+        update(entry);
+        return entry;
+      });
+      const problems = entries.reduce((n, e) => n + e.parsed.problems.length, 0);
+      const hasMarkup = entries.some((e) => e.parsed.links.length > 0);
+      const decision2 = sendDecision({
+        problems,
+        hasMarkup,
+        hook: hookStatus(doc),
+        backupAvailable: Boolean(backup?.available?.())
+      });
+      if (decision2 === "send") return false;
+      if (decision2 === "block-problems") {
+        showBlocked(
+          entries.find((e) => e.parsed.problems.length > 0),
+          MESSAGES.problems
+        );
+      } else if (decision2 === "backup") {
+        backup.post({
+          composer: doc.querySelector(COMPOSER_SELECTOR),
+          editors: entries.map((e) => e.editor)
+        });
+      } else {
+        showBlocked(
+          entries.find((e) => e.parsed.links.length > 0),
+          backup?.blockMessage?.() || MESSAGES.noHook
+        );
+      }
+      return true;
+    }
+    function stop(event) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+    function insideComposer(target2) {
+      const dialog = target2?.closest?.("[role=dialog]");
+      return Boolean(dialog && dialog.querySelector(COMPOSER_SELECTOR));
+    }
+    win.addEventListener(
+      "click",
+      (event) => {
+        if (!event.target?.closest?.(PUBLISH_SELECTOR)) return;
+        if (blockSend()) stop(event);
+      },
+      true
+    );
+    win.addEventListener(
+      "keydown",
+      (event) => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        const target2 = event.target;
+        const onPublish = Boolean(target2?.closest?.(PUBLISH_SELECTOR));
+        const submitKey = event.key === "Enter" && (event.metaKey || event.ctrlKey);
+        if (!onPublish && !(submitKey && insideComposer(target2))) return;
+        if (blockSend()) stop(event);
+      },
+      true
+    );
+    new MutationObserver(scheduleScan).observe(doc.body, { childList: true, subtree: true });
+    scheduleScan();
+    return {
+      typedLinksPerPost() {
+        return getTypedLinks ? getTypedLinks() : readTypedLinks();
+      },
+      // Applies a settings change without a reload.
+      refresh() {
+        scan();
+      }
+    };
+  }
+  const BACKUP_MESSAGES = {
+    posted: "Posted with links (sent by Bluesky Navigator)",
+    failed: "Couldn't post: ",
+    unconfirmed: "Couldn't confirm the post was sent. Check your profile before trying again.",
+    alreadyPosted: "This post was already sent. Close the composer.",
+    targetMissing: "Couldn't find the post this replies to or quotes.",
+    posting: "Posting with Bluesky Navigator\u2026",
+    wrongAccount: "The app password in Settings belongs to a different account than the one signed in to Bluesky, so this post was not sent.",
+    unknownAccount: "Couldn't confirm which account is signed in to Bluesky, so this post was not sent."
+  };
+  const POST_COLLECTION = "app.bsky.feed.post";
+  const INTENT_MAX_AGE_MS = 1e4;
+  const ITEM_SELECTOR = '[data-testid^="feedItem-by-"], [data-testid^="postThreadItem-by-"]';
+  const ITEM_TESTID = /^(?:feedItem|postThreadItem)-by-(.+)$/;
+  const REPLY_BUTTON_SELECTOR = "[data-testid=replyBtn], button[aria-label^='Reply']";
+  const REPOST_BUTTON_SELECTOR = "[data-testid=repostBtn], button[aria-label^='Repost']";
+  const QUOTE_MENU_SELECTOR = "[data-testid=repostDropdownQuoteBtn], div[aria-label^='Quote'][role='menuitem']";
+  const QUOTE_DISABLED = /disabled/i;
+  const GATE_BUTTON_SELECTOR = "[data-testid=openReplyGateButton]";
+  const GATE_DEFAULT_LABELS = /* @__PURE__ */ new Set([
+    "anyone can interact",
+    "anybody can interact",
+    "everybody can interact",
+    "everyone can interact"
+  ]);
+  const AVATAR_SELECTOR = "[data-testid=userAvatarImage], [data-testid=userAvatarFallback]";
+  const POST_EMBED_SELECTOR = "[aria-label^='Post by']";
+  const TIMESTAMP_LINK_SELECTOR = 'a[href^="/profile/"][data-tooltip*=" at "]';
+  const EMBED_SELECTOR = `[aria-label^='Post by'], [data-testid="contentHider-embed"]`;
+  const POST_PATH = /\/profile\/([^/?#]+)\/post\/([^/?#]+)/;
+  const MEDIA_LABEL = /^(remove|edit) (image|video|gif)/i;
+  const GIF_SRC = /(^|\/\/)(t\.gifs\.bsky\.app|media\.tenor\.com|[^/]*\.giphy\.com)\//i;
+  const LOCAL_SRC = /^(blob|data|file):/i;
+  const CANCEL_SELECTOR = "[data-testid=composerDiscardButton]";
+  const DISCARD_TEXT = /^(discard|discard draft|don't save|do not save|delete draft)$/i;
+  const DISCARD_WAIT_MS = 2e3;
+  const POLL_MS = 50;
+  const TOAST_MS = 4e3;
+  const ERROR_TOAST_MS = 8e3;
+  function overlaps(a, b) {
+    return a.index.byteStart < b.index.byteEnd && a.index.byteEnd > b.index.byteStart;
+  }
+  function byStart(a, b) {
+    return a.index.byteStart - b.index.byteStart;
+  }
+  function buildBackupRecord({ text, links, langs, reply, quote, now }) {
+    let out = "";
+    let from2 = 0;
+    const facets = [];
+    for (const link of [...links || []].sort((a, b) => a.start - b.start)) {
+      out += text.slice(from2, link.start);
+      const byteStart = utf8Length(out);
+      out += link.text;
+      facets.push({
+        index: { byteStart, byteEnd: utf8Length(out) },
+        features: [{ $type: LINK_FEATURE, uri: link.url }]
+      });
+      from2 = link.end;
+    }
+    out += text.slice(from2);
+    const trimmed = out.trimEnd();
+    const max = utf8Length(trimmed);
+    const kept = facets.map((f) => ({ ...f, index: { ...f.index, byteEnd: Math.min(f.index.byteEnd, max) } })).filter((f) => f.index.byteEnd > f.index.byteStart);
+    const record2 = { $type: POST_COLLECTION, text: trimmed };
+    if (kept.length > 0) record2.facets = kept;
+    if (Array.isArray(langs) && langs.length > 0) record2.langs = [...langs];
+    if (reply) record2.reply = { root: { ...reply.root }, parent: { ...reply.parent } };
+    if (quote) record2.embed = { $type: "app.bsky.embed.record", record: { ...quote } };
+    record2.createdAt = now;
+    return record2;
+  }
+  function mergeDetectedFacets(record2, detected) {
+    if (!Array.isArray(detected) || detected.length === 0) return record2;
+    const own = Array.isArray(record2.facets) ? record2.facets : [];
+    const added = detected.filter((d) => d && d.index && !own.some((f) => f.index && overlaps(d, f)));
+    if (added.length === 0) return record2;
+    return { ...record2, facets: [...own, ...added].sort(byStart) };
+  }
+  function bskyAccountDid(stored) {
+    try {
+      const did2 = JSON.parse(stored)?.session?.currentAccount?.did;
+      return typeof did2 === "string" && did2.startsWith("did:") ? did2 : null;
+    } catch {
+      return null;
+    }
+  }
+  function accountCheck({ bskyDid, apiDid, loggedIn = false }) {
+    if (!bskyDid) return "unknown";
+    if (!apiDid) return loggedIn ? "unknown" : "ok";
+    return apiDid === bskyDid ? "ok" : "mismatch";
+  }
+  function claimMessage({ busy, posted }) {
+    if (posted) return BACKUP_MESSAGES.alreadyPosted;
+    if (busy) return BACKUP_MESSAGES.posting;
+    return null;
+  }
+  function backupAvailable({
+    hasApi,
+    editorCount,
+    hasMedia,
+    kind,
+    target: target2,
+    account: account2,
+    interactionDefault
+  }) {
+    if (!hasApi || editorCount !== 1 || hasMedia) return false;
+    if (account2 !== "ok") return false;
+    if (interactionDefault !== true) return false;
+    if (kind === "post") return target2 === null || target2 === void 0;
+    return Boolean(target2 && target2.kind === kind && target2.ref);
+  }
+  function interactionIsDefault({ kind, gateLabels }) {
+    if (gateLabels === null || gateLabels === void 0) return kind === "reply";
+    return gateLabels.some(
+      (l) => GATE_DEFAULT_LABELS.has(
+        String(l || "").trim().replace(/\s+/g, " ").toLowerCase()
+      )
+    );
+  }
+  function composerKindFrom({ publishLabel, labels: labels2, embedsPost = false }) {
+    if (/reply/i.test(publishLabel || "")) return "reply";
+    if (embedsPost) return "quote";
+    if ((labels2 || []).some((l) => /quote/i.test(l))) return "quote";
+    return "post";
+  }
+  function embedsPostFrom({ avatarCount, editorCount, postEmbedCount }) {
+    return postEmbedCount > 0 || avatarCount > editorCount;
+  }
+  function failureMessage({ error, sent }) {
+    const status = Number(error?.status);
+    if (!sent || status >= 400 && status < 500) {
+      return `${BACKUP_MESSAGES.failed}${error?.message || error}`;
+    }
+    return BACKUP_MESSAGES.unconfirmed;
+  }
+  function hasMediaFrom({ imgSrcs, videoCount, labels: labels2 }) {
+    if (videoCount > 0) return true;
+    if ((imgSrcs || []).some((src2) => LOCAL_SRC.test(src2) || GIF_SRC.test(src2))) return true;
+    return (labels2 || []).some((l) => MEDIA_LABEL.test(l));
+  }
+  function matchPostPath(href) {
+    const m = POST_PATH.exec(href || "");
+    return m ? { handle: decodeURIComponent(m[1]), rkey: decodeURIComponent(m[2]) } : null;
+  }
+  function distinctRefs(refs) {
+    const seen = /* @__PURE__ */ new Map();
+    for (const ref of refs) if (!seen.has(ref.rkey)) seen.set(ref.rkey, ref);
+    return [...seen.values()];
+  }
+  function postRefForItem(item, pathname) {
+    const testid = item.getAttribute("data-testid") || "";
+    const m = ITEM_TESTID.exec(testid);
+    if (!m) return null;
+    const author = m[1].toLowerCase();
+    const byAuthor = (ref) => Boolean(ref) && ref.handle.toLowerCase() === author;
+    const inEmbed = (a) => {
+      const container = a.closest(EMBED_SELECTOR);
+      return Boolean(container) && container !== item && item.contains(container);
+    };
+    const own = Array.from(item.querySelectorAll("a[href*='/post/']")).filter((a) => !inEmbed(a)).map((a) => ({ a, ref: matchPostPath(a.getAttribute("href")) })).filter(({ ref }) => byAuthor(ref));
+    const stamped = distinctRefs(
+      own.filter(({ a }) => a.matches(TIMESTAMP_LINK_SELECTOR)).map((x) => x.ref)
+    );
+    if (stamped.length === 1) return stamped[0];
+    if (stamped.length > 1) return null;
+    const plain = distinctRefs(own.map((x) => x.ref));
+    const page = testid.startsWith("postThreadItem-") ? matchPostPath(pathname) : null;
+    if (byAuthor(page)) {
+      return plain.every((ref) => ref.rkey === page.rkey) ? page : null;
+    }
+    return plain.length === 1 ? plain[0] : null;
+  }
+  function postLanguages({ stored, navigatorLanguage }) {
+    try {
+      const value = JSON.parse(stored)?.languagePrefs?.postLanguage;
+      if (typeof value === "string") {
+        const langs = value.split(",").map((s) => s.trim()).filter(Boolean);
+        if (langs.length > 0) return langs;
+      }
+    } catch {
+    }
+    const primary = (navigatorLanguage || "").split("-")[0];
+    return primary ? [primary] : [];
+  }
+  function createTargetTracker({ now = Date.now, maxAgeMs = INTENT_MAX_AGE_MS } = {}) {
+    let intent = null;
+    let repostMenu = null;
+    const bound = /* @__PURE__ */ new WeakMap();
+    const recent = (x) => Boolean(x) && now() - x.at <= maxAgeMs;
+    return {
+      noteReply(ref) {
+        intent = { kind: "reply", ref: ref || null, at: now() };
+      },
+      noteRepostMenu(ref) {
+        repostMenu = { ref: ref || null, at: now() };
+      },
+      noteQuote() {
+        if (recent(repostMenu)) intent = { kind: "quote", ref: repostMenu.ref, at: now() };
+        repostMenu = null;
+      },
+      composerSeen(composer) {
+        if (!composer || bound.has(composer)) return;
+        bound.set(composer, recent(intent) ? { kind: intent.kind, ref: intent.ref } : null);
+        intent = null;
+      },
+      targetFor(composer) {
+        return composer && bound.get(composer) || null;
+      }
+    };
+  }
+  function ariaLabels(root) {
+    return Array.from(root.querySelectorAll("[aria-label]")).map(
+      (el) => el.getAttribute("aria-label") || ""
+    );
+  }
+  function composerScope(composer) {
+    return composer.closest("[role=dialog]") || composer;
+  }
+  function composerKind(composer) {
+    const scope = composerScope(composer);
+    const publish = scope.querySelector(PUBLISH_SELECTOR);
+    const publishLabel = publish ? `${publish.getAttribute("aria-label") || ""} ${publish.textContent || ""}` : "";
+    return composerKindFrom({
+      publishLabel,
+      labels: ariaLabels(scope),
+      embedsPost: embedsPostFrom({
+        avatarCount: scope.querySelectorAll(AVATAR_SELECTOR).length,
+        editorCount: scope.querySelectorAll(EDITOR_SELECTOR).length,
+        postEmbedCount: scope.querySelectorAll(POST_EMBED_SELECTOR).length
+      })
+    });
+  }
+  function composerGateLabels(composer) {
+    const gate = composerScope(composer).querySelector(GATE_BUTTON_SELECTOR);
+    if (!gate) return null;
+    return [gate.getAttribute("aria-label") || "", gate.textContent || ""];
+  }
+  function composerHasMedia(composer) {
+    return hasMediaFrom({
+      imgSrcs: Array.from(composer.querySelectorAll("img")).map(
+        (img) => img.getAttribute("src") || ""
+      ),
+      videoCount: composer.querySelectorAll("video").length,
+      labels: ariaLabels(composer)
+    });
+  }
+  function refForElement(el, pathname) {
+    const item = el.closest(ITEM_SELECTOR);
+    return item ? postRefForItem(item, pathname) : null;
+  }
+  function wait(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+  async function waitFor(find, timeoutMs) {
+    const deadline = Date.now() + timeoutMs;
+    for (; ; ) {
+      const found = find();
+      if (found || Date.now() >= deadline) return found || null;
+      await wait(POLL_MS);
+    }
+  }
+  function buttonText(el) {
+    return (el.getAttribute("aria-label") || el.textContent || "").trim();
+  }
+  function showMessageToast(doc, message2, { error = false } = {}) {
+    const toast = doc.createElement("div");
+    toast.className = "sync-toast";
+    toast.setAttribute("role", error ? "alert" : "status");
+    toast.textContent = message2;
+    doc.body.appendChild(toast);
+    setTimeout(
+      () => {
+        toast.classList.add("sync-toast-hiding");
+        setTimeout(() => toast.remove(), 300);
+      },
+      error ? ERROR_TOAST_MS : TOAST_MS
+    );
+  }
+  function startBackupPoster({ getApi, toast } = {}) {
+    const doc = document;
+    const win = window;
+    const tracker = createTargetTracker();
+    const posted = /* @__PURE__ */ new WeakSet();
+    const notify = toast || ((message2, options) => showMessageToast(doc, message2, options));
+    let busy = false;
+    win.addEventListener(
+      "click",
+      (event) => {
+        const target2 = event.target;
+        if (!target2 || typeof target2.closest !== "function") return;
+        const reply = target2.closest(REPLY_BUTTON_SELECTOR);
+        if (reply) {
+          if (reply.closest(ITEM_SELECTOR))
+            tracker.noteReply(refForElement(reply, win.location.pathname));
+          return;
+        }
+        const repost2 = target2.closest(REPOST_BUTTON_SELECTOR);
+        if (repost2) {
+          if (repost2.closest(ITEM_SELECTOR)) {
+            tracker.noteRepostMenu(refForElement(repost2, win.location.pathname));
+          }
+          return;
+        }
+        const quote = target2.closest(QUOTE_MENU_SELECTOR);
+        if (quote && !QUOTE_DISABLED.test(`${quote.getAttribute("aria-label") || ""} ${quote.textContent || ""}`)) {
+          tracker.noteQuote();
+        }
+      },
+      true
+    );
+    function currentComposer() {
+      return doc.querySelector(COMPOSER_SELECTOR);
+    }
+    function bskyStorage() {
+      try {
+        return win.localStorage.getItem("BSKY_STORAGE");
+      } catch {
+        return null;
+      }
+    }
+    function languages() {
+      return postLanguages({ stored: bskyStorage(), navigatorLanguage: win.navigator?.language });
+    }
+    function account2(api, loggedIn) {
+      return accountCheck({
+        bskyDid: bskyAccountDid(bskyStorage()),
+        apiDid: api?.agent?.session?.did,
+        loggedIn
+      });
+    }
+    let unavailableMessage = null;
+    async function resolveTarget(api, ref) {
+      const did2 = ref.handle.startsWith("did:") ? ref.handle : await api.resolveHandleToDid(ref.handle);
+      if (!did2) throw new Error(BACKUP_MESSAGES.targetMissing);
+      const uri = `at://${did2}/${POST_COLLECTION}/${ref.rkey}`;
+      const { data } = await api.agent.getPosts({ uris: [uri] });
+      const post2 = data?.posts?.[0];
+      if (!post2 || !post2.uri || !post2.cid) throw new Error(BACKUP_MESSAGES.targetMissing);
+      const parent = { uri: post2.uri, cid: post2.cid };
+      const root = post2.record?.reply?.root;
+      return {
+        parent,
+        root: root && root.uri && root.cid ? { uri: root.uri, cid: root.cid } : parent
+      };
+    }
+    async function closeComposer(composer) {
+      const scope = composerScope(composer);
+      const cancel = scope.querySelector(CANCEL_SELECTOR) || Array.from(scope.querySelectorAll("button, [role=button]")).find(
+        (b) => /^cancel$/i.test(buttonText(b))
+      );
+      if (!cancel) return false;
+      cancel.click();
+      const discard = await waitFor(
+        () => Array.from(doc.querySelectorAll("button, [role=button]")).find(
+          (b) => !composer.contains(b) && DISCARD_TEXT.test(buttonText(b))
+        ),
+        DISCARD_WAIT_MS
+      );
+      if (!discard) return false;
+      discard.click();
+      return true;
+    }
+    return {
+      available() {
+        unavailableMessage = null;
+        const composer = currentComposer();
+        if (!composer) return false;
+        tracker.composerSeen(composer);
+        const api = getApi && getApi();
+        const accountState = api ? account2(api, false) : "unknown";
+        const kind = composerKind(composer);
+        const ok = backupAvailable({
+          hasApi: Boolean(api),
+          editorCount: composer.querySelectorAll(EDITOR_SELECTOR).length,
+          hasMedia: composerHasMedia(composer),
+          kind,
+          target: tracker.targetFor(composer),
+          account: accountState,
+          interactionDefault: interactionIsDefault({
+            kind,
+            gateLabels: composerGateLabels(composer)
+          })
+        });
+        if (!ok && api && accountState !== "ok") {
+          unavailableMessage = accountState === "mismatch" ? BACKUP_MESSAGES.wrongAccount : BACKUP_MESSAGES.unknownAccount;
+        }
+        return ok;
+      },
+      // Why backup can't be used here, when it is something other than the usual reasons.
+      blockMessage() {
+        return unavailableMessage;
+      },
+      // Non-null while this composer belongs to backup posting: every send from it is stopped.
+      claim(composer) {
+        return claimMessage({ busy, posted: Boolean(composer) && posted.has(composer) });
+      },
+      composerSeen(composer) {
+        tracker.composerSeen(composer);
+      },
+      async post({ composer, editors }) {
+        if (busy || !composer || !editors || editors.length !== 1) return false;
+        if (posted.has(composer)) {
+          notify(BACKUP_MESSAGES.alreadyPosted, { error: true });
+          return false;
+        }
+        const api = getApi && getApi();
+        if (!api) return false;
+        busy = true;
+        let sent = false;
+        try {
+          if (!api.agent.session) await api.login();
+          const accountState = account2(api, true);
+          if (accountState !== "ok") {
+            notify(
+              accountState === "mismatch" ? BACKUP_MESSAGES.wrongAccount : BACKUP_MESSAGES.unknownAccount,
+              { error: true }
+            );
+            return false;
+          }
+          const text = editorText(editors[0]);
+          const { links, problems } = parseMarkdownLinks(text);
+          if (problems.length > 0 || links.length === 0) return false;
+          const target2 = tracker.targetFor(composer);
+          let reply;
+          let quote;
+          if (target2) {
+            const refs = await resolveTarget(api, target2.ref);
+            if (target2.kind === "reply") reply = refs;
+            else quote = refs.parent;
+          }
+          const record2 = buildBackupRecord({
+            text,
+            links,
+            langs: languages(),
+            reply,
+            quote,
+            now: (/* @__PURE__ */ new Date()).toISOString()
+          });
+          const rt = new distExports$1.RichText({ text: record2.text });
+          await rt.detectFacets(api.agent);
+          const finalRecord = mergeDetectedFacets(record2, rt.facets);
+          sent = true;
+          await api.createPost(finalRecord);
+          posted.add(composer);
+          notify(BACKUP_MESSAGES.posted);
+          try {
+            await closeComposer(composer);
+          } catch (error) {
+            console.warn("[bluesky-navigator] Could not close the composer after posting", error);
+          }
+          return true;
+        } catch (error) {
+          notify(failureMessage({ error, sent }), { error: true });
+          return false;
+        } finally {
+          busy = false;
+        }
+      }
+    };
+  }
+  const { waitForElement, observeVisibilityChange } = utils$1;
+  function markdownLinksDisabled() {
+    try {
+      return Boolean(config) && config.get("markdownLinks") === false;
+    } catch {
+      return false;
+    }
+  }
+  let markdownComposer = null;
+  let markdownBackupApi = null;
+  function typedLinksPerPost() {
+    return markdownComposer ? markdownComposer.typedLinksPerPost() : [];
+  }
+  injectPageHook(document);
+  startBridge(
+    document,
+    async (body) => {
+      if (markdownLinksDisabled()) return { body };
+      return rewriteApplyWrites(body, typedLinksPerPost());
+    },
+    // A refused post is not sent; say why (bsky.app shows only its own generic error).
+    (message2) => showMessageToast(document, message2, { error: true })
+  );
+  function startEarlyUi() {
+    GM_addStyle(style);
+    startThemeWatcher();
+    const storedConfig = JSON.parse(GM_getValue("bluesky_navigator_config", "{}"));
+    const showLoadingIndicator = storedConfig.showLoadingIndicator !== false;
+    if (showLoadingIndicator) {
+      const addLoadingClass = () => document.body.classList.add("bsky-nav-loading-enabled");
+      if (document.body) {
+        addLoadingClass();
+      } else {
+        document.addEventListener("DOMContentLoaded", addLoadingClass);
+      }
+      const indicator = document.createElement("div");
+      indicator.id = "feedLoadingIndicator";
+      indicator.style.cssText = "position:fixed;top:0;left:0;right:0;bottom:0;display:flex;flex-direction:column;justify-content:center;align-items:center;background:var(--bsky-nav-bg);z-index:99999;";
+      indicator.innerHTML = `
+      <div class="spinner" style="width:40px;height:40px;border:3px solid var(--bsky-nav-border);border-top-color:var(--bsky-nav-primary);border-radius:50%;animation:spin 0.8s linear infinite;"></div>
+      <div class="loading-text" style="color:var(--bsky-nav-text-medium);font-size:14px;margin-top:12px;">Loading...</div>
+    `;
+      if (document.body) {
+        document.body.appendChild(indicator);
+      } else {
+        document.addEventListener("DOMContentLoaded", () => document.body.appendChild(indicator));
+      }
     }
   }
   let config;
@@ -80513,7 +82818,7 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
     }
     return "unknown";
   }
-  (function() {
+  function startNavigator() {
     let monitor_interval = null;
     let current_url = null;
     let context = null;
@@ -80643,6 +82948,7 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       syncWatchBadge();
       syncTimestampAge();
       updateContentWidth();
+      markdownComposer?.refresh();
       if (config.get("toastNotifications")) {
         createToastContainer();
       }
@@ -81156,6 +83462,7 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
         api.login().catch((error) => {
           console.warn("Bluesky API login failed:", error);
         });
+        markdownBackupApi = api;
         async function loadSidecarTemplate(selector, html) {
           try {
             const popupContainer = $(selector).append(html);
@@ -81676,6 +83983,10 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       onInit: onConfigInit,
       onSave: onConfigSave
     });
+    markdownComposer = startMarkdownComposer({
+      config,
+      backup: startBackupPoster({ getApi: () => markdownBackupApi })
+    });
     unsafeWindow.bskyDebug = {
       rulesSync: () => handlers.feed?.debugRulesSync(),
       handleMatch: (handle2, category) => handlers.feed?.debugHandleMatch(handle2, category),
@@ -81696,5 +84007,14 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
         }
       };
     });
-  })();
+  }
+  function startWhenDomReady() {
+    startEarlyUi();
+    startNavigator();
+  }
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", startWhenDomReady, { once: true });
+  } else {
+    startWhenDomReady();
+  }
 })();

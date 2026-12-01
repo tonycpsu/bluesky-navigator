@@ -20,6 +20,7 @@ export default defineConfig((config) => {
             author: "https://bsky.app/profile/tonyc.org",
             namespace: "https://tonyc.org/",
             match: "https://bsky.app/*",
+            "run-at": "document-start",
             require: [
                 "https://code.jquery.com/jquery-3.7.1.min.js",
                 "https://code.jquery.com/ui/1.14.2/jquery-ui.min.js"

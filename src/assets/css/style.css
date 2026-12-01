@@ -7444,3 +7444,94 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
   border-radius: 999px;
   padding: 0 6px !important;
 }
+
+/* Markdown links: preview strip under each composer editor. Theme tokens only, so it reads
+   in Light, Dim and Dark. */
+.bsky-nav-md-preview {
+  margin: var(--bsky-nav-space-xs) var(--bsky-nav-space-lg) var(--bsky-nav-space-sm);
+  padding: var(--bsky-nav-space-sm) var(--bsky-nav-space-md);
+  border: 1px solid var(--bsky-nav-border);
+  border-radius: var(--bsky-nav-radius-sm);
+  background: var(--bsky-nav-bg-subtle);
+  color: var(--bsky-nav-text);
+  font-size: var(--bsky-nav-font-sm);
+  line-height: 1.4;
+}
+
+.bsky-nav-md-preview[hidden],
+.bsky-nav-md-message[hidden] {
+  display: none;
+}
+
+.bsky-nav-md-label {
+  margin-bottom: var(--bsky-nav-space-xs);
+  color: var(--bsky-nav-text-low);
+  font-size: var(--bsky-nav-font-xs);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.bsky-nav-md-body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.bsky-nav-md-link {
+  color: var(--bsky-nav-link);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.bsky-nav-md-domain {
+  color: var(--bsky-nav-text-low);
+}
+
+.bsky-nav-md-problem {
+  background: var(--bsky-nav-negative-soft);
+  color: var(--bsky-nav-negative-text);
+  text-decoration: underline wavy var(--bsky-nav-negative);
+  text-underline-offset: 3px;
+  border-radius: var(--bsky-nav-radius-xs);
+}
+
+.bsky-nav-md-reason {
+  margin-left: var(--bsky-nav-space-xs);
+  padding: 0 var(--bsky-nav-space-xs);
+  border-radius: var(--bsky-nav-radius-xs);
+  background: var(--bsky-nav-negative-soft);
+  color: var(--bsky-nav-negative-text);
+  font-size: var(--bsky-nav-font-xs);
+  font-weight: 600;
+}
+
+.bsky-nav-md-message {
+  margin-top: var(--bsky-nav-space-sm);
+  color: var(--bsky-nav-negative-text);
+  font-weight: 600;
+}
+
+.bsky-nav-md-preview.bsky-nav-md-attention {
+  border-color: var(--bsky-nav-negative);
+  box-shadow: 0 0 0 2px var(--bsky-nav-negative-soft);
+  animation: bsky-nav-md-shake 0.4s ease-in-out;
+}
+
+@keyframes bsky-nav-md-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  25% {
+    transform: translateX(-4px);
+  }
+  75% {
+    transform: translateX(4px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bsky-nav-md-preview.bsky-nav-md-attention {
+    animation: none;
+  }
+}

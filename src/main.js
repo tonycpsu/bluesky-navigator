@@ -37,35 +37,80 @@ import { postIdFromPath } from './watch/watchCopy.js';
 import { WatchedTab } from './watch/WatchedTab.js';
 import { startWatchBadge } from './watch/watchBadge.js';
 import { safeAppPath } from './watch/watchedList.js';
+import { injectPageHook } from './markdownLinks/pageHook.js';
+import { startBridge } from './markdownLinks/bridge.js';
+import { rewriteApplyWrites } from './markdownLinks/rewrite.js';
+import { startMarkdownComposer } from './markdownLinks/composer.js';
+import { showMessageToast, startBackupPoster } from './markdownLinks/backupPost.js';
 
-GM_addStyle(style);
-startThemeWatcher();
-
-// Show fullscreen loading indicator immediately on first load
-// Check config from GM storage (default to true if not set)
-const storedConfig = JSON.parse(GM_getValue('bluesky_navigator_config', '{}'));
-const showLoadingIndicator = storedConfig.showLoadingIndicator !== false; // schema default true
-if (showLoadingIndicator) {
-  // Add class to enable CSS hiding of items
-  const addLoadingClass = () => document.body.classList.add('bsky-nav-loading-enabled');
-  if (document.body) {
-    addLoadingClass();
-  } else {
-    document.addEventListener('DOMContentLoaded', addLoadingClass);
+// Only an explicit `false` turns the feature off; before config loads it counts as enabled.
+function markdownLinksDisabled() {
+  try {
+    return Boolean(config) && config.get('markdownLinks') === false;
+  } catch {
+    return false;
   }
+}
 
-  const indicator = document.createElement('div');
-  indicator.id = 'feedLoadingIndicator';
-  indicator.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;display:flex;flex-direction:column;justify-content:center;align-items:center;background:var(--bsky-nav-bg);z-index:99999;';
-  indicator.innerHTML = `
-    <div class="spinner" style="width:40px;height:40px;border:3px solid var(--bsky-nav-border);border-top-color:var(--bsky-nav-primary);border-radius:50%;animation:spin 0.8s linear infinite;"></div>
-    <div class="loading-text" style="color:var(--bsky-nav-text-medium);font-size:14px;margin-top:12px;">Loading...</div>
-  `;
-  // Append to body immediately or wait for it
-  if (document.body) {
-    document.body.appendChild(indicator);
-  } else {
-    document.addEventListener('DOMContentLoaded', () => document.body.appendChild(indicator));
+// Started with the navigator, once config exists; null until then.
+let markdownComposer = null;
+// The app-password API, once set up (only when an app password is configured): backup posting
+// uses it when the page hook is not working.
+let markdownBackupApi = null;
+
+// The links typed in each of the composer's editors, read live at send time (the composer
+// stays open while the request is in flight). With no composer, posts with markup are refused
+// rather than sent unconverted.
+function typedLinksPerPost() {
+  return markdownComposer ? markdownComposer.typedLinksPerPost() : [];
+}
+
+// The fetch hook must be in place before bsky.app's own code captures fetch, so it is
+// installed first, at document-start.
+injectPageHook(document);
+startBridge(
+  document,
+  async (body) => {
+    if (markdownLinksDisabled()) return { body };
+    return rewriteApplyWrites(body, typedLinksPerPost());
+  },
+  // A refused post is not sent; say why (bsky.app shows only its own generic error).
+  (message) => showMessageToast(document, message, { error: true })
+);
+
+// Styles, theme and the loading indicator touch <head>/<body>, which may not exist yet at
+// document-start, so they run once the DOM is ready (as they did when the script ran at
+// document-idle).
+function startEarlyUi() {
+  GM_addStyle(style);
+  startThemeWatcher();
+
+  // Show fullscreen loading indicator immediately on first load
+  // Check config from GM storage (default to true if not set)
+  const storedConfig = JSON.parse(GM_getValue('bluesky_navigator_config', '{}'));
+  const showLoadingIndicator = storedConfig.showLoadingIndicator !== false; // schema default true
+  if (showLoadingIndicator) {
+    // Add class to enable CSS hiding of items
+    const addLoadingClass = () => document.body.classList.add('bsky-nav-loading-enabled');
+    if (document.body) {
+      addLoadingClass();
+    } else {
+      document.addEventListener('DOMContentLoaded', addLoadingClass);
+    }
+
+    const indicator = document.createElement('div');
+    indicator.id = 'feedLoadingIndicator';
+    indicator.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;display:flex;flex-direction:column;justify-content:center;align-items:center;background:var(--bsky-nav-bg);z-index:99999;';
+    indicator.innerHTML = `
+      <div class="spinner" style="width:40px;height:40px;border:3px solid var(--bsky-nav-border);border-top-color:var(--bsky-nav-primary);border-radius:50%;animation:spin 0.8s linear infinite;"></div>
+      <div class="loading-text" style="color:var(--bsky-nav-text-medium);font-size:14px;margin-top:12px;">Loading...</div>
+    `;
+    // Append to body immediately or wait for it
+    if (document.body) {
+      document.body.appendChild(indicator);
+    } else {
+      document.addEventListener('DOMContentLoaded', () => document.body.appendChild(indicator));
+    }
   }
 }
 
@@ -204,7 +249,7 @@ function getScreenFromElement(element) {
   return 'unknown';
 }
 
-(function () {
+function startNavigator() {
   let monitor_interval = null;
   let current_url = null;
   const items = { feed: [], post: [] };
@@ -389,6 +434,8 @@ function getScreenFromElement(element) {
     // Update content width dynamically
     // (also re-applies the left sidebar mode against the new width)
     updateContentWidth();
+    // Markdown links: add or remove the composer preview without a reload
+    markdownComposer?.refresh();
     // Recreate toast container with new position
     if (config.get('toastNotifications')) {
       createToastContainer();
@@ -1116,6 +1163,7 @@ function getScreenFromElement(element) {
       api.login().catch((error) => {
         console.warn('Bluesky API login failed:', error);
       });
+      markdownBackupApi = api;
 
       async function loadSidecarTemplate(selector, html) {
         try {
@@ -1778,6 +1826,11 @@ function getScreenFromElement(element) {
     onSave: onConfigSave,
   });
 
+  markdownComposer = startMarkdownComposer({
+    config,
+    backup: startBackupPoster({ getApi: () => markdownBackupApi }),
+  });
+
   // Note: config and state are intentionally NOT exposed on unsafeWindow. They
   // hold the app password, session tokens, and remote-sync credentials, and
   // bsky.app page scripts can read anything placed there.
@@ -1817,4 +1870,16 @@ function getScreenFromElement(element) {
       }
     };
   });
-})();
+}
+
+// Everything except the page hook and the IntersectionObserver proxy waits for the DOM.
+function startWhenDomReady() {
+  startEarlyUi();
+  startNavigator();
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', startWhenDomReady, { once: true });
+} else {
+  startWhenDomReady();
+}

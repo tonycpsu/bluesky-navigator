@@ -342,6 +342,26 @@ export class BlueskyAPI {
   }
 
   /**
+   * Creates a post in the logged-in user's repo
+   * @param {Object} record - app.bsky.feed.post record
+   * @returns {Promise<{uri: string, cid: string}>} The new post's URI and CID
+   */
+  async createPost(record) {
+    this.checkRateLimit();
+    const repo = this.requireSession();
+    try {
+      const { data } = await this.agent.com.atproto.repo.createRecord({
+        repo,
+        collection: 'app.bsky.feed.post',
+        record,
+      });
+      return { uri: data.uri, cid: data.cid };
+    } catch (error) {
+      this.handleApiError(error);
+    }
+  }
+
+  /**
    * Adds a user to a list
    * @param {string} listUri - AT URI of the list
    * @param {string} subjectDid - DID of the user to add

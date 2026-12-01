@@ -1,7 +1,7 @@
 {
   "name": "bluesky-navigator",
   "private": true,
-  "version": "1.0.40+680.74ac10e0",
+  "version": "1.0.41+680.860a465e",
   "type": "module",
   "scripts": {
     "dev": "vite build --watch --mode development",
@@ -27,12 +27,14 @@
     "vite-userscript-plugin": "^1.11.0"
   },
   "dependencies": {
-    "@atproto/api": "^0.14.1",
+    "@atproto/api": "^0.32.11",
+    "@atproto/common-web": "^0.5.21",
     "@ipld/dag-cbor": "^7.0.3",
     "date-fns": "^4.1.0",
     "handlebars": "^4.7.8",
     "html-to-image": "^1.11.13",
-    "lock": "^1.1.0"
+    "lock": "^1.1.0",
+    "multiformats": "^13.4.2"
   },
   "overrides": {
     "serve-handler": "6.1.6",

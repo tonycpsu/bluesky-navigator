@@ -1,11 +1,11 @@
-import { BskyAgent } from '@atproto/api';
+import { AtpAgent } from '@atproto/api';
 
 export class BlueskyAPI {
   constructor(service = 'https://bsky.social', identifier, password) {
     this.service = service;
     this.identifier = identifier;
     this.password = password;
-    this.agent = new BskyAgent({ service: this.service });
+    this.agent = new AtpAgent({ service: this.service });
 
     // Rate limit tracking
     this.rateLimitedAt = null;
@@ -495,7 +495,7 @@ export class BlueskyAPI {
     const timestamp = seenAt || new Date().toISOString();
     try {
       // Use direct XRPC call instead of agent wrapper
-      await this.agent.api.app.bsky.notification.updateSeen({ seenAt: timestamp });
+      await this.agent.app.bsky.notification.updateSeen({ seenAt: timestamp });
     } catch (error) {
       this.handleApiError(error);
     }

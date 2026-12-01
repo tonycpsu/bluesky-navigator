@@ -40,8 +40,10 @@ import { safeAppPath } from './watch/watchedList.js';
 import { injectPageHook } from './markdownLinks/pageHook.js';
 import { startBridge } from './markdownLinks/bridge.js';
 import { rewriteApplyWrites } from './markdownLinks/rewrite.js';
+import { buildCard, CARD_WAIT_MS } from './markdownLinks/card.js';
+import { prepareThumb } from './markdownLinks/thumb.js';
 import { startMarkdownComposer } from './markdownLinks/composer.js';
-import { showMessageToast, startBackupPoster } from './markdownLinks/backupPost.js';
+import { editorHasMedia, showMessageToast, startBackupPoster } from './markdownLinks/backupPost.js';
 
 // Only an explicit `false` turns the feature off; before config loads it counts as enabled.
 function markdownLinksDisabled() {
@@ -70,9 +72,20 @@ function typedLinksPerPost() {
 injectPageHook(document);
 startBridge(
   document,
-  async (body) => {
+  async (body, ctx) => {
     if (markdownLinksDisabled()) return { body };
-    return rewriteApplyWrites(body, typedLinksPerPost());
+    return rewriteApplyWrites(body, typedLinksPerPost(), {
+      // Building a card takes longer than the hook waits by default, so the wait is extended
+      // before the first request goes out.
+      buildCard: (url) => {
+        ctx.extend(CARD_WAIT_MS);
+        return buildCard(url, {
+          fetch: (...args) => window.fetch(...args),
+          prepareThumb,
+          uploadBlob: ctx.uploadBlob,
+        });
+      },
+    });
   },
   // A refused post is not sent; say why (bsky.app shows only its own generic error).
   (message) => showMessageToast(document, message, { error: true })
@@ -1829,6 +1842,7 @@ function startNavigator() {
   markdownComposer = startMarkdownComposer({
     config,
     backup: startBackupPoster({ getApi: () => markdownBackupApi }),
+    hasMedia: editorHasMedia,
   });
 
   // Note: config and state are intentionally NOT exposed on unsafeWindow. They

@@ -7481,10 +7481,37 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
   color: var(--bsky-nav-link);
   text-decoration: underline;
   text-underline-offset: 2px;
+  cursor: pointer;
+  border-radius: var(--bsky-nav-radius-xs);
+}
+
+.bsky-nav-md-link:focus-visible {
+  outline: 2px solid var(--bsky-nav-accent);
+  outline-offset: 1px;
+}
+
+.bsky-nav-md-card-link {
+  background: var(--bsky-nav-accent-soft);
+  font-weight: 600;
 }
 
 .bsky-nav-md-domain {
   color: var(--bsky-nav-text-low);
+}
+
+.bsky-nav-md-card {
+  margin-top: var(--bsky-nav-space-xs);
+  color: var(--bsky-nav-text-medium);
+  font-size: var(--bsky-nav-font-xs);
+  font-weight: 600;
+}
+
+.bsky-nav-md-card[hidden] {
+  display: none;
+}
+
+.bsky-nav-md-card .bsky-nav-md-reason:first-child {
+  margin-left: 0;
 }
 
 .bsky-nav-md-problem {

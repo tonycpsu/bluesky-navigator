@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        bluesky-navigator
 // @description Adds Vim-like navigation, read/unread post-tracking, and other features to Bluesky
-// @version     1.0.39+680.6a60fa67
+// @version     1.0.40+680.74ac10e0
 // @author      https://bsky.app/profile/tonyc.org
 // @namespace   https://tonyc.org/
 // @match       https://bsky.app/*
@@ -45427,6 +45427,21 @@ if (cid) {
       }
     }
     /**
+     * Uploads a blob (such as a link card thumbnail) to the user's repo
+     * @param {Uint8Array} bytes - The blob's bytes
+     * @param {string} mime - The blob's MIME type
+     * @returns {Promise<object>} The blob reference to put in a record
+     */
+    async uploadBlob(bytes, mime) {
+      this.checkRateLimit();
+      try {
+        const { data } = await this.agent.uploadBlob(bytes, { encoding: mime });
+        return data.blob;
+      } catch (error) {
+        this.handleApiError(error);
+      }
+    }
+    /**
      * Adds a user to a list
      * @param {string} listUri - AT URI of the list
      * @param {string} subjectDid - DID of the user to add
@@ -56594,10 +56609,37 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
   color: var(--bsky-nav-link);
   text-decoration: underline;
   text-underline-offset: 2px;
+  cursor: pointer;
+  border-radius: var(--bsky-nav-radius-xs);
+}
+
+.bsky-nav-md-link:focus-visible {
+  outline: 2px solid var(--bsky-nav-accent);
+  outline-offset: 1px;
+}
+
+.bsky-nav-md-card-link {
+  background: var(--bsky-nav-accent-soft);
+  font-weight: 600;
 }
 
 .bsky-nav-md-domain {
   color: var(--bsky-nav-text-low);
+}
+
+.bsky-nav-md-card {
+  margin-top: var(--bsky-nav-space-xs);
+  color: var(--bsky-nav-text-medium);
+  font-size: var(--bsky-nav-font-xs);
+  font-weight: 600;
+}
+
+.bsky-nav-md-card[hidden] {
+  display: none;
+}
+
+.bsky-nav-md-card .bsky-nav-md-reason:first-child {
+  margin-left: 0;
 }
 
 .bsky-nav-md-problem {
@@ -67675,8 +67717,8 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
         </div>
       </div>
     `;
-      const postContainer = modal.querySelector(".post-view-modal-post");
-      postContainer.appendChild(postClone);
+      const postContainer2 = modal.querySelector(".post-view-modal-post");
+      postContainer2.appendChild(postClone);
       const sidecarContainer = modal.querySelector(".post-view-modal-sidecar");
       if (sidecarHtml) {
         sidecarContainer.innerHTML = sidecarHtml;
@@ -73995,9 +74037,9 @@ ${rule}`;
     applyItemStyle(element, selected) {
       $(element).addClass("item");
       if (this.config.get("postActionButtonPosition") == "Left") {
-        const postContainer = $(element).find(constants.POST_CONTENT_SELECTOR).prev();
-        if (postContainer.length) {
-          postContainer.css("flex", "");
+        const postContainer2 = $(element).find(constants.POST_CONTENT_SELECTOR).prev();
+        if (postContainer2.length) {
+          postContainer2.css("flex", "");
         }
       }
       this.applyTimestampFormat(element);
@@ -80547,10 +80589,16 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
   }
   const HOOK_REQUEST_EVENT = "bsky-nav-md:request";
   const HOOK_RESPONSE_EVENT = "bsky-nav-md:response";
+  const HOOK_UPLOAD_EVENT = "bsky-nav-md:upload";
+  const HOOK_UPLOAD_RESULT_EVENT = "bsky-nav-md:upload-result";
   const HOOK_TIMEOUT_MS = 3e3;
   function installPageHook(win, opts) {
     const REQUEST_EVENT = "bsky-nav-md:request";
     const RESPONSE_EVENT = "bsky-nav-md:response";
+    const UPLOAD_EVENT = "bsky-nav-md:upload";
+    const UPLOAD_RESULT_EVENT = "bsky-nav-md:upload-result";
+    const MAX_EXTEND_MS = 6e4;
+    const UPLOAD_PATH = "/xrpc/com.atproto.repo.uploadBlob";
     const TARGET_PATH = "/xrpc/com.atproto.repo.applyWrites";
     const MARKUP_RE = /\[[^\]\n]+\]\(/;
     const doc = win.document;
@@ -80569,9 +80617,75 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
         return;
       }
       if (!msg || !Object.prototype.hasOwnProperty.call(pending, msg.id)) return;
-      const settle = pending[msg.id];
+      const entry = pending[msg.id];
+      if (typeof msg.extendMs === "number" && typeof msg.body !== "string" && typeof msg.error !== "string") {
+        entry.restart(msg.extendMs);
+        return;
+      }
       delete pending[msg.id];
-      settle(msg);
+      entry.settle(msg);
+    });
+    function answerUpload(uploadId, result) {
+      const reply = Object.assign({ uploadId }, result);
+      doc.dispatchEvent(new win.CustomEvent(UPLOAD_RESULT_EVENT, { detail: JSON.stringify(reply) }));
+    }
+    function dataUriToBlob(dataUri, mime) {
+      const comma = dataUri.indexOf(",");
+      if (dataUri.slice(0, 5) !== "data:" || comma === -1) throw new Error("not a data URI");
+      if (!/;base64$/i.test(dataUri.slice(5, comma))) throw new Error("not a base64 data URI");
+      const binary = win.atob(dataUri.slice(comma + 1));
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i) & 255;
+      return new win.Blob([bytes], { type: mime });
+    }
+    function uploadBlob2(entry, dataUri, mime) {
+      let body;
+      try {
+        body = dataUriToBlob(String(dataUri), mime);
+      } catch {
+        return Promise.resolve({ error: "could not read the image", status: 0 });
+      }
+      return Promise.resolve().then(function() {
+        return originalFetch.call(win, entry.base + UPLOAD_PATH, {
+          method: "POST",
+          headers: { Authorization: entry.auth, "Content-Type": mime },
+          body
+        });
+      }).then(
+        function(res) {
+          return Promise.resolve().then(function() {
+            return res.json();
+          }).catch(function() {
+            return null;
+          }).then(function(json) {
+            const ok = res.ok && res.status >= 200 && res.status < 300;
+            if (ok && json && json.blob) return { blob: json.blob };
+            const reason = json && typeof json.message === "string" ? json.message : json && typeof json.error === "string" ? json.error : "upload failed";
+            return { error: reason, status: ok ? 0 : res.status };
+          });
+        },
+        function() {
+          return { error: "network error", status: 0 };
+        }
+      );
+    }
+    doc.addEventListener(UPLOAD_EVENT, function(event) {
+      let msg;
+      try {
+        msg = JSON.parse(event.detail);
+      } catch {
+        return;
+      }
+      if (!msg || msg.uploadId === void 0) return;
+      const entry = Object.prototype.hasOwnProperty.call(pending, msg.id) ? pending[msg.id] : null;
+      if (!entry || !entry.auth || !entry.base) {
+        answerUpload(msg.uploadId, { error: "no authorization", status: 401 });
+        return;
+      }
+      const mime = typeof msg.mime === "string" && msg.mime ? msg.mime : "image/jpeg";
+      uploadBlob2(entry, msg.dataUri, mime).then(function(result) {
+        answerUpload(msg.uploadId, result);
+      });
     });
     function requestUrl(input) {
       if (typeof input === "string") return input;
@@ -80590,17 +80704,34 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       const path = url.split("#")[0].split("?")[0];
       return path.slice(-TARGET_PATH.length) === TARGET_PATH;
     }
-    function askBridge(body) {
+    function xrpcBase(url) {
+      const at = url.indexOf("/xrpc/");
+      return at === -1 ? null : url.slice(0, at);
+    }
+    function askBridge(body, auth, base3) {
       return new Promise(function(resolve) {
         seq += 1;
         const id = "md-" + seq;
-        const timer = setTimeout(function() {
-          delete pending[id];
-          resolve({ timeout: true });
-        }, timeoutMs);
-        pending[id] = function(msg) {
-          clearTimeout(timer);
-          resolve(msg);
+        let timer = null;
+        function startTimer(ms) {
+          if (timer !== null) clearTimeout(timer);
+          timer = setTimeout(function() {
+            delete pending[id];
+            resolve({ timeout: true });
+          }, ms);
+        }
+        startTimer(timeoutMs);
+        pending[id] = {
+          settle: function(msg) {
+            clearTimeout(timer);
+            resolve(msg);
+          },
+          restart: function(ms) {
+            if (!(ms >= 0)) return;
+            startTimer(Math.min(ms, MAX_EXTEND_MS));
+          },
+          auth,
+          base: base3
         };
         doc.dispatchEvent(
           new win.CustomEvent(REQUEST_EVENT, { detail: JSON.stringify({ id, body }) })
@@ -80621,20 +80752,33 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       if (isRequestLike(input)) return input.clone().text();
       return Promise.resolve(null);
     }
-    function headersHaveAuthorization(headers) {
-      if (!headers) return false;
-      if (typeof headers.get === "function") return !!headers.get("authorization");
+    function authorizationOf(headers) {
+      if (!headers) return null;
+      if (typeof headers.get === "function") return headers.get("authorization") || null;
       if (Array.isArray(headers)) {
-        return headers.some(function(pair) {
-          return !!pair && String(pair[0]).toLowerCase() === "authorization" && !!pair[1];
-        });
+        for (let i = 0; i < headers.length; i += 1) {
+          const pair = headers[i];
+          if (pair && String(pair[0]).toLowerCase() === "authorization" && pair[1]) {
+            return String(pair[1]);
+          }
+        }
+        return null;
       }
       if (typeof headers === "object") {
-        return Object.keys(headers).some(function(key) {
-          return key.toLowerCase() === "authorization" && !!headers[key];
-        });
+        const keys = Object.keys(headers);
+        for (let i = 0; i < keys.length; i += 1) {
+          if (keys[i].toLowerCase() === "authorization" && headers[keys[i]]) {
+            return String(headers[keys[i]]);
+          }
+        }
       }
-      return false;
+      return null;
+    }
+    function requestAuthorization(input, init) {
+      return authorizationOf(init && init.headers) || (isRequestLike(input) ? authorizationOf(input.headers) : null);
+    }
+    function headersHaveAuthorization(headers) {
+      return !!authorizationOf(headers);
     }
     function markActiveIfAuthenticated(input, init) {
       if (active) return;
@@ -80665,7 +80809,15 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       }).then(
         function(body) {
           if (body === null) return originalFetch.apply(win, args);
-          return askBridge(body).then(function(msg) {
+          let auth = null;
+          let base3 = null;
+          try {
+            auth = requestAuthorization(input, init);
+            base3 = xrpcBase(requestUrl(input));
+          } catch {
+            auth = null;
+          }
+          return askBridge(body, auth, base3).then(function(msg) {
             if (msg && typeof msg.error === "string") throw new Error(msg.error);
             if (msg && typeof msg.body === "string") return sendWithBody(msg.body);
             if (MARKUP_RE.test(body)) {
@@ -80695,12 +80847,189 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
     const value = doc.documentElement?.dataset?.bskyNavMdHook;
     return value === "active" || value === "pending" ? value : "missing";
   }
+  const CARDYB_EXTRACT = "https://cardyb.bsky.app/v1/extract?url=";
+  const META_TIMEOUT_MS = 5e3;
+  const IMAGE_TIMEOUT_MS = 15e3;
+  const UPLOAD_TIMEOUT_MS = 15e3;
+  const CARD_WAIT_MS = 4e4;
+  const CARD_MESSAGES = {
+    unreadable: (domain) => `Couldn't load a preview for ${domain}. Remove the ! before the link to post without choosing its card.`,
+    failed: (domain) => `Couldn't build the link card for ${domain}. Try again, or remove the ! before the link to post without choosing its card.`,
+    media: "A post with images, video or a GIF can't have a link card. Remove the ! before the link, or the attachment."
+  };
+  const EMBED_IMAGES = "app.bsky.embed.images";
+  const EMBED_VIDEO = "app.bsky.embed.video";
+  const EMBED_EXTERNAL = "app.bsky.embed.external";
+  const EMBED_RECORD = "app.bsky.embed.record";
+  const EMBED_RECORD_WITH_MEDIA = "app.bsky.embed.recordWithMedia";
+  const GIF_HOSTS = ["media.tenor.com", "static.klipy.com"];
+  function linkDomain(url) {
+    try {
+      return new URL(url).hostname.replace(/^www\./, "");
+    } catch {
+      return url;
+    }
+  }
+  async function fetchWithTimeout(fetchFn, url, timeoutMs, read2) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const response = await fetchFn(url, { signal: controller.signal });
+      return await read2(response);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  async function fetchLinkMeta(url, { fetch: fetchFn, timeoutMs = META_TIMEOUT_MS }) {
+    let status;
+    let text;
+    try {
+      ({ status, text } = await fetchWithTimeout(
+        fetchFn,
+        CARDYB_EXTRACT + encodeURIComponent(url),
+        timeoutMs,
+        async (response) => ({ status: response.status, text: await response.text() })
+      ));
+    } catch {
+      return { status: "unreachable" };
+    }
+    if (status === 408 || status === 429 || status >= 500) return { status: "unreachable" };
+    if (status >= 400) return { status: "unreadable" };
+    if (status !== 200) return { status: "unreachable" };
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      return { status: "unreachable" };
+    }
+    if (!data || typeof data !== "object") return { status: "unreachable" };
+    const str = (value) => typeof value === "string" ? value : "";
+    if (str(data.error)) return { status: "unreadable" };
+    const title = str(data.title);
+    const description = str(data.description);
+    const image = str(data.image);
+    if (!title && !description && !image) return { status: "unreadable" };
+    return { status: "ok", title, description, image };
+  }
+  function cardExternal(url, meta, thumb) {
+    const external2 = { uri: url, title: meta.title || url, description: meta.description || "" };
+    if (thumb) external2.thumb = thumb;
+    return external2;
+  }
+  function embedHasMedia(embed2) {
+    if (!embed2) return false;
+    const media = embed2.$type === EMBED_RECORD_WITH_MEDIA ? embed2.media : embed2;
+    if (!media) return false;
+    if (media.$type === EMBED_IMAGES || media.$type === EMBED_VIDEO) return true;
+    if (media.$type === EMBED_EXTERNAL) {
+      try {
+        return GIF_HOSTS.includes(new URL(media.external?.uri).hostname);
+      } catch {
+        return false;
+      }
+    }
+    return false;
+  }
+  function withCardEmbed(embed2, external2) {
+    const media = { $type: EMBED_EXTERNAL, external: external2 };
+    if (embed2?.$type === EMBED_RECORD) {
+      return { $type: EMBED_RECORD_WITH_MEDIA, record: embed2, media };
+    }
+    if (embed2?.$type === EMBED_RECORD_WITH_MEDIA) {
+      return { $type: EMBED_RECORD_WITH_MEDIA, record: embed2.record, media };
+    }
+    return media;
+  }
+  async function fetchThumbBlob(fetchFn, imageUrl) {
+    try {
+      return await fetchWithTimeout(
+        fetchFn,
+        imageUrl,
+        IMAGE_TIMEOUT_MS,
+        async (response) => response.ok ? response.blob() : null
+      );
+    } catch {
+      return null;
+    }
+  }
+  async function buildCard(url, { fetch: fetchFn, prepareThumb: prepareThumb2, uploadBlob: uploadBlob2 }) {
+    const domain = linkDomain(url);
+    const meta = await fetchLinkMeta(url, { fetch: fetchFn });
+    if (meta.status === "unreadable") return { error: CARD_MESSAGES.unreadable(domain) };
+    if (meta.status !== "ok") return { error: CARD_MESSAGES.failed(domain) };
+    if (!meta.image) return { external: cardExternal(url, meta) };
+    const imageBlob = await fetchThumbBlob(fetchFn, meta.image);
+    if (!imageBlob) return { external: cardExternal(url, meta) };
+    let prepared = null;
+    try {
+      prepared = await prepareThumb2(imageBlob);
+    } catch {
+      prepared = null;
+    }
+    if (!prepared) return { external: cardExternal(url, meta) };
+    const uploaded = await uploadBlob2(prepared.dataUri, prepared.mime);
+    if (uploaded.error !== void 0) {
+      if (uploaded.status === 401 || uploaded.status === 403) {
+        return { error: CARD_MESSAGES.failed(domain) };
+      }
+      return { external: cardExternal(url, meta) };
+    }
+    return { external: cardExternal(url, meta, uploaded.blob) };
+  }
   function toReply(id, result) {
     if (result && typeof result.error === "string") return { id, error: result.error };
     if (result && typeof result.body === "string") return { id, body: result.body };
     return { id, error: "Bluesky Navigator could not prepare this post" };
   }
+  function toUploadResult(msg) {
+    if (msg && msg.blob) return { blob: msg.blob };
+    return {
+      error: msg && typeof msg.error === "string" ? msg.error : "upload failed",
+      status: msg && typeof msg.status === "number" ? msg.status : 0
+    };
+  }
   function startBridge(doc, handler, onError) {
+    const uploads = /* @__PURE__ */ new Map();
+    let uploadSeq = 0;
+    const dispatch = (name, detail) => doc.dispatchEvent(new CustomEvent(name, { detail: JSON.stringify(detail) }));
+    const uploadListener = (event) => {
+      let msg;
+      try {
+        msg = JSON.parse(event.detail);
+      } catch {
+        return;
+      }
+      if (!msg || !uploads.has(msg.uploadId)) return;
+      const settle = uploads.get(msg.uploadId);
+      uploads.delete(msg.uploadId);
+      settle(toUploadResult(msg));
+    };
+    const makeContext = (id) => ({
+      extend(ms) {
+        dispatch(HOOK_RESPONSE_EVENT, { id, extendMs: ms });
+      },
+      uploadBlob(dataUri, mime) {
+        return new Promise((resolve) => {
+          uploadSeq += 1;
+          const uploadId = `up-${uploadSeq}`;
+          const timer = setTimeout(() => {
+            uploads.delete(uploadId);
+            resolve({ error: "timeout", status: 0 });
+          }, UPLOAD_TIMEOUT_MS);
+          uploads.set(uploadId, (result) => {
+            clearTimeout(timer);
+            resolve(result);
+          });
+          try {
+            dispatch(HOOK_UPLOAD_EVENT, { id, uploadId, dataUri, mime });
+          } catch (err) {
+            uploads.delete(uploadId);
+            clearTimeout(timer);
+            resolve({ error: err && err.message ? err.message : String(err), status: 0 });
+          }
+        });
+      }
+    });
     const listener = (event) => {
       let msg;
       try {
@@ -80709,18 +81038,22 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
         return;
       }
       if (!msg || typeof msg.body !== "string") return;
-      Promise.resolve().then(() => handler(msg.body)).then(
+      Promise.resolve().then(() => handler(msg.body, makeContext(msg.id))).then(
         (result) => toReply(msg.id, result),
         (err) => ({ id: msg.id, error: err && err.message ? err.message : String(err) })
       ).then((reply) => {
-        doc.dispatchEvent(new CustomEvent(HOOK_RESPONSE_EVENT, { detail: JSON.stringify(reply) }));
+        dispatch(HOOK_RESPONSE_EVENT, reply);
         if (reply.error && typeof onError === "function") onError(reply.error);
       }).catch((err) => {
         console.error("[bluesky-navigator] Markdown links bridge failed to answer", err);
       });
     };
     doc.addEventListener(HOOK_REQUEST_EVENT, listener);
-    return () => doc.removeEventListener(HOOK_REQUEST_EVENT, listener);
+    doc.addEventListener(HOOK_UPLOAD_RESULT_EVENT, uploadListener);
+    return () => {
+      doc.removeEventListener(HOOK_REQUEST_EVENT, listener);
+      doc.removeEventListener(HOOK_UPLOAD_RESULT_EVENT, uploadListener);
+    };
   }
   var distExports = requireDist$4();
   const typeofs = [
@@ -81640,7 +81973,9 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
     emptyText: "empty link text",
     badScheme: "link must start with http:// or https://",
     space: "link contains a space",
-    spaceBeforeParen: "remove the space between ] and ("
+    spaceBeforeParen: "remove the space between ] and (",
+    tooManyCards: "only one link per post can have the card",
+    cardWithMedia: "a post with images or video can't have a link card"
   };
   const SCHEME = /^https?:\/\//;
   const LABEL_STOP = /* @__PURE__ */ new Set(["]", "[", "\n"]);
@@ -81696,6 +82031,13 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
     const nl = text.indexOf("\n", from2);
     return nl === -1 ? text.length : nl;
   }
+  function cardProblems(links, { hasMedia }) {
+    const cards = links.filter((l) => l.card).length;
+    const reasons = [];
+    if (cards > 1) reasons.push(REASONS.tooManyCards);
+    if (cards > 0 && hasMedia) reasons.push(REASONS.cardWithMedia);
+    return reasons;
+  }
   function parseMarkdownLinks(text) {
     const links = [];
     const problems = [];
@@ -81726,7 +82068,10 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
         else if (!SCHEME.test(url)) reason = REASONS.badScheme;
         else if (/\s/.test(url)) reason = REASONS.space;
         if (reason) problems.push({ start: open, end, reason });
-        else links.push({ text: label, url, start: open, end });
+        else {
+          const card = open > 0 && text[open - 1] === "!";
+          links.push({ text: label, url, card, start: card ? open - 1 : open, end });
+        }
         i = end;
         continue;
       }
@@ -81744,10 +82089,15 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
   const LINK_FEATURE = "app.bsky.richtext.facet#link";
   const MISMATCH_ERROR = "Could not match links in the post; nothing was sent.";
   const REF_ERROR = "Could not update the links between the posts in this thread; nothing was sent.";
+  const TOO_MANY_CARDS_ERROR = `${REASONS.tooManyCards[0].toUpperCase()}${REASONS.tooManyCards.slice(1)}; nothing was sent.`;
+  const CARD_ERROR = "The link card is for a broken copy of a link. Remove the card in the composer and post again (or post it without a card).";
   const POST_COLLECTION$1 = "app.bsky.feed.post";
   const ADDED_SCHEME = "https://";
   const MAX_TRIES = 1024;
   const MARKUP_CHARS = /\[|\]\(|\)/;
+  const EXTERNAL_EMBED = "app.bsky.embed.external";
+  const RECORD_WITH_MEDIA_EMBED = "app.bsky.embed.recordWithMedia";
+  const PENDING_CID = "";
   function linkUri(facet2) {
     if (!facet2 || !facet2.index || !Array.isArray(facet2.features)) return null;
     const feature = facet2.features.find((f) => f && f.$type === LINK_FEATURE);
@@ -81793,7 +82143,9 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
     return { ...index, byteStart: index.byteStart + delta, byteEnd: index.byteEnd + delta };
   }
   function linksMatch(links, wanted) {
-    return links.length === wanted.length && links.every((l, n) => wanted[n] && l.text === wanted[n].text && l.url === wanted[n].url);
+    return links.length === wanted.length && links.every(
+      (l, n) => wanted[n] && l.text === wanted[n].text && l.url === wanted[n].url && Boolean(l.card) === Boolean(wanted[n].card)
+    );
   }
   function attempt(text, facets, picked, wanted) {
     const first = splice(text, picked);
@@ -81847,6 +82199,16 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
     );
     return { text: out, facets: newFacets };
   }
+  function cardUri(embed2) {
+    const media = embed2 && embed2.$type === RECORD_WITH_MEDIA_EMBED ? embed2.media : embed2;
+    if (!media || media.$type !== EXTERNAL_EMBED || !media.external) return null;
+    return typeof media.external.uri === "string" ? media.external.uri : null;
+  }
+  function brokenCard(embed2, wanted) {
+    const uri = cardUri(embed2);
+    if (uri === null || wanted.some((l) => l.url === uri)) return false;
+    return wanted.some((l) => typeof l.url === "string" && l.url !== "" && uri.startsWith(l.url));
+  }
   function rewritePostRecord(record2, typed) {
     const text = record2 && record2.text;
     const facets = record2 && Array.isArray(record2.facets) ? record2.facets : [];
@@ -81867,6 +82229,8 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       });
       const result = attempt(text, facets, picked, wanted);
       if (result && result.unchanged) return { record: record2 };
+      if (result && !wanted.some((l) => l.card) && brokenCard(record2.embed, wanted))
+        return { error: CARD_ERROR };
       if (result) return { record: { ...record2, text: result.text, facets: result.facets } };
     }
     return mismatch;
@@ -81907,7 +82271,7 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
     }
     return { value: out };
   }
-  async function rewriteApplyWrites(body, typedPerPost) {
+  async function rewriteApplyWrites(body, typedPerPost, { buildCard: buildCard2 } = {}) {
     let parsed;
     try {
       parsed = JSON.parse(body);
@@ -81915,31 +82279,121 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       return { body };
     }
     if (!parsed || !Array.isArray(parsed.writes)) return { body };
+    const posts = parsed.writes.filter(
+      (write) => write && write.collection === POST_COLLECTION$1 && write.value && (!write.$type || write.$type === "com.atproto.repo.applyWrites#create")
+    );
+    const typedFor = (k) => Array.isArray(typedPerPost) && typedPerPost[k] || [];
+    if (posts.some((write, k) => typedFor(k).filter((l) => l && l.card).length > 1)) {
+      return { error: TOO_MANY_CARDS_ERROR };
+    }
+    const cardUrls = posts.map((write, k) => {
+      const link = typedFor(k).find((l) => l && l.card);
+      return link ? link.url : null;
+    });
+    if (cardUrls.some((url, k) => url !== null && embedHasMedia(posts[k].value.embed))) {
+      return { error: CARD_MESSAGES.media };
+    }
+    const oldCids = /* @__PURE__ */ new Map();
+    const pending = /* @__PURE__ */ new Map();
+    for (const [k, write] of posts.entries()) {
+      const refs = updateRefs(write.value, pending);
+      if (refs.error) return { error: refs.error };
+      const result = rewritePostRecord(write.value, typedFor(k));
+      if (result.error) return { error: result.error };
+      const changes = refs.value !== write.value || result.record !== write.value || cardUrls[k] !== null;
+      if (changes && typeof write.rkey === "string") {
+        const oldCid = await recordCid(write.value);
+        oldCids.set(write.rkey, oldCid);
+        pending.set(write.rkey, { oldCid, newCid: PENDING_CID });
+      }
+    }
+    const cards = /* @__PURE__ */ new Map();
+    for (const url of cardUrls) {
+      if (url === null || cards.has(url)) continue;
+      const failed = { error: CARD_MESSAGES.failed(linkDomain(url)) };
+      cards.set(
+        url,
+        buildCard2 ? Promise.resolve().then(() => buildCard2(url)).then((card) => card || failed).catch(() => failed) : Promise.resolve(failed)
+      );
+    }
     let changed = false;
-    let k = 0;
     const rewritten = /* @__PURE__ */ new Map();
-    for (const write of parsed.writes) {
-      if (!write || write.collection !== POST_COLLECTION$1 || !write.value) continue;
-      if (write.$type && write.$type !== "com.atproto.repo.applyWrites#create") continue;
-      const typed = Array.isArray(typedPerPost) && typedPerPost[k] || [];
-      k++;
+    for (const [k, write] of posts.entries()) {
       const refs = updateRefs(write.value, rewritten);
       if (refs.error) return { error: refs.error };
-      const result = rewritePostRecord(refs.value, typed);
+      const result = rewritePostRecord(refs.value, typedFor(k));
       if (result.error) return { error: result.error };
-      if (result.record !== write.value) {
+      let record2 = result.record;
+      if (cardUrls[k] !== null) {
+        const card = await cards.get(cardUrls[k]);
+        if (card.error !== void 0) return { error: card.error };
+        record2 = { ...record2, embed: withCardEmbed(record2.embed, card.external) };
+      }
+      if (record2 !== write.value) {
         const original = write.value;
-        write.value = result.record;
+        write.value = record2;
         changed = true;
         if (typeof write.rkey === "string") {
           rewritten.set(write.rkey, {
-            oldCid: await recordCid(original),
+            oldCid: oldCids.has(write.rkey) ? oldCids.get(write.rkey) : await recordCid(original),
             newCid: await recordCid(write.value)
           });
         }
       }
     }
     return changed ? { body: JSON.stringify(parsed) } : { body };
+  }
+  const THUMB_LIMITS = { maxDimension: 2e3, maxSize: 1e6 };
+  function fitWithin({ width, height }, maxDimension) {
+    if (width <= maxDimension && height <= maxDimension) return { width, height };
+    const scale = Math.min(maxDimension / width, maxDimension / height);
+    return { width: Math.round(width * scale), height: Math.round(height * scale) };
+  }
+  function dataUriSize(dataUri) {
+    return Math.round(3 * dataUri.length / 4);
+  }
+  async function searchQuality(encode2, maxSize) {
+    let lo = 0;
+    let hi = 101;
+    let best = null;
+    while (hi - lo > 1) {
+      const q = Math.round((hi + lo) / 2);
+      const dataUri = await encode2(q / 100);
+      if (dataUriSize(dataUri) < maxSize) {
+        best = dataUri;
+        lo = q;
+      } else {
+        hi = q;
+      }
+    }
+    return best;
+  }
+  async function prepareThumb(blob2, limits = THUMB_LIMITS) {
+    try {
+      const bitmap = await createImageBitmap(blob2);
+      const { width, height } = fitWithin(bitmap, limits.maxDimension);
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const context = canvas.getContext("2d");
+      context.fillStyle = "#fff";
+      context.fillRect(0, 0, width, height);
+      context.drawImage(bitmap, 0, 0, width, height);
+      bitmap.close?.();
+      const dataUri = await searchQuality(
+        async (quality) => canvas.toDataURL("image/jpeg", quality),
+        limits.maxSize
+      );
+      return dataUri ? { dataUri, mime: "image/jpeg" } : null;
+    } catch {
+      return null;
+    }
+  }
+  function dataUriToBytes(dataUri) {
+    const binary = atob(dataUri.slice(dataUri.indexOf(",") + 1));
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return bytes;
   }
   const COMPOSER_SELECTOR = "[data-testid=composePostView]";
   const EDITOR_SELECTOR = ".ProseMirror";
@@ -81951,6 +82405,8 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
   const STRIP_CLASS = "bsky-nav-md-preview";
   const ATTENTION_CLASS = "bsky-nav-md-attention";
   const ATTENTION_MS = 1200;
+  const CARD_TITLE = "Use this link for the card";
+  const UNCARD_TITLE = "Stop using this link for the card";
   const WRAPPER_DEPTH = 3;
   function isTrailingBreak(node) {
     return typeof node.className === "string" && node.className.includes("ProseMirror-trailingBreak");
@@ -81976,19 +82432,61 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
     }
     return lines.join("\n");
   }
+  function walkText(editorEl, visit) {
+    let pos = 0;
+    const inline2 = (node) => {
+      if (node.nodeName === "BR") {
+        if (!isTrailingBreak(node)) pos += 1;
+        return;
+      }
+      if (node.nodeName === "#text") {
+        visit(node, pos);
+        pos += (node.textContent || "").length;
+        return;
+      }
+      const children = node.childNodes || [];
+      if (children.length === 0) pos += (node.textContent || "").length;
+      for (const child of children) inline2(child);
+    };
+    let first = true;
+    for (const child of editorEl.childNodes || []) {
+      if (child.nodeName === "#comment") continue;
+      if (child.nodeName === "#text" && (child.textContent || "").trim() === "") continue;
+      if (!first) pos += 1;
+      first = false;
+      inline2(child);
+    }
+    return pos;
+  }
+  function textPosition(editorEl, index) {
+    let found = null;
+    let last = null;
+    walkText(editorEl, (node, start) => {
+      const end = start + (node.textContent || "").length;
+      if (!found && index >= start && index < end) found = { node, offset: index - start };
+      if (index === end) last = { node, offset: index - start };
+    });
+    return found || last;
+  }
+  function cardToggleEdits(links, n) {
+    const target2 = links[n];
+    if (!target2) return [];
+    const edits = [];
+    if (target2.card) edits.push({ index: target2.start, remove: true });
+    else {
+      edits.push({ index: target2.start, remove: false });
+      links.forEach((link, i) => {
+        if (i !== n && link.card) edits.push({ index: link.start, remove: true });
+      });
+    }
+    return edits.sort((a, b) => b.index - a.index);
+  }
   function sendDecision({ problems, hasMarkup, hook, backupAvailable: backupAvailable2 }) {
     if (problems > 0) return "block-problems";
     if (!hasMarkup) return "send";
     if (hook === "active") return "send";
     if (backupAvailable2) return "backup";
     return "block-no-hook";
-  }
-  function linkDomain(url) {
-    try {
-      return new URL(url).hostname.replace(/^www\./, "");
-    } catch {
-      return url;
-    }
   }
   function span(doc, className, text) {
     const node = doc.createElement("span");
@@ -81998,7 +82496,7 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
   }
   function renderPreview(doc, body, text, parsed) {
     const pieces = [
-      ...parsed.links.map((l) => ({ ...l, kind: "link" })),
+      ...parsed.links.map((l, n) => ({ ...l, n, kind: "link" })),
       ...parsed.problems.map((p) => ({ ...p, kind: "problem" }))
     ].sort((a, b) => a.start - b.start);
     body.replaceChildren();
@@ -82006,8 +82504,16 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
     for (const piece of pieces) {
       if (piece.start > pos) body.append(doc.createTextNode(text.slice(pos, piece.start)));
       if (piece.kind === "link") {
-        const link = span(doc, "bsky-nav-md-link", piece.text);
-        link.title = piece.url;
+        const link = span(
+          doc,
+          piece.card ? "bsky-nav-md-link bsky-nav-md-card-link" : "bsky-nav-md-link",
+          piece.text
+        );
+        link.title = `${piece.card ? UNCARD_TITLE : CARD_TITLE}
+${piece.url}`;
+        link.setAttribute("role", "button");
+        link.tabIndex = 0;
+        link.dataset.link = String(piece.n);
         body.append(link, span(doc, "bsky-nav-md-domain", ` (${linkDomain(piece.url)})`));
       } else {
         body.append(
@@ -82019,7 +82525,20 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
     }
     if (pos < text.length) body.append(doc.createTextNode(text.slice(pos)));
   }
-  function startMarkdownComposer({ config: config2, getTypedLinks, backup } = {}) {
+  function renderCardLine(doc, line, links, reasons) {
+    const cards = links.filter((l) => l.card);
+    if (reasons.length > 0) {
+      line.replaceChildren(...reasons.map((r) => span(doc, "bsky-nav-md-reason", r)));
+      line.hidden = false;
+    } else if (cards.length === 1) {
+      line.replaceChildren(doc.createTextNode(`Card: ${linkDomain(cards[0].url)}`));
+      line.hidden = false;
+    } else {
+      line.replaceChildren();
+      line.hidden = true;
+    }
+  }
+  function startMarkdownComposer({ config: config2, getTypedLinks, backup, hasMedia } = {}) {
     const doc = document;
     const win = window;
     const tracked = /* @__PURE__ */ new Map();
@@ -82049,40 +82568,91 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       label.textContent = "Posts as";
       const body = doc.createElement("div");
       body.className = "bsky-nav-md-body";
+      const cardLine = doc.createElement("div");
+      cardLine.className = "bsky-nav-md-card";
+      cardLine.hidden = true;
       const message2 = doc.createElement("div");
       message2.className = "bsky-nav-md-message";
       message2.setAttribute("aria-live", "polite");
       message2.hidden = true;
-      strip.append(label, body, message2);
-      return { strip, body, message: message2 };
+      strip.append(label, body, cardLine, message2);
+      return { strip, body, cardLine, message: message2 };
+    }
+    function editorMedia(editor) {
+      try {
+        return Boolean(hasMedia?.(editor));
+      } catch {
+        return false;
+      }
     }
     function update(entry) {
       const text = editorText(entry.editor);
-      if (text === entry.text) return;
+      const media = editorMedia(entry.editor);
+      if (text === entry.text && media === entry.media) return;
       entry.text = text;
+      entry.media = media;
       entry.parsed = parseMarkdownLinks(text);
       const { links, problems } = entry.parsed;
+      entry.cardReasons = cardProblems(links, { hasMedia: media });
       entry.message.hidden = true;
       entry.message.textContent = "";
       if (links.length === 0 && problems.length === 0) {
         entry.strip.hidden = true;
         entry.body.replaceChildren();
+        renderCardLine(doc, entry.cardLine, [], []);
         return;
       }
       renderPreview(doc, entry.body, text, entry.parsed);
+      renderCardLine(doc, entry.cardLine, links, entry.cardReasons);
       entry.strip.hidden = false;
+    }
+    function applyEdits(editor, edits) {
+      const selection = win.getSelection();
+      if (!selection) return;
+      editor.focus({ preventScroll: true });
+      for (const edit of edits) {
+        const expected = edit.remove ? "!" : "[";
+        if (editorText(editor)[edit.index] !== expected) return;
+        const pos = textPosition(editor, edit.index);
+        if (!pos) return;
+        const range = doc.createRange();
+        range.setStart(pos.node, pos.offset);
+        if (edit.remove) range.setEnd(pos.node, pos.offset + 1);
+        else range.collapse(true);
+        selection.removeAllRanges();
+        selection.addRange(range);
+        if (edit.remove) doc.execCommand("delete");
+        else doc.execCommand("insertText", false, "!");
+      }
+    }
+    function toggleCard(entry, target2) {
+      const link = target2?.closest?.(".bsky-nav-md-link");
+      if (!link || !entry.body.contains(link)) return false;
+      update(entry);
+      const edits = cardToggleEdits(entry.parsed.links, Number(link.dataset.link));
+      if (edits.length > 0) applyEdits(entry.editor, edits);
+      return true;
     }
     function untrack(editor) {
       const entry = tracked.get(editor);
       if (!entry) return;
       entry.observer.disconnect();
       editor.removeEventListener("input", entry.onInput);
+      entry.body.removeEventListener("click", entry.onClick);
+      entry.body.removeEventListener("keydown", entry.onKeydown);
       entry.strip.remove();
       tracked.delete(editor);
     }
     function track(editor) {
       const parts = createStrip();
-      const entry = { editor, ...parts, text: null, parsed: { links: [], problems: [] } };
+      const entry = {
+        editor,
+        ...parts,
+        text: null,
+        media: false,
+        parsed: { links: [], problems: [] },
+        cardReasons: []
+      };
       let queued = false;
       const schedule = () => {
         if (queued) return;
@@ -82096,6 +82666,18 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       entry.observer = new MutationObserver(schedule);
       entry.observer.observe(editor, { childList: true, characterData: true, subtree: true });
       editor.addEventListener("input", schedule);
+      entry.onClick = (event) => {
+        if (toggleCard(entry, event.target)) event.preventDefault();
+      };
+      entry.onKeydown = (event) => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        if (event.metaKey || event.ctrlKey || event.altKey) return;
+        if (!toggleCard(entry, event.target)) return;
+        event.preventDefault();
+        event.stopPropagation();
+      };
+      entry.body.addEventListener("click", entry.onClick);
+      entry.body.addEventListener("keydown", entry.onKeydown);
       tracked.set(editor, entry);
       stripAnchor(editor).after(entry.strip);
       update(entry);
@@ -82113,7 +82695,10 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       for (const editor of editors) {
         const entry = tracked.get(editor);
         if (!entry) track(editor);
-        else if (!entry.strip.isConnected) stripAnchor(editor).after(entry.strip);
+        else {
+          if (!entry.strip.isConnected) stripAnchor(editor).after(entry.strip);
+          update(entry);
+        }
       }
     }
     function scheduleScan() {
@@ -82126,7 +82711,11 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
     }
     function readTypedLinks() {
       return composerEditors().map(
-        (editor) => parseMarkdownLinks(editorText(editor)).links.map(({ text, url }) => ({ text, url }))
+        (editor) => parseMarkdownLinks(editorText(editor)).links.map(({ text, url, card }) => ({
+          text,
+          url,
+          card
+        }))
       );
     }
     function showBlocked(entry, message2) {
@@ -82160,7 +82749,8 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
         update(entry);
         return entry;
       });
-      const problems = entries.reduce((n, e) => n + e.parsed.problems.length, 0);
+      const problemCount = (e) => e.parsed.problems.length + e.cardReasons.length;
+      const problems = entries.reduce((n, e) => n + problemCount(e), 0);
       const hasMarkup = entries.some((e) => e.parsed.links.length > 0);
       const decision2 = sendDecision({
         problems,
@@ -82171,7 +82761,7 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       if (decision2 === "send") return false;
       if (decision2 === "block-problems") {
         showBlocked(
-          entries.find((e) => e.parsed.problems.length > 0),
+          entries.find((e) => problemCount(e) > 0),
           MESSAGES.problems
         );
       } else if (decision2 === "backup") {
@@ -82258,8 +82848,9 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
   const EMBED_SELECTOR = `[aria-label^='Post by'], [data-testid="contentHider-embed"]`;
   const POST_PATH = /\/profile\/([^/?#]+)\/post\/([^/?#]+)/;
   const MEDIA_LABEL = /^(remove|edit) (image|video|gif)/i;
-  const GIF_SRC = /(^|\/\/)(t\.gifs\.bsky\.app|media\.tenor\.com|[^/]*\.giphy\.com)\//i;
+  const GIF_SRC = /(^|\/\/)([tk]\.gifs\.bsky\.app|static\.klipy\.com|media\.tenor\.com|[^/]*\.giphy\.com)\//i;
   const LOCAL_SRC = /^(blob|data|file):/i;
+  const LINK_CARD_SELECTOR = "a[role=link][href]";
   const CANCEL_SELECTOR = "[data-testid=composerDiscardButton]";
   const DISCARD_TEXT = /^(discard|discard draft|don't save|do not save|delete draft)$/i;
   const DISCARD_WAIT_MS = 2e3;
@@ -82464,14 +83055,36 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
     if (!gate) return null;
     return [gate.getAttribute("aria-label") || "", gate.textContent || ""];
   }
-  function composerHasMedia(composer) {
+  function isOwnMedia(el, root) {
+    if (el.closest(POST_EMBED_SELECTOR) || el.closest(LINK_CARD_SELECTOR)) return false;
+    for (let node = el.parentElement; node && node !== root; node = node.parentElement) {
+      if (node.querySelectorAll(EDITOR_SELECTOR).length > 0) return true;
+      if (node.querySelectorAll(AVATAR_SELECTOR).length > 0) return false;
+    }
+    return true;
+  }
+  function mediaWithin(root) {
+    const own = (selector) => Array.from(root.querySelectorAll(selector)).filter((el) => isOwnMedia(el, root));
     return hasMediaFrom({
-      imgSrcs: Array.from(composer.querySelectorAll("img")).map(
-        (img) => img.getAttribute("src") || ""
-      ),
-      videoCount: composer.querySelectorAll("video").length,
-      labels: ariaLabels(composer)
+      imgSrcs: own("img").map((img) => img.getAttribute("src") || ""),
+      videoCount: own("video").length,
+      labels: own("[aria-label]").map((el) => el.getAttribute("aria-label") || "")
     });
+  }
+  function composerHasMedia(composer) {
+    return mediaWithin(composer);
+  }
+  function postContainer(editor) {
+    let container = editor;
+    for (let node = editor.parentElement; node; node = node.parentElement) {
+      if (node.querySelectorAll(EDITOR_SELECTOR).length !== 1) break;
+      container = node;
+      if (node.matches(COMPOSER_SELECTOR)) break;
+    }
+    return container;
+  }
+  function editorHasMedia(editor) {
+    return mediaWithin(postContainer(editor));
   }
   function refForElement(el, pathname) {
     const item = el.closest(ITEM_SELECTOR);
@@ -82504,6 +83117,36 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       },
       error ? ERROR_TOAST_MS : TOAST_MS
     );
+  }
+  async function sendBackupRecord({
+    text,
+    links,
+    langs,
+    reply,
+    quote,
+    now,
+    buildCard: makeCard,
+    detectFacets,
+    createPost,
+    notify,
+    onSending
+  }) {
+    let external2;
+    const cardLink = links.find((link) => link.card);
+    if (cardLink) {
+      const card = await makeCard(cardLink.url);
+      if (card.error) {
+        notify(card.error, { error: true });
+        return false;
+      }
+      external2 = card.external;
+    }
+    const record2 = buildBackupRecord({ text, links, langs, reply, quote, now: now() });
+    if (external2) record2.embed = withCardEmbed(record2.embed, external2);
+    const finalRecord = mergeDetectedFacets(record2, await detectFacets(record2.text));
+    if (onSending) onSending();
+    await createPost(finalRecord);
+    return true;
   }
   function startBackupPoster({ getApi, toast } = {}) {
     const doc = document;
@@ -82657,19 +83300,34 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
             if (target2.kind === "reply") reply = refs;
             else quote = refs.parent;
           }
-          const record2 = buildBackupRecord({
+          const created = await sendBackupRecord({
             text,
             links,
             langs: languages(),
             reply,
             quote,
-            now: (/* @__PURE__ */ new Date()).toISOString()
+            now: () => (/* @__PURE__ */ new Date()).toISOString(),
+            buildCard: (url) => buildCard(url, {
+              fetch: (...args) => window.fetch(...args),
+              prepareThumb,
+              // Never rejects: buildCard treats a 401/403 status as a failed card.
+              uploadBlob: (dataUri, mime) => api.uploadBlob(dataUriToBytes(dataUri), mime).then(
+                (blob2) => ({ blob: blob2 }),
+                (e) => ({ error: String(e?.message || e), status: Number(e?.status) || 0 })
+              )
+            }),
+            detectFacets: async (recordText) => {
+              const rt = new distExports$1.RichText({ text: recordText });
+              await rt.detectFacets(api.agent);
+              return rt.facets;
+            },
+            createPost: (record2) => api.createPost(record2),
+            notify,
+            onSending: () => {
+              sent = true;
+            }
           });
-          const rt = new distExports$1.RichText({ text: record2.text });
-          await rt.detectFacets(api.agent);
-          const finalRecord = mergeDetectedFacets(record2, rt.facets);
-          sent = true;
-          await api.createPost(finalRecord);
+          if (!created) return false;
           posted.add(composer);
           notify(BACKUP_MESSAGES.posted);
           try {
@@ -82703,9 +83361,20 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
   injectPageHook(document);
   startBridge(
     document,
-    async (body) => {
+    async (body, ctx) => {
       if (markdownLinksDisabled()) return { body };
-      return rewriteApplyWrites(body, typedLinksPerPost());
+      return rewriteApplyWrites(body, typedLinksPerPost(), {
+        // Building a card takes longer than the hook waits by default, so the wait is extended
+        // before the first request goes out.
+        buildCard: (url) => {
+          ctx.extend(CARD_WAIT_MS);
+          return buildCard(url, {
+            fetch: (...args) => window.fetch(...args),
+            prepareThumb,
+            uploadBlob: ctx.uploadBlob
+          });
+        }
+      });
     },
     // A refused post is not sent; say why (bsky.app shows only its own generic error).
     (message2) => showMessageToast(document, message2, { error: true })
@@ -83985,7 +84654,8 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
     });
     markdownComposer = startMarkdownComposer({
       config,
-      backup: startBackupPoster({ getApi: () => markdownBackupApi })
+      backup: startBackupPoster({ getApi: () => markdownBackupApi }),
+      hasMedia: editorHasMedia
     });
     unsafeWindow.bskyDebug = {
       rulesSync: () => handlers.feed?.debugRulesSync(),

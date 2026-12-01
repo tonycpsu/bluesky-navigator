@@ -8,6 +8,8 @@ export const REASONS = {
   badScheme: 'link must start with http:// or https://',
   space: 'link contains a space',
   spaceBeforeParen: 'remove the space between ] and (',
+  tooManyCards: 'only one link per post can have the card',
+  cardWithMedia: "a post with images or video can't have a link card",
 };
 
 const SCHEME = /^https?:\/\//;
@@ -77,9 +79,23 @@ function lineEnd(text, from) {
 }
 
 /**
+ * Reasons a post's card links cannot be sent, in the order shown.
+ * @param {{card?: boolean}[]} links
+ * @param {{hasMedia: boolean}} options
+ * @returns {string[]}
+ */
+export function cardProblems(links, { hasMedia }) {
+  const cards = links.filter((l) => l.card).length;
+  const reasons = [];
+  if (cards > 1) reasons.push(REASONS.tooManyCards);
+  if (cards > 0 && hasMedia) reasons.push(REASONS.cardWithMedia);
+  return reasons;
+}
+
+/**
  * Finds [text](url) links and broken markup in `text`.
- * @returns {{links: {text: string, url: string, start: number, end: number}[],
- *   problems: {start: number, end: number, reason: string}[]}}
+ * @returns {{links: {text: string, url: string, card: boolean, start: number,
+ *   end: number}[], problems: {start: number, end: number, reason: string}[]}}
  */
 export function parseMarkdownLinks(text) {
   const links = [];
@@ -115,7 +131,12 @@ export function parseMarkdownLinks(text) {
       else if (!SCHEME.test(url)) reason = REASONS.badScheme;
       else if (/\s/.test(url)) reason = REASONS.space;
       if (reason) problems.push({ start: open, end, reason });
-      else links.push({ text: label, url, start: open, end });
+      else {
+        // A "!" right before "[" marks a card link; its span starts at the "!" so stripping the
+        // span strips the marker too.
+        const card = open > 0 && text[open - 1] === '!';
+        links.push({ text: label, url, card, start: card ? open - 1 : open, end });
+      }
       i = end;
       continue;
     }

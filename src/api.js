@@ -362,6 +362,22 @@ export class BlueskyAPI {
   }
 
   /**
+   * Uploads a blob (such as a link card thumbnail) to the user's repo
+   * @param {Uint8Array} bytes - The blob's bytes
+   * @param {string} mime - The blob's MIME type
+   * @returns {Promise<object>} The blob reference to put in a record
+   */
+  async uploadBlob(bytes, mime) {
+    this.checkRateLimit();
+    try {
+      const { data } = await this.agent.uploadBlob(bytes, { encoding: mime });
+      return data.blob;
+    } catch (error) {
+      this.handleApiError(error);
+    }
+  }
+
+  /**
    * Adds a user to a list
    * @param {string} listUri - AT URI of the list
    * @param {string} subjectDid - DID of the user to add

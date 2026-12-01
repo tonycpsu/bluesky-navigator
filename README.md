@@ -62,7 +62,8 @@ Features
     - optionally disable embedded video previews
     - **markdown links**: type `[text](https://…)` in the composer and it posts as `text` linked
       to the URL, with a live preview under each editor, blocking of broken link markup, and
-      posting through your app password when the page hook can't run
+      posting through your app password when the page hook can't run; write `![text](https://…)`
+      (or click a link in the preview) to pick which link gets the link preview card
     - sync read/unread state between multiple browsers via cloud service(s)
     - optionally disable built-in behavior of loading more items when scrolling
       (can still load more using toolbar button or keyboard shortcut)

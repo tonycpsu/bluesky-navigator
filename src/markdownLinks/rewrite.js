@@ -10,13 +10,17 @@
 // short. The raw text is rebuilt from each such facet's URI, then markup is parsed from the
 // rebuilt text and checked against the links the user typed.
 
+import { CARD_MESSAGES, embedHasMedia, linkDomain, withCardEmbed } from './card.js';
 import { recordCid } from './cid.js';
-import { byteToIndex, parseMarkdownLinks, utf8Length } from './parse.js';
+import { REASONS, byteToIndex, parseMarkdownLinks, utf8Length } from './parse.js';
 
 export const LINK_FEATURE = 'app.bsky.richtext.facet#link';
 export const MISMATCH_ERROR = 'Could not match links in the post; nothing was sent.';
 export const REF_ERROR =
   'Could not update the links between the posts in this thread; nothing was sent.';
+export const TOO_MANY_CARDS_ERROR = `${REASONS.tooManyCards[0].toUpperCase()}${REASONS.tooManyCards.slice(1)}; nothing was sent.`;
+export const CARD_ERROR =
+  'The link card is for a broken copy of a link. Remove the card in the composer and post again (or post it without a card).';
 
 const POST_COLLECTION = 'app.bsky.feed.post';
 // The detector adds this to a match that had no scheme.
@@ -25,6 +29,10 @@ const ADDED_SCHEME = 'https://';
 // have had no scheme, such as one starting inside a label).
 const MAX_TRIES = 1024;
 const MARKUP_CHARS = /\[|\]\(|\)/;
+const EXTERNAL_EMBED = 'app.bsky.embed.external';
+const RECORD_WITH_MEDIA_EMBED = 'app.bsky.embed.recordWithMedia';
+// Stands in for a new CID while refs are only being checked.
+const PENDING_CID = '';
 
 function linkUri(facet) {
   if (!facet || !facet.index || !Array.isArray(facet.features)) return null;
@@ -88,7 +96,13 @@ function shiftIndex(index, edits) {
 function linksMatch(links, wanted) {
   return (
     links.length === wanted.length &&
-    links.every((l, n) => wanted[n] && l.text === wanted[n].text && l.url === wanted[n].url)
+    links.every(
+      (l, n) =>
+        wanted[n] &&
+        l.text === wanted[n].text &&
+        l.url === wanted[n].url &&
+        Boolean(l.card) === Boolean(wanted[n].card)
+    )
   );
 }
 
@@ -156,10 +170,26 @@ function attempt(text, facets, picked, wanted) {
   return { text: out, facets: newFacets };
 }
 
+// URI of the link card in an embed (on its own or as the media of a quote); null if none.
+function cardUri(embed) {
+  const media = embed && embed.$type === RECORD_WITH_MEDIA_EMBED ? embed.media : embed;
+  if (!media || media.$type !== EXTERNAL_EMBED || !media.external) return null;
+  return typeof media.external.uri === 'string' ? media.external.uri : null;
+}
+
+// True if the card is for a typed URL with text glued on (the detector keeps the markup's ")"
+// after a URI with a "("). Its title, description and thumbnail were fetched for that broken URL,
+// so fixing the URI alone would leave a card that does not match it.
+function brokenCard(embed, wanted) {
+  const uri = cardUri(embed);
+  if (uri === null || wanted.some((l) => l.url === uri)) return false;
+  return wanted.some((l) => typeof l.url === 'string' && l.url !== '' && uri.startsWith(l.url));
+}
+
 /**
  * Converts the markup in one post record.
  * @param {object} record app.bsky.feed.post record as bsky.app sent it
- * @param {{text: string, url: string}[]} typed links the user typed, in order
+ * @param {{text: string, url: string, card?: boolean}[]} typed links the user typed, in order
  * @returns {{record: object} | {error: string}}
  */
 export function rewritePostRecord(record, typed) {
@@ -187,6 +217,8 @@ export function rewritePostRecord(record, typed) {
     });
     const result = attempt(text, facets, picked, wanted);
     if (result && result.unchanged) return { record };
+    if (result && !wanted.some((l) => l.card) && brokenCard(record.embed, wanted))
+      return { error: CARD_ERROR };
     if (result) return { record: { ...record, text: result.text, facets: result.facets } };
   }
   return mismatch;
@@ -244,11 +276,18 @@ function updateRefs(value, rewritten) {
  * (in order, so a post whose refs changed passes its own new CID on). Before a ref is changed,
  * the CID of the original record is checked against it, and on a mismatch the request is
  * refused rather than sent with refs that may be wrong.
+ *
+ * A post whose typed links include a card link (`![text](url)`) gets the card built for that
+ * URL in place of bsky.app's embed (a quote keeps its record, with the card as its media), set
+ * before the post's CID is computed. A post with more than one card link, or with images, video
+ * or a GIF, is refused, and every post is matched and its refs checked, before anything is
+ * fetched; the cards are then built in parallel, one per distinct URL.
  * @param {string} body request body (JSON)
- * @param {{text: string, url: string}[][]} typedPerPost
+ * @param {{text: string, url: string, card?: boolean}[][]} typedPerPost
+ * @param {{buildCard?: (url: string) => Promise<{external: object} | {error: string}>}} [options]
  * @returns {Promise<{body: string} | {error: string}>} the identical string when nothing changed
  */
-export async function rewriteApplyWrites(body, typedPerPost) {
+export async function rewriteApplyWrites(body, typedPerPost, { buildCard } = {}) {
   let parsed;
   try {
     parsed = JSON.parse(body);
@@ -257,26 +296,83 @@ export async function rewriteApplyWrites(body, typedPerPost) {
   }
   if (!parsed || !Array.isArray(parsed.writes)) return { body };
 
+  const posts = parsed.writes.filter(
+    (write) =>
+      write &&
+      write.collection === POST_COLLECTION &&
+      write.value &&
+      (!write.$type || write.$type === 'com.atproto.repo.applyWrites#create')
+  );
+  const typedFor = (k) => (Array.isArray(typedPerPost) && typedPerPost[k]) || [];
+
+  // The card link of each post that has one; a post can have one card, and a post with attached
+  // media cannot take a card.
+  if (posts.some((write, k) => typedFor(k).filter((l) => l && l.card).length > 1)) {
+    return { error: TOO_MANY_CARDS_ERROR };
+  }
+  const cardUrls = posts.map((write, k) => {
+    const link = typedFor(k).find((l) => l && l.card);
+    return link ? link.url : null;
+  });
+  if (cardUrls.some((url, k) => url !== null && embedHasMedia(posts[k].value.embed))) {
+    return { error: CARD_MESSAGES.media };
+  }
+
+  // Every post is matched, and every ref to a post that will change is checked against the CID
+  // of that post's original record, before any card is fetched or uploaded.
+  const oldCids = new Map();
+  const pending = new Map();
+  for (const [k, write] of posts.entries()) {
+    const refs = updateRefs(write.value, pending);
+    if (refs.error) return { error: refs.error };
+    const result = rewritePostRecord(write.value, typedFor(k));
+    if (result.error) return { error: result.error };
+    const changes =
+      refs.value !== write.value || result.record !== write.value || cardUrls[k] !== null;
+    if (changes && typeof write.rkey === 'string') {
+      const oldCid = await recordCid(write.value);
+      oldCids.set(write.rkey, oldCid);
+      pending.set(write.rkey, { oldCid, newCid: PENDING_CID });
+    }
+  }
+
+  // Every card starts building now, in parallel.
+  const cards = new Map();
+  for (const url of cardUrls) {
+    if (url === null || cards.has(url)) continue;
+    const failed = { error: CARD_MESSAGES.failed(linkDomain(url)) };
+    cards.set(
+      url,
+      buildCard
+        ? Promise.resolve()
+            .then(() => buildCard(url))
+            .then((card) => card || failed)
+            .catch(() => failed)
+        : Promise.resolve(failed)
+    );
+  }
+
   let changed = false;
-  let k = 0;
   // rkey of a changed post record -> {oldCid, newCid}.
   const rewritten = new Map();
-  for (const write of parsed.writes) {
-    if (!write || write.collection !== POST_COLLECTION || !write.value) continue;
-    if (write.$type && write.$type !== 'com.atproto.repo.applyWrites#create') continue;
-    const typed = (Array.isArray(typedPerPost) && typedPerPost[k]) || [];
-    k++;
+  for (const [k, write] of posts.entries()) {
     const refs = updateRefs(write.value, rewritten);
     if (refs.error) return { error: refs.error };
-    const result = rewritePostRecord(refs.value, typed);
+    const result = rewritePostRecord(refs.value, typedFor(k));
     if (result.error) return { error: result.error };
-    if (result.record !== write.value) {
+    let record = result.record;
+    if (cardUrls[k] !== null) {
+      const card = await cards.get(cardUrls[k]);
+      if (card.error !== undefined) return { error: card.error };
+      record = { ...record, embed: withCardEmbed(record.embed, card.external) };
+    }
+    if (record !== write.value) {
       const original = write.value;
-      write.value = result.record;
+      write.value = record;
       changed = true;
       if (typeof write.rkey === 'string') {
         rewritten.set(write.rkey, {
-          oldCid: await recordCid(original),
+          oldCid: oldCids.has(write.rkey) ? oldCids.get(write.rkey) : await recordCid(original),
           newCid: await recordCid(write.value),
         });
       }

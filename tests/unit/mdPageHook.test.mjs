@@ -1,4 +1,4 @@
-/* global EventTarget, CustomEvent, Request, Response, Blob, ReadableStream, Headers */
+/* global EventTarget, CustomEvent, Request, Response, Blob, ReadableStream, Headers, atob */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { installPageHook, injectPageHook, hookStatus } from '../../src/markdownLinks/pageHook.js';
@@ -7,7 +7,7 @@ import { startBridge } from '../../src/markdownLinks/bridge.js';
 const APPLY_WRITES = new URL('https://pds.example.com/xrpc/com.atproto.repo.applyWrites');
 const CREATE_DRAFT = 'https://bsky.social/xrpc/app.bsky.draft.createDraft';
 
-function makeWindow({ readyState = 'loading' } = {}) {
+function makeWindow({ readyState = 'loading', respond } = {}) {
   const calls = [];
   const document = new EventTarget();
   document.readyState = readyState;
@@ -16,8 +16,11 @@ function makeWindow({ readyState = 'loading' } = {}) {
     document,
     CustomEvent,
     Response,
+    Blob,
+    atob,
     fetch(...args) {
       calls.push(args);
+      if (respond) return respond(...args);
       return Promise.resolve({ ok: true, args });
     },
   };
@@ -330,4 +333,168 @@ test('concurrent requests get distinct ids and resolve independently', async () 
     calls.map((call) => call[1].body),
     ['second-done', 'first-done']
   );
+});
+
+const UPLOAD_URL = 'https://pds.example.com/xrpc/com.atproto.repo.uploadBlob';
+const JPEG_URI = 'data:image/jpeg;base64,/9j/';
+const BLOB_REF = { $type: 'blob', ref: { $link: 'bafk' }, mimeType: 'image/jpeg', size: 3 };
+
+function uploadResponder(uploadAnswer) {
+  return (input) => {
+    const url = typeof input === 'string' ? input : input.href || input.url;
+    if (url === UPLOAD_URL) return Promise.resolve(uploadAnswer());
+    return Promise.resolve({ ok: true, args: [input] });
+  };
+}
+
+test('an extended request waits past the timeout and sends the answered body', async () => {
+  const { win, calls } = makeWindow();
+  installPageHook(win, { timeoutMs: 20 });
+  startBridge(win.document, async (body, ctx) => {
+    ctx.extend(500);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    return { body: 'X' };
+  });
+  const body = JSON.stringify({ text: 'see [a](example.com/x)' });
+  await win.fetch(APPLY_WRITES, { method: 'POST', body, headers });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][1].body, 'X');
+});
+
+test('a handler that never answers or extends still times out and rejects markup', async () => {
+  const { win, calls } = makeWindow();
+  installPageHook(win, { timeoutMs: 20 });
+  startBridge(win.document, () => new Promise(() => {}));
+  const body = JSON.stringify({ text: 'see [a](example.com/x)' });
+  await assert.rejects(win.fetch(APPLY_WRITES, { method: 'POST', body, headers }));
+  assert.equal(calls.length, 0);
+});
+
+test('uploadBlob posts the image with the request authorization and resolves the blob', async () => {
+  const { win, calls } = makeWindow({
+    respond: uploadResponder(() => ({ ok: true, status: 200, json: () => ({ blob: BLOB_REF }) })),
+  });
+  installPageHook(win, { timeoutMs: 1000 });
+  let uploaded;
+  startBridge(win.document, async (body, ctx) => {
+    uploaded = await ctx.uploadBlob(JPEG_URI, 'image/jpeg');
+    return { body: 'X' };
+  });
+  await win.fetch(APPLY_WRITES, {
+    method: 'POST',
+    body: '{}',
+    headers: new Headers({ authorization: 'Bearer t' }),
+  });
+  assert.deepEqual(uploaded, { blob: BLOB_REF });
+  assert.equal(calls.length, 2);
+  const [url, init] = calls[0];
+  assert.equal(url, UPLOAD_URL);
+  assert.equal(init.method, 'POST');
+  assert.equal(init.headers.Authorization, 'Bearer t');
+  assert.equal(init.headers['Content-Type'], 'image/jpeg');
+  assert.ok(init.body instanceof Blob);
+  assert.equal(init.body.size, 3);
+  assert.equal(init.body.type, 'image/jpeg');
+  assert.equal(calls[1][1].body, 'X');
+});
+
+test('a rejected upload resolves an error with the status', async () => {
+  const { win } = makeWindow({
+    respond: uploadResponder(() => ({
+      ok: false,
+      status: 401,
+      json: () => ({ error: 'AuthRequired', message: 'Token expired' }),
+    })),
+  });
+  installPageHook(win, { timeoutMs: 1000 });
+  let uploaded;
+  startBridge(win.document, async (body, ctx) => {
+    uploaded = await ctx.uploadBlob(JPEG_URI, 'image/jpeg');
+    return { body: 'X' };
+  });
+  await win.fetch(APPLY_WRITES, { method: 'POST', body: '{}', headers });
+  assert.equal(uploaded.status, 401);
+  assert.equal(typeof uploaded.error, 'string');
+  assert.equal(uploaded.blob, undefined);
+});
+
+test('a network error during upload resolves status 0', async () => {
+  const { win } = makeWindow({
+    respond: uploadResponder(() => {
+      throw new TypeError('Failed to fetch');
+    }),
+  });
+  installPageHook(win, { timeoutMs: 1000 });
+  let uploaded;
+  startBridge(win.document, async (body, ctx) => {
+    uploaded = await ctx.uploadBlob(JPEG_URI, 'image/jpeg');
+    return { body: 'X' };
+  });
+  await win.fetch(APPLY_WRITES, { method: 'POST', body: '{}', headers });
+  assert.equal(uploaded.status, 0);
+  assert.equal(typeof uploaded.error, 'string');
+});
+
+test('an upload for an unknown request is refused without fetching', async () => {
+  const { win, calls } = makeWindow();
+  installPageHook(win, { timeoutMs: 1000 });
+  const results = [];
+  win.document.addEventListener('bsky-nav-md:upload-result', (event) =>
+    results.push(JSON.parse(event.detail))
+  );
+  win.document.dispatchEvent(
+    new CustomEvent('bsky-nav-md:upload', {
+      detail: JSON.stringify({
+        id: 'md-99',
+        uploadId: 'u1',
+        dataUri: JPEG_URI,
+        mime: 'image/jpeg',
+      }),
+    })
+  );
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(calls.length, 0);
+  assert.equal(results.length, 1);
+  assert.equal(results[0].uploadId, 'u1');
+  assert.equal(results[0].status, 401);
+  assert.equal(results[0].error, 'no authorization');
+});
+
+test('an upload for a request without authorization is refused without fetching', async () => {
+  const { win, calls } = makeWindow();
+  installPageHook(win, { timeoutMs: 1000 });
+  let uploaded;
+  startBridge(win.document, async (body, ctx) => {
+    uploaded = await ctx.uploadBlob(JPEG_URI, 'image/jpeg');
+    return { body: 'X' };
+  });
+  await win.fetch(APPLY_WRITES, {
+    method: 'POST',
+    body: '{}',
+    headers: { 'Content-Type': 'application/json' },
+  });
+  assert.deepEqual(uploaded, { error: 'no authorization', status: 401 });
+  assert.equal(calls.length, 1);
+});
+
+test('upload events never carry the authorization token', async () => {
+  const { win } = makeWindow({
+    respond: uploadResponder(() => ({ ok: true, status: 200, json: () => ({ blob: BLOB_REF }) })),
+  });
+  installPageHook(win, { timeoutMs: 1000 });
+  const details = [];
+  for (const name of ['bsky-nav-md:request', 'bsky-nav-md:upload', 'bsky-nav-md:upload-result']) {
+    win.document.addEventListener(name, (event) => details.push(event.detail));
+  }
+  startBridge(win.document, async (body, ctx) => {
+    await ctx.uploadBlob(JPEG_URI, 'image/jpeg');
+    return { body: 'X' };
+  });
+  await win.fetch(APPLY_WRITES, {
+    method: 'POST',
+    body: '{}',
+    headers: { Authorization: 'Bearer secret-token' },
+  });
+  assert.equal(details.length, 3);
+  assert.ok(details.every((detail) => !detail.includes('secret-token')));
 });

@@ -3,8 +3,9 @@
 // sends that would not convert (or handing them to backup posting), and the typed links the
 // bridge pairs with each post on send.
 
-import { parseMarkdownLinks } from './parse.js';
+import { cardProblems, parseMarkdownLinks } from './parse.js';
 import { hookStatus } from './pageHook.js';
+import { linkDomain } from './card.js';
 
 export const COMPOSER_SELECTOR = '[data-testid=composePostView]';
 export const EDITOR_SELECTOR = '.ProseMirror';
@@ -19,6 +20,8 @@ export const MESSAGES = {
 const STRIP_CLASS = 'bsky-nav-md-preview';
 const ATTENTION_CLASS = 'bsky-nav-md-attention';
 const ATTENTION_MS = 1200;
+const CARD_TITLE = 'Use this link for the card';
+const UNCARD_TITLE = 'Stop using this link for the card';
 // The editor's wrapper sits this many levels above .ProseMirror; its next sibling holds the
 // link card, so the strip goes between the text and the card.
 const WRAPPER_DEPTH = 3;
@@ -58,6 +61,76 @@ export function editorText(editorEl) {
   return lines.join('\n');
 }
 
+// Calls visit(textNode, start) for each text node that contributes to editorText, with its
+// UTF-16 start in that text, mirroring editorText's walk. Returns the text's length.
+function walkText(editorEl, visit) {
+  let pos = 0;
+  const inline = (node) => {
+    if (node.nodeName === 'BR') {
+      if (!isTrailingBreak(node)) pos += 1;
+      return;
+    }
+    if (node.nodeName === '#text') {
+      visit(node, pos);
+      pos += (node.textContent || '').length;
+      return;
+    }
+    const children = node.childNodes || [];
+    if (children.length === 0) pos += (node.textContent || '').length;
+    for (const child of children) inline(child);
+  };
+  let first = true;
+  for (const child of editorEl.childNodes || []) {
+    if (child.nodeName === '#comment') continue;
+    if (child.nodeName === '#text' && (child.textContent || '').trim() === '') continue;
+    if (!first) pos += 1;
+    first = false;
+    inline(child);
+  }
+  return pos;
+}
+
+/**
+ * The text node and offset for a UTF-16 index of editorText(editorEl). An index on the
+ * boundary between two text nodes is placed at the start of the later one. Pure; reads the
+ * same node fields as editorText.
+ * @param {Element} editorEl the .ProseMirror element
+ * @param {number} index
+ * @returns {{node: Node, offset: number}|null}
+ */
+export function textPosition(editorEl, index) {
+  let found = null;
+  let last = null;
+  walkText(editorEl, (node, start) => {
+    const end = start + (node.textContent || '').length;
+    if (!found && index >= start && index < end) found = { node, offset: index - start };
+    if (index === end) last = { node, offset: index - start };
+  });
+  return found || last;
+}
+
+/**
+ * The edits that make link `n` the card link: a card link loses its "!"; any other link gets a
+ * "!" at its "[" and every other card link loses its "!". Sorted by index, highest first, so
+ * applying them in order keeps the later indexes valid. Pure.
+ * @param {{card?: boolean, start: number}[]} links as parseMarkdownLinks returns them
+ * @param {number} n
+ * @returns {{index: number, remove: boolean}[]}
+ */
+export function cardToggleEdits(links, n) {
+  const target = links[n];
+  if (!target) return [];
+  const edits = [];
+  if (target.card) edits.push({ index: target.start, remove: true });
+  else {
+    edits.push({ index: target.start, remove: false });
+    links.forEach((link, i) => {
+      if (i !== n && link.card) edits.push({ index: link.start, remove: true });
+    });
+  }
+  return edits.sort((a, b) => b.index - a.index);
+}
+
 /**
  * What to do when the owner sends.
  * @param {{problems: number, hasMarkup: boolean, hook: 'active'|'pending'|'missing',
@@ -72,14 +145,6 @@ export function sendDecision({ problems, hasMarkup, hook, backupAvailable }) {
   return 'block-no-hook';
 }
 
-function linkDomain(url) {
-  try {
-    return new URL(url).hostname.replace(/^www\./, '');
-  } catch {
-    return url;
-  }
-}
-
 function span(doc, className, text) {
   const node = doc.createElement('span');
   node.className = className;
@@ -91,7 +156,7 @@ function span(doc, className, text) {
 // broken markup left as typed and marked with its reason.
 function renderPreview(doc, body, text, parsed) {
   const pieces = [
-    ...parsed.links.map((l) => ({ ...l, kind: 'link' })),
+    ...parsed.links.map((l, n) => ({ ...l, n, kind: 'link' })),
     ...parsed.problems.map((p) => ({ ...p, kind: 'problem' })),
   ].sort((a, b) => a.start - b.start);
 
@@ -100,8 +165,15 @@ function renderPreview(doc, body, text, parsed) {
   for (const piece of pieces) {
     if (piece.start > pos) body.append(doc.createTextNode(text.slice(pos, piece.start)));
     if (piece.kind === 'link') {
-      const link = span(doc, 'bsky-nav-md-link', piece.text);
-      link.title = piece.url;
+      const link = span(
+        doc,
+        piece.card ? 'bsky-nav-md-link bsky-nav-md-card-link' : 'bsky-nav-md-link',
+        piece.text
+      );
+      link.title = `${piece.card ? UNCARD_TITLE : CARD_TITLE}\n${piece.url}`;
+      link.setAttribute('role', 'button');
+      link.tabIndex = 0;
+      link.dataset.link = String(piece.n);
       body.append(link, span(doc, 'bsky-nav-md-domain', ` (${linkDomain(piece.url)})`));
     } else {
       body.append(
@@ -114,16 +186,33 @@ function renderPreview(doc, body, text, parsed) {
   if (pos < text.length) body.append(doc.createTextNode(text.slice(pos)));
 }
 
+// The "Card: <domain>" line, or the reasons the card links can't be sent instead.
+function renderCardLine(doc, line, links, reasons) {
+  const cards = links.filter((l) => l.card);
+  if (reasons.length > 0) {
+    line.replaceChildren(...reasons.map((r) => span(doc, 'bsky-nav-md-reason', r)));
+    line.hidden = false;
+  } else if (cards.length === 1) {
+    line.replaceChildren(doc.createTextNode(`Card: ${linkDomain(cards[0].url)}`));
+    line.hidden = false;
+  } else {
+    line.replaceChildren();
+    line.hidden = true;
+  }
+}
+
 /**
  * Starts the composer preview and send blocking.
  * @param {{config: {get(key: string): unknown},
- *   getTypedLinks?: () => {text: string, url: string}[][],
+ *   getTypedLinks?: () => {text: string, url: string, card: boolean}[][],
+ *   hasMedia?: (editor: Element) => boolean,
  *   backup?: {available(): boolean, blockMessage?(): string|null,
  *     claim?(composer: Element|null): string|null, composerSeen?(composer: Element|null): void,
  *     post(input: {composer: Element|null, editors: Element[]}): Promise<boolean>}}} options
- * @returns {{typedLinksPerPost(): {text: string, url: string}[][], refresh(): void}}
+ * @returns {{typedLinksPerPost(): {text: string, url: string, card: boolean}[][],
+ *   refresh(): void}}
  */
-export function startMarkdownComposer({ config, getTypedLinks, backup } = {}) {
+export function startMarkdownComposer({ config, getTypedLinks, backup, hasMedia } = {}) {
   const doc = document;
   const win = window;
   // editor element -> its strip state
@@ -158,30 +247,77 @@ export function startMarkdownComposer({ config, getTypedLinks, backup } = {}) {
     label.textContent = 'Posts as';
     const body = doc.createElement('div');
     body.className = 'bsky-nav-md-body';
+    const cardLine = doc.createElement('div');
+    cardLine.className = 'bsky-nav-md-card';
+    cardLine.hidden = true;
     const message = doc.createElement('div');
     message.className = 'bsky-nav-md-message';
     // Only the message is announced; the preview changes on every keystroke.
     message.setAttribute('aria-live', 'polite');
     message.hidden = true;
-    strip.append(label, body, message);
-    return { strip, body, message };
+    strip.append(label, body, cardLine, message);
+    return { strip, body, cardLine, message };
+  }
+
+  function editorMedia(editor) {
+    try {
+      return Boolean(hasMedia?.(editor));
+    } catch {
+      return false;
+    }
   }
 
   function update(entry) {
     const text = editorText(entry.editor);
-    if (text === entry.text) return;
+    const media = editorMedia(entry.editor);
+    if (text === entry.text && media === entry.media) return;
     entry.text = text;
+    entry.media = media;
     entry.parsed = parseMarkdownLinks(text);
     const { links, problems } = entry.parsed;
+    entry.cardReasons = cardProblems(links, { hasMedia: media });
     entry.message.hidden = true;
     entry.message.textContent = '';
     if (links.length === 0 && problems.length === 0) {
       entry.strip.hidden = true;
       entry.body.replaceChildren();
+      renderCardLine(doc, entry.cardLine, [], []);
       return;
     }
     renderPreview(doc, entry.body, text, entry.parsed);
+    renderCardLine(doc, entry.cardLine, links, entry.cardReasons);
     entry.strip.hidden = false;
+  }
+
+  // Edits the editor's text through the editor itself (a DOM selection and execCommand), so
+  // bsky.app's own state and character count follow. Each edit is checked against the text.
+  function applyEdits(editor, edits) {
+    const selection = win.getSelection();
+    if (!selection) return;
+    editor.focus({ preventScroll: true });
+    for (const edit of edits) {
+      const expected = edit.remove ? '!' : '[';
+      if (editorText(editor)[edit.index] !== expected) return;
+      const pos = textPosition(editor, edit.index);
+      if (!pos) return;
+      const range = doc.createRange();
+      range.setStart(pos.node, pos.offset);
+      if (edit.remove) range.setEnd(pos.node, pos.offset + 1);
+      else range.collapse(true);
+      selection.removeAllRanges();
+      selection.addRange(range);
+      if (edit.remove) doc.execCommand('delete');
+      else doc.execCommand('insertText', false, '!');
+    }
+  }
+
+  function toggleCard(entry, target) {
+    const link = target?.closest?.('.bsky-nav-md-link');
+    if (!link || !entry.body.contains(link)) return false;
+    update(entry);
+    const edits = cardToggleEdits(entry.parsed.links, Number(link.dataset.link));
+    if (edits.length > 0) applyEdits(entry.editor, edits);
+    return true;
   }
 
   function untrack(editor) {
@@ -189,13 +325,22 @@ export function startMarkdownComposer({ config, getTypedLinks, backup } = {}) {
     if (!entry) return;
     entry.observer.disconnect();
     editor.removeEventListener('input', entry.onInput);
+    entry.body.removeEventListener('click', entry.onClick);
+    entry.body.removeEventListener('keydown', entry.onKeydown);
     entry.strip.remove();
     tracked.delete(editor);
   }
 
   function track(editor) {
     const parts = createStrip();
-    const entry = { editor, ...parts, text: null, parsed: { links: [], problems: [] } };
+    const entry = {
+      editor,
+      ...parts,
+      text: null,
+      media: false,
+      parsed: { links: [], problems: [] },
+      cardReasons: [],
+    };
     let queued = false;
     const schedule = () => {
       if (queued) return;
@@ -209,6 +354,18 @@ export function startMarkdownComposer({ config, getTypedLinks, backup } = {}) {
     entry.observer = new MutationObserver(schedule);
     entry.observer.observe(editor, { childList: true, characterData: true, subtree: true });
     editor.addEventListener('input', schedule);
+    entry.onClick = (event) => {
+      if (toggleCard(entry, event.target)) event.preventDefault();
+    };
+    entry.onKeydown = (event) => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (!toggleCard(entry, event.target)) return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    entry.body.addEventListener('click', entry.onClick);
+    entry.body.addEventListener('keydown', entry.onKeydown);
     tracked.set(editor, entry);
     stripAnchor(editor).after(entry.strip);
     update(entry);
@@ -228,7 +385,11 @@ export function startMarkdownComposer({ config, getTypedLinks, backup } = {}) {
     for (const editor of editors) {
       const entry = tracked.get(editor);
       if (!entry) track(editor);
-      else if (!entry.strip.isConnected) stripAnchor(editor).after(entry.strip);
+      else {
+        if (!entry.strip.isConnected) stripAnchor(editor).after(entry.strip);
+        // Attaching or removing media changes the page, not the editor.
+        update(entry);
+      }
     }
   }
 
@@ -243,7 +404,11 @@ export function startMarkdownComposer({ config, getTypedLinks, backup } = {}) {
 
   function readTypedLinks() {
     return composerEditors().map((editor) =>
-      parseMarkdownLinks(editorText(editor)).links.map(({ text, url }) => ({ text, url }))
+      parseMarkdownLinks(editorText(editor)).links.map(({ text, url, card }) => ({
+        text,
+        url,
+        card,
+      }))
     );
   }
 
@@ -283,7 +448,8 @@ export function startMarkdownComposer({ config, getTypedLinks, backup } = {}) {
       update(entry);
       return entry;
     });
-    const problems = entries.reduce((n, e) => n + e.parsed.problems.length, 0);
+    const problemCount = (e) => e.parsed.problems.length + e.cardReasons.length;
+    const problems = entries.reduce((n, e) => n + problemCount(e), 0);
     const hasMarkup = entries.some((e) => e.parsed.links.length > 0);
     const decision = sendDecision({
       problems,
@@ -294,7 +460,7 @@ export function startMarkdownComposer({ config, getTypedLinks, backup } = {}) {
     if (decision === 'send') return false;
     if (decision === 'block-problems') {
       showBlocked(
-        entries.find((e) => e.parsed.problems.length > 0),
+        entries.find((e) => problemCount(e) > 0),
         MESSAGES.problems
       );
     } else if (decision === 'backup') {

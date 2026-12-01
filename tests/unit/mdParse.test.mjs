@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseMarkdownLinks, utf8Length } from '../../src/markdownLinks/parse.js';
+import {
+  parseMarkdownLinks,
+  cardProblems,
+  REASONS,
+  utf8Length,
+} from '../../src/markdownLinks/parse.js';
 
 test('parses a link with its text, URL and UTF-16 span', () => {
   const text = 'see [the docs](https://example.com/a) now';
@@ -98,4 +103,29 @@ test('link text spanning a newline is plain text', () => {
     links.map((l) => l.text),
     ['b']
   );
+});
+
+test('![text](url) is a card link whose span starts at the "!"', () => {
+  const { links, problems } = parseMarkdownLinks('see ![the docs](https://example.com/a) now');
+  assert.deepEqual(problems, []);
+  assert.deepEqual(links, [
+    { text: 'the docs', url: 'https://example.com/a', card: true, start: 4, end: 38 },
+  ]);
+});
+
+test('a "!" not touching the bracket, or no "!", is not a card', () => {
+  assert.equal(parseMarkdownLinks('wow ! [x](https://a.com)').links[0].card, false);
+  assert.equal(parseMarkdownLinks('wow ! [x](https://a.com)').links[0].start, 6);
+  assert.equal(parseMarkdownLinks('[x](https://a.com)').links[0].card, false);
+});
+
+test('cardProblems flags several cards and a card with media', () => {
+  const two = parseMarkdownLinks('![a](https://a.com) ![b](https://b.com)').links;
+  assert.deepEqual(cardProblems(two, { hasMedia: false }), [REASONS.tooManyCards]);
+  assert.equal(REASONS.tooManyCards, 'only one link per post can have the card');
+  const one = parseMarkdownLinks('![a](https://a.com)').links;
+  assert.deepEqual(cardProblems(one, { hasMedia: true }), [REASONS.cardWithMedia]);
+  assert.equal(REASONS.cardWithMedia, "a post with images or video can't have a link card");
+  const none = parseMarkdownLinks('[a](https://a.com)').links;
+  assert.deepEqual(cardProblems(none, { hasMedia: true }), []);
 });

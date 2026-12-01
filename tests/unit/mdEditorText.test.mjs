@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { editorText, sendDecision } from '../../src/markdownLinks/composer.js';
+import {
+  cardToggleEdits,
+  editorText,
+  sendDecision,
+  textPosition,
+} from '../../src/markdownLinks/composer.js';
+import { parseMarkdownLinks } from '../../src/markdownLinks/parse.js';
 
 // Minimal stand-ins for DOM nodes: editorText reads only nodeName, childNodes, textContent
 // and className.
@@ -90,4 +96,32 @@ test('sendDecision blocks markup when there is neither an active hook nor a back
     sendDecision({ problems: 0, hasMarkup: true, hook: 'pending', backupAvailable: false }),
     'block-no-hook'
   );
+});
+
+test('cardToggleEdits moves the card marker to the chosen link', () => {
+  const { links } = parseMarkdownLinks('[a](https://a.com) ![b](https://b.com)');
+  assert.deepEqual(cardToggleEdits(links, 0), [
+    { index: 19, remove: true },
+    { index: 0, remove: false },
+  ]);
+});
+
+test('cardToggleEdits removes the marker from the card link', () => {
+  const { links } = parseMarkdownLinks('[a](https://a.com) ![b](https://b.com)');
+  assert.deepEqual(cardToggleEdits(links, 1), [{ index: 19, remove: true }]);
+});
+
+test('textPosition finds the text node and offset for an index of editorText', () => {
+  const first = text('🎉 hi');
+  const linkText = text('[a](https://a.com)');
+  const editor = el('div', [el('p', [first]), el('p', [text('x '), el('span', [linkText])])]);
+  const open = '🎉 hi\nx '.length;
+  assert.equal(editorText(editor)[open], '[');
+  const atOpen = textPosition(editor, open);
+  assert.equal(atOpen.node, linkText);
+  assert.equal(atOpen.offset, 0);
+  const afterEmoji = textPosition(editor, 2);
+  assert.equal(afterEmoji.node, first);
+  assert.equal(afterEmoji.offset, 2);
+  assert.equal(textPosition(editor, editorText(editor).length + 5), null);
 });

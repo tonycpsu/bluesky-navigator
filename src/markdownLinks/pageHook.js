@@ -1,11 +1,16 @@
 // pageHook.js
 // A fetch wrapper that runs in the page's own context (injected as an inline <script>), so it
 // sees bsky.app's post sends regardless of the script manager's sandbox. It hands each
-// applyWrites body to the userscript over DOM events and sends whatever comes back.
+// applyWrites body to the userscript over DOM events and sends whatever comes back. While a
+// request waits, the userscript may extend the wait and ask the page to upload a link card
+// thumbnail with that request's own authorization, which never leaves the page.
 
 export const HOOK_REQUEST_EVENT = 'bsky-nav-md:request';
 export const HOOK_RESPONSE_EVENT = 'bsky-nav-md:response';
+export const HOOK_UPLOAD_EVENT = 'bsky-nav-md:upload';
+export const HOOK_UPLOAD_RESULT_EVENT = 'bsky-nav-md:upload-result';
 export const HOOK_TIMEOUT_MS = 3000;
+export const HOOK_MAX_EXTEND_MS = 60000;
 
 // Must stay fully self-contained: it is serialized with toString() and run in the page, so it
 // may use only its arguments and browser globals. Keep the syntax plain (no imports, no
@@ -13,6 +18,10 @@ export const HOOK_TIMEOUT_MS = 3000;
 export function installPageHook(win, opts) {
   const REQUEST_EVENT = 'bsky-nav-md:request';
   const RESPONSE_EVENT = 'bsky-nav-md:response';
+  const UPLOAD_EVENT = 'bsky-nav-md:upload';
+  const UPLOAD_RESULT_EVENT = 'bsky-nav-md:upload-result';
+  const MAX_EXTEND_MS = 60000;
+  const UPLOAD_PATH = '/xrpc/com.atproto.repo.uploadBlob';
   const TARGET_PATH = '/xrpc/com.atproto.repo.applyWrites';
   const MARKUP_RE = /\[[^\]\n]+\]\(/;
   const doc = win.document;
@@ -38,9 +47,95 @@ export function installPageHook(win, opts) {
       return;
     }
     if (!msg || !Object.prototype.hasOwnProperty.call(pending, msg.id)) return;
-    const settle = pending[msg.id];
+    const entry = pending[msg.id];
+    // {id, extendMs} with no answer restarts the wait instead of settling it
+    if (
+      typeof msg.extendMs === 'number' &&
+      typeof msg.body !== 'string' &&
+      typeof msg.error !== 'string'
+    ) {
+      entry.restart(msg.extendMs);
+      return;
+    }
     delete pending[msg.id];
-    settle(msg);
+    entry.settle(msg);
+  });
+
+  function answerUpload(uploadId, result) {
+    const reply = Object.assign({ uploadId: uploadId }, result);
+    doc.dispatchEvent(new win.CustomEvent(UPLOAD_RESULT_EVENT, { detail: JSON.stringify(reply) }));
+  }
+
+  function dataUriToBlob(dataUri, mime) {
+    const comma = dataUri.indexOf(',');
+    if (dataUri.slice(0, 5) !== 'data:' || comma === -1) throw new Error('not a data URI');
+    // Canvas always produces base64 data URIs; nothing else is expected here
+    if (!/;base64$/i.test(dataUri.slice(5, comma))) throw new Error('not a base64 data URI');
+    const binary = win.atob(dataUri.slice(comma + 1));
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i) & 0xff;
+    return new win.Blob([bytes], { type: mime });
+  }
+
+  function uploadBlob(entry, dataUri, mime) {
+    let body;
+    try {
+      body = dataUriToBlob(String(dataUri), mime);
+    } catch {
+      return Promise.resolve({ error: 'could not read the image', status: 0 });
+    }
+    return Promise.resolve()
+      .then(function () {
+        return originalFetch.call(win, entry.base + UPLOAD_PATH, {
+          method: 'POST',
+          headers: { Authorization: entry.auth, 'Content-Type': mime },
+          body: body,
+        });
+      })
+      .then(
+        function (res) {
+          return Promise.resolve()
+            .then(function () {
+              return res.json();
+            })
+            .catch(function () {
+              return null;
+            })
+            .then(function (json) {
+              const ok = res.ok && res.status >= 200 && res.status < 300;
+              if (ok && json && json.blob) return { blob: json.blob };
+              const reason =
+                json && typeof json.message === 'string'
+                  ? json.message
+                  : json && typeof json.error === 'string'
+                    ? json.error
+                    : 'upload failed';
+              return { error: reason, status: ok ? 0 : res.status };
+            });
+        },
+        function () {
+          return { error: 'network error', status: 0 };
+        }
+      );
+  }
+
+  doc.addEventListener(UPLOAD_EVENT, function (event) {
+    let msg;
+    try {
+      msg = JSON.parse(event.detail);
+    } catch {
+      return;
+    }
+    if (!msg || msg.uploadId === undefined) return;
+    const entry = Object.prototype.hasOwnProperty.call(pending, msg.id) ? pending[msg.id] : null;
+    if (!entry || !entry.auth || !entry.base) {
+      answerUpload(msg.uploadId, { error: 'no authorization', status: 401 });
+      return;
+    }
+    const mime = typeof msg.mime === 'string' && msg.mime ? msg.mime : 'image/jpeg';
+    uploadBlob(entry, msg.dataUri, mime).then(function (result) {
+      answerUpload(msg.uploadId, result);
+    });
   });
 
   function requestUrl(input) {
@@ -63,17 +158,35 @@ export function installPageHook(win, opts) {
     return path.slice(-TARGET_PATH.length) === TARGET_PATH;
   }
 
-  function askBridge(body) {
+  function xrpcBase(url) {
+    const at = url.indexOf('/xrpc/');
+    return at === -1 ? null : url.slice(0, at);
+  }
+
+  function askBridge(body, auth, base) {
     return new Promise(function (resolve) {
       seq += 1;
       const id = 'md-' + seq;
-      const timer = setTimeout(function () {
-        delete pending[id];
-        resolve({ timeout: true });
-      }, timeoutMs);
-      pending[id] = function (msg) {
-        clearTimeout(timer);
-        resolve(msg);
+      let timer = null;
+      function startTimer(ms) {
+        if (timer !== null) clearTimeout(timer);
+        timer = setTimeout(function () {
+          delete pending[id];
+          resolve({ timeout: true });
+        }, ms);
+      }
+      startTimer(timeoutMs);
+      pending[id] = {
+        settle: function (msg) {
+          clearTimeout(timer);
+          resolve(msg);
+        },
+        restart: function (ms) {
+          if (!(ms >= 0)) return;
+          startTimer(Math.min(ms, MAX_EXTEND_MS));
+        },
+        auth: auth,
+        base: base,
       };
       doc.dispatchEvent(
         new win.CustomEvent(REQUEST_EVENT, { detail: JSON.stringify({ id: id, body: body }) })
@@ -100,20 +213,39 @@ export function installPageHook(win, opts) {
     return Promise.resolve(null);
   }
 
-  function headersHaveAuthorization(headers) {
-    if (!headers) return false;
-    if (typeof headers.get === 'function') return !!headers.get('authorization');
+  // The Authorization value from any form fetch accepts for headers, or null
+  function authorizationOf(headers) {
+    if (!headers) return null;
+    if (typeof headers.get === 'function') return headers.get('authorization') || null;
     if (Array.isArray(headers)) {
-      return headers.some(function (pair) {
-        return !!pair && String(pair[0]).toLowerCase() === 'authorization' && !!pair[1];
-      });
+      for (let i = 0; i < headers.length; i += 1) {
+        const pair = headers[i];
+        if (pair && String(pair[0]).toLowerCase() === 'authorization' && pair[1]) {
+          return String(pair[1]);
+        }
+      }
+      return null;
     }
     if (typeof headers === 'object') {
-      return Object.keys(headers).some(function (key) {
-        return key.toLowerCase() === 'authorization' && !!headers[key];
-      });
+      const keys = Object.keys(headers);
+      for (let i = 0; i < keys.length; i += 1) {
+        if (keys[i].toLowerCase() === 'authorization' && headers[keys[i]]) {
+          return String(headers[keys[i]]);
+        }
+      }
     }
-    return false;
+    return null;
+  }
+
+  function requestAuthorization(input, init) {
+    return (
+      authorizationOf(init && init.headers) ||
+      (isRequestLike(input) ? authorizationOf(input.headers) : null)
+    );
+  }
+
+  function headersHaveAuthorization(headers) {
+    return !!authorizationOf(headers);
   }
 
   function markActiveIfAuthenticated(input, init) {
@@ -155,7 +287,15 @@ export function installPageHook(win, opts) {
       .then(
         function (body) {
           if (body === null) return originalFetch.apply(win, args);
-          return askBridge(body).then(function (msg) {
+          let auth = null;
+          let base = null;
+          try {
+            auth = requestAuthorization(input, init);
+            base = xrpcBase(requestUrl(input));
+          } catch {
+            auth = null;
+          }
+          return askBridge(body, auth, base).then(function (msg) {
             if (msg && typeof msg.error === 'string') throw new Error(msg.error);
             if (msg && typeof msg.body === 'string') return sendWithBody(msg.body);
             // No usable answer (timeout or a malformed reply): never send markup unconverted

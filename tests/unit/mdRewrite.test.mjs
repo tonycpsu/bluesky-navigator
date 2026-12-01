@@ -3,8 +3,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { RichText } from '@atproto/api';
-import { rewritePostRecord, rewriteApplyWrites } from '../../src/markdownLinks/rewrite.js';
+import {
+  TOO_MANY_CARDS_ERROR,
+  rewritePostRecord,
+  rewriteApplyWrites,
+} from '../../src/markdownLinks/rewrite.js';
 import { byteToIndex, utf8Length } from '../../src/markdownLinks/parse.js';
+import { recordCid } from '../../src/markdownLinks/cid.js';
+import { CARD_MESSAGES } from '../../src/markdownLinks/card.js';
 
 const LINK = 'app.bsky.richtext.facet#link';
 const MENTION = 'app.bsky.richtext.facet#mention';
@@ -459,4 +465,305 @@ test('a bare URL glued before markup keeps its scheme', () => {
   assert.equal(out.text, 'https://example.coma');
   assert.deepEqual(out.facets, [[LINK, 'a', 'https://a.com']]);
   assert.deepEqual(out.offsets, [[19, 20]]);
+});
+
+const CARD_ERROR =
+  'The link card is for a broken copy of a link. Remove the card in the composer and post again (or post it without a card).';
+const WIKI_URL = 'https://en.wikipedia.org/wiki/Bluesky_(social_network)';
+const WIKI_RAW = `[Wiki](${WIKI_URL})`;
+const WIKI_TYPED = [{ text: 'Wiki', url: WIKI_URL }];
+
+// A link card the way bsky.app attaches one for the first link it detects.
+function external(uri) {
+  return { uri, title: 'Title', description: 'Description' };
+}
+
+function withCard(record, uri) {
+  return { ...record, embed: { $type: 'app.bsky.embed.external', external: external(uri) } };
+}
+
+function postsBody(records) {
+  return JSON.stringify({
+    repo: 'did:plc:x',
+    writes: records.map((value, n) => ({
+      $type: 'com.atproto.repo.applyWrites#create',
+      collection: 'app.bsky.feed.post',
+      rkey: `rkey${n}`,
+      value,
+    })),
+  });
+}
+
+test('the detector swallows the closing parenthesis into the card URI', () => {
+  const record = bskyRecord(WIKI_RAW);
+  const link = record.facets.find((f) => featureType(f) === LINK);
+  assert.equal(link.features[0].uri, `${WIKI_URL})`);
+});
+
+test('a link card for a broken copy of a typed link blocks the send', () => {
+  const record = withCard(bskyRecord(WIKI_RAW), `${WIKI_URL})`);
+  assert.deepEqual(rewritePostRecord(record, WIKI_TYPED), { error: CARD_ERROR });
+});
+
+test('a link card for the typed link passes', () => {
+  const typed = [{ text: 'ex', url: 'https://example.com' }];
+  const record = withCard(bskyRecord('[ex](https://example.com)'), 'https://example.com');
+  const result = rewritePostRecord(record, typed);
+  assert.ok(result.record, result.error);
+  assert.equal(result.record.text, 'ex');
+  assert.deepEqual(result.record.embed, record.embed);
+});
+
+test('a link card for an unrelated plain link passes', () => {
+  const record = withCard(bskyRecord(`https://bsky.app ${WIKI_RAW}`), 'https://bsky.app');
+  const result = rewritePostRecord(record, WIKI_TYPED);
+  assert.ok(result.record, result.error);
+  assert.deepEqual(result.record.embed, record.embed);
+});
+
+test('a post with markup and no card passes', () => {
+  const result = rewritePostRecord(bskyRecord(WIKI_RAW), WIKI_TYPED);
+  assert.ok(result.record, result.error);
+  assert.equal(result.record.text, 'Wiki');
+  assert.equal(result.record.embed, undefined);
+});
+
+test('a broken link card under recordWithMedia blocks the send', () => {
+  const record = {
+    ...bskyRecord(WIKI_RAW),
+    embed: {
+      $type: 'app.bsky.embed.recordWithMedia',
+      record: { $type: 'app.bsky.embed.record', record: { uri: 'at://x', cid: 'y' } },
+      media: { $type: 'app.bsky.embed.external', external: external(`${WIKI_URL})`) },
+    },
+  };
+  assert.deepEqual(rewritePostRecord(record, WIKI_TYPED), { error: CARD_ERROR });
+});
+
+test('a post without markup keeps a card the send would otherwise block', async () => {
+  const record = withCard(bskyRecord(`see ${WIKI_URL})`), `${WIKI_URL})`);
+  assert.equal(rewritePostRecord(record, []).record, record);
+  const body = postsBody([record]);
+  assert.equal((await rewriteApplyWrites(body, [[]])).body, body);
+});
+
+test('a broken link card on the second post of a thread blocks the send', async () => {
+  const first = bskyRecord('[ex](https://example.com)');
+  const second = withCard(bskyRecord(WIKI_RAW), `${WIKI_URL})`);
+  const body = postsBody([first, second]);
+  assert.deepEqual(
+    await rewriteApplyWrites(body, [[{ text: 'ex', url: 'https://example.com' }], WIKI_TYPED]),
+    { error: CARD_ERROR }
+  );
+});
+
+test('a card link is matched and its "!" is stripped', () => {
+  const record = bskyRecord('see ![ex](https://example.com) now');
+  const result = rewritePostRecord(record, [
+    { text: 'ex', url: 'https://example.com', card: true },
+  ]);
+  assert.equal(result.record.text, 'see ex now');
+  assert.deepEqual(result.record.facets[0].index, { byteStart: 4, byteEnd: 6 });
+  assert.equal(result.record.facets[0].features[0].uri, 'https://example.com');
+});
+
+test('typed card: false does not match a "![" in the text', () => {
+  const record = bskyRecord('see ![ex](https://example.com) now');
+  const result = rewritePostRecord(record, [
+    { text: 'ex', url: 'https://example.com', card: false },
+  ]);
+  assert.deepEqual(result, { error: MISMATCH });
+});
+
+test('the broken-card check is skipped when a card link is wanted', () => {
+  const record = withCard(bskyRecord(`!${WIKI_RAW}`), `${WIKI_URL})`);
+  const result = rewritePostRecord(record, [{ ...WIKI_TYPED[0], card: true }]);
+  assert.ok(result.record, JSON.stringify(result));
+});
+
+// Building the chosen card at send.
+const THUMB_URL = 'https://github.com/bluesky-social/atproto';
+const BLOB = {
+  $type: 'blob',
+  ref: { $link: 'bafkreihp5dkldwayzg4r2v5amrzqnqzqx67yl73stnk2bf4ytmaa7lnaie' },
+  mimeType: 'image/jpeg',
+  size: 1234,
+};
+const thumbFixtureText = readFileSync(
+  new URL('./fixtures/applyWrites-thumb-thread.json', import.meta.url),
+  'utf8'
+);
+
+// A fake buildCard that records the URLs it was asked for.
+function fakeBuildCard(result) {
+  const calls = [];
+  const fn = async (url) => {
+    calls.push(url);
+    return result || { external: { uri: url, title: 'T', description: 'D', thumb: BLOB } };
+  };
+  fn.calls = calls;
+  return fn;
+}
+
+const cardExpected = (uri) => ({
+  $type: 'app.bsky.embed.external',
+  external: { uri, title: 'T', description: 'D', thumb: BLOB },
+});
+
+// The thumb fixture with post 1's link marked for its card, and post 2's refs holding the CID
+// bsky.app would compute for that post 1.
+async function markedThumbBody() {
+  const f = JSON.parse(thumbFixtureText);
+  const p1 = f.writes[0].value;
+  p1.text = '![docs](github.com/bluesky-soci...) thumb thread test';
+  p1.facets[0].index = { byteStart: 8, byteEnd: 34 };
+  const cid = await recordCid(p1);
+  f.writes[1].value.reply.root.cid = cid;
+  f.writes[1].value.reply.parent.cid = cid;
+  return JSON.stringify(f);
+}
+
+const THUMB_CARD_TYPED = [[{ text: 'docs', url: THUMB_URL, card: true }], []];
+
+test('a card link gets the built card, and later refs get the new CID', async () => {
+  const buildCard = fakeBuildCard();
+  const result = await rewriteApplyWrites(await markedThumbBody(), THUMB_CARD_TYPED, {
+    buildCard,
+  });
+  assert.ok(typeof result.body === 'string', result.error);
+  const [p1, p2] = JSON.parse(result.body).writes.map((w) => w.value);
+  assert.equal(p1.text, 'docs thumb thread test');
+  assert.deepEqual(p1.embed, cardExpected(THUMB_URL));
+  const cid1 = await recordCid(p1);
+  assert.equal(p2.reply.root.cid, cid1);
+  assert.equal(p2.reply.parent.cid, cid1);
+  assert.deepEqual(buildCard.calls, [THUMB_URL]);
+});
+
+test('a card on a quote post becomes recordWithMedia keeping the record', async () => {
+  const quoted = {
+    $type: 'app.bsky.embed.record',
+    record: { uri: 'at://did:plc:x/app.bsky.feed.post/abc', cid: 'bafyquoted' },
+  };
+  const record = { ...bskyRecord('see ![ex](https://example.com) now'), embed: quoted };
+  const result = await rewriteApplyWrites(
+    postsBody([record]),
+    [[{ text: 'ex', url: 'https://example.com', card: true }]],
+    { buildCard: fakeBuildCard() }
+  );
+  assert.ok(typeof result.body === 'string', result.error);
+  const p1 = JSON.parse(result.body).writes[0].value;
+  assert.equal(p1.text, 'see ex now');
+  assert.deepEqual(p1.embed, {
+    $type: 'app.bsky.embed.recordWithMedia',
+    record: quoted,
+    media: cardExpected('https://example.com'),
+  });
+});
+
+test('a card link on a post with images, video or a GIF is refused before fetching', async () => {
+  const embeds = [
+    { $type: 'app.bsky.embed.images', images: [] },
+    { $type: 'app.bsky.embed.video', video: BLOB },
+    {
+      $type: 'app.bsky.embed.external',
+      external: { uri: 'https://media.tenor.com/abc/x.gif', title: '', description: '' },
+    },
+  ];
+  for (const embed of embeds) {
+    const record = { ...bskyRecord('see ![ex](https://example.com) now'), embed };
+    const buildCard = fakeBuildCard();
+    assert.deepEqual(
+      await rewriteApplyWrites(
+        postsBody([record]),
+        [[{ text: 'ex', url: 'https://example.com', card: true }]],
+        { buildCard }
+      ),
+      { error: CARD_MESSAGES.media }
+    );
+    assert.deepEqual(buildCard.calls, []);
+  }
+});
+
+test('a card that cannot be built blocks the send with its error', async () => {
+  assert.deepEqual(
+    await rewriteApplyWrites(await markedThumbBody(), THUMB_CARD_TYPED, {
+      buildCard: fakeBuildCard({ error: 'E' }),
+    }),
+    { error: 'E' }
+  );
+});
+
+test('a card link with no card builder is refused', async () => {
+  assert.deepEqual(await rewriteApplyWrites(await markedThumbBody(), THUMB_CARD_TYPED), {
+    error: CARD_MESSAGES.failed('github.com'),
+  });
+});
+
+test('the same URL marked in two posts of a thread gives both the card', async () => {
+  const url = 'https://example.com';
+  const body = postsBody([bskyRecord(`one ![ex](${url})`), bskyRecord(`two ![ex](${url})`)]);
+  const typed = [{ text: 'ex', url, card: true }];
+  const result = await rewriteApplyWrites(body, [typed, typed], { buildCard: fakeBuildCard() });
+  assert.ok(typeof result.body === 'string', result.error);
+  const [p1, p2] = JSON.parse(result.body).writes.map((w) => w.value);
+  assert.equal(p1.text, 'one ex');
+  assert.equal(p2.text, 'two ex');
+  assert.deepEqual(p1.embed, cardExpected(url));
+  assert.deepEqual(p2.embed, cardExpected(url));
+});
+
+test('a body with no card marker passes through and builds no card', async () => {
+  const buildCard = fakeBuildCard();
+  const plain = postsBody([{ $type: 'app.bsky.feed.post', text: 'hello', createdAt: 'x' }]);
+  assert.equal((await rewriteApplyWrites(plain, [[]], { buildCard })).body, plain);
+  const result = await rewriteApplyWrites(
+    fixtureText,
+    [[{ text: 'the docs', url: DOCS_URL }], [{ text: 'b', url: 'https://example.org/b' }]],
+    { buildCard }
+  );
+  assert.ok(typeof result.body === 'string', result.error);
+  assert.deepEqual(buildCard.calls, []);
+});
+
+test('a post with two card links is refused before any card is built', async () => {
+  const buildCard = fakeBuildCard();
+  const body = postsBody([bskyRecord('![a](https://a.example.com) ![b](https://b.example.com)')]);
+  const result = await rewriteApplyWrites(
+    body,
+    [
+      [
+        { text: 'a', url: 'https://a.example.com', card: true },
+        { text: 'b', url: 'https://b.example.com', card: true },
+      ],
+    ],
+    { buildCard }
+  );
+  assert.deepEqual(result, { error: TOO_MANY_CARDS_ERROR });
+  assert.equal(TOO_MANY_CARDS_ERROR, 'Only one link per post can have the card; nothing was sent.');
+  assert.deepEqual(buildCard.calls, []);
+});
+
+test('a later post that does not match blocks the send before any card is built', async () => {
+  const buildCard = fakeBuildCard();
+  const url = 'https://example.com';
+  const body = postsBody([bskyRecord(`one ![ex](${url})`), bskyRecord('two [b](https://b.org)')]);
+  const result = await rewriteApplyWrites(
+    body,
+    [[{ text: 'ex', url, card: true }], [{ text: 'not b', url: 'https://b.org' }]],
+    { buildCard }
+  );
+  assert.deepEqual(result, { error: MISMATCH });
+  assert.deepEqual(buildCard.calls, []);
+});
+
+test('a ref that does not hold the original CID blocks the send before any card is built', async () => {
+  const buildCard = fakeBuildCard();
+  const f = JSON.parse(await markedThumbBody());
+  f.writes[1].value.reply.parent.cid = 'bafywrong';
+  const result = await rewriteApplyWrites(JSON.stringify(f), THUMB_CARD_TYPED, { buildCard });
+  assert.deepEqual(result, {
+    error: 'Could not update the links between the posts in this thread; nothing was sent.',
+  });
+  assert.deepEqual(buildCard.calls, []);
 });

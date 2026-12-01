@@ -6,6 +6,8 @@
 import { RichText } from '@atproto/api';
 import { parseMarkdownLinks, utf8Length } from './parse.js';
 import { LINK_FEATURE } from './rewrite.js';
+import { buildCard, withCardEmbed } from './card.js';
+import { dataUriToBytes, prepareThumb } from './thumb.js';
 import { COMPOSER_SELECTOR, EDITOR_SELECTOR, PUBLISH_SELECTOR, editorText } from './composer.js';
 
 export const BACKUP_MESSAGES = {
@@ -53,8 +55,12 @@ const TIMESTAMP_LINK_SELECTOR = 'a[href^="/profile/"][data-tooltip*=" at "]';
 const EMBED_SELECTOR = '[aria-label^=\'Post by\'], [data-testid="contentHider-embed"]';
 const POST_PATH = /\/profile\/([^/?#]+)\/post\/([^/?#]+)/;
 const MEDIA_LABEL = /^(remove|edit) (image|video|gif)/i;
-const GIF_SRC = /(^|\/\/)(t\.gifs\.bsky\.app|media\.tenor\.com|[^/]*\.giphy\.com)\//i;
+const GIF_SRC =
+  /(^|\/\/)([tk]\.gifs\.bsky\.app|static\.klipy\.com|media\.tenor\.com|[^/]*\.giphy\.com)\//i;
 const LOCAL_SRC = /^(blob|data|file):/i;
+// bsky.app's own link card in the composer: its thumbnail (a data: image) sits inside this link.
+// Attached images, GIFs and videos never do.
+const LINK_CARD_SELECTOR = 'a[role=link][href]';
 const CANCEL_SELECTOR = '[data-testid=composerDiscardButton]';
 const DISCARD_TEXT = /^(discard|discard draft|don't save|do not save|delete draft)$/i;
 const DISCARD_WAIT_MS = 2000;
@@ -403,14 +409,60 @@ function composerGateLabels(composer) {
   return [gate.getAttribute('aria-label') || '', gate.textContent || ''];
 }
 
-function composerHasMedia(composer) {
+// Whether a media element (or media control) inside root belongs to the post being written,
+// not to bsky.app's link card or an embedded post. In the composer a quoted post has no label or
+// testid; it is the block holding the quoted author's avatar. Walking up from the element, an
+// ancestor holding an avatar but no editor is that block; the first ancestor holding an editor
+// is the post's own area (it also holds the author's avatar, so the editor check comes first).
+function isOwnMedia(el, root) {
+  if (el.closest(POST_EMBED_SELECTOR) || el.closest(LINK_CARD_SELECTOR)) return false;
+  for (let node = el.parentElement; node && node !== root; node = node.parentElement) {
+    if (node.querySelectorAll(EDITOR_SELECTOR).length > 0) return true;
+    if (node.querySelectorAll(AVATAR_SELECTOR).length > 0) return false;
+  }
+  return true;
+}
+
+function mediaWithin(root) {
+  const own = (selector) =>
+    Array.from(root.querySelectorAll(selector)).filter((el) => isOwnMedia(el, root));
   return hasMediaFrom({
-    imgSrcs: Array.from(composer.querySelectorAll('img')).map(
-      (img) => img.getAttribute('src') || ''
-    ),
-    videoCount: composer.querySelectorAll('video').length,
-    labels: ariaLabels(composer),
+    imgSrcs: own('img').map((img) => img.getAttribute('src') || ''),
+    videoCount: own('video').length,
+    labels: own('[aria-label]').map((el) => el.getAttribute('aria-label') || ''),
   });
+}
+
+/**
+ * Whether images, a GIF or a video are attached anywhere in the composer. bsky.app's link card
+ * and media inside an embedded post (a quote) are not attached media.
+ * @param {Element} composer
+ * @returns {boolean}
+ */
+export function composerHasMedia(composer) {
+  return mediaWithin(composer);
+}
+
+// The editor's own post: its highest ancestor (up to the composer) holding no other editor. In
+// a thread each post's attached media sit there; the shared media toolbar does not.
+function postContainer(editor) {
+  let container = editor;
+  for (let node = editor.parentElement; node; node = node.parentElement) {
+    if (node.querySelectorAll(EDITOR_SELECTOR).length !== 1) break;
+    container = node;
+    if (node.matches(COMPOSER_SELECTOR)) break;
+  }
+  return container;
+}
+
+/**
+ * Whether images, a GIF or a video are attached to this editor's post. bsky.app's link card
+ * and media inside an embedded post (a quote) are not the post's own.
+ * @param {Element} editor the .ProseMirror element
+ * @returns {boolean}
+ */
+export function editorHasMedia(editor) {
+  return mediaWithin(postContainer(editor));
 }
 
 function refForElement(el, pathname) {
@@ -454,6 +506,50 @@ export function showMessageToast(doc, message, { error = false } = {}) {
     },
     error ? ERROR_TOAST_MS : TOAST_MS
   );
+}
+
+/**
+ * Builds the card for the post's card link (if any), then the record, and creates the post.
+ * When the card cannot be built, the user is told why and nothing is posted.
+ * @param {{text: string, links: object[], langs?: string[], reply?: object, quote?: object,
+ *   now: () => string, buildCard: (url: string) => Promise<{external: object} | {error: string}>,
+ *   detectFacets: (text: string) => Promise<object[]|undefined>,
+ *   createPost: (record: object) => Promise<unknown>,
+ *   notify: (message: string, options?: {error?: boolean}) => void,
+ *   onSending?: () => void}} input `onSending` runs just before the create request
+ * @returns {Promise<boolean>} true once the post was created
+ */
+export async function sendBackupRecord({
+  text,
+  links,
+  langs,
+  reply,
+  quote,
+  now,
+  buildCard: makeCard,
+  detectFacets,
+  createPost,
+  notify,
+  onSending,
+}) {
+  // Build and check the card before anything is posted.
+  let external;
+  const cardLink = links.find((link) => link.card);
+  if (cardLink) {
+    const card = await makeCard(cardLink.url);
+    if (card.error) {
+      notify(card.error, { error: true });
+      return false;
+    }
+    external = card.external;
+  }
+
+  const record = buildBackupRecord({ text, links, langs, reply, quote, now: now() });
+  if (external) record.embed = withCardEmbed(record.embed, external);
+  const finalRecord = mergeDetectedFacets(record, await detectFacets(record.text));
+  if (onSending) onSending();
+  await createPost(finalRecord);
+  return true;
 }
 
 /**
@@ -649,19 +745,36 @@ export function startBackupPoster({ getApi, toast } = {}) {
           else quote = refs.parent;
         }
 
-        const record = buildBackupRecord({
+        const created = await sendBackupRecord({
           text,
           links,
           langs: languages(),
           reply,
           quote,
-          now: new Date().toISOString(),
+          now: () => new Date().toISOString(),
+          buildCard: (url) =>
+            buildCard(url, {
+              fetch: (...args) => window.fetch(...args),
+              prepareThumb,
+              // Never rejects: buildCard treats a 401/403 status as a failed card.
+              uploadBlob: (dataUri, mime) =>
+                api.uploadBlob(dataUriToBytes(dataUri), mime).then(
+                  (blob) => ({ blob }),
+                  (e) => ({ error: String(e?.message || e), status: Number(e?.status) || 0 })
+                ),
+            }),
+          detectFacets: async (recordText) => {
+            const rt = new RichText({ text: recordText });
+            await rt.detectFacets(api.agent);
+            return rt.facets;
+          },
+          createPost: (record) => api.createPost(record),
+          notify,
+          onSending: () => {
+            sent = true;
+          },
         });
-        const rt = new RichText({ text: record.text });
-        await rt.detectFacets(api.agent);
-        const finalRecord = mergeDetectedFacets(record, rt.facets);
-        sent = true;
-        await api.createPost(finalRecord);
+        if (!created) return false;
         posted.add(composer);
         notify(BACKUP_MESSAGES.posted);
         try {

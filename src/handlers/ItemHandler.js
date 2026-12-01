@@ -557,9 +557,23 @@ export class ItemHandler extends Handler {
    */
   getUnrolledThreadPosts() {
     if (!this.selectedItem || !this.unrolledReplies.length) return [];
-    // Return array: [main post, ...unrolled replies]
-    const mainPost = $(this.selectedItem).find('div[data-testid="contentHider-post"]').first();
+    // Return array: [main post, ...unrolled replies]. An item unrolled from a later post of
+    // the thread (root missing from the feed) starts with the rendered root instead; its own
+    // post is hidden there, since the replies include it.
+    const proactiveRoot = $(this.selectedItem).find('.proactive-unroll-root').first();
+    const mainPost = proactiveRoot.length
+      ? proactiveRoot
+      : $(this.selectedItem).find('div[data-testid="contentHider-post"]').first();
     return [mainPost[0], ...this.unrolledReplies.toArray()];
+  }
+
+  /**
+   * Whether the focused unrolled post is one the script rendered, so actions go through the
+   * API rather than the item's own (bsky.app) buttons, which belong to the item's post.
+   */
+  isRenderedThreadPostSelected() {
+    if (this._threadIndex == null) return false;
+    return this._threadIndex > 0 || this.selectedPost.hasClass('proactive-unroll-root');
   }
 
   /**
@@ -3004,7 +3018,7 @@ export class ItemHandler extends Handler {
   handleLikeAction(item) {
     if (this.config.get('showReplySidecar') && this.replyIndex != null) {
       this.likePost(this.selectedReply);
-    } else if (this.threadIndex) {
+    } else if (this.isRenderedThreadPostSelected()) {
       this.likePost(this.selectedPost);
     } else {
       const button = $(item).find("button[data-testid='likeBtn']");
@@ -7618,7 +7632,7 @@ export class ItemHandler extends Handler {
     ) {
       return this.selectedReply;
     }
-    if (this.threadIndex) return this.selectedPost;
+    if (this.isRenderedThreadPostSelected()) return this.selectedPost;
     return this.selectedItem;
   }
 
@@ -8908,8 +8922,12 @@ export class ItemHandler extends Handler {
    * @private
    */
   async _renderProactiveUnroll(item, rootThread, unrolledPosts) {
-    const parent = $(item).find('div[data-testid="contentHider-post"]').first().parent();
+    const ownPost = $(item).find('div[data-testid="contentHider-post"]').first();
+    const parent = ownPost.parent();
     if (!parent.length) return;
+    // The item's own post is one of the unrolled posts rendered below, so hide bsky.app's
+    // copy of it (otherwise it shows twice, and takes the first place in j/k order)
+    ownPost.addClass('proactive-unroll-own-post');
 
     // Style the container for scrolling
     parent.css({
@@ -8981,7 +8999,9 @@ export class ItemHandler extends Handler {
     this._markUnrollContainer(item, parent);
 
     // Filter out any other feed items that match unrolled posts
+    // (not this item: its own post is among them)
     this.items.each((i, feedItem) => {
+      if (feedItem === $(item)[0]) return;
       const feedItemPostId = this.postIdForItem(feedItem);
       if (feedItemPostId && unrolledIds.includes(feedItemPostId)) {
         $(feedItem).addClass('filtered unrolled-duplicate');

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        bluesky-navigator
 // @description Adds Vim-like navigation, read/unread post-tracking, and other features to Bluesky
-// @version     1.0.41+680.860a465e
+// @version     1.0.42+681.76bd50ae
 // @author      https://bsky.app/profile/tonyc.org
 // @namespace   https://tonyc.org/
 // @match       https://bsky.app/*
@@ -55217,6 +55217,11 @@ div.item-banner {
     color: var(--bsky-nav-on-accent);
 }
 
+/* Item unrolled from a later post of its thread: its own post is among the unrolled ones */
+.proactive-unroll-own-post {
+    display: none !important;
+}
+
 /* First post in unrolled thread - positive color */
 .unrolled-post-first,
 .unrolled-post-first:hover {
@@ -73866,8 +73871,17 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
      */
     getUnrolledThreadPosts() {
       if (!this.selectedItem || !this.unrolledReplies.length) return [];
-      const mainPost = $(this.selectedItem).find('div[data-testid="contentHider-post"]').first();
+      const proactiveRoot = $(this.selectedItem).find(".proactive-unroll-root").first();
+      const mainPost = proactiveRoot.length ? proactiveRoot : $(this.selectedItem).find('div[data-testid="contentHider-post"]').first();
       return [mainPost[0], ...this.unrolledReplies.toArray()];
+    }
+    /**
+     * Whether the focused unrolled post is one the script rendered, so actions go through the
+     * API rather than the item's own (bsky.app) buttons, which belong to the item's post.
+     */
+    isRenderedThreadPostSelected() {
+      if (this._threadIndex == null) return false;
+      return this._threadIndex > 0 || this.selectedPost.hasClass("proactive-unroll-root");
     }
     /**
      * Scroll a thread post into view, same as top-level posts.
@@ -75751,7 +75765,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     handleLikeAction(item) {
       if (this.config.get("showReplySidecar") && this.replyIndex != null) {
         this.likePost(this.selectedReply);
-      } else if (this.threadIndex) {
+      } else if (this.isRenderedThreadPostSelected()) {
         this.likePost(this.selectedPost);
       } else {
         const button = $(item).find("button[data-testid='likeBtn']");
@@ -79325,7 +79339,7 @@ ${rule}`;
       if (this.config.get("showReplySidecar") && this.replyIndex != null && this.selectedReply.is(":visible")) {
         return this.selectedReply;
       }
-      if (this.threadIndex) return this.selectedPost;
+      if (this.isRenderedThreadPostSelected()) return this.selectedPost;
       return this.selectedItem;
     }
     /** Add, update or remove the watch bell in an item's action row. */
@@ -80277,8 +80291,10 @@ ${rule}`;
      * @private
      */
     async _renderProactiveUnroll(item, rootThread, unrolledPosts) {
-      const parent = $(item).find('div[data-testid="contentHider-post"]').first().parent();
+      const ownPost = $(item).find('div[data-testid="contentHider-post"]').first();
+      const parent = ownPost.parent();
       if (!parent.length) return;
+      ownPost.addClass("proactive-unroll-own-post");
       parent.css({
         "overflow-y": "scroll",
         "max-height": "80vH",
@@ -80332,6 +80348,7 @@ ${rule}`;
       });
       this._markUnrollContainer(item, parent);
       this.items.each((i, feedItem) => {
+        if (feedItem === $(item)[0]) return;
         const feedItemPostId = this.postIdForItem(feedItem);
         if (feedItemPostId && unrolledIds.includes(feedItemPostId)) {
           $(feedItem).addClass("filtered unrolled-duplicate");

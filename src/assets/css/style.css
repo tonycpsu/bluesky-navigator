@@ -982,6 +982,11 @@ div.item-banner {
     color: var(--bsky-nav-on-accent);
 }
 
+/* Item unrolled from a later post of its thread: its own post is among the unrolled ones */
+.proactive-unroll-own-post {
+    display: none !important;
+}
+
 /* First post in unrolled thread - positive color */
 .unrolled-post-first,
 .unrolled-post-first:hover {

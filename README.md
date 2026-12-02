@@ -75,6 +75,138 @@ Features
     - high contrast mode option
 
 
+Feature Tour
+------------
+
+Short clips of the features in use, recorded against an invented account and feed (no real
+posts or people). Settings that are off by default are named by their label in the settings
+window (press `Alt+.`). Every clip also has **Smooth scrolling** (Display settings) on and
+**Position** (Feed Map settings) set to Top toolbar, so the feed map shows in the toolbar; both
+are off or elsewhere by default. Features that "need an App Password" work only once the script
+has its own login (see [AT Protocol Agent](#at-protocol-agent-beta) below).
+
+[![Bluesky Navigator walkthrough video](https://tonycpsu.github.io/bluesky-navigator/poster.jpg)](https://tonycpsu.github.io/bluesky-navigator/)
+
+**[Watch the full walkthrough](https://tonycpsu.github.io/bluesky-navigator/)**, with a chapter per feature, or the clip under each
+feature below. The videos are recorded and published automatically after each merge to `main`
+that passes the tests.
+
+### Navigation and read tracking
+
+`j` and `k` move through the posts, and the position indicator shows the selected post, how many
+are shown and how many are new. **Smooth scrolling** animates the move. Posts you move past are
+marked read: dimmed, and no longer counted as new. With **Show replies sidecar** on (Threads & Sidecar settings, off by default), the
+replies to the selected post show beside it; the sidecar needs an App Password (AT Protocol settings).
+
+[▶ Watch the clip](https://tonycpsu.github.io/bluesky-navigator/#navigation)
+
+### Unread filter and sort order
+
+`"` switches between all posts and only the unread ones, and `:` switches between newest first
+and oldest first. Needs no setting changes.
+
+[▶ Watch the clip](https://tonycpsu.github.io/bluesky-navigator/#unread-sort)
+
+### Feed map
+
+A map of the whole feed, with a segment per post shaded by engagement, a tooltip on hover, a
+click to jump to a post, and a zoomed view around your selection. Uses **Style** set to Advanced,
+**Heatmap mode** set to Raw Engagement, and **Enable zoom view** (Feed Map settings; the defaults
+are Basic, None and off), with **Position** set to Top toolbar. It also uses **Show replies sidecar** (Threads & Sidecar
+settings, off by default); `t` shows the replies sidecar for the selected post. The sidecar needs
+an App Password (AT Protocol settings); the feed map doesn't.
+
+[▶ Watch the clip](https://tonycpsu.github.io/bluesky-navigator/#feed-map)
+
+### Threads
+
+A self-thread shows as one post you can step through with `j` and `k`, and the replies to the
+selected post appear in a sidecar you can enter with `→` and leave with `←`. Uses **Unroll
+threads**, **Unrolled post selection** and **Show replies sidecar** (Threads & Sidecar settings,
+all off by default). Needs an App Password (AT Protocol settings).
+
+[▶ Watch the clip](https://tonycpsu.github.io/bluesky-navigator/#threads)
+
+### Thread view and reader mode
+
+A reply that continues in more posts is unrolled in the feed, with the post it answers and the
+replies beside it in the sidecar. `v` opens the thread full screen with its replies, and `V`
+opens reader mode: the thread author's own posts, numbered. Uses **Unroll threads** and **Show
+replies sidecar** (Threads & Sidecar settings, both off by default). Needs an App Password (AT
+Protocol settings).
+
+[▶ Watch the clip](https://tonycpsu.github.io/bluesky-navigator/#thread-view)
+
+### Filters and rules
+
+Filter posts as you type with `/`, add an author to a rule category with `+`, show only the
+posts matching a rule with `Alt+1` to `Alt+9` (hide them with `Alt+Shift+` the number), and clear
+the filter with `Alt+0`. Uses **Color-code rule matches** (Rules settings) and **Show replies sidecar** (Threads &
+Sidecar settings), both off by default; `t` hides the replies sidecar. The sidecar needs an App
+Password (AT Protocol settings); filters and rules don't.
+
+[▶ Watch the clip](https://tonycpsu.github.io/bluesky-navigator/#filters)
+
+### Replying and reposting
+
+`p` opens the repost menu (Repost or Quote post) and `P` reposts at once. `r` opens bsky.app's
+composer to reply to the selected post. After sending, bsky.app confirms it; after a reload, your
+reply shows in the feed and the post counts one more reply. Needs no setting changes.
+
+[▶ Watch the clip](https://tonycpsu.github.io/bluesky-navigator/#reply-repost)
+
+### Markdown links
+
+Write `[text](url)` in the composer and see a preview under the editor. Click a link in the
+preview to choose which one gets the link card (`![text](url)`), then post. Needs no setting
+changes (**Markdown links in posts** is on by default).
+
+[▶ Watch the clip](https://tonycpsu.github.io/bluesky-navigator/#composer)
+
+### Timestamp ages and watched threads
+
+Post times take a color by age, a time past the "Old after" period is drawn as a pill, and `w`
+watches a thread so a toast, a count on the bell and a badge on Notifications tell you about new
+replies. Uses **Highlight timestamp age** (Display settings, off by default); **Watch threads**
+is on by default. Checking watched threads for new replies needs an App Password (AT Protocol
+settings).
+
+[▶ Watch the clip](https://tonycpsu.github.io/bluesky-navigator/#ages-watch)
+
+### Author timeouts
+
+`!` on a post opens the timeout popup: pick how long (1 hour to 30 days) and confirm, and the
+author's posts and reposts are hidden from the feed until the timeout ends. The Timeouts tab of
+the settings window lists active timeouts, and its `✕` ends one early. Needs no setting changes
+(the default duration, 1 day, is in the Timeouts settings).
+
+[▶ Watch the clip](https://tonycpsu.github.io/bluesky-navigator/#timeouts)
+
+### Clearsky
+
+Authors on Clearsky's most-blocked lists, all-time and recent, have their handle marked in
+color, with a style and color for each list in the Clearsky settings.
+Needs no setting changes (**Enable Clearsky integration** is on by default).
+
+[▶ Watch the clip](https://tonycpsu.github.io/bluesky-navigator/#clearsky)
+
+### Keyboard shortcuts
+
+`?` opens the shortcuts help, grouped into Global Navigation, Navigation, Post Actions, Feed
+Controls, Quick Filters and Other; `?` or `Esc` closes it. Needs no setting changes.
+
+[▶ Watch the clip](https://tonycpsu.github.io/bluesky-navigator/#shortcuts)
+
+### Settings
+
+A tour of the settings window, which opens with `Alt+.` and closes with `Esc`, and of a few of
+its tabs, including State Sync (beta, off by default), which carries read state and timeouts
+across browsers through a SurrealDB database you set up (see "Remote State Sync (beta)" below).
+Needs no setting changes.
+
+[▶ Watch the clip](https://tonycpsu.github.io/bluesky-navigator/#settings)
+
+
 Keyboard Shortcuts
 ------------------
 

@@ -17,9 +17,11 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      actions: write
 
     steps:
       - name: Auto-merge PR
+        id: automerge
         uses: pascalgn/automerge-action@v0.16.4
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -31,3 +33,12 @@ jobs:
           MERGE_RETRY_SLEEP: 10000
           UPDATE_LABELS: ""
           MERGE_DELETE_BRANCH: true
+
+      # A merge made with GITHUB_TOKEN starts no other workflows (no push run of Playwright
+      # Tests on main), so start the walkthrough video's rebuild here. workflow_dispatch is
+      # one of the events GITHUB_TOKEN may trigger.
+      - name: Rebuild the walkthrough video
+        if: ${{ steps.automerge.outputs.mergeResult == 'merged' }}
+        run: gh workflow run walkthrough.yml --repo "$GITHUB_REPOSITORY" --ref main
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

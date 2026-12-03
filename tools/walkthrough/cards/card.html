@@ -1,0 +1,50 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Walkthrough card</title>
+<style>
+  html,
+  body {
+    margin: 0;
+    height: 100%;
+  }
+  body {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 24px;
+    text-align: center;
+    padding: 0 80px;
+    box-sizing: border-box;
+    background: #0b1220;
+    color: #fff;
+    font-family: system-ui, sans-serif;
+  }
+  h1 {
+    margin: 0;
+    font-size: 80px;
+    font-weight: 700;
+    letter-spacing: -1px;
+  }
+  p {
+    margin: 0;
+    font-size: 30px;
+    color: #cbd5e1;
+    max-width: 900px;
+    line-height: 1.35;
+  }
+  .bar {
+    width: 120px;
+    height: 5px;
+    border-radius: 3px;
+    background: #f26a2f;
+  }
+</style>
+<h1 id="title"></h1>
+<div class="bar"></div>
+<p id="line"></p>
+<script>
+  const query = new URLSearchParams(location.search);
+  document.getElementById('title').textContent = query.get('title') || '';
+  document.getElementById('line').textContent = query.get('line') || '';
+</script>

@@ -1,0 +1,807 @@
+import { Buffer } from 'node:buffer';
+import { blobCidFor, cidFor, rkeyFor, tidFor } from '../world/ids.mjs';
+import { WALKTHROUGH_NOW } from '../world/world.mjs';
+import { HARMLESS, harmlessBody } from './allowlist.mjs';
+import {
+  feedViewPost,
+  postView,
+  profileViewBasic,
+  profileViewDetailed,
+  threadView,
+  threadViewV2,
+} from './views.mjs';
+
+const PDS_DID = 'did:web:fake.pds.test';
+const NOW_SECONDS = Math.floor(Date.parse(WALKTHROUGH_NOW) / 1000);
+const TEN_YEARS = 10 * 365 * 24 * 3600;
+const DEFAULT_PAGE = 30;
+const FOLLOW = 'app.bsky.graph.follow';
+const LIKE = 'app.bsky.feed.like';
+const REPOST = 'app.bsky.feed.repost';
+const POST = 'app.bsky.feed.post';
+const LIST = 'app.bsky.graph.list';
+const LIST_ITEM = 'app.bsky.graph.listitem';
+const NOTIFICATION_NS = 'app.bsky.notification.getGroupedNotifications';
+/**
+ * bsky.app's announcement dialogs and banners ("NUXs"), marked seen so none covers the feed.
+ * From the `Nux` enum in bsky.app's bundle (2026-12-01); a new one needs adding here.
+ */
+const SEEN_NUXS = [
+  'NeueTypography',
+  'ExploreInterestsCard',
+  'InitialVerificationAnnouncement',
+  'ActivitySubscriptions',
+  'AtmosphereNux',
+  'AgeAssuranceDismissibleNotice',
+  'AgeAssuranceDismissibleFeedBanner',
+  'BookmarksAnnouncement',
+  'FindContactsAnnouncement',
+  'FindContactsDismissibleBanner',
+  'LiveNowBetaDialog',
+  'DraftsAnnouncement',
+  'GroupChatsAnnouncement',
+  'InviteFriendsAnnouncement',
+  'IPadBetaAnnouncement',
+  'PolicyUpdate202508',
+];
+
+class XrpcError extends Error {
+  constructor(status, error, message) {
+    super(message);
+    this.status = status;
+    this.error = error;
+  }
+}
+
+const bad = (message, error = 'InvalidRequest') => new XrpcError(400, error, message);
+const ok = (json) => ({ status: 200, json });
+const first = (value) => (Array.isArray(value) ? value[0] : value);
+const many = (value) => (value === undefined ? [] : Array.isArray(value) ? value : [value]);
+
+function jwt(claims, typ) {
+  const part = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  return `${part({ alg: 'ES256K', typ })}.${part(claims)}.fake`;
+}
+
+function pageSize(params, fallback = DEFAULT_PAGE) {
+  const limit = Number(first(params.limit));
+  return Number.isInteger(limit) && limit > 0 ? Math.min(limit, 100) : fallback;
+}
+
+/**
+ * Cursor paging over an ordered list. A cursor looks like `<iso time>|<item key>` and means
+ * "the items after the one with that key", so new items at the front don't shift later pages.
+ * No cursor comes back on the last page.
+ */
+function paginate(items, params, { keyOf, timeOf, fallback }) {
+  const cursor = first(params.cursor);
+  let start = 0;
+  if (cursor) {
+    const key = cursor.slice(cursor.indexOf('|') + 1);
+    const at = items.findIndex((item) => keyOf(item) === key);
+    start = at < 0 ? items.length : at + 1;
+  }
+  const size = pageSize(params, fallback);
+  const slice = items.slice(start, start + size);
+  const last = slice.at(-1);
+  const more = start + size < items.length && last !== undefined;
+  return { slice, cursor: more ? `${timeOf(last)}|${keyOf(last)}` : undefined };
+}
+
+/**
+ * The fake appview+PDS for the walkthrough. Pure: `handle()` takes a parsed request and
+ * returns `{status, json}`. Writes change `world` in memory.
+ *
+ * Request shape: `params` is the query as an object, repeated keys as arrays (`uris`,
+ * `actors`); `body` is the parsed JSON body, or the raw bytes for `uploadBlob`;
+ * `contentType` is only read by `uploadBlob`. `auth` and `method` are accepted and ignored.
+ *
+ * Time for records created here: `options.now()` if given (return an ISO string), else
+ * WALKTHROUGH_NOW plus one second per call, so every rebuild gets the same times.
+ * `options.pdsOrigin` puts a `didDoc` pointing at the fake PDS in session responses.
+ */
+export function createFakeBluesky(world, options = {}) {
+  const unknown = [];
+  let tick = 0;
+  const now =
+    options.now ?? (() => new Date(Date.parse(WALKTHROUGH_NOW) + ++tick * 1000).toISOString());
+  const blobs = new Map();
+  let seenAt;
+  let uploads = 0;
+
+  const me = () => world.accounts.get(world.me);
+
+  // ----- sessions -----
+
+  function didDoc() {
+    if (!options.pdsOrigin) return undefined;
+    return {
+      '@context': ['https://www.w3.org/ns/did/v1'],
+      id: world.me,
+      alsoKnownAs: [`at://${me().handle}`],
+      verificationMethod: [
+        {
+          id: `${world.me}#atproto`,
+          type: 'Multikey',
+          controller: world.me,
+          publicKeyMultibase: 'zQ3shfakefakefakefakefakefakefakefakefake',
+        },
+      ],
+      service: [
+        {
+          id: '#atproto_pds',
+          type: 'AtprotoPersonalDataServer',
+          serviceEndpoint: options.pdsOrigin,
+        },
+      ],
+    };
+  }
+
+  function sessionInfo() {
+    const doc = didDoc();
+    return {
+      did: world.me,
+      handle: me().handle,
+      email: 'demo@example.test',
+      emailConfirmed: true,
+      emailAuthFactor: false,
+      active: true,
+      ...(doc && { didDoc: doc }),
+    };
+  }
+
+  function tokens() {
+    const base = { sub: world.me, aud: PDS_DID, iat: NOW_SECONDS, exp: NOW_SECONDS + TEN_YEARS };
+    return {
+      accessJwt: jwt({ scope: 'com.atproto.access', ...base }, 'at+jwt'),
+      refreshJwt: jwt(
+        { scope: 'com.atproto.refresh', ...base, jti: rkeyFor('refresh-token') },
+        'refresh+jwt'
+      ),
+    };
+  }
+
+  function createSession(body) {
+    const id = String(body?.identifier ?? '').toLowerCase();
+    if (id !== me().handle && id !== world.me && id !== 'demo@example.test') {
+      throw new XrpcError(401, 'AuthenticationRequired', 'Invalid identifier or password');
+    }
+    return ok({ ...tokens(), ...sessionInfo() });
+  }
+
+  // ----- reads -----
+
+  function preferences() {
+    return ok({
+      preferences: [
+        { $type: 'app.bsky.actor.defs#adultContentPref', enabled: false },
+        {
+          $type: 'app.bsky.actor.defs#savedFeedsPrefV2',
+          items: [
+            {
+              id: rkeyFor('saved-feed:following'),
+              type: 'timeline',
+              value: 'following',
+              pinned: true,
+            },
+          ],
+        },
+        {
+          $type: 'app.bsky.actor.defs#feedViewPref',
+          feed: 'home',
+          hideReplies: false,
+          hideRepliesByUnfollowed: false,
+          hideRepliesByLikeCount: 0,
+        },
+        { $type: 'app.bsky.actor.defs#threadViewPref', lab_treeViewEnabled: false },
+        { $type: 'app.bsky.actor.defs#personalDetailsPref', birthDate: '1990-01-01T00:00:00.000Z' },
+        {
+          $type: 'app.bsky.actor.defs#declaredAgePref',
+          isOverAge13: true,
+          isOverAge16: true,
+          isOverAge18: true,
+        },
+        {
+          $type: 'app.bsky.actor.defs#bskyAppStatePref',
+          nuxs: SEEN_NUXS.map((id) => ({ id, completed: true })),
+        },
+      ],
+    });
+  }
+
+  function accountDid(ref) {
+    try {
+      return world.resolve(ref);
+    } catch {
+      throw bad('Profile not found');
+    }
+  }
+
+  function getProfile(params) {
+    return ok(profileViewDetailed(world, accountDid(first(params.actor))));
+  }
+
+  function getProfiles(params) {
+    const profiles = [];
+    for (const ref of many(params.actors)) {
+      try {
+        profiles.push(profileViewDetailed(world, world.resolve(ref)));
+      } catch {
+        // Unknown accounts are left out, as the real API does.
+      }
+    }
+    return ok({ profiles });
+  }
+
+  function searchActorsTypeahead(params) {
+    const q = String(first(params.q ?? params.term) ?? '').toLowerCase();
+    const matches = [...world.accounts.values()]
+      .filter(
+        (a) =>
+          q && (a.handle.toLowerCase().startsWith(q) || a.displayName.toLowerCase().includes(q))
+      )
+      .slice(0, pageSize(params, 8));
+    return ok({ actors: matches.map((a) => profileViewBasic(world, a.did)) });
+  }
+
+  const entryKey = (entry) =>
+    typeof entry === 'string' ? entry : `repost:${entry.by}:${entry.repostOf}`;
+  const entryTime = (entry) =>
+    typeof entry === 'string' ? world.posts.get(entry).createdAt : entry.at;
+
+  function feedPage(entries, params) {
+    const { slice, cursor } = paginate(entries, params, {
+      keyOf: entryKey,
+      timeOf: entryTime,
+    });
+    return { cursor, feed: slice.map((entry) => feedViewPost(world, entry)) };
+  }
+
+  function getTimeline(params) {
+    return ok(feedPage(world.timeline, params));
+  }
+
+  function getAuthorFeed(params) {
+    const did = accountDid(first(params.actor));
+    const filter = first(params.filter) ?? 'posts_with_replies';
+    const wanted = {
+      posts_no_replies: (p) => !p.reply,
+      posts_with_media: (p) => p.embed?.type === 'images',
+      posts_and_author_threads: (p) =>
+        !p.reply || world.posts.get(p.reply.parent)?.authorDid === did,
+    }[filter];
+    const entries = [...world.posts.values()]
+      .filter((p) => p.authorDid === did && (wanted ? wanted(p) : true))
+      .map((p) => p.uri);
+    if (filter !== 'posts_with_media') {
+      entries.push(...world.timeline.filter((e) => typeof e === 'object' && e.by === did));
+    }
+    entries.sort((a, b) => Date.parse(entryTime(b)) - Date.parse(entryTime(a)));
+    return ok(feedPage(entries, params));
+  }
+
+  function getPosts(params) {
+    const posts = many(params.uris)
+      .filter((uri) => world.posts.has(uri))
+      .map((uri) => postView(world, uri));
+    return ok({ posts });
+  }
+
+  function getPostThread(params) {
+    const uri = first(params.uri);
+    if (!world.posts.has(uri)) throw bad(`Post not found: ${uri}`, 'NotFound');
+    const opts = {};
+    if (params.depth !== undefined) opts.depth = Number(first(params.depth));
+    if (params.parentHeight !== undefined) opts.parentHeight = Number(first(params.parentHeight));
+    return ok({ thread: threadView(world, uri, opts) });
+  }
+
+  function getPostThreadV2(params) {
+    const anchor = first(params.anchor);
+    const opts = {};
+    if (params.above !== undefined) opts.above = first(params.above) !== 'false';
+    if (params.below !== undefined) opts.below = Number(first(params.below));
+    if (params.branchingFactor !== undefined) {
+      opts.branchingFactor = Number(first(params.branchingFactor));
+    }
+    if (params.sort !== undefined) opts.sort = first(params.sort);
+    const result = threadViewV2(world, anchor, opts);
+    if (!result) throw bad(`Post not found: ${anchor}`, 'NotFound');
+    return ok(result);
+  }
+
+  function getFollows(params) {
+    const did = accountDid(first(params.actor));
+    const followed = did === world.me ? [...world.follows] : [];
+    const { slice, cursor } = paginate(followed, params, {
+      keyOf: (d) => d,
+      timeOf: (d) => world.accounts.get(d).createdAt,
+      fallback: 50,
+    });
+    return ok({
+      subject: profileViewDetailed(world, did),
+      follows: slice.map((d) => profileViewDetailed(world, d)),
+      cursor,
+    });
+  }
+
+  function resolveHandle(params) {
+    const handle = first(params.handle);
+    try {
+      return ok({ did: world.resolve(handle) });
+    } catch {
+      throw bad('Unable to resolve handle');
+    }
+  }
+
+  function getRecord(params) {
+    const collection = first(params.collection);
+    if (collection !== 'chat.bsky.actor.declaration') {
+      throw bad('Could not locate record', 'RecordNotFound');
+    }
+    const repo = first(params.repo);
+    const uri = `at://${repo}/${collection}/self`;
+    return ok({
+      uri,
+      cid: cidFor(uri),
+      value: { $type: collection, allowIncoming: 'none' },
+    });
+  }
+
+  // ----- lists -----
+
+  function listView(list) {
+    return {
+      uri: list.uri,
+      cid: list.cid,
+      creator: profileViewBasic(world, list.creator),
+      name: list.name,
+      purpose: list.purpose,
+      description: list.description,
+      indexedAt: list.createdAt,
+      listItemCount: list.items.length,
+      labels: [],
+      viewer: { muted: false },
+    };
+  }
+
+  function getLists(params) {
+    const did = accountDid(first(params.actor));
+    const lists = [...world.lists.values()].filter((l) => l.creator === did);
+    const { slice, cursor } = paginate(lists, params, {
+      keyOf: (l) => l.uri,
+      timeOf: (l) => l.createdAt,
+      fallback: 50,
+    });
+    return ok({ lists: slice.map(listView), cursor });
+  }
+
+  function getList(params) {
+    const list = world.lists.get(first(params.list));
+    if (!list) throw bad('List not found');
+    const { slice, cursor } = paginate(list.items, params, {
+      keyOf: (item) => item.uri,
+      timeOf: () => list.createdAt,
+      fallback: 50,
+    });
+    return ok({
+      list: listView(list),
+      items: slice.map((item) => ({
+        uri: item.uri,
+        subject: profileViewDetailed(world, item.did),
+      })),
+      cursor,
+    });
+  }
+
+  // ----- notifications -----
+
+  /**
+   * `world.notifications` entries: `{uri, author, reason, reasonSubject?, record?, indexedAt,
+   * isRead?, cid?}` where `author` is a DID or handle and `reason` is a lexicon reason such as
+   * `like`, `repost`, `reply` or `follow`.
+   */
+  function sortedNotifications() {
+    return [...world.notifications].sort(
+      (a, b) => Date.parse(b.indexedAt) - Date.parse(a.indexedAt)
+    );
+  }
+
+  function defaultRecord(n) {
+    const createdAt = n.indexedAt;
+    const subject = world.posts.has(n.reasonSubject)
+      ? { uri: n.reasonSubject, cid: world.posts.get(n.reasonSubject).cid }
+      : { uri: n.reasonSubject ?? '', cid: cidFor(n.reasonSubject ?? n.uri) };
+    if (n.reason === 'like') return { $type: LIKE, subject, createdAt };
+    if (n.reason === 'repost') return { $type: REPOST, subject, createdAt };
+    if (n.reason === 'follow')
+      return { $type: FOLLOW, subject: world.resolve(world.me), createdAt };
+    if (world.posts.has(n.uri)) return postView(world, n.uri).record;
+    return { $type: POST, text: '', createdAt };
+  }
+
+  function notificationView(n) {
+    const view = {
+      uri: n.uri,
+      cid: n.cid ?? cidFor(n.uri),
+      author: profileViewBasic(world, world.resolve(n.author)),
+      reason: n.reason,
+      record: n.record ?? defaultRecord(n),
+      isRead: Boolean(n.isRead),
+      indexedAt: n.indexedAt,
+      labels: [],
+    };
+    if (n.reasonSubject) view.reasonSubject = n.reasonSubject;
+    return view;
+  }
+
+  function listNotifications(params) {
+    const { slice, cursor } = paginate(sortedNotifications(), params, {
+      keyOf: (n) => n.uri,
+      timeOf: (n) => n.indexedAt,
+      fallback: 50,
+    });
+    return ok({
+      notifications: slice.map(notificationView),
+      cursor,
+      ...(seenAt && { seenAt }),
+    });
+  }
+
+  function getUnreadCount() {
+    return ok({ count: world.notifications.filter((n) => !n.isRead).length });
+  }
+
+  function updateSeen() {
+    seenAt = now();
+    for (const n of world.notifications) n.isRead = true;
+    return ok({});
+  }
+
+  function getGroupedNotifications(params) {
+    const groups = new Map();
+    for (const n of sortedNotifications()) {
+      const actor = world.resolve(n.author);
+      const aggregates = n.reason === 'like' || n.reason === 'repost' || n.reason === 'follow';
+      const id = aggregates ? `${n.reason}:${n.reasonSubject ?? ''}` : n.uri;
+      const existing = groups.get(id);
+      if (existing) {
+        existing.kind.items.push({ actor });
+        existing.count += 1;
+        existing.isRead = existing.isRead && Boolean(n.isRead);
+        continue;
+      }
+      let kind;
+      if (n.reason === 'like') kind = { items: [{ actor }], post: n.reasonSubject };
+      else if (n.reason === 'repost') kind = { items: [{ actor }], post: n.reasonSubject };
+      else if (n.reason === 'follow') kind = { items: [{ actor }] };
+      else kind = { parent: n.reasonSubject ?? n.uri, post: n.uri };
+      const type = { like: 'likeGroup', repost: 'repostGroup', follow: 'followGroup' }[n.reason];
+      kind = { $type: `${NOTIFICATION_NS}#${type ?? 'replyNotification'}`, ...kind };
+      groups.set(id, {
+        $type: `${NOTIFICATION_NS}#group`,
+        id,
+        kind,
+        count: 1,
+        indexedAt: n.indexedAt,
+        isRead: Boolean(n.isRead),
+      });
+    }
+    const { slice, cursor } = paginate([...groups.values()], params, {
+      keyOf: (g) => g.id,
+      timeOf: (g) => g.indexedAt,
+    });
+    const actors = new Set();
+    const posts = new Set();
+    for (const group of slice) {
+      for (const item of group.kind.items ?? []) actors.add(item.actor);
+      for (const uri of [group.kind.post, group.kind.parent]) {
+        if (world.posts.has(uri)) posts.add(uri);
+      }
+    }
+    for (const uri of posts) actors.add(world.posts.get(uri).authorDid);
+    return ok({
+      groups: slice,
+      relatedViews: [
+        ...[...actors].map((did) => profileViewBasic(world, did)),
+        ...[...posts].map((uri) => postView(world, uri)),
+      ],
+      cursor,
+      seenAt: seenAt ?? now(),
+    });
+  }
+
+  // ----- writes -----
+
+  function commit(createdAt) {
+    return { cid: cidFor(`commit:${createdAt}`), rev: tidFor(tick, createdAt) };
+  }
+
+  function subjectPost(record) {
+    return world.posts.get(record?.subject?.uri);
+  }
+
+  function embedFromRecord(embed) {
+    if (embed?.$type === 'app.bsky.embed.images') {
+      return {
+        type: 'images',
+        images: embed.images.map((image) => {
+          const link = image.image?.ref?.$link;
+          return {
+            key: blobs.get(link) ?? link ?? 'upload',
+            alt: image.alt ?? '',
+            width: image.aspectRatio?.width ?? 1000,
+            height: image.aspectRatio?.height ?? 1000,
+          };
+        }),
+      };
+    }
+    if (embed?.$type === 'app.bsky.embed.external') {
+      const { uri, title, description, thumb } = embed.external;
+      const link = thumb?.ref?.$link;
+      // A card's uploaded thumbnail is the card's own image, re-encoded by the client; the fake
+      // can't decode the upload, so it shows the image cardyb served for that link.
+      const cardImage = world.linkCards.get(uri)?.imageKey;
+      return {
+        type: 'external',
+        uri,
+        title,
+        description,
+        ...(link && { thumbKey: cardImage ?? blobs.get(link) ?? link }),
+      };
+    }
+    if (embed?.$type === 'app.bsky.embed.record' && world.posts.has(embed.record?.uri)) {
+      return { type: 'quote', uri: embed.record.uri };
+    }
+    // recordWithMedia and anything else the world can't represent is dropped.
+    return undefined;
+  }
+
+  function createPost(rkey, record, createdAt) {
+    let reply;
+    if (record.reply) {
+      const parent = world.posts.get(record.reply.parent?.uri);
+      if (!parent) throw bad('Unable to find the post being replied to');
+      reply = { root: parent.reply?.root ?? parent.uri, parent: parent.uri };
+      parent.replyCount += 1;
+    }
+    const uri = `at://${world.me}/${POST}/${rkey ?? tidFor(world.seq++, createdAt)}`;
+    const embed = embedFromRecord(record.embed);
+    if (embed?.type === 'quote') world.posts.get(embed.uri).quoteCount += 1;
+    const post = {
+      uri,
+      cid: cidFor(uri),
+      authorDid: world.me,
+      text: record.text ?? '',
+      createdAt,
+      likeCount: 0,
+      repostCount: 0,
+      replyCount: 0,
+      quoteCount: 0,
+      viewer: {},
+    };
+    if (record.facets) post.facets = record.facets;
+    if (reply) post.reply = reply;
+    if (embed) post.embed = embed;
+    world.posts.set(uri, post);
+    world.timeline.push(uri);
+    world.sortTimeline();
+    return { uri, cid: post.cid };
+  }
+
+  function createInRepo(collection, rkey, record) {
+    const createdAt = now();
+    if (collection === POST) return createPost(rkey, record, createdAt);
+    const subject = subjectPost(record);
+    if (collection === LIKE || collection === REPOST) {
+      const key = collection === LIKE ? 'like' : 'repost';
+      const id =
+        rkey ??
+        (collection === LIKE
+          ? rkeyFor(`${collection}:${record.subject?.uri}`)
+          : rkeyFor(`repost:${world.me}:${record.subject?.uri}`));
+      const uri = `at://${world.me}/${collection}/${id}`;
+      if (subject && !subject.viewer[key]) {
+        subject.viewer[key] = uri;
+        subject[`${key}Count`] += 1;
+        if (collection === REPOST) {
+          world.timeline.push({ repostOf: subject.uri, by: world.me, at: createdAt });
+          world.sortTimeline();
+        }
+      }
+      return { uri, cid: cidFor(uri) };
+    }
+    if (collection === FOLLOW) {
+      const did = record.subject;
+      const uri = `at://${world.me}/${FOLLOW}/${rkey ?? rkeyFor(`follow:${did}`)}`;
+      const account = world.accounts.get(did);
+      if (account && !world.follows.has(did)) {
+        world.follows.add(did);
+        account.followersCount += 1;
+      }
+      return { uri, cid: cidFor(uri) };
+    }
+    const uri = `at://${world.me}/${collection}/${rkey ?? rkeyFor(`${collection}:${createdAt}`)}`;
+    const cid = cidFor(uri);
+    if (collection === LIST) {
+      world.lists.set(uri, {
+        uri,
+        cid,
+        creator: world.me,
+        name: record.name ?? '',
+        description: record.description ?? '',
+        purpose: record.purpose ?? 'app.bsky.graph.defs#curatelist',
+        createdAt,
+        items: [],
+      });
+    } else if (collection === LIST_ITEM) {
+      world.lists.get(record.list)?.items.push({ uri, did: record.subject });
+    }
+    return { uri, cid };
+  }
+
+  function deleteInRepo(collection, rkey) {
+    const uri = `at://${world.me}/${collection}/${rkey}`;
+    if (collection === LIKE || collection === REPOST) {
+      const key = collection === LIKE ? 'like' : 'repost';
+      for (const post of world.posts.values()) {
+        const flag = post.viewer[key];
+        // A seeded `true` flag means the URI views.mjs derives from the post.
+        const derived = `at://${world.me}/${collection}/${rkeyFor(`${collection}:${post.uri}`)}`;
+        if (flag !== uri && !(flag === true && derived === uri)) continue;
+        delete post.viewer[key];
+        post[`${key}Count`] = Math.max(0, post[`${key}Count`] - 1);
+        if (collection === REPOST) {
+          world.timeline = world.timeline.filter(
+            (e) => !(typeof e === 'object' && e.by === world.me && e.repostOf === post.uri)
+          );
+        }
+      }
+    } else if (collection === FOLLOW) {
+      for (const did of world.follows) {
+        if (rkeyFor(`follow:${did}`) !== rkey) continue;
+        world.follows.delete(did);
+        const account = world.accounts.get(did);
+        account.followersCount = Math.max(0, account.followersCount - 1);
+      }
+    } else if (collection === LIST_ITEM) {
+      for (const list of world.lists.values()) {
+        list.items = list.items.filter((item) => item.uri !== uri);
+      }
+    } else if (collection === LIST) {
+      world.lists.delete(uri);
+    } else if (collection === POST) {
+      const post = world.posts.get(uri);
+      if (post) {
+        world.posts.delete(uri);
+        world.timeline = world.timeline.filter(
+          (e) => (typeof e === 'string' ? e : e.repostOf) !== uri
+        );
+        const parent = world.posts.get(post.reply?.parent);
+        if (parent) parent.replyCount = Math.max(0, parent.replyCount - 1);
+      }
+    }
+  }
+
+  function createRecord(body) {
+    const { uri, cid } = createInRepo(body.collection, body.rkey, body.record ?? {});
+    return ok({ uri, cid, commit: commit(now()), validationStatus: 'valid' });
+  }
+
+  function deleteRecord(body) {
+    deleteInRepo(body.collection, body.rkey);
+    return ok({ commit: commit(now()) });
+  }
+
+  function applyWrites(body) {
+    const results = [];
+    for (const write of body.writes ?? []) {
+      const type = write.$type ?? '';
+      if (type.endsWith('#delete')) {
+        deleteInRepo(write.collection, write.rkey);
+        results.push({ $type: 'com.atproto.repo.applyWrites#deleteResult' });
+      } else if (type.endsWith('#update')) {
+        const uri = `at://${world.me}/${write.collection}/${write.rkey}`;
+        results.push({
+          $type: 'com.atproto.repo.applyWrites#updateResult',
+          uri,
+          cid: cidFor(uri),
+          validationStatus: 'valid',
+        });
+      } else {
+        const { uri, cid } = createInRepo(write.collection, write.rkey, write.value ?? {});
+        results.push({
+          $type: 'com.atproto.repo.applyWrites#createResult',
+          uri,
+          cid,
+          validationStatus: 'valid',
+        });
+      }
+    }
+    return ok({ commit: commit(now()), results });
+  }
+
+  function uploadBlob(body, contentType) {
+    const key = `upload-${++uploads}`;
+    const link = blobCidFor(key);
+    blobs.set(link, key);
+    const size = typeof body === 'string' ? Buffer.byteLength(body) : (body?.byteLength ?? 0);
+    return ok({
+      blob: {
+        $type: 'blob',
+        ref: { $link: link },
+        mimeType: contentType ?? 'image/jpeg',
+        size,
+      },
+    });
+  }
+
+  // ----- dispatch -----
+
+  const handlers = {
+    'com.atproto.server.createSession': ({ body }) => createSession(body),
+    'com.atproto.server.getSession': () => ok(sessionInfo()),
+    'com.atproto.server.refreshSession': () => ok({ ...tokens(), ...sessionInfo() }),
+    'com.atproto.server.describeServer': () =>
+      ok({
+        availableUserDomains: ['.test'],
+        did: PDS_DID,
+        inviteCodeRequired: false,
+        phoneVerificationRequired: false,
+        links: {
+          privacyPolicy: 'https://example.test/privacy',
+          termsOfService: 'https://example.test/terms',
+        },
+      }),
+    'com.atproto.identity.resolveHandle': ({ params }) => resolveHandle(params),
+    'com.atproto.repo.getRecord': ({ params }) => getRecord(params),
+    'com.atproto.repo.createRecord': ({ body }) => createRecord(body),
+    'com.atproto.repo.deleteRecord': ({ body }) => deleteRecord(body),
+    'com.atproto.repo.applyWrites': ({ body }) => applyWrites(body),
+    'com.atproto.repo.uploadBlob': ({ body, contentType }) => uploadBlob(body, contentType),
+    'app.bsky.actor.getPreferences': () => preferences(),
+    'app.bsky.actor.getProfile': ({ params }) => getProfile(params),
+    'app.bsky.actor.getProfiles': ({ params }) => getProfiles(params),
+    'app.bsky.actor.searchActorsTypeahead': ({ params }) => searchActorsTypeahead(params),
+    'app.bsky.feed.getTimeline': ({ params }) => getTimeline(params),
+    'app.bsky.feed.getAuthorFeed': ({ params }) => getAuthorFeed(params),
+    'app.bsky.feed.getPosts': ({ params }) => getPosts(params),
+    'app.bsky.feed.getPostThread': ({ params }) => getPostThread(params),
+    'app.bsky.unspecced.getPostThreadV2': ({ params }) => getPostThreadV2(params),
+    'app.bsky.graph.getFollows': ({ params }) => getFollows(params),
+    'app.bsky.graph.getLists': ({ params }) => getLists(params),
+    'app.bsky.graph.getList': ({ params }) => getList(params),
+    'app.bsky.notification.listNotifications': ({ params }) => listNotifications(params),
+    'app.bsky.notification.getGroupedNotifications': ({ params }) =>
+      getGroupedNotifications(params),
+    'app.bsky.notification.getUnreadCount': () => getUnreadCount(),
+    'app.bsky.notification.updateSeen': () => updateSeen(),
+  };
+
+  function handle(request) {
+    const { nsid } = request;
+    const handler = Object.hasOwn(handlers, nsid) ? handlers[nsid] : undefined;
+    try {
+      if (handler) {
+        return handler({
+          params: request.params ?? {},
+          body: request.body,
+          contentType: request.contentType,
+        });
+      }
+    } catch (error) {
+      if (error instanceof XrpcError) {
+        return { status: error.status, json: { error: error.error, message: error.message } };
+      }
+      throw error;
+    }
+    if (HARMLESS.has(nsid)) return ok(harmlessBody(nsid));
+    if (!unknown.includes(nsid)) unknown.push(nsid);
+    return {
+      status: 501,
+      json: { error: 'MethodNotImplemented', message: `The fake Bluesky does not know ${nsid}` },
+    };
+  }
+
+  return { handle, unknown };
+}

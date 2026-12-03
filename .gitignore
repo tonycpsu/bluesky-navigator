@@ -34,3 +34,7 @@ test-results/
 playwright-report/
 .envrc
 .superpowers/
+
+# Walkthrough video tool
+tools/walkthrough/out/
+tools/walkthrough/.recon/

@@ -1,0 +1,114 @@
+# Records the walkthrough video (tools/walkthrough) and publishes it on GitHub Pages:
+# https://tonycpsu.github.io/bluesky-navigator/
+#
+# Runs when automerge.yml merges a pull request (it dispatches this workflow, because a merge
+# made with GITHUB_TOKEN starts no push workflows), after "Playwright Tests" passes for a
+# push to main made any other way, or by hand (Actions > Walkthrough video > Run workflow, or
+# `gh workflow run walkthrough.yml --ref main`).
+# The videos are never committed. If a run fails, the last deployed site stays up, and the
+# recorder's failure videos and log are uploaded as the "walkthrough-failure" artifact.
+# Needs no secrets: every API request is answered by the tool's fake Bluesky.
+
+name: Walkthrough video
+
+on:
+  workflow_run:
+    workflows: ['Playwright Tests']
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One Pages deployment at a time; a queued one waits instead of cancelling a running one.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    # test.yml also runs on pull requests; only a passing run for a push to main counts.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The commit "Playwright Tests" passed, not whatever main points to now.
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      # The walkthrough is written for Node 22 (tools/walkthrough/README.md); Node 20, which
+      # test.yml uses, is past its end of life.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Chromium for Playwright
+        run: npx playwright install --with-deps chromium
+
+      # ffmpeg/ffprobe for assembly. Fonts: the captions and cards ask for system-ui and
+      # monospace, which with only Playwright's fonts resolve to WenQuanYi Zen Hei; fonts.conf
+      # maps them to Inter and DejaVu Sans Mono, with Noto Color Emoji for emoji.
+      - name: Install ffmpeg and fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg \
+            fonts-inter fonts-dejavu-core fonts-noto-core fonts-noto-color-emoji
+          mkdir -p ~/.config/fontconfig
+          cp tools/walkthrough/ci/fonts.conf ~/.config/fontconfig/fonts.conf
+          fc-cache -f
+          echo "system-ui: $(fc-match system-ui)"
+          echo "monospace: $(fc-match monospace)"
+          ffmpeg -version | head -1
+
+      # Headless Chromium (record.mjs's default); no display needed.
+      - name: Record and assemble
+        run: |
+          set -o pipefail
+          mkdir -p tools/walkthrough/out
+          npm run walkthrough 2>&1 | tee tools/walkthrough/out/walkthrough.log
+
+      - name: Build the site
+        run: npm run walkthrough:site
+
+      - name: Check dist/ is untouched
+        run: git diff --exit-code --stat -- dist/
+
+      - uses: actions/configure-pages@v6
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: tools/walkthrough/out/site
+
+      - name: Upload failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: walkthrough-failure
+          path: |
+            tools/walkthrough/out/walkthrough.log
+            tools/walkthrough/out/raw/*.failed.webm
+            tools/walkthrough/out/raw/*.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

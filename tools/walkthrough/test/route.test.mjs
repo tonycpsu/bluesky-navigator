@@ -1,0 +1,331 @@
+import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
+import { test } from 'node:test';
+import {
+  cardResponse,
+  classifyRequest,
+  harmlessResponse,
+  imageResponse,
+  installRoutes,
+  xrpcRequest,
+} from '../browser/route.mjs';
+import { clearskyResponse } from '../fake/clearsky.mjs';
+import { imageJpeg } from '../world/images.mjs';
+import { createWorld } from '../world/world.mjs';
+
+test('classifyRequest sorts URLs by who answers them', () => {
+  const cases = {
+    'https://bsky.app/': 'page',
+    'https://bsky.app/__walkthrough/card?title=A&line=B': 'page-card',
+    'https://pds.walkthrough.test/xrpc/x': 'fake-xrpc',
+    'https://bsky.social/xrpc/x': 'fake-xrpc',
+    'https://api.bsky.app/xrpc/x': 'fake-xrpc',
+    'https://public.api.bsky.app/xrpc/x': 'fake-xrpc',
+    'https://api.bsky.chat/xrpc/x': 'fake-xrpc',
+    'https://oyster.us-east.host.bsky.network/xrpc/x': 'fake-xrpc',
+    'https://cdn.bsky.app/img/avatar/plain/did/x@jpeg': 'fake-image',
+    'https://cardyb.bsky.app/v1/extract?url=x': 'fake-card',
+    'https://clearsky.services/x': 'blocked',
+    'https://api.clearsky.services/api/v1/anon/lists/fun-facts': 'fake-clearsky',
+    'https://api.clearsky.services/anything': 'fake-clearsky',
+    'http://api.clearsky.services/api/v1/anon/lists/fun-facts': 'blocked',
+    'https://surreal.cloud/x': 'blocked',
+    'https://example.org/': 'blocked',
+  };
+  for (const [url, expected] of Object.entries(cases)) {
+    assert.equal(classifyRequest(url), expected, url);
+  }
+});
+
+test('classifyRequest: static assets pass, telemetry is harmless, non-XRPC on API hosts is blocked', () => {
+  assert.equal(classifyRequest('https://web-cdn.bsky.app/static/_expo/static/js/x.js'), 'page');
+  assert.equal(classifyRequest('https://bsky.app/profile/orla.test'), 'page');
+  assert.equal(classifyRequest('https://bsky.app/__walkthrough/other'), 'page');
+  assert.equal(classifyRequest('https://example.org/__walkthrough/card'), 'blocked');
+  assert.equal(classifyRequest('https://events.bsky.app/t'), 'harmless');
+  assert.equal(classifyRequest('https://ip.bsky.app/geolocation'), 'harmless');
+  assert.equal(classifyRequest('https://cardyb.bsky.app/v1/image?url=x'), 'fake-image');
+  assert.equal(classifyRequest('https://bsky.social/'), 'blocked');
+  assert.equal(classifyRequest('https://bsky.app/xrpc/x'), 'blocked');
+  assert.equal(classifyRequest('https://video.bsky.app/watch/x/playlist.m3u8'), 'blocked');
+});
+
+test('xrpcRequest parses the NSID and turns repeated query keys into arrays', () => {
+  const req = xrpcRequest({
+    url: 'https://pds.walkthrough.test/xrpc/app.bsky.actor.getProfiles?actors=a&actors=b&limit=3',
+    method: 'GET',
+    headers: {},
+  });
+  assert.equal(req.nsid, 'app.bsky.actor.getProfiles');
+  assert.deepEqual(req.params, { actors: ['a', 'b'], limit: '3' });
+
+  const post = xrpcRequest({
+    url: 'https://pds.walkthrough.test/xrpc/com.atproto.repo.createRecord',
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: Buffer.from('{"a":1}'),
+  });
+  assert.deepEqual(post.body, { a: 1 });
+
+  const blob = xrpcRequest({
+    url: 'https://pds.walkthrough.test/xrpc/com.atproto.repo.uploadBlob',
+    method: 'POST',
+    headers: { 'content-type': 'image/png' },
+    body: Buffer.from([1, 2, 3]),
+  });
+  assert.equal(blob.contentType, 'image/png');
+  assert.equal(blob.body.length, 3);
+});
+
+const JPEG_START = [0xff, 0xd8, 0xff];
+
+test('imageResponse serves the vendored JPEG for every kind of image URL', () => {
+  const cdn = (kind, key) => `https://cdn.bsky.app/img/${kind}/plain/did:plc:x/${key}@jpeg`;
+  for (const [kind, key] of [
+    ['avatar', 'orla-finch'],
+    ['avatar_thumbnail', 'orla-finch'],
+    ['feed_thumbnail', 'ridge-sunrise'],
+    ['feed_fullsize', 'ridge-sunrise'],
+  ]) {
+    const answer = imageResponse(cdn(kind, key));
+    assert.equal(answer.status, 200);
+    assert.equal(answer.contentType, 'image/jpeg');
+    assert.deepEqual([...answer.body.subarray(0, 3)], JPEG_START);
+    assert.ok(answer.body.equals(imageJpeg(key)), `${kind} ${key}`);
+  }
+});
+
+test('imageResponse throws for a key with no vendored file, never drawing a stand-in', () => {
+  assert.throws(
+    () => imageResponse('https://cdn.bsky.app/img/avatar/plain/did:plc:x/nobody-here@jpeg'),
+    /No vendored image for key "nobody-here"/
+  );
+  assert.throws(
+    () => imageResponse('https://cdn.bsky.app/img/banner/plain/did:plc:x/orla-finch-banner@jpeg'),
+    /No vendored image/
+  );
+  assert.throws(
+    () =>
+      imageResponse(
+        'https://cardyb.bsky.app/v1/image?url=' +
+          encodeURIComponent('https://img.walkthrough.test/nothing')
+      ),
+    /No vendored image for key "nothing"/
+  );
+});
+
+test('cardResponse answers from world.linkCards, with an error for unknown URLs', () => {
+  const world = createWorld();
+  world.linkCards.set('https://notes.example.test/a', {
+    title: 'A note',
+    description: 'About things',
+    imageKey: 'plant-swap-map',
+  });
+  const known = cardResponse(
+    world,
+    'https://cardyb.bsky.app/v1/extract?url=' + encodeURIComponent('https://notes.example.test/a')
+  );
+  assert.equal(known.status, 200);
+  assert.equal(known.json.title, 'A note');
+  assert.equal(known.json.error, '');
+  assert.equal(classifyRequest(known.json.image), 'fake-image');
+  // The page decodes the proxy's answer itself (createImageBitmap in src/markdownLinks/thumb.js),
+  // so it must be a raster image: the vendored JPEG.
+  const thumb = imageResponse(known.json.image);
+  assert.equal(thumb.contentType, 'image/jpeg');
+  assert.ok(thumb.body.equals(imageJpeg('plant-swap-map')));
+
+  const unknown = cardResponse(
+    world,
+    'https://cardyb.bsky.app/v1/extract?url=https%3A%2F%2Fx.test'
+  );
+  assert.notEqual(unknown.json.error, '');
+  assert.equal(unknown.json.title, '');
+});
+
+test('harmlessResponse gives telemetry hosts a neutral answer', () => {
+  assert.equal(harmlessResponse('https://events.bsky.app/t').status, 202);
+  assert.deepEqual(harmlessResponse('https://live-events.workers.bsky.app/config').json, {
+    feeds: [],
+  });
+});
+
+test('installRoutes reports and closes every WebSocket', async () => {
+  let wsHandler;
+  const context = {
+    route: async () => {},
+    routeWebSocket: async (pattern, handler) => {
+      assert.ok(pattern.test('wss://anything.example/socket'));
+      wsHandler = handler;
+    },
+  };
+  const blocked = [];
+  await installRoutes(context, {}, { world: createWorld(), onBlocked: (url) => blocked.push(url) });
+  let closed = false;
+  wsHandler({ url: () => 'wss://events.example/socket', close: () => (closed = true) });
+  assert.deepEqual(blocked, ['wss://events.example/socket']);
+  assert.equal(closed, true);
+});
+
+test('installRoutes serves cards/card.html for the card URL', async () => {
+  let handler;
+  const context = {
+    route: async (pattern, fn) => (handler = fn),
+    routeWebSocket: async () => {},
+  };
+  await installRoutes(context, {}, { world: createWorld(), onBlocked: () => {} });
+  let fulfilled;
+  await handler({
+    request: () => ({
+      url: () => 'https://bsky.app/__walkthrough/card?title=Hello&line=World',
+      method: () => 'GET',
+      headers: () => ({}),
+    }),
+    fulfill: async (response) => (fulfilled = response),
+  });
+  assert.equal(fulfilled.status, 200);
+  assert.match(fulfilled.contentType, /^text\/html/);
+  assert.match(fulfilled.body, /URLSearchParams\(location\.search\)/);
+});
+
+/** A route handler for `installRoutes`, plus what it fulfilled and reported. */
+async function routeWith(fake, world = createWorld()) {
+  let handler;
+  const context = {
+    route: async (pattern, fn) => (handler = fn),
+    routeWebSocket: async () => {},
+  };
+  const errors = [];
+  await installRoutes(context, fake, {
+    world,
+    onBlocked: () => {},
+    onFakeError: (message) => errors.push(message),
+  });
+  const send = async (url) => {
+    let fulfilled;
+    await handler({
+      request: () => ({
+        url: () => url,
+        method: () => 'GET',
+        headers: () => ({}),
+        postDataBuffer: () => null,
+      }),
+      fulfill: async (response) => (fulfilled = response),
+    });
+    return fulfilled;
+  };
+  return { send, errors };
+}
+
+test('installRoutes answers 500 and reports a handler that throws', async () => {
+  const { send, errors } = await routeWith({
+    handle: () => {
+      throw new Error('boom');
+    },
+  });
+  const res = await send('https://pds.walkthrough.test/xrpc/app.bsky.feed.getTimeline');
+  assert.equal(res.status, 500);
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /getTimeline/);
+  assert.match(errors[0], /boom/);
+});
+
+test('installRoutes reports a 4xx answer, naming the endpoint', async () => {
+  const { send, errors } = await routeWith({
+    handle: () => ({ status: 400, json: { error: 'InvalidRequest' } }),
+  });
+  const res = await send('https://pds.walkthrough.test/xrpc/app.bsky.feed.getPosts');
+  assert.equal(res.status, 400);
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /getPosts.*400/);
+});
+
+test('installRoutes does not report a 2xx answer or a 501 (the fake logs it)', async () => {
+  const { send, errors } = await routeWith({
+    handle: ({ nsid }) =>
+      nsid === 'unknown.thing' ? { status: 501, json: {} } : { status: 200, json: {} },
+  });
+  await send('https://pds.walkthrough.test/xrpc/app.bsky.feed.getTimeline');
+  await send('https://pds.walkthrough.test/xrpc/unknown.thing');
+  assert.deepEqual(errors, []);
+});
+
+test('installRoutes does not report an expected error, but reports the same endpoint otherwise', async () => {
+  const { send, errors } = await routeWith({ handle: () => ({ status: 400, json: {} }) });
+  const resolve = 'https://pds.walkthrough.test/xrpc/com.atproto.identity.resolveHandle?handle=';
+  await send(`${resolve}mod-authority.test`);
+  assert.deepEqual(errors, []);
+  await send(`${resolve}someone-else.test`);
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /someone-else/);
+});
+
+test('installRoutes answers 500 and reports a throw in the image and card handlers', async () => {
+  const { send, errors } = await routeWith({ handle: () => ({ status: 200, json: {} }) });
+  // A malformed percent escape makes decodeURIComponent throw in the handlers.
+  const image = await send('https://cdn.bsky.app/img/avatar/plain/%E0%A4%A');
+  assert.equal(image.status, 500);
+  assert.equal(errors.length, 1);
+});
+
+test('installRoutes serves vendored photos and fails the run for a key with none', async () => {
+  const { send, errors } = await routeWith({ handle: () => ({ status: 200, json: {} }) });
+  const photo = await send(
+    'https://cdn.bsky.app/img/feed_fullsize/plain/did:plc:x/teapot-sketch@jpeg'
+  );
+  assert.equal(photo.status, 200);
+  assert.equal(photo.headers['content-type'], 'image/jpeg');
+  assert.ok(photo.body.equals(imageJpeg('teapot-sketch')));
+  assert.deepEqual(errors, []);
+  const missing = await send('https://cdn.bsky.app/img/avatar/plain/did:plc:x/no-such-key@jpeg');
+  assert.equal(missing.status, 500);
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /No vendored image for key "no-such-key"/);
+});
+
+test('installRoutes answers Clearsky block lists from the world', async () => {
+  const world = createWorld();
+  world.clearsky.all.push({ handle: 'rafferty.test', blockCount: 4210 });
+  world.clearsky.recent.push({ handle: 'calder.test', blockCount: 312 });
+  const { send, errors } = await routeWith({ handle: () => ({ status: 200, json: {} }) }, world);
+  const all = await send('https://api.clearsky.services/api/v1/anon/lists/fun-facts');
+  assert.equal(all.status, 200);
+  const body = JSON.parse(all.body);
+  // The script reads data.blocked[].did (src/StateManager.js, handleBlockListResponse).
+  assert.deepEqual(
+    body.data.blocked.map((e) => e.did),
+    [world.resolve('rafferty.test')]
+  );
+  assert.equal(body.data.blocked[0].Handle, 'rafferty.test');
+  assert.deepEqual(body.data.blockers, []);
+  const recent = JSON.parse(
+    (await send('https://api.clearsky.services/api/v1/anon/lists/funer-facts')).body
+  );
+  assert.deepEqual(
+    recent.data.blocked.map((e) => e.did),
+    [world.resolve('calder.test')]
+  );
+  assert.deepEqual(errors, []);
+});
+
+test('clearskyResponse gives empty lists for the base world and null for unknown paths', () => {
+  const world = createWorld();
+  const answer = clearskyResponse(
+    world,
+    'https://api.clearsky.services/api/v1/anon/lists/fun-facts'
+  );
+  assert.deepEqual(answer.json.data.blocked, []);
+  assert.equal(
+    clearskyResponse(world, 'https://api.clearsky.services/api/v1/anon/get-did/orla.test'),
+    null
+  );
+});
+
+test('installRoutes fails the run for an unknown Clearsky path', async () => {
+  const { send, errors } = await routeWith({ handle: () => ({ status: 200, json: {} }) });
+  const res = await send('https://api.clearsky.services/api/v1/anon/get-did/orla.test');
+  assert.equal(res.status, 404);
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /unknown Clearsky path/);
+  assert.match(errors[0], /get-did/);
+});

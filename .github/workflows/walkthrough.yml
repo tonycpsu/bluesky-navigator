@@ -1,8 +1,10 @@
 # Records the walkthrough video (tools/walkthrough) and publishes it on GitHub Pages:
 # https://tonycpsu.github.io/bluesky-navigator/
 #
-# Runs after "Playwright Tests" passes for a push to main, on the commit it tested, or by hand
-# (Actions > Walkthrough video > Run workflow, or `gh workflow run walkthrough.yml --ref main`).
+# Runs when automerge.yml merges a pull request (it dispatches this workflow, because a merge
+# made with GITHUB_TOKEN starts no push workflows), after "Playwright Tests" passes for a
+# push to main made any other way, or by hand (Actions > Walkthrough video > Run workflow, or
+# `gh workflow run walkthrough.yml --ref main`).
 # The videos are never committed. If a run fails, the last deployed site stays up, and the
 # recorder's failure videos and log are uploaded as the "walkthrough-failure" artifact.
 # Needs no secrets: every API request is answered by the tool's fake Bluesky.

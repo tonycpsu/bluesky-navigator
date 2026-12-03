@@ -220,9 +220,11 @@ The videos are published on GitHub Pages, at https://tonycpsu.github.io/bluesky-
 never committed. The root `README.md` shows the site's poster linked to the page, and a link under
 each feature to its clip (`#<scene id>`, e.g. `#timeouts`).
 
-**In CI**: the "Walkthrough video" workflow (`.github/workflows/walkthrough.yml`) runs after
-"Playwright Tests" passes for a push to `main` (not for pull requests), on the commit that was
-tested. It installs Node 22, Chromium (`npx playwright install --with-deps chromium`), ffmpeg and
+**In CI**: the "Walkthrough video" workflow (`.github/workflows/walkthrough.yml`) runs when
+the auto-merge workflow (`.github/workflows/automerge.yml`) merges a pull request: a merge made
+with `GITHUB_TOKEN` starts no other workflows, so auto-merge dispatches this one on `main`. A push
+to `main` made any other way runs "Playwright Tests" first, and this workflow follows when it
+passes, on the commit that was tested. It installs Node 22, Chromium (`npx playwright install --with-deps chromium`), ffmpeg and
 fonts, runs `npm run walkthrough` headless and `npm run walkthrough:site`, and deploys
 `out/site/` to Pages. It needs no secrets. Run it by hand from the Actions tab (Walkthrough video,
 Run workflow) or with:

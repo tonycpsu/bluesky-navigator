@@ -7,8 +7,8 @@ Tampermonkey userscript that adds keyboard navigation, read tracking, filtering,
 ```bash
 npm run dev      # Watch mode for development
 npm run build    # Production build
-npm test         # Run Playwright tests
-npm run test:headed  # Tests with visible browser
+npm test         # Run the fake-backed Playwright tests (same as test:fake)
+npm run test:fake-firefox  # Same specs in Firefox
 ```
 
 ## Architecture
@@ -138,17 +138,45 @@ deactivate() {
 
 ## Testing
 
-Tests run with Playwright + Firefox + Tampermonkey:
+Tests are Playwright specs. Most run against a fake Bluesky (`tools/fake-bluesky/`) with the built
+userscript injected directly: no account, no network login, no Tampermonkey.
+
 ```bash
-npm test                    # All tests
-npm run test:headed         # Visible browser
-npm test -- --grep "test name"  # Single test
+npm run test:fake                      # Chromium, tests/e2e-fake (the required CI check, job `test`)
+npm run test:fake-firefox              # Same specs in Firefox (advisory in CI)
+npm run test:fake -- --grep "name"     # Single test
+npm run test:real                      # Real-account smoke tests, CI only (see below)
 ```
 
-Test files are in `tests/e2e/`. The test framework handles:
-- Installing Tampermonkey extension
-- Installing the userscript
-- Logging into Bluesky (credentials in `tests/.env`)
+`npm test` is `test:fake`. The fake projects build the script once (`tests/fake-setup.mjs`) and
+need no `tests/.env`. bsky.app's own page and bundles still load live from bsky.app.
+
+**Real smoke tests (`tests/e2e/`, `test:real`)** run in Firefox + Tampermonkey against bsky.app with
+the test account in `tests/.env` (`BSKY_IDENTIFIER`, `BSKY_APP_PASSWORD`). They run only in CI
+(`.github/workflows/test-real.yml`: nightly, on pushes to main, or by hand), never as a PR check.
+Do not run them locally. Never upload their Playwright output (traces can contain login values) and
+never turn `--trace` on for them.
+
+**CI:** `.github/workflows/test.yml` ("Playwright Tests") runs job `test` (required; Chromium) and
+`fake-firefox` (advisory; its test step is `continue-on-error`) on PRs and pushes to main.
+
+### Writing a builder-based test
+
+Specs are in `tests/e2e-fake/`. Describe the world with `worldBuilder()`, hand it to the `fake`
+fixture with `test.use({ world })`, and drive the page with `FeedPage`:
+
+```ts
+import { worldBuilder } from '../../tools/fake-bluesky/index.mjs';
+import { test, expect } from '../fixtures/fake';
+import { FeedPage } from '../shared/pages/FeedPage';
+
+const WORLD = worldBuilder().withAccounts().withFeed(15).withSelfThread({ length: 1 });
+test.use({ world: WORLD });
+```
+
+See `tests/e2e-fake/timestamp-age.spec.ts` and `tests/e2e-fake/threads.spec.ts` for complete
+examples, `tests/e2e-fake/helpers.ts` for shared helpers, and `tools/fake-bluesky/README.md` for the
+builder methods, how requests are answered, and the fixed clock (`FAKE_NOW`).
 
 ## Code Style
 

@@ -11,6 +11,10 @@ import dotenv from 'dotenv';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 export default async function globalSetup() {
+  // Only the real-server projects need credentials and Tampermonkey; they exist only with
+  // BSKY_REAL=1 (see playwright.config.ts).
+  if (process.env.BSKY_REAL !== '1') return;
+
   // Load environment variables
   dotenv.config({ path: path.join(__dirname, '.env') });
 

@@ -177,6 +177,9 @@ export class FeedPage {
       } else if (actualKey === ":" || (actualKey === ";" && shiftKey)) {
         key = ":";
         code = "Semicolon";
+      } else if (/^[0-9]$/.test(actualKey)) {
+        // The script reads digit shortcuts by event.code (handleRuleShortcut checks "Digit").
+        code = `Digit${actualKey}`;
       } else if (actualKey.length === 1) {
         code = `Key${actualKey.toUpperCase()}`;
       }

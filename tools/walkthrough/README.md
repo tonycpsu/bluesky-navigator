@@ -39,43 +39,49 @@ After a single-scene record, run `npm run walkthrough:assemble` to refresh the m
 
 ## How it works
 
+The fake Bluesky itself (the fake API, the invented world, the images, the request routing and the
+userscript stand-ins) lives in `tools/fake-bluesky/` and is shared with other tools; see its
+[README](../fake-bluesky/README.md) for how it works and for `ENDPOINTS.md`. This tool adds the
+recording on top of it: the scenes, the overlay, the intro and title cards, and the assembly.
+
 - **The script** is the built userscript, injected into the page with stand-ins for the script
-  manager's functions. Its settings are preset (`browser/settings.mjs`): the script's defaults, plus
+  manager's functions (`fake-bluesky/browser/userscript.mjs`). Its settings are preset
+  (`settings.mjs`, a wrapper over the shared `scriptSettings`): the script's defaults, plus
   what the harness needs (a fake login, no remote state sync, and Clearsky off except in the
   clearsky scene), plus two the owner asked
   for in every scene (the base settings): Smooth scrolling on (`enableSmoothScrolling`) and the feed
   map in the Top toolbar (`feedMapPosition`). The first scene's caption names Smooth scrolling and
   the feed-map scene's says the map is in the top toolbar; other captions name only the settings
   their scene turns on.
-- **The fake API** (`fake/`) answers bsky.app's XRPC calls from an in-memory invented world
-  (`world/`): about 30 posts in the Following feed from ten followed `*.test` accounts, four more
+- **The fake API** (`fake-bluesky/fake/`) answers bsky.app's XRPC calls from an in-memory invented world
+  (`fake-bluesky/world/`): about 30 posts in the Following feed from ten followed `*.test` accounts, four more
   accounts that only reply, about 150 replies under those posts (out of the feed; seen in reply
-  panels and thread views), and a demo account (`demo.test`). `world/world.mjs` has the base feed,
-  and `world/content.mjs` the conversations, the extra accounts and the quote, link, hashtag and
+  panels and thread views), and a demo account (`demo.test`). `fake-bluesky/world/world.mjs` has the base feed,
+  and `fake-bluesky/world/content.mjs` the conversations, the extra accounts and the quote, link, hashtag and
   self-thread posts. The feed is longer than bsky.app's first page of 30 items, so the oldest posts
-  load only when scrolled to. Writes (likes, posts, follows) change the world. `ENDPOINTS.md` lists
+  load only when scrolled to. Writes (likes, posts, follows) change the world. `fake-bluesky/ENDPOINTS.md` lists
   what bsky.app calls and what the fake answers.
-- **Clearsky** (`fake/clearsky.mjs`): the script's requests to Clearsky's public API
+- **Clearsky** (`fake-bluesky/fake/clearsky.mjs`): the script's requests to Clearsky's public API
   (`api.clearsky.services`) are answered from the world too: the all-time and recent most-blocked
   lists (`/api/v1/anon/lists/fun-facts` and `/funer-facts`) list the accounts in
   `world.clearsky` (empty unless a scene fills it). Any other path on that host fails the run, as
   an unknown XRPC method does. The script's `get-did` fallback is not faked: with the harness's
-  login the script resolves handles through the fake XRPC instead. See `ENDPOINTS.md` for where
+  login the script resolves handles through the fake XRPC instead. See `fake-bluesky/ENDPOINTS.md` for where
   the answer's shape comes from.
-- **Images** (`assets/`): avatars, post images and link-card thumbnails are real photos, vendored in
+- **Images** (`fake-bluesky/assets/`): avatars, post images and link-card thumbnails are real photos, vendored in
   the repository: public domain or CC0 only, so the video needs no attribution, and no people,
-  logos, brands or text in them. `assets/README.md` has the rule and the list, and
-  `assets/manifest.json` records each file's source page, author, license, retrieval date and
+  logos, brands or text in them. `fake-bluesky/assets/README.md` has the rule and the list, and
+  `fake-bluesky/assets/manifest.json` records each file's source page, author, license, retrieval date and
   sha256. The fake answers every image URL (`cdn.bsky.app/img/...` and cardyb's thumbnail proxy)
-  with the JPEG for its key (`world/images.mjs`); a key with no vendored file fails the run instead
+  with the JPEG for its key (`fake-bluesky/world/images.mjs`); a key with no vendored file fails the run instead
   of showing a stand-in. Nothing is fetched at record time. Profiles have no banner (bsky.app draws
   a plain block; no scene opens a profile page).
 - **A fixed clock**: the page's time starts at Monday 2026-06-01 12:00:30 in New York, so relative
   timestamps look the same on every run. Scenes can jump it with `clock.fastForward`.
-- **Harness rules** (`record.mjs`, `browser/route.mjs`): a request to an XRPC method the fake
+- **Harness rules** (`record.mjs`, `fake-bluesky/browser/route.mjs`): a request to an XRPC method the fake
   doesn't know fails the run; so does a request to any host not on the allowlist (it is aborted and
   reported as blocked), and so does an error thrown in the page, an error answer (4xx/5xx) from the
-  fake that isn't on `EXPECTED_ERRORS` in `browser/route.mjs`, and a crash inside the fake. A failed
+  fake that isn't on `EXPECTED_ERRORS` in `fake-bluesky/browser/route.mjs`, and a crash inside the fake. A failed
   record also deletes `out/clips/` and `out/overview.mp4`, so old output can't pass for new. Each
   scene has a timeout of 120 s (divided by `--speed`) and a hung scene fails by name. The "New
   posts" pill is hidden in the video (see "Known script issues").
@@ -85,6 +91,10 @@ After a single-scene record, run `npm run walkthrough:assemble` to refresh the m
   frame, and a key badge sits just above its caption, however many lines it wraps to. While the
   script's replies sidecar is open, a caption and its key badge are centered in the space left of it
   (`captionPlacement`), so they don't cover it.
+- **Title cards** (`cards/card.html`, `card-route.mjs`): the title and outro scenes load
+  `https://bsky.app/__walkthrough/card?...`. The shared router treats that URL like any other
+  bsky.app page; `record.mjs` passes `cardRoute` as the router's `extraRoutes` hook, which answers
+  it with `cards/card.html` before the shared routing sees it.
 - **Intro cards** (`overlay.mjs`, `showIntro` and `withIntro`): every feature scene (all but
   title, outro and smoke) opens with a card over its page: the scene's title at 56 px, its `intro`
   line at 30 px under an orange bar, on a dark scrim, in the style of the title card. It fades in,
@@ -158,7 +168,7 @@ export default {
   chapter: true,
   settings: { someSetting: true }, // optional: script settings for this scene only
   url: 'https://bsky.app/', // optional
-  setup(world) {}, // add or replace accounts and posts (world/world.mjs; world.addReplies)
+  setup(world) {}, // add or replace accounts and posts (fake-bluesky/world/world.mjs; world.addReplies)
   async run({ page, world, fake, clock, ov }) {}, // the recording
 };
 ```
@@ -192,21 +202,21 @@ export default {
 ## When bsky.app shows a new announcement dialog
 
 A dialog over the feed means bsky.app added an announcement ("NUX") the fake's preferences don't
-list as seen. The seen list is `SEEN_NUXS` in `fake/xrpc.mjs` (returned by `getPreferences` in the
+list as seen. The seen list is `SEEN_NUXS` in `fake-bluesky/fake/xrpc.mjs` (returned by `getPreferences` in the
 `nuxs` list of the app state preference). Find the new id by recording with `--headed` and looking
 at the dialog, or by searching bsky.app's bundle (loaded from `web-cdn.bsky.app`) for the `Nux`
 enum, which holds every id; add the new one to `SEEN_NUXS`.
 
 ## Refreshing ENDPOINTS.md
 
-`ENDPOINTS.md` records bsky.app's API surface. When bsky.app changes (a scene fails with an unknown
+`fake-bluesky/ENDPOINTS.md` records bsky.app's API surface. When bsky.app changes (a scene fails with an unknown
 endpoint or a blocked request), refresh it:
 
     node tools/walkthrough/recon.mjs
 
 It logs in to the real bsky.app with the e2e test account in `tests/.env`
 (`BSKY_IDENTIFIER`, `BSKY_APP_PASSWORD`) and writes a structure-only log to `.recon/` (git-ignored).
-Then update `ENDPOINTS.md`, the fake, and the allowlist from it. Recon's safety rules:
+Then update `fake-bluesky/ENDPOINTS.md`, the fake, and the allowlist from it. Recon's safety rules:
 
 - read-only: every non-GET XRPC request other than `createSession` and `refreshSession` is aborted,
   and the run stops unless a canary `createRecord` POST is seen aborted right after login
@@ -306,7 +316,7 @@ Found while making the video. Not fixed here.
   `ItemHandler.js`). Seen in 10-timeouts.
 - Unverified: the Clearsky handle fallback (`resolveHandleToDidForClearsky`, used only without
   the API login) reads a top-level `did` from `/api/v1/anon/get-did/:handle`. Clearsky's answer
-  was not checked (see `ENDPOINTS.md`); if the DID is nested, that fallback never marks anyone.
+  was not checked (see `fake-bluesky/ENDPOINTS.md`); if the DID is nested, that fallback never marks anyone.
 - Not a script issue for a real keyboard (confirmed): a `?` keydown without Shift (key `?`, code
   `Slash`, `shiftKey` false), which Playwright's `press('?')` sends but no keyboard does, is taken
   by bsky.app as its `/` shortcut and focuses its Search box. The script only calls

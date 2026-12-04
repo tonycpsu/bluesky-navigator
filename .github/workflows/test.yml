@@ -1,3 +1,8 @@
+# The PR check. Runs the fake-backed Playwright specs (tests/e2e-fake) against the fake Bluesky in
+# tools/fake-bluesky: no secrets, no Tampermonkey, no display server. The workflow name and the
+# pull_request trigger must stay: automerge.yml and walkthrough.yml key off "Playwright Tests".
+# The real-account smoke suite is in test-real.yml and is never a PR check.
+
 name: Playwright Tests
 
 on:
@@ -6,49 +11,79 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
+  # Required check (branch protection requires the context "test"): fake Bluesky, Chromium.
   test:
+    name: test
     runs-on: ubuntu-latest
     timeout-minutes: 30
-
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'npm'
 
       - name: Install dependencies
         run: npm ci
 
-      - name: Install Playwright browsers
-        run: npx playwright install firefox
+      - name: Install Playwright browser
+        run: npx playwright install --with-deps chromium
 
-      - name: Install system dependencies for headed mode
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y xvfb unzip
+      - name: Run fake-backed tests (Chromium)
+        run: npm run test:fake
+        env:
+          CI: true
 
-      - name: Run test setup (downloads Tampermonkey)
-        run: npm run test:setup
+      # The artifacts show only the invented world, so they are safe to upload.
+      - name: Upload test results
+        uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: playwright-results-fake
+          path: |
+            tests/test-results/
+            tests/playwright-report/
+          retention-days: 7
 
-      - name: Create .env file for tests
-        run: |
-          echo "BSKY_IDENTIFIER=${{ secrets.BSKY_IDENTIFIER }}" > tests/.env
-          echo "BSKY_APP_PASSWORD=${{ secrets.BSKY_APP_PASSWORD }}" >> tests/.env
+  # Advisory: the same specs in Firefox. continue-on-error is on the test step, not the job, so
+  # the job (and its check) reports success even when Firefox tests fail; auto-merge must not
+  # stall on an advisory job. The failed step stays visible and the artifacts are still uploaded.
+  fake-firefox:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
 
-      - name: Run Playwright tests
-        run: xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" npm test
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright browser
+        run: npx playwright install --with-deps firefox
+
+      - name: Run fake-backed tests (Firefox)
+        id: firefox
+        continue-on-error: true
+        run: npm run test:fake-firefox
         env:
           CI: true
 
       - name: Upload test results
-        uses: actions/upload-artifact@v4
-        if: always()
+        uses: actions/upload-artifact@v7
+        if: steps.firefox.outcome == 'failure'
         with:
-          name: playwright-report
+          name: playwright-results-fake-firefox
           path: |
             tests/test-results/
             tests/playwright-report/

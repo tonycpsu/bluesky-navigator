@@ -2,7 +2,7 @@
 // w, a jump of the page's clock past the script's check interval, and the new-reply indicators
 // the script's own polling puts up.
 
-import { WALKTHROUGH_NOW } from '../world/world.mjs';
+import { WALKTHROUGH_NOW } from '../../fake-bluesky/world/world.mjs';
 
 const NOW_MS = Date.parse(WALKTHROUGH_NOW);
 const MINUTE = 60_000;

@@ -1,0 +1,88 @@
+# Fake Bluesky
+
+A fake Bluesky service that stands in for the real one behind bsky.app's own page in a browser, so
+the userscript can be run against invented accounts and posts: nothing real is shown and nothing is
+posted anywhere. The walkthrough video (`tools/walkthrough/`) records against it; the end-to-end
+tests can run against it too. Run the unit tests with `node --test tools/fake-bluesky/test`.
+
+## Using it
+
+Everything is exported from `index.mjs`:
+
+```js
+import {
+  createFakeBluesky, // the fake appview + PDS over a world: handle({method, nsid, params, body, auth})
+  installRoutes, // route every request of a Playwright context (see below)
+  classifyRequest, // who answers a URL: 'page', 'fake-xrpc', 'fake-image', 'blocked', ...
+  EXPECTED_ERRORS, // error answers a normal run triggers on purpose
+  sessionInitScript, // seeds bsky.app's stored login for demo.test on the fake PDS
+  FAKE_PDS,
+  userscriptInitScript, // injects the built userscript with stand-ins for the script manager's functions; window.__fakeGm.dump() returns the stored values
+  parseHeader,
+  scriptSettings, // the GM values the script reads at start
+  World, // the in-memory world; createWorld() in world/world.mjs builds the base one
+  FAKE_NOW, // the instant every relative time is measured from
+  timeAgo,
+  facet,
+  textFacets,
+} from './index.mjs';
+```
+
+`installRoutes(context, fake, { world, onBlocked, onFakeError, extraRoutes })` takes an optional
+`extraRoutes(url)` hook for URLs a caller answers itself. It runs before the shared routing and
+returns a `route.fulfill` response (`{status, contentType, body}`) or `undefined` to leave the URL
+to the shared routing. The shared router has no caller-specific paths: the walkthrough's title card
+URL (`https://bsky.app/__walkthrough/card`) is an ordinary bsky.app `'page'` to it, and the
+walkthrough answers it through this hook (`tools/walkthrough/card-route.mjs`).
+
+## How it works
+
+- **The script** is the built userscript, injected into the page with stand-ins for the script
+  manager's functions (`browser/userscript.mjs`). Its settings are preset (`browser/settings.mjs`,
+  `scriptSettings({ pds, overrides })`): the script's defaults, plus what it needs to run against
+  the fake (a login to the fake PDS, no migration of legacy settings, no remote state sync).
+  Callers add their own through `overrides`.
+- **The fake API** (`fake/`) answers bsky.app's XRPC calls from an in-memory invented world
+  (`world/`): about 30 posts in the Following feed from ten followed `*.test` accounts, four more
+  accounts that only reply, about 150 replies under those posts (out of the feed; seen in reply
+  panels and thread views), and a demo account (`demo.test`). `world/world.mjs` has the base feed,
+  and `world/content.mjs` the conversations, the extra accounts and the quote, link, hashtag and
+  self-thread posts. The feed is longer than bsky.app's first page of 30 items, so the oldest posts
+  load only when scrolled to. Writes (likes, posts, follows) change the world. `ENDPOINTS.md` lists
+  what bsky.app calls and what the fake answers.
+- **Clearsky** (`fake/clearsky.mjs`): the script's requests to Clearsky's public API
+  (`api.clearsky.services`) are answered from the world too: the all-time and recent most-blocked
+  lists (`/api/v1/anon/lists/fun-facts` and `/funer-facts`) list the accounts in
+  `world.clearsky` (empty unless a caller fills it). Any other path on that host fails the run, as
+  an unknown XRPC method does. The script's `get-did` fallback is not faked: with the fake login
+  the script resolves handles through the fake XRPC instead. See `ENDPOINTS.md` for where the
+  answer's shape comes from.
+- **Images** (`assets/`): avatars, post images and link-card thumbnails are real photos, vendored in
+  the repository: public domain or CC0 only, so nothing needs attribution, and no people, logos,
+  brands or text in them. `assets/README.md` has the rule and the list, and `assets/manifest.json`
+  records each file's source page, author, license, retrieval date and sha256. The fake answers
+  every image URL (`cdn.bsky.app/img/...` and cardyb's thumbnail proxy) with the JPEG for its key
+  (`world/images.mjs`); a key with no vendored file fails the run instead of showing a stand-in.
+  Nothing is fetched at run time. Profiles have no banner.
+- **A fixed clock**: `FAKE_NOW` is Monday 2026-06-01 12:00:30 in New York, so relative timestamps
+  look the same on every run. A caller installs it on the page's clock.
+- **Routing rules** (`browser/route.mjs`): bsky.app's own page and bundles load from the internet,
+  everything else is faked, answered locally or refused. A request to an XRPC method the fake
+  doesn't know fails the run; so does a request to any host not on the allowlist (it is aborted and
+  reported to `onBlocked`), an error answer (4xx/5xx) from the fake that isn't on `EXPECTED_ERRORS`,
+  and a crash inside the fake (both reported to `onFakeError`).
+
+## When bsky.app shows a new announcement dialog
+
+A dialog over the feed means bsky.app added an announcement ("NUX") the fake's preferences don't
+list as seen. The seen list is `SEEN_NUXS` in `fake/xrpc.mjs` (returned by `getPreferences` in the
+`nuxs` list of the app state preference). Find the new id by looking at the dialog in a headed run,
+or by searching bsky.app's bundle (loaded from `web-cdn.bsky.app`) for the `Nux` enum, which holds
+every id; add the new one to `SEEN_NUXS`.
+
+## Refreshing ENDPOINTS.md
+
+`ENDPOINTS.md` records bsky.app's API surface. When bsky.app changes (a run fails with an unknown
+endpoint or a blocked request), refresh it with the walkthrough's recon tool
+(`node tools/walkthrough/recon.mjs`; see `tools/walkthrough/README.md`), then update `ENDPOINTS.md`,
+the fake, and the allowlist from it.

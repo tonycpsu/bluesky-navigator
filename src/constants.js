@@ -112,6 +112,10 @@ const constants = {
   CLEARSKY_BLOCKED_ALL_CSS: { 'background-color': '#ff8080' },
   CLEARSKY_BLOCKED_RECENT_CSS: { 'background-color': '#cc4040' },
   ITEM_SCROLL_MARGIN: 100,
+  // Mobile view: a touch scroll has settled after this long with no scroll event
+  TOUCH_SETTLE_MS: 150,
+  // Window event main.js sends after state.mobileView is (re)computed
+  MOBILE_VIEW_EVENT: 'bsky-navigator-mobile-view',
   DEFAULT_HISTORY_MAX: 5000,
   SIDECAR_SVG_REPLY: `<svg fill="none" width="18" viewBox="0 0 24 24" height="18"><path fill="currentColor" d="M20.002 7a2 2 0 0 0-2-2h-12a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2a1 1 0 0 1 1 1v1.918l3.375-2.7a1 1 0 0 1 .625-.218h5a2 2 0 0 0 2-2V7Zm2 8a4 4 0 0 1-4 4h-4.648l-4.727 3.781A1.001 1.001 0 0 1 7.002 22v-3h-1a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4h12a4 4 0 0 1 4 4v8Z"></path></svg>`,
   SIDECAR_SVG_REPOST: [

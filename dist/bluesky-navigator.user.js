@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        bluesky-navigator
 // @description Adds Vim-like navigation, read/unread post-tracking, and other features to Bluesky
-// @version     1.0.47+684.eabe43f9
+// @version     1.0.48+685.8e728e61
 // @author      https://bsky.app/profile/tonyc.org
 // @namespace   https://tonyc.org/
 // @match       https://bsky.app/*
@@ -184,6 +184,10 @@
     CLEARSKY_BLOCKED_ALL_CSS: { "background-color": "#ff8080" },
     CLEARSKY_BLOCKED_RECENT_CSS: { "background-color": "#cc4040" },
     ITEM_SCROLL_MARGIN: 100,
+    // Mobile view: a touch scroll has settled after this long with no scroll event
+    TOUCH_SETTLE_MS: 150,
+    // Window event main.js sends after state.mobileView is (re)computed
+    MOBILE_VIEW_EVENT: "bsky-navigator-mobile-view",
     DEFAULT_HISTORY_MAX: 5e3,
     SIDECAR_SVG_REPLY: `<svg fill="none" width="18" viewBox="0 0 24 24" height="18"><path fill="currentColor" d="M20.002 7a2 2 0 0 0-2-2h-12a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2a1 1 0 0 1 1 1v1.918l3.375-2.7a1 1 0 0 1 .625-.218h5a2 2 0 0 0 2-2V7Zm2 8a4 4 0 0 1-4 4h-4.648l-4.727 3.781A1.001 1.001 0 0 1 7.002 22v-3h-1a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4h12a4 4 0 0 1 4 4v8Z"></path></svg>`,
     SIDECAR_SVG_REPOST: [
@@ -51151,6 +51155,12 @@
           default: true,
           help: "Focus posts when scrolling through the feed"
         },
+        mobileJumpButton: {
+          label: "Show the jump button on mobile",
+          type: "checkbox",
+          default: true,
+          help: "A floating button on phones: tap for the next unread post, long-press to go back"
+        },
         hoverToFocus: {
           label: "Hover to focus",
           type: "checkbox",
@@ -54638,13 +54648,10 @@ div#bsky-navigator-toolbar {
 }
 
 /* Shared behavior of the toolbar / status bar controls. Bluesky's hashed utility
-   classes used to supply this; the explicit equivalents live here instead.
-   (#prevButton / #nextButton keep their own padding: 0 further down.) */
+   classes used to supply this; the explicit equivalents live here instead. */
 .toolbar-icon,
 .global-info-indicator,
-#infoIndicator,
-#prevButton,
-#nextButton {
+#infoIndicator {
     cursor: pointer;
     touch-action: manipulation;
     align-items: stretch;
@@ -54679,9 +54686,7 @@ div#bsky-navigator-toolbar {
 }
 
 .toolbar-icon:focus-visible,
-#infoIndicator:focus-visible,
-#prevButton:focus-visible,
-#nextButton:focus-visible {
+#infoIndicator:focus-visible {
     outline: var(--bsky-nav-ring-width) solid var(--bsky-nav-accent);
     outline-offset: 2px;
 }
@@ -54858,45 +54863,6 @@ div#statusBarRight {
     flex: 1;
     text-align: right;
     padding: 1px;
-}
-
-#prevButton {
-    z-index: var(--z-dropdown);
-    position: absolute;
-    top: 30%;
-    right: -10px;
-    opacity: 20%;
-    /* Override inherited Bluesky padding classes so the hit area stays in the
-       gutter and doesn't cover the sidebar nav links (e.g. Settings, Chat). */
-    padding: 0;
-}
-
-#prevButton.mobile {
-    position: fixed;
-    left: 1%;
-    top: 25%;
-}
-
-#nextButton {
-    z-index: var(--z-dropdown);
-    position: absolute;
-    bottom: 30%;
-    right: -10px;
-    opacity: 20%;
-    /* Override inherited Bluesky padding classes so the hit area stays in the
-       gutter and doesn't cover the sidebar nav links (e.g. Settings, Chat). */
-    padding: 0;
-}
-
-#nextButton.mobile {
-    position: fixed;
-    left: 1%;
-    bottom: 20%;
-}
-
-/* Our floating prev/next buttons are appended to the left nav; let them overflow it */
-nav[role="navigation"]:has(> #prevButton) {
-    overflow: inherit;
 }
 
 @keyframes oscillateBorderBottom {
@@ -58634,6 +58600,59 @@ body.bsky-nav-fit-posts .item:not(.item .item):not(.bsky-nav-fit-capture) [data-
   outline-offset: 2px;
 }
 
+/* Mobile jump button: tap for the next unread post, long-press to go back */
+#bsky-navigator-jump-button {
+  position: fixed;
+  right: 16px;
+  bottom: 88px;
+  z-index: var(--z-panel);
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: 1px solid var(--bsky-nav-border-strong);
+  border-radius: 50%;
+  background-color: var(--bsky-nav-surface);
+  color: var(--bsky-nav-primary);
+  box-shadow: var(--bsky-nav-shadow-xl);
+  font-family: var(--bsky-nav-font-family);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#bsky-navigator-jump-button[hidden] {
+  display: none;
+}
+
+#bsky-navigator-jump-button:focus-visible {
+  outline: var(--bsky-nav-ring-width) solid var(--bsky-nav-accent);
+  outline-offset: 2px;
+}
+
+#bsky-navigator-jump-button:active {
+  background-color: var(--bsky-nav-bg-muted);
+}
+
+#bsky-navigator-jump-button .bsky-nav-jump-arrow {
+  width: 18px;
+  height: 18px;
+}
+
+#bsky-navigator-jump-button .bsky-nav-jump-count {
+  font-size: 10px;
+  line-height: 1;
+  color: var(--bsky-nav-text-medium);
+  white-space: nowrap;
+}
+
 /* Safe area for notched devices */
 @supports (padding-bottom: env(safe-area-inset-bottom)) {
   .bottom-sheet {
@@ -61154,8 +61173,8 @@ html:not([data-bsky-nav-theme="dim"]):not([data-bsky-nav-theme="dark"]) .bsky-na
   }
 
   /* Collapsible mode, collapsed: hide the nav (it stays in the DOM so Alt+H etc. work).
-     Dropping its transform makes it stop being the containing block for the
-     position: fixed prev/next buttons below, so they're placed against the viewport. */
+     Dropping its transform keeps it from being the containing block for any
+     position: fixed descendants, so they stay placed against the viewport. */
   body.bsky-nav-left-nav-collapsed nav[role="navigation"][style*="translateX(-100%)"] {
     visibility: hidden !important;
     pointer-events: none !important;
@@ -61186,25 +61205,6 @@ html:not([data-bsky-nav-theme="dim"]):not([data-bsky-nav-theme="dark"]) .bsky-na
 
   body.bsky-nav-left-nav-measuring nav[role="navigation"][style*="translateX(-100%)"] {
     transition: none !important;
-  }
-
-  /* Floating prev/next buttons normally hang off the nav's right edge; move them to
-     the left gutter while the nav is collapsed or auto-hidden */
-  body.bsky-nav-left-nav-collapsed nav[role="navigation"] > #prevButton,
-  body.bsky-nav-left-nav-collapsed nav[role="navigation"] > #nextButton,
-  body.bsky-nav-left-nav-autohide nav[role="navigation"] > #prevButton,
-  body.bsky-nav-left-nav-autohide nav[role="navigation"] > #nextButton {
-    position: fixed;
-    left: 12px;
-    right: auto;
-    visibility: visible;
-    pointer-events: auto;
-  }
-
-  body.bsky-nav-left-nav-autohide.bsky-nav-left-nav-revealed nav[role="navigation"] > #prevButton,
-  body.bsky-nav-left-nav-autohide.bsky-nav-left-nav-revealed nav[role="navigation"] > #nextButton {
-    opacity: 0 !important;
-    pointer-events: none;
   }
 
   /* Invisible hover strip along the left edge that reveals the auto-hidden nav */
@@ -73210,33 +73210,191 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       }
     }
   }
-  const svgToDataUrl = (svg) => `data:image/svg+xml,${encodeURIComponent(svg.trim())}`;
-  const icons = {
-    // Navigation arrows (ItemHandler)
-    upArrow: svgToDataUrl(`<svg fill="#000000" height="800px" width="800px" version="1.1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512.024 512.024"><g><g><path d="M505.762,240.923L271.095,6.256c-8.341-8.341-21.824-8.341-30.165,0L6.263,240.923c-4.011,3.989-6.251,9.408-6.251,15.083v234.667c0,8.619,5.184,16.427,13.163,19.712c7.979,3.328,17.152,1.493,23.253-4.629l219.584-219.584l219.584,219.584c4.075,4.075,9.536,6.251,15.083,6.251c2.752,0,5.525-0.512,8.171-1.621c7.979-3.285,13.163-11.093,13.163-19.712V256.005C512.013,250.331,509.773,244.912,505.762,240.923z"/></g></g></svg>`),
-    downArrow: svgToDataUrl(`<svg fill="#000000" height="800px" width="800px" version="1.1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512.015 512.015"><g><g><path d="M498.843,1.635c-7.979-3.328-17.152-1.472-23.253,4.629L256.006,225.848L36.422,6.264c-6.101-6.101-15.275-7.957-23.253-4.629C5.19,4.92,0.006,12.728,0.006,21.347v234.667c0,5.675,2.24,11.093,6.251,15.083l234.667,234.667c4.16,4.16,9.621,6.251,15.083,6.251c5.461,0,10.923-2.091,15.083-6.251l234.667-234.667c4.011-3.989,6.251-9.408,6.251-15.083V21.347C512.006,12.728,506.822,4.92,498.843,1.635z"/></g></g></svg>`),
-    // Feed controls (FeedItemHandler)
-    circleUp: svgToDataUrl(`<svg width="800px" height="800px" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg"><path d="M10 0c5.514 0 10 4.486 10 10s-4.486 10-10 10S0 15.514 0 10 4.486 0 10 0zm1 8.414l1.293 1.293a1 1 0 101.414-1.414l-3-3a.998.998 0 00-1.414 0l-3 3a1 1 0 001.414 1.414L9 8.414V14a1 1 0 102 0V8.414z" fill="#5C5F62"/></svg>`),
-    circleDown: svgToDataUrl(`<svg width="800px" height="800px" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg"><path d="M10 20C4.486 20 0 15.514 0 10S4.486 0 10 0s10 4.486 10 10-4.486 10-10 10zm-1-8.414l-1.293-1.293a1 1 0 00-1.414 1.414l3 3a.998.998 0 001.414 0l3-3a1 1 0 00-1.414-1.414L11 11.586V6a1 1 0 00-2 0v5.586z" fill="#5C5F62"/></svg>`),
-    timeHistory: svgToDataUrl(`<svg width="800px" height="800px" viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg"><g id="Layer_2" data-name="Layer 2"><g id="invisible_box" data-name="invisible box"><rect width="48" height="48" fill="none"/></g><g id="icons_Q2" data-name="icons Q2"><path d="M46,24A22,22,0,0,1,4.3,33.7a2,2,0,0,1,.5-2.6,2,2,0,0,1,3,.7A18,18,0,1,0,10.6,12h5.3A2.1,2.1,0,0,1,18,13.7,2,2,0,0,1,16,16H6a2,2,0,0,1-2-2V4.1A2.1,2.1,0,0,1,5.7,2,2,2,0,0,1,8,4V8.9A22,22,0,0,1,46,24Z"/><path d="M34,32a1.7,1.7,0,0,1-1-.3L22,25.1V14a2,2,0,0,1,4,0v8.9l9,5.4a1.9,1.9,0,0,1,.7,2.7A1.9,1.9,0,0,1,34,32Z"/></g></g></svg>`),
-    mail: svgToDataUrl(`<svg width="800px" height="800px" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><g><path fill="none" d="M0 0h24v24H0z"/><path d="M3 3h18a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zm17 4.238l-7.928 7.1L4 7.216V19h16V7.238zM4.511 5l7.55 6.662L19.502 5H4.511z"/></g></svg>`),
-    mailUnread: svgToDataUrl(`<svg width="800px" height="800px" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><g><path fill="none" d="M0 0h24v24H0z"/><path d="M16.1 3a5.023 5.023 0 0 0 0 2H4.511l7.55 6.662 5.049-4.52c.426.527.958.966 1.563 1.285l-6.601 5.911L4 7.216V19h16V8.9a5.023 5.023 0 0 0 2 0V20a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h13.1zM21 7a3 3 0 1 1 0-6 3 3 0 0 1 0 6z"/></g></svg>`),
-    sortNumericDown: svgToDataUrl(`<svg width="800px" height="800px" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M8.38001 19.75C8.27987 19.7512 8.1805 19.7324 8.08775 19.6946C7.99501 19.6568 7.91077 19.6008 7.84001 19.53L5.34001 17C5.19956 16.8593 5.12067 16.6687 5.12067 16.47C5.12067 16.2712 5.19956 16.0806 5.34001 15.94C5.48357 15.8013 5.67539 15.7238 5.87501 15.7238C6.07462 15.7238 6.26644 15.8013 6.41001 15.94L8.41001 17.94L10.41 15.94C10.5536 15.8013 10.7454 15.7238 10.945 15.7238C11.1446 15.7238 11.3364 15.8013 11.48 15.94C11.6205 16.0806 11.6993 16.2712 11.6993 16.47C11.6993 16.6687 11.6205 16.8593 11.48 17L8.98001 19.5C8.90562 19.5846 8.8129 19.6511 8.70893 19.6944C8.60495 19.7377 8.49245 19.7567 8.38001 19.75Z" fill="#000000"/><path d="M8.38001 19.75C8.18017 19.75 7.98836 19.6713 7.84611 19.5309C7.70387 19.3906 7.62264 19.1998 7.62001 19V5C7.62264 4.80017 7.70387 4.60942 7.84611 4.46905C7.98836 4.32868 8.18017 4.24998 8.38001 4.25C8.57718 4.25263 8.76539 4.33281 8.90389 4.47317C9.04238 4.61354 9.12003 4.80281 9.12001 5V19C9.12003 19.1972 9.04238 19.3865 8.90389 19.5268C8.76539 19.6672 8.57718 19.7474 8.38001 19.75Z" fill="#000000"/><path d="M17.12 19.2499C16.9228 19.2473 16.7346 19.1671 16.5961 19.0268C16.4576 18.8864 16.38 18.6971 16.38 18.4999V14.4399L15.99 14.6599C15.815 14.7567 15.6086 14.78 15.4164 14.7247C15.2242 14.6694 15.0618 14.54 14.965 14.3649C14.8682 14.1899 14.8449 13.9836 14.9002 13.7913C14.9555 13.5991 15.085 13.4367 15.26 13.3399L15.92 12.9799C16.0943 12.8527 16.2999 12.7753 16.5148 12.7559C16.7297 12.7365 16.9458 12.7759 17.14 12.8699C17.3633 12.9752 17.5518 13.1423 17.683 13.3515C17.8141 13.5606 17.8825 13.8031 17.88 14.0499V18.4999C17.8774 18.6998 17.7962 18.8905 17.6539 19.0309C17.5117 19.1713 17.3199 19.25 17.12 19.2499Z" fill="#000000"/><path d="M16.62 9.24998C16.1754 9.248 15.7414 9.11437 15.3727 8.86593C15.004 8.6175 14.7172 8.26541 14.5484 7.85411C14.3797 7.44281 14.3365 6.99072 14.4245 6.55493C14.5124 6.11913 14.7275 5.71916 15.0425 5.40549C15.3576 5.09182 15.7585 4.87852 16.1947 4.79251C16.6309 4.7065 17.0828 4.75164 17.4933 4.92222C17.9039 5.09281 18.2547 5.3812 18.5015 5.75099C18.7483 6.12078 18.88 6.5554 18.88 6.99998C18.8813 7.29667 18.8237 7.59067 18.7105 7.86491C18.5973 8.13915 18.4307 8.38817 18.2204 8.5975C18.0102 8.80683 17.7604 8.9723 17.4857 9.08431C17.2109 9.19632 16.9167 9.25263 16.62 9.24998ZM16.62 6.24998C16.4211 6.24998 16.2303 6.329 16.0897 6.46965C15.949 6.6103 15.87 6.80107 15.87 6.99998C15.87 7.19889 15.949 7.38966 16.0897 7.53031C16.2303 7.67096 16.4211 7.74998 16.62 7.74998C16.8189 7.74998 17.0097 7.67096 17.1503 7.53031C17.291 7.38966 17.37 7.19889 17.37 6.99998C17.37 6.80107 17.291 6.6103 17.1503 6.46965C17.0097 6.329 16.8189 6.24998 16.62 6.24998Z" fill="#000000"/><path d="M16.11 11.25H15.62C15.4211 11.25 15.2303 11.171 15.0897 11.0303C14.949 10.8897 14.87 10.6989 14.87 10.5C14.87 10.3011 14.949 10.1103 15.0897 9.96967C15.2303 9.82902 15.4211 9.75 15.62 9.75H16.11C16.4293 9.7433 16.7345 9.61752 16.9657 9.39735C17.197 9.17719 17.3376 8.87853 17.36 8.56C17.36 8.27 17.36 7.92 17.36 7.5V7C17.36 6.80281 17.4376 6.61354 17.5761 6.47317C17.7146 6.33281 17.9028 6.25263 18.1 6.25C18.2999 6.24998 18.4917 6.32868 18.6339 6.46905C18.7761 6.60942 18.8574 6.80017 18.86 7V7.5C18.86 7.95 18.86 8.32 18.86 8.64C18.817 9.34229 18.5093 10.0022 17.999 10.4865C17.4886 10.9709 16.8136 11.2437 16.11 11.25Z" fill="#000000"/></svg>`),
-    sortNumericUp: svgToDataUrl(`<svg width="800px" height="800px" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M10.75 8.24994C10.56 8.24994 10.37 8.17994 10.22 8.02994L8.25 6.05994L6.28 8.02994C5.99 8.31994 5.51 8.31994 5.22 8.02994C4.93 7.73994 4.93 7.25994 5.22 6.96994L7.72 4.46994C8.01 4.17994 8.49 4.17994 8.78 4.46994L11.28 6.96994C11.57 7.25994 11.57 7.73994 11.28 8.02994C11.13 8.17994 10.94 8.24994 10.75 8.24994Z" fill="#000000"/><path d="M8.25 19.75C7.84 19.75 7.5 19.41 7.5 19V5C7.5 4.59 7.84 4.25 8.25 4.25C8.66 4.25 9 4.59 9 5V19C9 19.41 8.66 19.75 8.25 19.75Z" fill="#000000"/><path d="M17 11.25C16.59 11.25 16.25 10.91 16.25 10.5V6.43997L15.86 6.64997C15.49 6.84997 15.04 6.71997 14.84 6.35997C14.64 5.99997 14.77 5.53997 15.13 5.33997L15.78 4.97997C16.14 4.71997 16.6 4.67997 17 4.85997C17.45 5.06997 17.74 5.52997 17.74 6.04997V10.5C17.74 10.91 17.4 11.25 16.99 11.25H17Z" fill="#000000"/><path d="M16.5 17.25C15.26 17.25 14.25 16.24 14.25 15C14.25 13.76 15.26 12.75 16.5 12.75C17.74 12.75 18.75 13.76 18.75 15C18.75 16.24 17.74 17.25 16.5 17.25ZM16.5 14.25C16.09 14.25 15.75 14.59 15.75 15C15.75 15.41 16.09 15.75 16.5 15.75C16.91 15.75 17.25 15.41 17.25 15C17.25 14.59 16.91 14.25 16.5 14.25Z" fill="#000000"/><path d="M15.98 19.25H15.5C15.09 19.25 14.75 18.91 14.75 18.5C14.75 18.09 15.09 17.75 15.5 17.75H15.98C16.63 17.75 17.2 17.21 17.23 16.56C17.24 16.27 17.24 15.92 17.24 15.5V15C17.24 14.59 17.58 14.25 17.99 14.25C18.4 14.25 18.74 14.59 18.74 15V15.5C18.74 15.95 18.74 16.32 18.72 16.64C18.65 18.08 17.41 19.25 15.97 19.25H15.98Z" fill="#000000"/></svg>`),
-    preferencesOutline: svgToDataUrl(`<svg width="800px" height="800px" viewBox="0 0 32 32" version="1.1" xmlns="http://www.w3.org/2000/svg"><g id="Page-1" stroke="none" stroke-width="1" fill="none" fill-rule="evenodd"><g id="Icon-Set" transform="translate(-152.000000, -359.000000)" fill="#000000"><path d="M182,387 C182,388.104 181.104,389 180,389 L156,389 C154.896,389 154,388.104 154,387 L154,363 C154,361.896 154.896,361 156,361 L180,361 C181.104,361 182,361.896 182,363 L182,387 L182,387 Z M180,359 L156,359 C153.791,359 152,360.791 152,363 L152,387 C152,389.209 153.791,391 156,391 L180,391 C182.209,391 184,389.209 184,387 L184,363 C184,360.791 182.209,359 180,359 L180,359 Z M172,378.4 C170.674,378.4 169.6,377.325 169.6,376 C169.6,374.675 170.674,373.6 172,373.6 C173.326,373.6 174.4,374.675 174.4,376 C174.4,377.325 173.326,378.4 172,378.4 L172,378.4 Z M178,375 L175.858,375 C175.413,373.277 173.862,372 172,372 C170.138,372 168.588,373.277 168.142,375 L158,375 C157.448,375 157,375.448 157,376 C157,376.553 157.448,377 158,377 L168.142,377 C168.587,378.723 170.138,380 172,380 C173.862,380 175.413,378.723 175.858,377 L178,377 C178.552,377 179,376.553 179,376 C179,375.448 178.552,375 178,375 L178,375 Z M163,370.4 C161.674,370.4 160.6,369.325 160.6,368 C160.6,366.675 161.674,365.601 163,365.601 C164.326,365.601 165.4,366.675 165.4,368 C165.4,369.325 164.326,370.4 163,370.4 L163,370.4 Z M178,367 L166.858,367 C166.413,365.277 164.862,364 163,364 C161.138,364 159.587,365.277 159.142,367 L158,367 C157.448,367 157,367.448 157,368 C157,368.553 157.448,369 158,369 L159.142,369 C159.587,370.723 161.138,372 163,372 C164.862,372 166.413,370.723 166.858,369 L178,369 C178.552,369 179,368.553 179,368 C179,367.448 178.552,367 178,367 L178,367 Z M163,386.4 C161.674,386.4 160.6,385.325 160.6,384 C160.6,382.675 161.674,381.601 163,381.601 C164.326,381.601 165.4,382.675 165.4,384 C165.4,385.325 164.326,386.4 163,386.4 L163,386.4 Z M178,383 L166.858,383 C166.413,381.278 164.862,380 163,380 C161.138,380 159.587,381.278 159.142,383 L158,383 C157.448,383 157,383.447 157,384 C157,384.553 157.448,385 158,385 L159.142,385 C159.587,386.723 161.138,388 163,388 C164.862,388 166.413,386.723 166.858,385 L178,385 C178.552,385 179,384.553 179,384 C179,383.447 178.552,383 178,383 L178,383 Z" id="preferences"></path></g></g></svg>`),
-    preferencesFilled: svgToDataUrl(`<svg width="800px" height="800px" viewBox="0 0 32 32" version="1.1" xmlns="http://www.w3.org/2000/svg"><g id="Page-1" stroke="none" stroke-width="1" fill="none" fill-rule="evenodd"><g id="Icon-Set-Filled" transform="translate(-154.000000, -361.000000)" fill="#000000"><path d="M165,367.601 C163.674,367.601 162.6,368.675 162.6,370 C162.6,371.325 163.674,372.4 165,372.4 C166.326,372.4 167.4,371.325 167.4,370 C167.4,368.675 166.326,367.601 165,367.601 L165,367.601 Z M174,375.6 C172.674,375.6 171.6,376.675 171.6,378 C171.6,379.325 172.674,380.4 174,380.4 C175.326,380.4 176.4,379.325 176.4,378 C176.4,376.675 175.326,375.6 174,375.6 L174,375.6 Z M180,371 L168.858,371 C168.413,372.723 166.862,374 165,374 C163.138,374 161.587,372.723 161.142,371 L160,371 C159.448,371 159,370.553 159,370 C159,369.448 159.448,369 160,369 L161.142,369 C161.587,367.277 163.138,366 165,366 C166.862,366 168.413,367.277 168.858,369 L180,369 C180.552,369 181,369.448 181,370 C181,370.553 180.552,371 180,371 L180,371 Z M180,379 L177.858,379 C177.413,380.723 175.862,382 174,382 C172.138,382 170.587,380.723 170.142,379 L160,379 C159.448,379 159,378.553 159,378 C159,377.448 159.448,377 160,377 L170.142,377 C170.588,375.277 172.138,374 174,374 C175.862,374 177.413,375.277 177.858,377 L180,377 C180.552,377 181,377.448 181,378 C181,378.553 180.552,379 180,379 L180,379 Z M180,387 L168.858,387 C168.413,388.723 166.862,390 165,390 C163.138,390 161.587,388.723 161.142,387 L160,387 C159.448,387 159,386.553 159,386 C159,385.447 159.448,385 160,385 L161.142,385 C161.587,383.278 163.138,382 165,382 C166.862,382 168.413,383.278 168.858,385 L180,385 C180.552,385 181,385.447 181,386 C181,386.553 180.552,387 180,387 L180,387 Z M182,361 L158,361 C155.791,361 154,362.791 154,365 L154,389 C154,391.209 155.791,393 158,393 L182,393 C184.209,393 186,391.209 186,389 L186,365 C186,362.791 184.209,361 182,361 L182,361 Z M165,383.601 C163.674,383.601 162.6,384.675 162.6,386 C162.6,387.325 163.674,388.4 165,388.4 C166.326,388.4 167.4,387.325 167.4,386 C167.4,384.675 166.326,383.601 165,383.601 L165,383.601 Z" id="preferences"></path></g></g></svg>`),
-    // Content type indicators
-    cameraMovie: svgToDataUrl(`<svg fill="#000000" width="800px" height="800px" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M18 11c0-.959-.68-1.761-1.581-1.954C16.779 8.445 17 7.75 17 7c0-2.206-1.794-4-4-4-1.517 0-2.821.857-3.5 2.104C8.821 3.857 7.517 3 6 3 3.794 3 2 4.794 2 7c0 .902.312 1.727.817 2.396A1.994 1.994 0 0 0 2 11v8c0 1.103.897 2 2 2h12c1.103 0 2-.897 2-2v-2.638l4 2v-7l-4 2V11zm-5-6c1.103 0 2 .897 2 2s-.897 2-2 2-2-.897-2-2 .897-2 2-2zM6 5c1.103 0 2 .897 2 2s-.897 2-2 2-2-.897-2-2 .897-2 2-2zM4 19v-8h12l.002 8H4z"/></svg>`),
-    imageAlt: svgToDataUrl(`<svg fill="#000000" width="800px" height="800px" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M19 3H5c-1.103 0-2 .897-2 2v14c0 1.103.897 2 2 2h14c1.103 0 2-.897 2-2V5c0-1.103-.897-2-2-2zM5 19V5h14l.002 14H5z"/><path d="m10 14-1-1-3 4h12l-5-7z"/></svg>`),
-    linkExternal: svgToDataUrl(`<svg fill="#000000" width="800px" height="800px" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="m13 3 3.293 3.293-7 7 1.414 1.414 7-7L21 11V3z"/><path d="M19 19H5V5h7l-2-2H5c-1.103 0-2 .897-2 2v14c0 1.103.897 2 2 2h14c1.103 0 2-.897 2-2v-5l-2-2v7z"/></svg>`),
-    detail: svgToDataUrl(`<svg fill="#000000" width="800px" height="800px" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M20 3H4c-1.103 0-2 .897-2 2v14c0 1.103.897 2 2 2h16c1.103 0 2-.897 2-2V5c0-1.103-.897-2-2-2zM4 19V5h16l.002 14H4z"/><path d="M6 7h12v2H6zm0 4h12v2H6zm0 4h6v2H6z"/></svg>`),
-    repost: svgToDataUrl(`<svg fill="#000000" width="800px" height="800px" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M19 7a1 1 0 0 0-1-1h-8v2h7v5h-3l3.969 5L22 13h-3V7zM5 17a1 1 0 0 0 1 1h8v-2H7v-5h3L6 6l-4 5h3v6z"/></svg>`),
-    reply: svgToDataUrl(`<svg fill="#000000" width="800px" height="800px" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M10 11h6v7h2v-8a1 1 0 0 0-1-1h-7V6l-5 4 5 4v-3z"/></svg>`),
-    // Outline heart (Boxicons bx-heart), for like counts
-    heart: svgToDataUrl(`<svg fill="#000000" width="800px" height="800px" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M12 4.595a5.904 5.904 0 0 0-3.996-1.558 5.942 5.942 0 0 0-4.213 1.758c-2.353 2.363-2.352 6.059.002 8.412l7.332 7.332c.17.299.498.492.875.492a.99.99 0 0 0 .792-.409l7.415-7.415c2.354-2.354 2.354-6.049-.002-8.416a5.938 5.938 0 0 0-4.209-1.754A5.906 5.906 0 0 0 12 4.595zm6.791 1.61c1.563 1.571 1.564 4.025.002 5.588L12 18.586l-6.793-6.793c-1.562-1.563-1.561-4.017-.002-5.584.76-.756 1.754-1.172 2.799-1.172s2.035.416 2.789 1.17l.5.5a.999.999 0 0 0 1.414 0l.5-.5c1.512-1.509 4.074-1.505 5.584-.002z"/></svg>`),
-    comment: svgToDataUrl(`<svg fill="#000000" width="800px" height="800px" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M20 2H4c-1.103 0-2 .897-2 2v18l5.333-4H20c1.103 0 2-.897 2-2V4c0-1.103-.897-2-2-2zm0 14H6.667L4 18V4h16v12z"/></svg>`),
-    spoolOfThread: svgToDataUrl(`<svg fill="#000000" height="800px" width="800px" version="1.1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 436.979 436.979"><path d="m369.299,85.997c5.523,0 10-4.477 10-10 0-10.2 8.298-18.499 18.499-18.499h7.262c5.523,0 10-4.477 10-10v-37.498c0-5.523-4.477-10-10-10h-316.485c-5.523,0-10,4.477-10,10v37.498c0,5.523 4.477,10 10,10h7.262c10.2,0 18.499,8.298 18.499,18.499 0,5.523 4.477,10 10,10h7.487v134.873c0,28.153-22.904,51.057-51.058,51.057-21.419,0-38.846-17.426-38.846-38.846 0-16.033 13.044-29.077 29.077-29.077 11.724,0 21.261,9.538 21.261,21.261 0,5.523 4.477,10 10,10s10-4.477 10-10c0-22.751-18.51-41.261-41.261-41.261-27.061,0-49.077,22.016-49.077,49.077 0,32.448 26.398,58.846 58.846,58.846 20.025,0 38.129-8.34 51.058-21.712v80.767h-7.487c-5.523,0-10,4.477-10,10 0,10.2-8.298,18.499-18.499,18.499h-7.262c-5.523,0-10,4.477-10,10v37.498c0,5.523 4.477,10 10,10h316.485c5.523,0 10-4.477 10-10v-37.498c0-5.523-4.477-10-10-10h-7.262c-10.2,0-18.499-8.298-18.499-18.499 0-5.523-4.477-10-10-10h-7.487v-264.985h7.487zm-187.681,264.985l160.194-73.232v23.783l-108.176,49.449h-52.018zm65.469-264.985l82.86,37.879-26.001,11.886-108.863-49.765h52.004zm32.806,60.76l-26.013,11.892-102.057-46.657v-23.78l128.07,58.545zm-76.073,34.776l-51.997-23.771v-23.779l78.005,35.661-26.008,11.889zm-51.997-1.78l27.945,12.776-27.945,12.775v-25.551zm0,47.541l189.989-86.852v23.779l-189.989,86.852v-23.779zm0,45.77l189.989-86.852v23.779l-189.989,86.852v-23.779zm0,45.769l189.989-86.852v23.779l-189.989,86.852v-23.779zm143.369-232.836h46.62v21.312l-46.62-21.312zm99.868-65.997v17.498h-296.485v-17.498h296.485zm-31.014,37.498c-1.463,2.659-2.625,5.506-3.43,8.499h-227.597c-0.806-2.992-1.967-5.84-3.43-8.499h234.457zm-265.471,359.481v-17.498h296.485v17.498h-296.485zm31.014-37.498c1.463-2.659 2.625-5.506 3.43-8.499h227.597c0.806,2.992 1.967,5.84 3.43,8.499h-234.457zm152.154-28.499l60.069-27.458v27.458h-60.069z"/></svg>`)
-  };
+  const BUTTON_ID = "bsky-navigator-jump-button";
+  const LONG_PRESS_MS = 500;
+  const CLICK_WINDOW_MS = 400;
+  const EDGE_GAP = 16;
+  const FALLBACK_TAB_BAR_HEIGHT = 72;
+  const COMPOSE_SELECTOR = '[data-testid="composeFAB"]';
+  const OVERLAY_SELECTOR = [
+    ".config-modal",
+    ".bottom-sheet",
+    '[data-testid="lightbox"]',
+    '[role="dialog"][aria-modal="true"]'
+  ].join(", ");
+  class JumpButton {
+    constructor(config2, state2, provider) {
+      this.config = config2;
+      this.state = state2;
+      this.provider = provider;
+      this.el = null;
+      this.countEl = null;
+      this.longPressTimer = null;
+      this.pressStart = 0;
+      this.suppressNext = false;
+      this.suppressTimer = null;
+      this.updateFrame = null;
+      this.update = this.update.bind(this);
+      this.scheduleUpdate = this.scheduleUpdate.bind(this);
+      this.onPointerDown = this.onPointerDown.bind(this);
+      this.onPointerUp = this.onPointerUp.bind(this);
+      this.onPointerCancel = this.onPointerCancel.bind(this);
+      this.onClick = this.onClick.bind(this);
+    }
+    mount() {
+      if (this.el) return;
+      const button = document.createElement("button");
+      button.id = BUTTON_ID;
+      button.type = "button";
+      button.setAttribute("aria-label", this.provider.jumpLabel || "Next unread post");
+      button.innerHTML = '<svg class="bsky-nav-jump-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12l7 7 7-7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="bsky-nav-jump-count" aria-hidden="true"></span>';
+      button.hidden = true;
+      button.addEventListener("pointerdown", this.onPointerDown);
+      button.addEventListener("pointerup", this.onPointerUp);
+      button.addEventListener("pointercancel", this.onPointerCancel);
+      button.addEventListener("pointerleave", this.onPointerCancel);
+      button.addEventListener("click", this.onClick);
+      button.addEventListener("contextmenu", (event) => event.preventDefault());
+      for (const type of ["touchstart", "touchend", "touchcancel"]) {
+        button.addEventListener(type, (event) => event.stopPropagation(), { passive: true });
+      }
+      document.body.appendChild(button);
+      this.el = button;
+      this.countEl = button.querySelector(".bsky-nav-jump-count");
+      window.addEventListener("resize", this.scheduleUpdate);
+      this.overlayObserver = new MutationObserver(this.scheduleUpdate);
+      this.overlayObserver.observe(document.body, { childList: true, subtree: true });
+      this.update();
+    }
+    destroy() {
+      clearTimeout(this.longPressTimer);
+      this.longPressTimer = null;
+      clearTimeout(this.suppressTimer);
+      this.suppressTimer = null;
+      if (this.updateFrame) window.cancelAnimationFrame(this.updateFrame);
+      this.updateFrame = null;
+      window.removeEventListener("resize", this.scheduleUpdate);
+      if (this.overlayObserver) this.overlayObserver.disconnect();
+      this.overlayObserver = null;
+      if (this.el) this.el.remove();
+      this.el = null;
+      this.countEl = null;
+    }
+    scheduleUpdate() {
+      if (this.updateFrame || !this.el) return;
+      this.updateFrame = window.requestAnimationFrame(() => {
+        this.updateFrame = null;
+        this.update();
+      });
+    }
+    overlayOpen() {
+      return [...document.querySelectorAll(OVERLAY_SELECTOR)].some(
+        (el) => el !== this.el && el.getClientRects().length > 0
+      );
+    }
+    shouldShow() {
+      return !!this.state.mobileView && !!this.config.get("mobileJumpButton") && this.provider.canJumpForward() && !this.overlayOpen();
+    }
+    /** Re-evaluate visibility, the counter and placement. */
+    update() {
+      if (!this.el) return;
+      const show = this.shouldShow();
+      this.el.hidden = !show;
+      if (!show) return;
+      const { index: index2, total } = this.provider.jumpPosition();
+      const text = `${index2} / ${total}`;
+      if (this.countEl.textContent !== text) this.countEl.textContent = text;
+      this.place();
+    }
+    /** Bottom right, above Bluesky's bottom tab bar and clear of the compose button. */
+    place() {
+      let tabBarHeight = FALLBACK_TAB_BAR_HEIGHT;
+      const home = [...document.querySelectorAll('a[aria-label="Home"], [aria-label="Home"]')].find(
+        (el) => {
+          const rect = el.getBoundingClientRect();
+          return rect.height > 0 && rect.top > window.innerHeight / 2;
+        }
+      );
+      const tabBar = home?.parentElement;
+      if (tabBar) {
+        const rect = tabBar.getBoundingClientRect();
+        if (rect.height > 0) tabBarHeight = Math.max(0, window.innerHeight - rect.top);
+      }
+      let bottom = tabBarHeight + EDGE_GAP;
+      this.el.style.right = `${EDGE_GAP}px`;
+      this.el.style.bottom = `${bottom}px`;
+      const compose = document.querySelector(COMPOSE_SELECTOR);
+      const fab = compose?.getBoundingClientRect();
+      if (fab && fab.height > 0) {
+        const own = this.el.getBoundingClientRect();
+        const overlaps2 = own.left < fab.right && own.right > fab.left && own.top < fab.bottom && own.bottom > fab.top;
+        if (overlaps2) {
+          bottom = window.innerHeight - fab.top + EDGE_GAP;
+          this.el.style.bottom = `${bottom}px`;
+        }
+      }
+    }
+    onPointerDown(event) {
+      if (event.button !== void 0 && event.button > 0) return;
+      this.pressStart = Date.now();
+      this.suppressNext = false;
+      clearTimeout(this.suppressTimer);
+      this.suppressTimer = null;
+      clearTimeout(this.longPressTimer);
+      this.longPressTimer = setTimeout(() => {
+        this.longPressTimer = null;
+        this.suppressNext = true;
+        this.pressStart = 0;
+        this.move(false);
+      }, LONG_PRESS_MS);
+    }
+    onPointerUp(event) {
+      event.preventDefault();
+      const started = this.pressStart;
+      this.pressStart = 0;
+      if (this.longPressTimer) {
+        clearTimeout(this.longPressTimer);
+        this.longPressTimer = null;
+      }
+      if (!this.suppressNext && started && Date.now() - started < LONG_PRESS_MS) {
+        this.suppressNext = true;
+        this.move(true);
+      }
+      clearTimeout(this.suppressTimer);
+      if (this.suppressNext) {
+        this.suppressTimer = setTimeout(() => {
+          this.suppressTimer = null;
+          this.suppressNext = false;
+        }, CLICK_WINDOW_MS);
+      }
+    }
+    onPointerCancel() {
+      clearTimeout(this.longPressTimer);
+      this.longPressTimer = null;
+      this.pressStart = 0;
+    }
+    onClick(event) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (this.suppressNext) {
+        this.suppressNext = false;
+        clearTimeout(this.suppressTimer);
+        this.suppressTimer = null;
+        return;
+      }
+      this.move(true);
+    }
+    move(forward) {
+      if (this.provider.cancelTouchSettle) this.provider.cancelTouchSettle();
+      const moved = forward ? this.provider.jumpForward() : this.provider.jumpBack();
+      if (moved) {
+        const { index: index2, total } = this.provider.jumpPosition();
+        const noun = this.provider.jumpNoun || "Post";
+        announceToScreenReader$2(`${noun} ${index2} of ${total}`);
+      }
+      this.update();
+    }
+  }
   const THEME_ATTR = "data-bsky-nav-theme";
   const THEMES = ["light", "dim", "dark"];
   const META_BACKGROUNDS = { "#ffffff": "light", "#151d28": "dim", "#000000": "dark" };
@@ -73502,10 +73660,6 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     THREAD_PAGE_SELECTOR = "main > div > div > div";
     // Use shared color palette from constants
     FILTER_LIST_COLORS = constants.FILTER_LIST_COLORS;
-    FLOATING_BUTTON_IMAGES = {
-      prev: [icons.upArrow],
-      next: [icons.downArrow]
-    };
     constructor(name, config2, state2, api, selector) {
       super(name, config2, state2, api);
       this.selector = selector;
@@ -73554,6 +73708,9 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       this.onSidecarItemMouseOver = this.onSidecarItemMouseOver.bind(this);
       this.getTimestampForItem = this.getTimestampForItem.bind(this);
       this.onWheel = this.onWheel.bind(this);
+      this.onTouchStart = this.onTouchStart.bind(this);
+      this.onTouchEnd = this.onTouchEnd.bind(this);
+      this.onTouchScroll = this.onTouchScroll.bind(this);
       this.onProfileHoverCardAdd = this.onProfileHoverCardAdd.bind(this);
       this.onProfileHoverCardRemove = this.onProfileHoverCardRemove.bind(this);
       this._perfLog = [];
@@ -73640,12 +73797,16 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       this.setupIntersectionObservers();
       this.setupItemObserver();
       this.setupLoadNewerObserver();
-      this.setupFloatingButtons();
       this.enableScrollMonitor = true;
       this.enableIntersectionObserver = true;
       $(document).on("scroll", this.onScroll);
       $(document).on("wheel", this.onWheel);
       $(document).on("scrollend", this.onScrollEnd);
+      this.touchActive = false;
+      document.addEventListener("touchstart", this.onTouchStart, { passive: true });
+      document.addEventListener("touchend", this.onTouchEnd, { passive: true });
+      document.addEventListener("touchcancel", this.onTouchEnd, { passive: true });
+      document.addEventListener("scroll", this.onTouchScroll, { passive: true });
       installWatchButtonClicks((info, button) => this.toggleWatch(info, button));
       this.onWatchChanged = () => {
         if (!this.config.get("watchThreads")) {
@@ -73656,6 +73817,10 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
         refreshWatchButtons();
       };
       document.addEventListener(WATCH_CHANGED_EVENT, this.onWatchChanged);
+      this.syncJumpButton = this.syncJumpButton.bind(this);
+      window.addEventListener("resize", this.syncJumpButton);
+      window.addEventListener(constants.MOBILE_VIEW_EVENT, this.syncJumpButton);
+      this.syncJumpButton();
       super.activate();
     }
     onScrollEnd() {
@@ -73670,7 +73835,6 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       }, 500);
     }
     deactivate() {
-      if (this.floatingButtonsObserver) this.floatingButtonsObserver.disconnect();
       if (this.loadNewerObserver) {
         this.loadNewerObserver.disconnect();
         this.loadNewerObserver = null;
@@ -73684,6 +73848,14 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       if (this.intersectionDebounceTimeout) clearTimeout(this.intersectionDebounceTimeout);
       clearTimeout(this._scrollEndTimeout);
       this._scrollEndTimeout = null;
+      document.removeEventListener("touchstart", this.onTouchStart);
+      document.removeEventListener("touchend", this.onTouchEnd);
+      document.removeEventListener("touchcancel", this.onTouchEnd);
+      document.removeEventListener("scroll", this.onTouchScroll);
+      clearTimeout(this._touchSettleTimeout);
+      this._touchSettleTimeout = null;
+      this.touchActive = false;
+      this._touchScrolled = false;
       this.userInitiatedScroll = false;
       this.ignoreMouseMovement = false;
       clearTimeout(this.loadItemsDebounceTimeout);
@@ -73722,7 +73894,24 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
         document.removeEventListener(WATCH_CHANGED_EVENT, this.onWatchChanged);
         this.onWatchChanged = null;
       }
+      window.removeEventListener("resize", this.syncJumpButton);
+      window.removeEventListener(constants.MOBILE_VIEW_EVENT, this.syncJumpButton);
+      if (this.jumpButton) {
+        this.jumpButton.destroy();
+        this.jumpButton = null;
+      }
       super.deactivate();
+    }
+    /** Mount the jump button in mobile view, remove it otherwise. */
+    syncJumpButton() {
+      const wanted = typeof this.jumpTargets === "function" && !!this.state.mobileView;
+      if (wanted && !this.jumpButton) {
+        this.jumpButton = new JumpButton(this.config, this.state, this);
+        this.jumpButton.mount();
+      } else if (!wanted && this.jumpButton) {
+        this.jumpButton.destroy();
+        this.jumpButton = null;
+      }
     }
     // ===========================================================================
     // Selection State Management
@@ -73816,6 +74005,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       this.threadNavList = null;
       this.postId = this.postIdForItem($(item));
       this.updateInfoIndicator();
+      if (this.jumpButton) this.jumpButton.scheduleUpdate();
       if (this.state?.stateManager && this.postId) {
         this.state.stateManager.updateState({
           focusedPostId: this.postId,
@@ -76708,39 +76898,6 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       pill.addClass("new-posts-pill-hiding");
       setTimeout(() => pill.remove(), 200);
     }
-    setupFloatingButtons() {
-      this.floatingButtonsObserver = waitForElement$2(
-        this.state.mobileView ? constants.HOME_SCREEN_SELECTOR : constants.LEFT_SIDEBAR_SELECTOR,
-        (container) => {
-          if (!this.prevButton) {
-            this.prevButton = $(
-              `<div id="prevButton" title="previous post"><img id="prevButtonImage" class="indicator-image" src="${this.FLOATING_BUTTON_IMAGES.prev[0]}"/></div>`
-            );
-            $(container).append(this.prevButton);
-            if (this.state.mobileView) {
-              $("#prevButton").addClass("mobile");
-            }
-            $("#prevButton").on("click", (event) => {
-              event.preventDefault();
-              this.jumpToPrev(true);
-            });
-          }
-          if (!this.nextButton) {
-            this.nextButton = $(
-              `<div id="nextButton" title="next post"><img id="nextButtonImage" class="indicator-image" src="${this.FLOATING_BUTTON_IMAGES.next[0]}"/></div>`
-            );
-            $(this.prevButton).after(this.nextButton);
-            if (this.state.mobileView) {
-              $("#nextButton").addClass("mobile");
-            }
-            $("#nextButton").on("click", (event) => {
-              event.preventDefault();
-              this.jumpToNext(true);
-            });
-          }
-        }
-      );
-    }
     enableFooterObserver() {
       this.disableFooterObserver();
       if (this.config.get("disableLoadMoreOnScroll")) return;
@@ -76780,6 +76937,84 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
      */
     onWheel(_event) {
       this.userInitiatedScroll = true;
+    }
+    /**
+     * A finger is down: never select until it lifts and the scroll settles.
+     */
+    onTouchStart(_event) {
+      this.touchActive = true;
+      this._touchScrolled = false;
+      clearTimeout(this._touchSettleTimeout);
+      this._touchSettleTimeout = null;
+    }
+    /**
+     * The finger lifted (or the touch was cancelled): start the settle timer.
+     */
+    onTouchEnd(_event) {
+      this.touchActive = false;
+      if (this._touchScrolled) this.restartTouchSettle();
+    }
+    /**
+     * Forget any touch scroll in progress: a jump (jump button) picks the selection itself,
+     * and its scroll must not settle into a focus-line selection.
+     */
+    cancelTouchSettle() {
+      clearTimeout(this._touchSettleTimeout);
+      this._touchSettleTimeout = null;
+      this._touchScrolled = false;
+    }
+    /**
+     * Any scroll (finger drag or momentum) restarts the settle timer while a touch is in play.
+     * A scroll with no finger down and no settle pending isn't a touch scroll.
+     */
+    onTouchScroll(_event) {
+      if (this.touchActive) {
+        this._touchScrolled = true;
+        return;
+      }
+      if (this._touchSettleTimeout) {
+        this._touchScrolled = true;
+        this.restartTouchSettle();
+      }
+    }
+    restartTouchSettle() {
+      clearTimeout(this._touchSettleTimeout);
+      this._touchSettleTimeout = setTimeout(() => {
+        this._touchSettleTimeout = null;
+        const scrolled = this._touchScrolled;
+        this._touchScrolled = false;
+        if (!scrolled || this.touchActive) return;
+        if (!this.state.mobileView || !this.config.get("scrollToFocus")) return;
+        this.selectAtFocusLine();
+      }, constants.TOUCH_SETTLE_MS);
+    }
+    /**
+     * Select the visible, non-filtered, non-embedded item crossing the focus line (one third
+     * of the way down the area between the toolbar and the status bar), or the one nearest
+     * to it, without scrolling.
+     * @returns {boolean} whether the selection changed
+     */
+    selectAtFocusLine() {
+      const viewportTop = this.getToolbarHeight();
+      const viewportBottom = window.innerHeight - this.getStatusBarHeight();
+      const focusLine = viewportTop + (viewportBottom - viewportTop) / 3;
+      let newIndex = -1;
+      let closestDist = Infinity;
+      $(this.items).each((arrayIndex, item) => {
+        if ($(item).parents(this.selector).length > 0) return;
+        if ($(item).hasClass("filtered") || $(item).closest(".filtered").length) return;
+        const rect = item.getBoundingClientRect();
+        if (rect.height <= 0 || rect.bottom <= viewportTop || rect.top >= viewportBottom) return;
+        const dist2 = rect.top <= focusLine && rect.bottom >= focusLine ? 0 : Math.min(Math.abs(rect.top - focusLine), Math.abs(rect.bottom - focusLine));
+        if (dist2 < closestDist) {
+          closestDist = dist2;
+          newIndex = arrayIndex;
+        }
+        if (dist2 === 0) return false;
+      });
+      if (newIndex < 0 || newIndex === this.index) return false;
+      this.setIndex(newIndex, false, false, true);
+      return true;
     }
     /**
      * Handle scroll events - track direction and set ignoreMouseMovement
@@ -80496,6 +80731,30 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       }, 3e3);
     }
   }
+  const svgToDataUrl = (svg) => `data:image/svg+xml,${encodeURIComponent(svg.trim())}`;
+  const icons = {
+    // Feed controls (FeedItemHandler)
+    circleUp: svgToDataUrl(`<svg width="800px" height="800px" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg"><path d="M10 0c5.514 0 10 4.486 10 10s-4.486 10-10 10S0 15.514 0 10 4.486 0 10 0zm1 8.414l1.293 1.293a1 1 0 101.414-1.414l-3-3a.998.998 0 00-1.414 0l-3 3a1 1 0 001.414 1.414L9 8.414V14a1 1 0 102 0V8.414z" fill="#5C5F62"/></svg>`),
+    circleDown: svgToDataUrl(`<svg width="800px" height="800px" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg"><path d="M10 20C4.486 20 0 15.514 0 10S4.486 0 10 0s10 4.486 10 10-4.486 10-10 10zm-1-8.414l-1.293-1.293a1 1 0 00-1.414 1.414l3 3a.998.998 0 001.414 0l3-3a1 1 0 00-1.414-1.414L11 11.586V6a1 1 0 00-2 0v5.586z" fill="#5C5F62"/></svg>`),
+    timeHistory: svgToDataUrl(`<svg width="800px" height="800px" viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg"><g id="Layer_2" data-name="Layer 2"><g id="invisible_box" data-name="invisible box"><rect width="48" height="48" fill="none"/></g><g id="icons_Q2" data-name="icons Q2"><path d="M46,24A22,22,0,0,1,4.3,33.7a2,2,0,0,1,.5-2.6,2,2,0,0,1,3,.7A18,18,0,1,0,10.6,12h5.3A2.1,2.1,0,0,1,18,13.7,2,2,0,0,1,16,16H6a2,2,0,0,1-2-2V4.1A2.1,2.1,0,0,1,5.7,2,2,2,0,0,1,8,4V8.9A22,22,0,0,1,46,24Z"/><path d="M34,32a1.7,1.7,0,0,1-1-.3L22,25.1V14a2,2,0,0,1,4,0v8.9l9,5.4a1.9,1.9,0,0,1,.7,2.7A1.9,1.9,0,0,1,34,32Z"/></g></g></svg>`),
+    mail: svgToDataUrl(`<svg width="800px" height="800px" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><g><path fill="none" d="M0 0h24v24H0z"/><path d="M3 3h18a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zm17 4.238l-7.928 7.1L4 7.216V19h16V7.238zM4.511 5l7.55 6.662L19.502 5H4.511z"/></g></svg>`),
+    mailUnread: svgToDataUrl(`<svg width="800px" height="800px" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><g><path fill="none" d="M0 0h24v24H0z"/><path d="M16.1 3a5.023 5.023 0 0 0 0 2H4.511l7.55 6.662 5.049-4.52c.426.527.958.966 1.563 1.285l-6.601 5.911L4 7.216V19h16V8.9a5.023 5.023 0 0 0 2 0V20a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h13.1zM21 7a3 3 0 1 1 0-6 3 3 0 0 1 0 6z"/></g></svg>`),
+    sortNumericDown: svgToDataUrl(`<svg width="800px" height="800px" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M8.38001 19.75C8.27987 19.7512 8.1805 19.7324 8.08775 19.6946C7.99501 19.6568 7.91077 19.6008 7.84001 19.53L5.34001 17C5.19956 16.8593 5.12067 16.6687 5.12067 16.47C5.12067 16.2712 5.19956 16.0806 5.34001 15.94C5.48357 15.8013 5.67539 15.7238 5.87501 15.7238C6.07462 15.7238 6.26644 15.8013 6.41001 15.94L8.41001 17.94L10.41 15.94C10.5536 15.8013 10.7454 15.7238 10.945 15.7238C11.1446 15.7238 11.3364 15.8013 11.48 15.94C11.6205 16.0806 11.6993 16.2712 11.6993 16.47C11.6993 16.6687 11.6205 16.8593 11.48 17L8.98001 19.5C8.90562 19.5846 8.8129 19.6511 8.70893 19.6944C8.60495 19.7377 8.49245 19.7567 8.38001 19.75Z" fill="#000000"/><path d="M8.38001 19.75C8.18017 19.75 7.98836 19.6713 7.84611 19.5309C7.70387 19.3906 7.62264 19.1998 7.62001 19V5C7.62264 4.80017 7.70387 4.60942 7.84611 4.46905C7.98836 4.32868 8.18017 4.24998 8.38001 4.25C8.57718 4.25263 8.76539 4.33281 8.90389 4.47317C9.04238 4.61354 9.12003 4.80281 9.12001 5V19C9.12003 19.1972 9.04238 19.3865 8.90389 19.5268C8.76539 19.6672 8.57718 19.7474 8.38001 19.75Z" fill="#000000"/><path d="M17.12 19.2499C16.9228 19.2473 16.7346 19.1671 16.5961 19.0268C16.4576 18.8864 16.38 18.6971 16.38 18.4999V14.4399L15.99 14.6599C15.815 14.7567 15.6086 14.78 15.4164 14.7247C15.2242 14.6694 15.0618 14.54 14.965 14.3649C14.8682 14.1899 14.8449 13.9836 14.9002 13.7913C14.9555 13.5991 15.085 13.4367 15.26 13.3399L15.92 12.9799C16.0943 12.8527 16.2999 12.7753 16.5148 12.7559C16.7297 12.7365 16.9458 12.7759 17.14 12.8699C17.3633 12.9752 17.5518 13.1423 17.683 13.3515C17.8141 13.5606 17.8825 13.8031 17.88 14.0499V18.4999C17.8774 18.6998 17.7962 18.8905 17.6539 19.0309C17.5117 19.1713 17.3199 19.25 17.12 19.2499Z" fill="#000000"/><path d="M16.62 9.24998C16.1754 9.248 15.7414 9.11437 15.3727 8.86593C15.004 8.6175 14.7172 8.26541 14.5484 7.85411C14.3797 7.44281 14.3365 6.99072 14.4245 6.55493C14.5124 6.11913 14.7275 5.71916 15.0425 5.40549C15.3576 5.09182 15.7585 4.87852 16.1947 4.79251C16.6309 4.7065 17.0828 4.75164 17.4933 4.92222C17.9039 5.09281 18.2547 5.3812 18.5015 5.75099C18.7483 6.12078 18.88 6.5554 18.88 6.99998C18.8813 7.29667 18.8237 7.59067 18.7105 7.86491C18.5973 8.13915 18.4307 8.38817 18.2204 8.5975C18.0102 8.80683 17.7604 8.9723 17.4857 9.08431C17.2109 9.19632 16.9167 9.25263 16.62 9.24998ZM16.62 6.24998C16.4211 6.24998 16.2303 6.329 16.0897 6.46965C15.949 6.6103 15.87 6.80107 15.87 6.99998C15.87 7.19889 15.949 7.38966 16.0897 7.53031C16.2303 7.67096 16.4211 7.74998 16.62 7.74998C16.8189 7.74998 17.0097 7.67096 17.1503 7.53031C17.291 7.38966 17.37 7.19889 17.37 6.99998C17.37 6.80107 17.291 6.6103 17.1503 6.46965C17.0097 6.329 16.8189 6.24998 16.62 6.24998Z" fill="#000000"/><path d="M16.11 11.25H15.62C15.4211 11.25 15.2303 11.171 15.0897 11.0303C14.949 10.8897 14.87 10.6989 14.87 10.5C14.87 10.3011 14.949 10.1103 15.0897 9.96967C15.2303 9.82902 15.4211 9.75 15.62 9.75H16.11C16.4293 9.7433 16.7345 9.61752 16.9657 9.39735C17.197 9.17719 17.3376 8.87853 17.36 8.56C17.36 8.27 17.36 7.92 17.36 7.5V7C17.36 6.80281 17.4376 6.61354 17.5761 6.47317C17.7146 6.33281 17.9028 6.25263 18.1 6.25C18.2999 6.24998 18.4917 6.32868 18.6339 6.46905C18.7761 6.60942 18.8574 6.80017 18.86 7V7.5C18.86 7.95 18.86 8.32 18.86 8.64C18.817 9.34229 18.5093 10.0022 17.999 10.4865C17.4886 10.9709 16.8136 11.2437 16.11 11.25Z" fill="#000000"/></svg>`),
+    sortNumericUp: svgToDataUrl(`<svg width="800px" height="800px" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M10.75 8.24994C10.56 8.24994 10.37 8.17994 10.22 8.02994L8.25 6.05994L6.28 8.02994C5.99 8.31994 5.51 8.31994 5.22 8.02994C4.93 7.73994 4.93 7.25994 5.22 6.96994L7.72 4.46994C8.01 4.17994 8.49 4.17994 8.78 4.46994L11.28 6.96994C11.57 7.25994 11.57 7.73994 11.28 8.02994C11.13 8.17994 10.94 8.24994 10.75 8.24994Z" fill="#000000"/><path d="M8.25 19.75C7.84 19.75 7.5 19.41 7.5 19V5C7.5 4.59 7.84 4.25 8.25 4.25C8.66 4.25 9 4.59 9 5V19C9 19.41 8.66 19.75 8.25 19.75Z" fill="#000000"/><path d="M17 11.25C16.59 11.25 16.25 10.91 16.25 10.5V6.43997L15.86 6.64997C15.49 6.84997 15.04 6.71997 14.84 6.35997C14.64 5.99997 14.77 5.53997 15.13 5.33997L15.78 4.97997C16.14 4.71997 16.6 4.67997 17 4.85997C17.45 5.06997 17.74 5.52997 17.74 6.04997V10.5C17.74 10.91 17.4 11.25 16.99 11.25H17Z" fill="#000000"/><path d="M16.5 17.25C15.26 17.25 14.25 16.24 14.25 15C14.25 13.76 15.26 12.75 16.5 12.75C17.74 12.75 18.75 13.76 18.75 15C18.75 16.24 17.74 17.25 16.5 17.25ZM16.5 14.25C16.09 14.25 15.75 14.59 15.75 15C15.75 15.41 16.09 15.75 16.5 15.75C16.91 15.75 17.25 15.41 17.25 15C17.25 14.59 16.91 14.25 16.5 14.25Z" fill="#000000"/><path d="M15.98 19.25H15.5C15.09 19.25 14.75 18.91 14.75 18.5C14.75 18.09 15.09 17.75 15.5 17.75H15.98C16.63 17.75 17.2 17.21 17.23 16.56C17.24 16.27 17.24 15.92 17.24 15.5V15C17.24 14.59 17.58 14.25 17.99 14.25C18.4 14.25 18.74 14.59 18.74 15V15.5C18.74 15.95 18.74 16.32 18.72 16.64C18.65 18.08 17.41 19.25 15.97 19.25H15.98Z" fill="#000000"/></svg>`),
+    preferencesOutline: svgToDataUrl(`<svg width="800px" height="800px" viewBox="0 0 32 32" version="1.1" xmlns="http://www.w3.org/2000/svg"><g id="Page-1" stroke="none" stroke-width="1" fill="none" fill-rule="evenodd"><g id="Icon-Set" transform="translate(-152.000000, -359.000000)" fill="#000000"><path d="M182,387 C182,388.104 181.104,389 180,389 L156,389 C154.896,389 154,388.104 154,387 L154,363 C154,361.896 154.896,361 156,361 L180,361 C181.104,361 182,361.896 182,363 L182,387 L182,387 Z M180,359 L156,359 C153.791,359 152,360.791 152,363 L152,387 C152,389.209 153.791,391 156,391 L180,391 C182.209,391 184,389.209 184,387 L184,363 C184,360.791 182.209,359 180,359 L180,359 Z M172,378.4 C170.674,378.4 169.6,377.325 169.6,376 C169.6,374.675 170.674,373.6 172,373.6 C173.326,373.6 174.4,374.675 174.4,376 C174.4,377.325 173.326,378.4 172,378.4 L172,378.4 Z M178,375 L175.858,375 C175.413,373.277 173.862,372 172,372 C170.138,372 168.588,373.277 168.142,375 L158,375 C157.448,375 157,375.448 157,376 C157,376.553 157.448,377 158,377 L168.142,377 C168.587,378.723 170.138,380 172,380 C173.862,380 175.413,378.723 175.858,377 L178,377 C178.552,377 179,376.553 179,376 C179,375.448 178.552,375 178,375 L178,375 Z M163,370.4 C161.674,370.4 160.6,369.325 160.6,368 C160.6,366.675 161.674,365.601 163,365.601 C164.326,365.601 165.4,366.675 165.4,368 C165.4,369.325 164.326,370.4 163,370.4 L163,370.4 Z M178,367 L166.858,367 C166.413,365.277 164.862,364 163,364 C161.138,364 159.587,365.277 159.142,367 L158,367 C157.448,367 157,367.448 157,368 C157,368.553 157.448,369 158,369 L159.142,369 C159.587,370.723 161.138,372 163,372 C164.862,372 166.413,370.723 166.858,369 L178,369 C178.552,369 179,368.553 179,368 C179,367.448 178.552,367 178,367 L178,367 Z M163,386.4 C161.674,386.4 160.6,385.325 160.6,384 C160.6,382.675 161.674,381.601 163,381.601 C164.326,381.601 165.4,382.675 165.4,384 C165.4,385.325 164.326,386.4 163,386.4 L163,386.4 Z M178,383 L166.858,383 C166.413,381.278 164.862,380 163,380 C161.138,380 159.587,381.278 159.142,383 L158,383 C157.448,383 157,383.447 157,384 C157,384.553 157.448,385 158,385 L159.142,385 C159.587,386.723 161.138,388 163,388 C164.862,388 166.413,386.723 166.858,385 L178,385 C178.552,385 179,384.553 179,384 C179,383.447 178.552,383 178,383 L178,383 Z" id="preferences"></path></g></g></svg>`),
+    preferencesFilled: svgToDataUrl(`<svg width="800px" height="800px" viewBox="0 0 32 32" version="1.1" xmlns="http://www.w3.org/2000/svg"><g id="Page-1" stroke="none" stroke-width="1" fill="none" fill-rule="evenodd"><g id="Icon-Set-Filled" transform="translate(-154.000000, -361.000000)" fill="#000000"><path d="M165,367.601 C163.674,367.601 162.6,368.675 162.6,370 C162.6,371.325 163.674,372.4 165,372.4 C166.326,372.4 167.4,371.325 167.4,370 C167.4,368.675 166.326,367.601 165,367.601 L165,367.601 Z M174,375.6 C172.674,375.6 171.6,376.675 171.6,378 C171.6,379.325 172.674,380.4 174,380.4 C175.326,380.4 176.4,379.325 176.4,378 C176.4,376.675 175.326,375.6 174,375.6 L174,375.6 Z M180,371 L168.858,371 C168.413,372.723 166.862,374 165,374 C163.138,374 161.587,372.723 161.142,371 L160,371 C159.448,371 159,370.553 159,370 C159,369.448 159.448,369 160,369 L161.142,369 C161.587,367.277 163.138,366 165,366 C166.862,366 168.413,367.277 168.858,369 L180,369 C180.552,369 181,369.448 181,370 C181,370.553 180.552,371 180,371 L180,371 Z M180,379 L177.858,379 C177.413,380.723 175.862,382 174,382 C172.138,382 170.587,380.723 170.142,379 L160,379 C159.448,379 159,378.553 159,378 C159,377.448 159.448,377 160,377 L170.142,377 C170.588,375.277 172.138,374 174,374 C175.862,374 177.413,375.277 177.858,377 L180,377 C180.552,377 181,377.448 181,378 C181,378.553 180.552,379 180,379 L180,379 Z M180,387 L168.858,387 C168.413,388.723 166.862,390 165,390 C163.138,390 161.587,388.723 161.142,387 L160,387 C159.448,387 159,386.553 159,386 C159,385.447 159.448,385 160,385 L161.142,385 C161.587,383.278 163.138,382 165,382 C166.862,382 168.413,383.278 168.858,385 L180,385 C180.552,385 181,385.447 181,386 C181,386.553 180.552,387 180,387 L180,387 Z M182,361 L158,361 C155.791,361 154,362.791 154,365 L154,389 C154,391.209 155.791,393 158,393 L182,393 C184.209,393 186,391.209 186,389 L186,365 C186,362.791 184.209,361 182,361 L182,361 Z M165,383.601 C163.674,383.601 162.6,384.675 162.6,386 C162.6,387.325 163.674,388.4 165,388.4 C166.326,388.4 167.4,387.325 167.4,386 C167.4,384.675 166.326,383.601 165,383.601 L165,383.601 Z" id="preferences"></path></g></g></svg>`),
+    // Content type indicators
+    cameraMovie: svgToDataUrl(`<svg fill="#000000" width="800px" height="800px" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M18 11c0-.959-.68-1.761-1.581-1.954C16.779 8.445 17 7.75 17 7c0-2.206-1.794-4-4-4-1.517 0-2.821.857-3.5 2.104C8.821 3.857 7.517 3 6 3 3.794 3 2 4.794 2 7c0 .902.312 1.727.817 2.396A1.994 1.994 0 0 0 2 11v8c0 1.103.897 2 2 2h12c1.103 0 2-.897 2-2v-2.638l4 2v-7l-4 2V11zm-5-6c1.103 0 2 .897 2 2s-.897 2-2 2-2-.897-2-2 .897-2 2-2zM6 5c1.103 0 2 .897 2 2s-.897 2-2 2-2-.897-2-2 .897-2 2-2zM4 19v-8h12l.002 8H4z"/></svg>`),
+    imageAlt: svgToDataUrl(`<svg fill="#000000" width="800px" height="800px" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M19 3H5c-1.103 0-2 .897-2 2v14c0 1.103.897 2 2 2h14c1.103 0 2-.897 2-2V5c0-1.103-.897-2-2-2zM5 19V5h14l.002 14H5z"/><path d="m10 14-1-1-3 4h12l-5-7z"/></svg>`),
+    linkExternal: svgToDataUrl(`<svg fill="#000000" width="800px" height="800px" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="m13 3 3.293 3.293-7 7 1.414 1.414 7-7L21 11V3z"/><path d="M19 19H5V5h7l-2-2H5c-1.103 0-2 .897-2 2v14c0 1.103.897 2 2 2h14c1.103 0 2-.897 2-2v-5l-2-2v7z"/></svg>`),
+    detail: svgToDataUrl(`<svg fill="#000000" width="800px" height="800px" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M20 3H4c-1.103 0-2 .897-2 2v14c0 1.103.897 2 2 2h16c1.103 0 2-.897 2-2V5c0-1.103-.897-2-2-2zM4 19V5h16l.002 14H4z"/><path d="M6 7h12v2H6zm0 4h12v2H6zm0 4h6v2H6z"/></svg>`),
+    repost: svgToDataUrl(`<svg fill="#000000" width="800px" height="800px" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M19 7a1 1 0 0 0-1-1h-8v2h7v5h-3l3.969 5L22 13h-3V7zM5 17a1 1 0 0 0 1 1h8v-2H7v-5h3L6 6l-4 5h3v6z"/></svg>`),
+    reply: svgToDataUrl(`<svg fill="#000000" width="800px" height="800px" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M10 11h6v7h2v-8a1 1 0 0 0-1-1h-7V6l-5 4 5 4v-3z"/></svg>`),
+    // Outline heart (Boxicons bx-heart), for like counts
+    heart: svgToDataUrl(`<svg fill="#000000" width="800px" height="800px" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M12 4.595a5.904 5.904 0 0 0-3.996-1.558 5.942 5.942 0 0 0-4.213 1.758c-2.353 2.363-2.352 6.059.002 8.412l7.332 7.332c.17.299.498.492.875.492a.99.99 0 0 0 .792-.409l7.415-7.415c2.354-2.354 2.354-6.049-.002-8.416a5.938 5.938 0 0 0-4.209-1.754A5.906 5.906 0 0 0 12 4.595zm6.791 1.61c1.563 1.571 1.564 4.025.002 5.588L12 18.586l-6.793-6.793c-1.562-1.563-1.561-4.017-.002-5.584.76-.756 1.754-1.172 2.799-1.172s2.035.416 2.789 1.17l.5.5a.999.999 0 0 0 1.414 0l.5-.5c1.512-1.509 4.074-1.505 5.584-.002z"/></svg>`),
+    comment: svgToDataUrl(`<svg fill="#000000" width="800px" height="800px" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M20 2H4c-1.103 0-2 .897-2 2v18l5.333-4H20c1.103 0 2-.897 2-2V4c0-1.103-.897-2-2-2zm0 14H6.667L4 18V4h16v12z"/></svg>`),
+    spoolOfThread: svgToDataUrl(`<svg fill="#000000" height="800px" width="800px" version="1.1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 436.979 436.979"><path d="m369.299,85.997c5.523,0 10-4.477 10-10 0-10.2 8.298-18.499 18.499-18.499h7.262c5.523,0 10-4.477 10-10v-37.498c0-5.523-4.477-10-10-10h-316.485c-5.523,0-10,4.477-10,10v37.498c0,5.523 4.477,10 10,10h7.262c10.2,0 18.499,8.298 18.499,18.499 0,5.523 4.477,10 10,10h7.487v134.873c0,28.153-22.904,51.057-51.058,51.057-21.419,0-38.846-17.426-38.846-38.846 0-16.033 13.044-29.077 29.077-29.077 11.724,0 21.261,9.538 21.261,21.261 0,5.523 4.477,10 10,10s10-4.477 10-10c0-22.751-18.51-41.261-41.261-41.261-27.061,0-49.077,22.016-49.077,49.077 0,32.448 26.398,58.846 58.846,58.846 20.025,0 38.129-8.34 51.058-21.712v80.767h-7.487c-5.523,0-10,4.477-10,10 0,10.2-8.298,18.499-18.499,18.499h-7.262c-5.523,0-10,4.477-10,10v37.498c0,5.523 4.477,10 10,10h316.485c5.523,0 10-4.477 10-10v-37.498c0-5.523-4.477-10-10-10h-7.262c-10.2,0-18.499-8.298-18.499-18.499 0-5.523-4.477-10-10-10h-7.487v-264.985h7.487zm-187.681,264.985l160.194-73.232v23.783l-108.176,49.449h-52.018zm65.469-264.985l82.86,37.879-26.001,11.886-108.863-49.765h52.004zm32.806,60.76l-26.013,11.892-102.057-46.657v-23.78l128.07,58.545zm-76.073,34.776l-51.997-23.771v-23.779l78.005,35.661-26.008,11.889zm-51.997-1.78l27.945,12.776-27.945,12.775v-25.551zm0,47.541l189.989-86.852v23.779l-189.989,86.852v-23.779zm0,45.77l189.989-86.852v23.779l-189.989,86.852v-23.779zm0,45.769l189.989-86.852v23.779l-189.989,86.852v-23.779zm143.369-232.836h46.62v21.312l-46.62-21.312zm99.868-65.997v17.498h-296.485v-17.498h296.485zm-31.014,37.498c-1.463,2.659-2.625,5.506-3.43,8.499h-227.597c-0.806-2.992-1.967-5.84-3.43-8.499h234.457zm-265.471,359.481v-17.498h296.485v17.498h-296.485zm31.014-37.498c1.463-2.659 2.625-5.506 3.43-8.499h227.597c0.806,2.992 1.967,5.84 3.43,8.499h-234.457zm152.154-28.499l60.069-27.458v27.458h-60.069z"/></svg>`)
+  };
   const HEAT_LEVELS = 5;
   const HEAT_CLASSES = Array.from(
     { length: HEAT_LEVELS },
@@ -81435,6 +81694,51 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
         });
         $(this.statusBarRight).append(this.preferencesIcon);
       }
+    }
+    // Mobile jump button provider (see JumpButton)
+    jumpLabel = "Next unread post";
+    jumpNoun = "Post";
+    /** The feed posts the jump button moves through, in order: never filtered ones. */
+    jumpTargets() {
+      return this.jumpTargetIndexes().map((i) => this.items[i]);
+    }
+    /** Indexes into this.items of the jump targets. */
+    jumpTargetIndexes() {
+      if (!this.items) return [];
+      const indexes = [];
+      for (let i = 0; i < this.items.length; i++) {
+        const item = this.items[i];
+        if (item.classList.contains("filtered") || item.closest(".filtered")) continue;
+        indexes.push(i);
+      }
+      return indexes;
+    }
+    /** Index of the next unread, non-filtered post after the selection, or undefined. */
+    nextUnreadJumpIndex() {
+      const current = this.index ?? -1;
+      return this.jumpTargetIndexes().find(
+        (i) => i > current && !this.state.seen[this.postIdForItem(this.items[i])]
+      );
+    }
+    jumpForward() {
+      const next = this.nextUnreadJumpIndex();
+      if (next === void 0) return false;
+      this.setIndex(next, false, true);
+      return this.index === next;
+    }
+    jumpBack() {
+      const before = this.index;
+      this.jumpToPrev();
+      return this.index !== before;
+    }
+    jumpPosition() {
+      const indexes = this.jumpTargetIndexes();
+      const current = this.index ?? -1;
+      return { index: indexes.filter((i) => i <= current).length, total: indexes.length };
+    }
+    /** Whether an unread post comes after the selection. */
+    canJumpForward() {
+      return this.nextUnreadJumpIndex() !== void 0;
     }
     activate() {
       super.activate();
@@ -83726,6 +84030,12 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
   function isShown(element) {
     return !!element?.isConnected && element.offsetParent !== null;
   }
+  function hasThreadLineAbove(item) {
+    const row = [...item.children].find(
+      (child) => !/(^|\s)(item-|bsky-nav)/.test(child.className || "")
+    );
+    return !!row?.querySelector('div[style*="width: 2px"]');
+  }
   class PostItemHandler extends ItemHandler {
     constructor(name, config2, state2, api, selector) {
       super(name, config2, state2, api, selector);
@@ -83970,6 +84280,78 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
     }
     isActive() {
       return window.location.pathname.match(/\/post\//);
+    }
+    // Mobile jump button provider (see JumpButton): moves through the top-level replies
+    jumpLabel = "Next reply";
+    jumpNoun = "Reply";
+    /** The thread's top-level replies (direct replies to the URL post), in page order. */
+    jumpTargets() {
+      return this.jumpTargetIndexes().map((i) => this.items[i]);
+    }
+    /**
+     * Indexes into this.items of the top-level replies. bsky.app's thread page doesn't indent
+     * replies on mobile; it marks a reply to the post shown above it with a 2px thread line in
+     * the item's first row, and a direct reply to the URL post has an empty spacer there. A
+     * reply indented past the shallowest one (tree view) counts as nested too.
+     */
+    jumpTargetIndexes() {
+      if (!this.items) return [];
+      const items = $(this.items).get();
+      const urlPostId = this.threadPostId || this.postIdFromUrl();
+      const filteredCount = items.filter(
+        (item) => item.classList.contains("filtered") || item.closest(".filtered")
+      ).length;
+      const cache2 = this._jumpTargetCache;
+      if (cache2 && cache2.items === this.items && cache2.length === items.length && cache2.urlPostId === urlPostId && cache2.filteredCount === filteredCount) {
+        return cache2.indexes;
+      }
+      const indexes = this.measureJumpTargetIndexes(items, urlPostId);
+      this._jumpTargetCache = {
+        items: this.items,
+        length: items.length,
+        urlPostId,
+        filteredCount,
+        indexes
+      };
+      return indexes;
+    }
+    measureJumpTargetIndexes(items, urlPostId) {
+      const anchor = items.findIndex((item) => this.postIdForItem(item) === urlPostId);
+      if (anchor < 0) return [];
+      const replies = [];
+      for (let i = anchor + 1; i < items.length; i++) {
+        const item = items[i];
+        if (!isShown(item) || item.classList.contains("filtered") || item.closest(".filtered")) {
+          continue;
+        }
+        replies.push({ i, left: item.getBoundingClientRect().left, item });
+      }
+      if (!replies.length) return [];
+      const minLeft = Math.min(...replies.map((r) => r.left));
+      return replies.filter(({ item, left }) => left <= minLeft + 1 && !hasThreadLineAbove(item)).map(({ i }) => i);
+    }
+    jumpForward() {
+      const current = this.index ?? -1;
+      const next = this.jumpTargetIndexes().find((i) => i > current);
+      if (next === void 0) return false;
+      this.setIndex(next, false, true);
+      return this.index === next;
+    }
+    jumpBack() {
+      const current = this.index ?? -1;
+      const prev = this.jumpTargetIndexes().filter((i) => i < current).pop();
+      if (prev === void 0) return false;
+      this.setIndex(prev, false, true);
+      return this.index === prev;
+    }
+    jumpPosition() {
+      const indexes = this.jumpTargetIndexes();
+      const current = this.index ?? -1;
+      return { index: indexes.filter((i) => i <= current).length, total: indexes.length };
+    }
+    canJumpForward() {
+      const current = this.index ?? -1;
+      return this.jumpTargetIndexes().some((i) => i > current);
     }
     /**
      * Post pages hide the navigator toolbar; Bluesky's sticky post header covers the top
@@ -90627,6 +91009,7 @@ ${piece.url}`;
           const isMobileByElement = $(element).is(constants.DRAWER_MENU_SELECTOR);
           const isMobileByWidth = window.innerWidth <= 800;
           state.mobileView = isMobileByElement || isMobileByWidth;
+          window.dispatchEvent(new window.Event(constants.MOBILE_VIEW_EVENT));
           startMonitor();
           setContextFromUrl();
           setFitPostsEnabled(!!config.get("fitPostsToScreen"));

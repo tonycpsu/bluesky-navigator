@@ -12,6 +12,17 @@ function isShown(element) {
 }
 
 /**
+ * True if a thread item's first row (above its avatar) draws a thread line, which bsky.app
+ * shows when the item replies to the post rendered just above it.
+ */
+function hasThreadLineAbove(item) {
+  const row = [...item.children].find(
+    (child) => !/(^|\s)(item-|bsky-nav)/.test(child.className || '')
+  );
+  return !!row?.querySelector('div[style*="width: 2px"]');
+}
+
+/**
  * Handler for viewing individual posts and their thread replies.
  */
 export class PostItemHandler extends ItemHandler {
@@ -315,6 +326,99 @@ export class PostItemHandler extends ItemHandler {
 
   isActive() {
     return window.location.pathname.match(/\/post\//);
+  }
+
+  // Mobile jump button provider (see JumpButton): moves through the top-level replies
+
+  jumpLabel = 'Next reply';
+  jumpNoun = 'Reply';
+
+  /** The thread's top-level replies (direct replies to the URL post), in page order. */
+  jumpTargets() {
+    return this.jumpTargetIndexes().map((i) => this.items[i]);
+  }
+
+  /**
+   * Indexes into this.items of the top-level replies. bsky.app's thread page doesn't indent
+   * replies on mobile; it marks a reply to the post shown above it with a 2px thread line in
+   * the item's first row, and a direct reply to the URL post has an empty spacer there. A
+   * reply indented past the shallowest one (tree view) counts as nested too.
+   */
+  jumpTargetIndexes() {
+    if (!this.items) return [];
+    const items = $(this.items).get();
+    const urlPostId = this.threadPostId || this.postIdFromUrl();
+    // The button updates on every selection and DOM change: measure only when the items,
+    // the thread or what's filtered changed since last time
+    const filteredCount = items.filter(
+      (item) => item.classList.contains('filtered') || item.closest('.filtered')
+    ).length;
+    const cache = this._jumpTargetCache;
+    if (
+      cache &&
+      cache.items === this.items &&
+      cache.length === items.length &&
+      cache.urlPostId === urlPostId &&
+      cache.filteredCount === filteredCount
+    ) {
+      return cache.indexes;
+    }
+    const indexes = this.measureJumpTargetIndexes(items, urlPostId);
+    this._jumpTargetCache = {
+      items: this.items,
+      length: items.length,
+      urlPostId,
+      filteredCount,
+      indexes,
+    };
+    return indexes;
+  }
+
+  measureJumpTargetIndexes(items, urlPostId) {
+    const anchor = items.findIndex((item) => this.postIdForItem(item) === urlPostId);
+    if (anchor < 0) return [];
+    const replies = [];
+    for (let i = anchor + 1; i < items.length; i++) {
+      const item = items[i];
+      if (!isShown(item) || item.classList.contains('filtered') || item.closest('.filtered')) {
+        continue;
+      }
+      replies.push({ i, left: item.getBoundingClientRect().left, item });
+    }
+    if (!replies.length) return [];
+    const minLeft = Math.min(...replies.map((r) => r.left));
+    return replies
+      .filter(({ item, left }) => left <= minLeft + 1 && !hasThreadLineAbove(item))
+      .map(({ i }) => i);
+  }
+
+  jumpForward() {
+    const current = this.index ?? -1;
+    const next = this.jumpTargetIndexes().find((i) => i > current);
+    if (next === undefined) return false;
+    this.setIndex(next, false, true);
+    return this.index === next;
+  }
+
+  jumpBack() {
+    const current = this.index ?? -1;
+    const prev = this.jumpTargetIndexes()
+      .filter((i) => i < current)
+      .pop();
+    if (prev === undefined) return false;
+    this.setIndex(prev, false, true);
+    return this.index === prev;
+  }
+
+  jumpPosition() {
+    const indexes = this.jumpTargetIndexes();
+    const current = this.index ?? -1;
+    return { index: indexes.filter((i) => i <= current).length, total: indexes.length };
+  }
+
+  canJumpForward() {
+    const current = this.index ?? -1;
+    return this.jumpTargetIndexes().some((i) => i > current);
   }
 
   /**

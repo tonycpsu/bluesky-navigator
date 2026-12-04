@@ -107,6 +107,19 @@ test('withReplies adds replies under a feed post, out of the timeline', () => {
   assertWorldInvariants(world, 'replies');
 });
 
+test('withReplies nested gives each top-level reply its own children', () => {
+  const b = worldBuilder().withFeed(3).withReplies(0, 2, { nested: 2 });
+  const world = b.build();
+  const refs = b.refs();
+  assert.equal(refs.topLevelReplies[0].length, 2);
+  assert.equal(refs.replies[0].length, 6);
+  for (const top of refs.topLevelReplies[0]) {
+    const children = refs.replies[0].filter((u) => world.posts.get(u).reply?.parent === top);
+    assert.equal(children.length, 2);
+  }
+  assertWorldInvariants(world);
+});
+
 test('withRepost puts a repost of a feed post in the timeline', () => {
   const builder = worldBuilder().withFeed(3).withRepost(2, 'orla.test');
   const world = builder.build();

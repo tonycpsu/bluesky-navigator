@@ -896,6 +896,60 @@ export class FeedItemHandler extends ItemHandler {
     }
   }
 
+  // Mobile jump button provider (see JumpButton)
+
+  jumpLabel = 'Next unread post';
+  jumpNoun = 'Post';
+
+  /** The feed posts the jump button moves through, in order: never filtered ones. */
+  jumpTargets() {
+    return this.jumpTargetIndexes().map((i) => this.items[i]);
+  }
+
+  /** Indexes into this.items of the jump targets. */
+  jumpTargetIndexes() {
+    if (!this.items) return [];
+    const indexes = [];
+    for (let i = 0; i < this.items.length; i++) {
+      const item = this.items[i];
+      if (item.classList.contains('filtered') || item.closest('.filtered')) continue;
+      indexes.push(i);
+    }
+    return indexes;
+  }
+
+  /** Index of the next unread, non-filtered post after the selection, or undefined. */
+  nextUnreadJumpIndex() {
+    const current = this.index ?? -1;
+    return this.jumpTargetIndexes().find(
+      (i) => i > current && !this.state.seen[this.postIdForItem(this.items[i])]
+    );
+  }
+
+  jumpForward() {
+    const next = this.nextUnreadJumpIndex();
+    if (next === undefined) return false;
+    this.setIndex(next, false, true);
+    return this.index === next;
+  }
+
+  jumpBack() {
+    const before = this.index;
+    this.jumpToPrev();
+    return this.index !== before;
+  }
+
+  jumpPosition() {
+    const indexes = this.jumpTargetIndexes();
+    const current = this.index ?? -1;
+    return { index: indexes.filter((i) => i <= current).length, total: indexes.length };
+  }
+
+  /** Whether an unread post comes after the selection. */
+  canJumpForward() {
+    return this.nextUnreadJumpIndex() !== undefined;
+  }
+
   activate() {
     super.activate();
     this.refreshToolbars();

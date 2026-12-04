@@ -49,7 +49,7 @@ const TOGGLE_ID = 'bsky-nav-left-nav-toggle';
 const EDGE_ID = 'bsky-nav-left-nav-edge';
 const MOBILE_QUERY = '(max-width: 800px)';
 // Minimum left offset of the widened content, so it stays clear of the toggle
-// button and the floating prev/next buttons that sit at the left edge.
+// button that sits at the left edge.
 const CONTENT_GUTTER = 44;
 const HIDE_DELAY = 300;
 // Bluesky renders nav popovers (e.g. the account switcher) in portals outside the nav

@@ -137,8 +137,9 @@ test('threadViewV2 honors above, below and branchingFactor', () => {
   const shallow = threadViewV2(world, root, { below: 1 });
   assert.ok(shallow.thread.every((t) => t.depth <= 1));
   assert.equal(shallow.thread.find((t) => t.uri === second).value.moreReplies, 1);
+  // The anchor's direct replies are all returned; deeper levels are limited
   const narrow = threadViewV2(world, root, { branchingFactor: 1 });
-  assert.equal(narrow.thread[0].value.moreReplies, 1);
-  assert.equal(narrow.thread.filter((t) => t.depth === 1).length, 1);
+  assert.equal(narrow.thread[0].value.moreReplies, 0);
+  assert.equal(narrow.thread.filter((t) => t.depth === 1).length, 2);
   assert.equal(threadViewV2(world, 'at://nope/app.bsky.feed.post/x'), undefined);
 });

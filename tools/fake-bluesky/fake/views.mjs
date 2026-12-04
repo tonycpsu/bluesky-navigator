@@ -334,7 +334,11 @@ export function threadViewV2(
 
   const visit = (post, depth) => {
     const children = sortReplies(repliesOf(world, post.uri), sort);
-    const shown = depth >= below ? [] : children.slice(0, branchingFactor);
+    // As in the lexicon: branchingFactor limits each level except the anchor's direct
+    // replies, which are all returned
+    let shown = children;
+    if (depth >= below) shown = [];
+    else if (depth > 0) shown = children.slice(0, branchingFactor);
     thread.push(
       item(post, depth, {
         moreParents: post === anchor && !above && Boolean(post.reply),

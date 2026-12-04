@@ -403,13 +403,10 @@ div#bsky-navigator-toolbar {
 }
 
 /* Shared behavior of the toolbar / status bar controls. Bluesky's hashed utility
-   classes used to supply this; the explicit equivalents live here instead.
-   (#prevButton / #nextButton keep their own padding: 0 further down.) */
+   classes used to supply this; the explicit equivalents live here instead. */
 .toolbar-icon,
 .global-info-indicator,
-#infoIndicator,
-#prevButton,
-#nextButton {
+#infoIndicator {
     cursor: pointer;
     touch-action: manipulation;
     align-items: stretch;
@@ -444,9 +441,7 @@ div#bsky-navigator-toolbar {
 }
 
 .toolbar-icon:focus-visible,
-#infoIndicator:focus-visible,
-#prevButton:focus-visible,
-#nextButton:focus-visible {
+#infoIndicator:focus-visible {
     outline: var(--bsky-nav-ring-width) solid var(--bsky-nav-accent);
     outline-offset: 2px;
 }
@@ -623,45 +618,6 @@ div#statusBarRight {
     flex: 1;
     text-align: right;
     padding: 1px;
-}
-
-#prevButton {
-    z-index: var(--z-dropdown);
-    position: absolute;
-    top: 30%;
-    right: -10px;
-    opacity: 20%;
-    /* Override inherited Bluesky padding classes so the hit area stays in the
-       gutter and doesn't cover the sidebar nav links (e.g. Settings, Chat). */
-    padding: 0;
-}
-
-#prevButton.mobile {
-    position: fixed;
-    left: 1%;
-    top: 25%;
-}
-
-#nextButton {
-    z-index: var(--z-dropdown);
-    position: absolute;
-    bottom: 30%;
-    right: -10px;
-    opacity: 20%;
-    /* Override inherited Bluesky padding classes so the hit area stays in the
-       gutter and doesn't cover the sidebar nav links (e.g. Settings, Chat). */
-    padding: 0;
-}
-
-#nextButton.mobile {
-    position: fixed;
-    left: 1%;
-    bottom: 20%;
-}
-
-/* Our floating prev/next buttons are appended to the left nav; let them overflow it */
-nav[role="navigation"]:has(> #prevButton) {
-    overflow: inherit;
 }
 
 @keyframes oscillateBorderBottom {
@@ -4399,6 +4355,59 @@ body.bsky-nav-fit-posts .item:not(.item .item):not(.bsky-nav-fit-capture) [data-
   outline-offset: 2px;
 }
 
+/* Mobile jump button: tap for the next unread post, long-press to go back */
+#bsky-navigator-jump-button {
+  position: fixed;
+  right: 16px;
+  bottom: 88px;
+  z-index: var(--z-panel);
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: 1px solid var(--bsky-nav-border-strong);
+  border-radius: 50%;
+  background-color: var(--bsky-nav-surface);
+  color: var(--bsky-nav-primary);
+  box-shadow: var(--bsky-nav-shadow-xl);
+  font-family: var(--bsky-nav-font-family);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#bsky-navigator-jump-button[hidden] {
+  display: none;
+}
+
+#bsky-navigator-jump-button:focus-visible {
+  outline: var(--bsky-nav-ring-width) solid var(--bsky-nav-accent);
+  outline-offset: 2px;
+}
+
+#bsky-navigator-jump-button:active {
+  background-color: var(--bsky-nav-bg-muted);
+}
+
+#bsky-navigator-jump-button .bsky-nav-jump-arrow {
+  width: 18px;
+  height: 18px;
+}
+
+#bsky-navigator-jump-button .bsky-nav-jump-count {
+  font-size: 10px;
+  line-height: 1;
+  color: var(--bsky-nav-text-medium);
+  white-space: nowrap;
+}
+
 /* Safe area for notched devices */
 @supports (padding-bottom: env(safe-area-inset-bottom)) {
   .bottom-sheet {
@@ -6919,8 +6928,8 @@ html:not([data-bsky-nav-theme="dim"]):not([data-bsky-nav-theme="dark"]) .bsky-na
   }
 
   /* Collapsible mode, collapsed: hide the nav (it stays in the DOM so Alt+H etc. work).
-     Dropping its transform makes it stop being the containing block for the
-     position: fixed prev/next buttons below, so they're placed against the viewport. */
+     Dropping its transform keeps it from being the containing block for any
+     position: fixed descendants, so they stay placed against the viewport. */
   body.bsky-nav-left-nav-collapsed nav[role="navigation"][style*="translateX(-100%)"] {
     visibility: hidden !important;
     pointer-events: none !important;
@@ -6951,25 +6960,6 @@ html:not([data-bsky-nav-theme="dim"]):not([data-bsky-nav-theme="dark"]) .bsky-na
 
   body.bsky-nav-left-nav-measuring nav[role="navigation"][style*="translateX(-100%)"] {
     transition: none !important;
-  }
-
-  /* Floating prev/next buttons normally hang off the nav's right edge; move them to
-     the left gutter while the nav is collapsed or auto-hidden */
-  body.bsky-nav-left-nav-collapsed nav[role="navigation"] > #prevButton,
-  body.bsky-nav-left-nav-collapsed nav[role="navigation"] > #nextButton,
-  body.bsky-nav-left-nav-autohide nav[role="navigation"] > #prevButton,
-  body.bsky-nav-left-nav-autohide nav[role="navigation"] > #nextButton {
-    position: fixed;
-    left: 12px;
-    right: auto;
-    visibility: visible;
-    pointer-events: auto;
-  }
-
-  body.bsky-nav-left-nav-autohide.bsky-nav-left-nav-revealed nav[role="navigation"] > #prevButton,
-  body.bsky-nav-left-nav-autohide.bsky-nav-left-nav-revealed nav[role="navigation"] > #nextButton {
-    opacity: 0 !important;
-    pointer-events: none;
   }
 
   /* Invisible hover strip along the left edge that reveals the auto-hidden nav */

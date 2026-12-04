@@ -17,6 +17,7 @@
  *   settings  script config overrides, merged into scriptSettings()
  *   gmValues  extra GM values (read marks, state) seeded per test
  *   startPath the path opened first (default "/")
+ *   mobile    a phone-size touch context (390x844); default false
  *   expectHarnessFailure  for testing the harness itself: the test passes only if the
  *             collected problems include this text (instead of failing because there are any)
  *
@@ -50,6 +51,7 @@ export type FakeOptions = {
   settings: Record<string, unknown>;
   gmValues: Record<string, unknown>;
   startPath: string;
+  mobile: boolean;
   expectHarnessFailure: string | undefined;
 };
 
@@ -94,13 +96,24 @@ export const test = base.extend<
   settings: [{}, { option: true }],
   gmValues: [{}, { option: true }],
   startPath: ['/', { option: true }],
+  mobile: [false, { option: true }],
   expectHarnessFailure: [undefined, { option: true }],
 
   sources: [async ({}, use) => use(readSources()), { scope: 'worker' }],
 
   // The context, routes and failure checks live here; `fake` and `page` are its two halves.
   _harness: async (
-    { browser, sources, world: option, settings, gmValues, startPath, expectHarnessFailure },
+    {
+      browser,
+      browserName,
+      sources,
+      world: option,
+      settings,
+      gmValues,
+      startPath,
+      mobile,
+      expectHarnessFailure,
+    },
     use,
     testInfo
   ) => {
@@ -119,7 +132,10 @@ export const test = base.extend<
     const pageErrors: string[] = [];
 
     const context = await browser.newContext({
-      viewport: { width: 1280, height: 720 },
+      viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 720 },
+      ...(mobile && { hasTouch: true }),
+      // Firefox doesn't support isMobile.
+      ...(mobile && browserName !== 'firefox' && { isMobile: true }),
       // Requests from a service worker would bypass the routes.
       serviceWorkers: 'block',
       locale: 'en-US',

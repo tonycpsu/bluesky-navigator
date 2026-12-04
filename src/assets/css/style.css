@@ -1168,7 +1168,8 @@ div.item-banner {
 /* Hide fixed sidecar on mobile */
 @media only screen and (max-width: 800px) {
     .fixed-sidecar-panel,
-    .fixed-sidecar-toggle {
+    .fixed-sidecar-toggle,
+    .fixed-sidecar-connector {
         display: none;
     }
 }

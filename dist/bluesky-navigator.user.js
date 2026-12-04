@@ -55413,7 +55413,8 @@ div.item-banner {
 /* Hide fixed sidecar on mobile */
 @media only screen and (max-width: 800px) {
     .fixed-sidecar-panel,
-    .fixed-sidecar-toggle {
+    .fixed-sidecar-toggle,
+    .fixed-sidecar-connector {
         display: none;
     }
 }
@@ -74589,6 +74590,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     initFixedSidecarPanel() {
       $("#fixed-sidecar-panel").remove();
       $("#fixed-sidecar-toggle").remove();
+      $("#fixed-sidecar-connector").remove();
       this.fixedSidecarPanel = $(`
       <div id="fixed-sidecar-panel" class="fixed-sidecar-panel">
         <div class="fixed-sidecar-panel-header">
@@ -74716,7 +74718,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
         connector.removeClass("visible");
         return;
       }
-      if (!panel.hasClass("visible")) {
+      if (!panel.hasClass("visible") || panel[0].getClientRects().length === 0) {
         connector.removeClass("visible");
         return;
       }

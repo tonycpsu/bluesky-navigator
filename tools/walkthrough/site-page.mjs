@@ -4,7 +4,7 @@
 export const REPO_URL = 'https://github.com/tonycpsu/bluesky-navigator';
 // The outro card's "Install: github.com/tonycpsu/bluesky-navigator", at the README's install steps.
 export const INSTALL_URL = `${REPO_URL}#usage`;
-export const ASSETS_MANIFEST_URL = `${REPO_URL}/blob/main/tools/walkthrough/assets/manifest.json`;
+export const ASSETS_MANIFEST_URL = `${REPO_URL}/blob/main/tools/fake-bluesky/assets/manifest.json`;
 export const TITLE_ID = 'title';
 // Element ids the page uses itself; a feature anchor (its scene id) must not take one.
 const RESERVED_IDS = new Set(['overview', 'chapters', 'features']);

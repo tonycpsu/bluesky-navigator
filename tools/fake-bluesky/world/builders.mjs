@@ -1,0 +1,303 @@
+import { BASE_ACCOUNTS, World, facet } from './world.mjs';
+
+/**
+ * Small, deterministic worlds for tests: a few followed `.test` accounts with vendored avatars,
+ * a feed of plain text posts, and the post kinds the script treats specially (self-threads,
+ * replies, reposts, quotes, link cards, a word to filter on). Nothing is random, so the same
+ * calls always build the same world.
+ */
+
+const MAX_ACCOUNTS = BASE_ACCOUNTS.length - 1;
+const FIRST_POST_MINUTES_AGO = 60;
+const MAX_THREAD_LENGTH = 20; // the thread spans 20 + 2 * (length - 1) minutes, under the feed's first post
+const LINK_URL = 'https://notes.example.test/field-day';
+
+const TOPICS = [
+  'The kettle finally boiled, so the morning can begin.',
+  'Found a quiet bench by the river and stayed an hour.',
+  'Tried a new route to work and arrived four minutes later than usual.',
+  'The garden has decided that today is for beans.',
+  'Rearranged the bookshelf by color. Regretting it already.',
+  'Soup season is officially open.',
+  'Left the window open and a moth reviewed the lamp.',
+  'The bus was early. Nobody knows what to do with this.',
+];
+
+const REPLY_TEXTS = [
+  'Same here, honestly.',
+  'That sounds about right.',
+  'Tell me more about this.',
+  'I had the opposite experience.',
+  'Saving this for later.',
+];
+
+const THREAD_TEXTS = [
+  'A thread about the new reading room, in a few parts.',
+  'It has a long table, good light and one very loud radiator.',
+  'The radiator has since been moved. Peace has returned.',
+  'More tomorrow, once the shelves arrive.',
+  'The shelves have arrived. They are enormous.',
+];
+
+/** A builder for a small world; every method but `build` and `refs` returns the builder. */
+export function worldBuilder() {
+  const plan = {
+    accounts: undefined,
+    feed: undefined,
+    selfThread: undefined,
+    replies: new Map(),
+    reposts: new Map(),
+    quotes: [],
+    links: new Set(),
+    images: new Map(),
+    mutedWord: undefined,
+  };
+  let built;
+  let dirty = false;
+
+  const requireInteger = (value, name, min) => {
+    if (!Number.isInteger(value) || value < min) {
+      throw new Error(`${name} must be an integer of at least ${min}, got ${value}`);
+    }
+  };
+
+  function construct() {
+    const world = new World();
+    const refs = { feed: [] };
+    const accountCount = plan.accounts ?? 3;
+    const followed = BASE_ACCOUNTS.filter((spec) => spec.handle !== 'demo.test').slice(
+      0,
+      accountCount
+    );
+    world.addAccount({ ...BASE_ACCOUNTS[0], followed: false });
+    for (const spec of followed) world.addAccount({ followed: true, ...spec });
+    const handles = followed.map((spec) => spec.handle);
+    const nameOf = (handle) => handle.replace(/\.test$/, '');
+    const others = (index) => handles[index % handles.length];
+
+    // The feed, newest first: post i is `minutesApart` older than post i - 1.
+    const { count = 0, minutesApart = 30 } = plan.feed ?? {};
+    // Reposts and quotes sit `offset` minutes after their post, strictly between it and the next
+    // newer feed post, so the timeline's order stays the feed's.
+    const offset = Math.floor(minutesApart / 2);
+    if ((plan.reposts.size > 0 || plan.quotes.length > 0) && offset < 1) {
+      throw new Error('withRepost and withQuote need withFeed minutesApart of at least 2');
+    }
+    const minutesAgoOf = (i) => FIRST_POST_MINUTES_AGO + i * minutesApart;
+    for (let i = 0; i < count; i++) {
+      let text = `${TOPICS[i % TOPICS.length]} (post ${i + 1})`;
+      let embed;
+      let facets;
+      if (plan.links.has(i)) {
+        text = `${text} More at ${LINK_URL}`;
+        facets = [facet(text, LINK_URL, { $type: 'app.bsky.richtext.facet#link', uri: LINK_URL })];
+        embed = {
+          type: 'external',
+          uri: LINK_URL,
+          title: 'Field day notes',
+          description: 'Schedule and what to bring.',
+          thumbKey: 'field-day-card',
+        };
+        world.linkCards.set(LINK_URL, {
+          title: embed.title,
+          description: embed.description,
+          imageKey: embed.thumbKey,
+        });
+      }
+      if (plan.images.has(i)) {
+        if (embed) throw new Error(`withImage: feed post ${i} already has a link card`);
+        embed = {
+          type: 'images',
+          images: [{ key: plan.images.get(i), alt: 'A photo', width: 1200, height: 800 }],
+        };
+      }
+      refs.feed.push(
+        world.addPost({
+          author: handles[i % handles.length],
+          minutesAgo: minutesAgoOf(i),
+          text,
+          ...(facets && { facets }),
+          ...(embed && { embed }),
+        })
+      );
+    }
+    const feedPost = (index, what) => {
+      if (!refs.feed[index]) throw new Error(`${what}: the feed has no post ${index}`);
+      return refs.feed[index];
+    };
+    const authorIndexOf = (index) => index % handles.length;
+
+    for (const index of plan.images.keys()) feedPost(index, 'withImage');
+    if (plan.selfThread) {
+      const { author = handles[0], length = 3, firstInFeed = true } = plan.selfThread;
+      if (![...handles, 'demo.test'].includes(author)) {
+        throw new Error(`withSelfThread: unknown author "${author}"`);
+      }
+      if (length > MAX_THREAD_LENGTH) {
+        throw new Error(`withSelfThread length is at most ${MAX_THREAD_LENGTH}`);
+      }
+      refs.selfThread = [];
+      // The thread is newer than the feed: posts two minutes apart, the last 20 minutes ago.
+      for (let i = 0; i < length; i++) {
+        refs.selfThread.push(
+          world.addPost({
+            author,
+            minutesAgo: 20 + 2 * (length - 1 - i),
+            text: `${THREAD_TEXTS[i % THREAD_TEXTS.length]} (${i + 1}/${length})`,
+            ...(i > 0 && { replyTo: refs.selfThread[i - 1] }),
+            ...(i === 0 && !firstInFeed && { timeline: false }),
+          })
+        );
+      }
+    }
+
+    refs.replies = {};
+    for (const [index, n] of plan.replies) {
+      const uri = feedPost(index, 'withReplies');
+      const replies = [];
+      for (let i = 0; i < n; i++) {
+        replies.push([
+          nameOf(others(authorIndexOf(index) + 1 + i)),
+          i + 1,
+          `${REPLY_TEXTS[i % REPLY_TEXTS.length]} (reply ${i + 1})`,
+        ]);
+      }
+      refs.replies[index] = world.addReplies(uri, replies);
+    }
+
+    refs.reposts = [];
+    for (const [index, by] of plan.reposts) {
+      const uri = feedPost(index, 'withRepost');
+      world.addRepost({
+        uri,
+        by: by ?? others(authorIndexOf(index) + 1),
+        minutesAgo: minutesAgoOf(index) - offset,
+      });
+      refs.reposts.push(uri);
+    }
+
+    refs.quotes = [];
+    for (const index of plan.quotes) {
+      const quoted = feedPost(index, 'withQuote');
+      refs.quotes.push(
+        world.addPost({
+          author: others(authorIndexOf(index) + 1),
+          minutesAgo: minutesAgoOf(index) - offset,
+          text: `Quoting this because it is worth another look (post ${index + 1}).`,
+          embed: { type: 'quote', uri: quoted },
+        })
+      );
+    }
+
+    refs.links = [...plan.links].sort((a, b) => a - b).map((index) => feedPost(index, 'withLink'));
+
+    refs.muted = [];
+    if (plan.mutedWord) {
+      refs.muted.push(
+        world.addPost({
+          author: handles[0],
+          minutesAgo: minutesAgoOf(count) + 10,
+          text: `Today's word is ${plan.mutedWord}, said three times in one meeting.`,
+        })
+      );
+    }
+    return { world, refs };
+  }
+
+  const builder = {
+    /** `n` followed accounts (1 to 10) with vendored avatars; with 1, reposts and quotes are by the post author itself. */
+    withAccounts(n = 3) {
+      requireInteger(n, 'withAccounts n', 1);
+      if (n > MAX_ACCOUNTS) throw new Error(`withAccounts n is at most ${MAX_ACCOUNTS}`);
+      plan.accounts = n;
+      dirty = true;
+      return builder;
+    },
+    /** `n` text posts from the accounts in turn, newest first, `minutesApart` apart. */
+    withFeed(n = 5, { minutesApart = 30 } = {}) {
+      requireInteger(n, 'withFeed n', 0);
+      requireInteger(minutesApart, 'withFeed minutesApart', 1);
+      plan.feed = { count: n, minutesApart };
+      dirty = true;
+      return builder;
+    },
+    /**
+     * A thread of `length` posts by `author` (default the first account), each replying to the
+     * one before, newer than the feed. With `firstInFeed: false` the first post is out of the
+     * home timeline, as when the feed shows only the later posts of a thread.
+     */
+    withSelfThread(opts = {}) {
+      if (opts.length !== undefined) requireInteger(opts.length, 'withSelfThread length', 1);
+      plan.selfThread = { ...opts };
+      dirty = true;
+      return builder;
+    },
+    /** `n` replies under feed post `postIndex`, out of the home timeline (n is under about 59: each is a minute after the post). */
+    withReplies(postIndex, n) {
+      requireInteger(postIndex, 'withReplies postIndex', 0);
+      requireInteger(n, 'withReplies n', 1);
+      plan.replies.set(postIndex, n);
+      dirty = true;
+      return builder;
+    },
+    /** A repost of feed post `postIndex` by `by` (default the next account), in the timeline. */
+    withRepost(postIndex, by) {
+      requireInteger(postIndex, 'withRepost postIndex', 0);
+      plan.reposts.set(postIndex, by);
+      dirty = true;
+      return builder;
+    },
+    /** A new post, in the timeline, quoting feed post `postIndex`. */
+    withQuote(postIndex) {
+      requireInteger(postIndex, 'withQuote postIndex', 0);
+      plan.quotes.push(postIndex);
+      dirty = true;
+      return builder;
+    },
+    /** Feed post `postIndex` gets a link in its text and an external embed with a link card. */
+    withLink(postIndex) {
+      requireInteger(postIndex, 'withLink postIndex', 0);
+      plan.links.add(postIndex);
+      dirty = true;
+      return builder;
+    },
+    /**
+     * Feed post `postIndex` gets one image, the photo vendored as `key` (default
+     * 'garden-tomatoes'). A key with no vendored JPEG makes the image request fail the run.
+     */
+    withImage(postIndex, key = 'garden-tomatoes') {
+      requireInteger(postIndex, 'withImage postIndex', 0);
+      plan.images.set(postIndex, key);
+      dirty = true;
+      return builder;
+    },
+    /** One post, older than the feed, that says `word`: for filter tests. */
+    withMutedWord(word) {
+      if (typeof word !== 'string' || word.length === 0) {
+        throw new Error('withMutedWord needs a word');
+      }
+      plan.mutedWord = word;
+      dirty = true;
+      return builder;
+    },
+    /** The world, with `world.me` the demo.test account. Calls after it start a new world. */
+    build() {
+      built = construct();
+      dirty = false;
+      return built.world;
+    },
+    /**
+     * Stable URIs for assertions, from the world `build()` made (it builds one if needed):
+     * `feed` (feed order, newest first), `selfThread` (in order, only with `withSelfThread`),
+     * `replies` (feed index to the reply URIs), `reposts` and `links` (the URIs of the feed posts
+     * reposted or given a card), `quotes` (the new quoting posts) and `muted` (the word's post).
+     */
+    refs() {
+      if (built && dirty)
+        throw new Error('refs() is stale: call build() after changing the builder');
+      if (!built) builder.build();
+      return built.refs;
+    },
+  };
+  return builder;
+}

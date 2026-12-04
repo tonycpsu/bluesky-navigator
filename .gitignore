@@ -38,3 +38,4 @@ playwright-report/
 # Walkthrough video tool
 tools/walkthrough/out/
 tools/walkthrough/.recon/
+tests/.fake-build/

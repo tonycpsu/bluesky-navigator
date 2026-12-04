@@ -1,6 +1,6 @@
 // Clearsky: authors on Clearsky's most-blocked lists (all-time and recent) get their handle
 // marked in the feed, in colors set in the Clearsky settings tab. The lists are answered
-// by the fake (fake/clearsky.mjs) from the invented world: two invented accounts are on them.
+// by the fake (fake-bluesky/fake/clearsky.mjs) from the invented world: two invented accounts are on them.
 
 const ALL_TIME = 'rafferty.test';
 const RECENT = 'calder.test';

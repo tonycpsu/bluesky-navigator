@@ -18,12 +18,18 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { chromium } from '@playwright/test';
-import { installRoutes } from './browser/route.mjs';
-import { sessionInitScript, FAKE_PDS } from './browser/session.mjs';
-import { walkthroughSettings } from './browser/settings.mjs';
-import { parseHeader, userscriptInitScript } from './browser/userscript.mjs';
-import { createFakeBluesky } from './fake/xrpc.mjs';
-import { WALKTHROUGH_NOW, createWorld } from './world/world.mjs';
+import { cardRoute } from './card-route.mjs';
+import {
+  FAKE_NOW as WALKTHROUGH_NOW,
+  FAKE_PDS,
+  createFakeBluesky,
+  installRoutes,
+  parseHeader,
+  sessionInitScript,
+  userscriptInitScript,
+} from '../fake-bluesky/index.mjs';
+import { createWorld } from '../fake-bluesky/world/world.mjs';
+import { walkthroughSettings } from './settings.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '../..');
@@ -189,6 +195,7 @@ async function recordScene(browser, scene, userscriptFor) {
     await installRoutes(context, fake, {
       world,
       onBlocked: (url) => blocked.push(url),
+      extraRoutes: cardRoute,
       onFakeError: (message) => fakeErrors.push(message),
     });
     await ov.installCursor(context);

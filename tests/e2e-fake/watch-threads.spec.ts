@@ -1,0 +1,228 @@
+/**
+ * Watched threads against the fake Bluesky: the bell in a post's action row, w and W, the
+ * script's stored watches (GM value `bluesky_navigator_watches`), the Watched tab on the
+ * Notifications page, and new replies found by the script's own poller.
+ *
+ * A new reply is written into the fake's world, then the page's clock jumps past the poller's
+ * next round (every 3 minutes by default, src/watch/WatchPoller.js DEFAULT_INTERVAL_MS; the
+ * first round runs at start), as in tools/walkthrough/scenes/09-ages-watch.mjs.
+ */
+
+import type { Page } from '@playwright/test';
+import { FAKE_NOW, worldBuilder } from '../../tools/fake-bluesky/index.mjs';
+import { test, expect, type Fake } from '../fixtures/fake';
+import { FeedPage } from '../shared/pages/FeedPage';
+import { ShortcutsPage } from '../shared/pages/ShortcutsPage';
+import { selectedNumber } from './helpers';
+
+const BELL = '.bsky-nav-watch-btn';
+const WATCHES_KEY = 'bluesky_navigator_watches';
+const MINUTE = 60_000;
+const NOW_MS = Date.parse(FAKE_NOW);
+
+test.use({ world: worldBuilder().withAccounts().withFeed(5) });
+
+const rkey = (uri: string) => uri.split('/').pop()!;
+
+/** The ids of the posts the stored watches say are watched (not tombstoned). */
+const watchedIds = (fake: Fake) => async () => {
+  const raw = (await fake.gm())[WATCHES_KEY] as string | undefined;
+  const watches: Record<string, { removedAt?: string }> = raw
+    ? (JSON.parse(raw).watches ?? {})
+    : {};
+  return Object.entries(watches)
+    .filter(([, record]) => !record.removedAt)
+    .map(([id]) => id)
+    .sort();
+};
+
+/** Wait for the first post to be selected and return the feed. */
+async function ready(page: Page) {
+  const feed = new FeedPage(page);
+  await expect.poll(selectedNumber(feed)).toBe(1);
+  return feed;
+}
+
+/** A reply to `uri` from another account, written after the page's start, then the poll. */
+async function replyAndPoll(page: Page, fake: Fake, uri: string, text: string) {
+  const parent = fake.world.posts.get(uri)!;
+  const other = [...fake.world.follows].find((did) => did !== parent.authorDid)!;
+  fake.world.addPost({
+    author: other,
+    createdAt: new Date(NOW_MS + 2.5 * MINUTE).toISOString(),
+    text,
+    replyTo: uri,
+    timeline: false,
+  });
+  const pageNow = await page.evaluate(() => Date.now());
+  expect(pageNow - NOW_MS, 'the test reached the jump within a minute').toBeLessThan(MINUTE);
+  await page.clock.fastForward(NOW_MS + 4 * MINUTE - pageNow);
+}
+
+test.describe('the bell', () => {
+  test("sits in the post's action row, unpressed", async ({ page }) => {
+    const feed = await ready(page);
+    const bell = feed.selectedPost.locator(BELL);
+    await expect(bell).toHaveCount(1);
+    await expect(bell).toBeVisible();
+    await expect(bell).toHaveAttribute('aria-pressed', 'false');
+    // The bell sits in the same row as bsky.app's own action buttons.
+    const sharesRow = await bell.evaluate((el) => {
+      const row = el.closest('div')?.parentElement?.parentElement;
+      return Boolean(row?.querySelector('button[data-testid="likeBtn"]'));
+    });
+    expect(sharesRow).toBe(true);
+    // Every post has one.
+    await expect(feed.feedItems.locator(BELL)).toHaveCount(5);
+  });
+
+  test("clicking it on another post watches that post, and doesn't navigate, select or mark read", async ({
+    page,
+    fake,
+  }) => {
+    const feed = await ready(page);
+    const target = feed.feedItems.nth(2);
+    const bell = target.locator(BELL);
+    await expect(target).toHaveClass(/item-unread/);
+    const url = page.url();
+
+    // A dispatched click, so the pointer doesn't hover (and select) the post on the way.
+    await bell.dispatchEvent('click');
+    await expect(bell).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(watchedIds(fake)).toEqual([rkey(fake.refs.feed[2])]);
+    expect(page.url()).toBe(url);
+    expect(await selectedNumber(feed)()).toBe(1);
+    await expect(target).toHaveClass(/item-unread/);
+
+    await bell.dispatchEvent('click');
+    await expect(bell).toHaveAttribute('aria-pressed', 'false');
+    await expect.poll(watchedIds(fake)).toEqual([]);
+    expect(page.url()).toBe(url);
+  });
+
+  test('w toggles the watch on the selected post, and the store follows', async ({
+    page,
+    fake,
+  }) => {
+    const feed = await ready(page);
+    const bell = feed.selectedPost.locator(BELL);
+    await feed.pressKey('w');
+    await expect(bell).toHaveAttribute('aria-pressed', 'true');
+    await expect(bell).toHaveAttribute('aria-label', /Stop watching/);
+    await expect.poll(watchedIds(fake)).toEqual([rkey(fake.refs.feed[0])]);
+
+    await feed.pressKey('w');
+    await expect(bell).toHaveAttribute('aria-pressed', 'false');
+    await expect(bell).toHaveAttribute('aria-label', /Watch for new replies/);
+    await expect.poll(watchedIds(fake)).toEqual([]);
+  });
+
+  test('the shortcuts overlay lists w and W', async ({ page }) => {
+    const shortcuts = new ShortcutsPage(page);
+    await shortcuts.open();
+    await shortcuts.waitForVisible();
+    const overlay = page.locator('.shortcut-overlay');
+    await expect(overlay.getByText('Watch/unwatch thread for new replies')).toBeVisible();
+    await expect(overlay.getByText('Watched threads', { exact: true })).toBeVisible();
+  });
+
+  test('with hide-read on, a watched post with no unseen replies hides like any read post', async ({
+    page,
+  }) => {
+    const feed = await ready(page);
+    const item = feed.feedItems.first();
+    await feed.pressKey('w');
+    await expect(item.locator(BELL)).toHaveAttribute('aria-pressed', 'true');
+    await feed.pressKey('.');
+    await expect(item).toHaveClass(/item-read/);
+    await feed.pressKey('"');
+    await expect(item).toBeHidden();
+    await feed.pressKey('"');
+    await expect(item).toBeVisible();
+  });
+});
+
+test.describe('new replies', () => {
+  const REPLY = 'Picture books up front, so the kids pull their grown-ups in.';
+
+  test('the poller finds a new reply: toast, count on the bell, badge on Notifications', async ({
+    page,
+    fake,
+  }) => {
+    const feed = await ready(page);
+    const item = feed.feedItems.first();
+    const navBadge = page.locator('.bsky-nav-watch-nav-badge:not([hidden])');
+    await feed.pressKey('w');
+    await expect(item.locator(BELL)).toHaveAttribute('aria-pressed', 'true');
+    await expect(navBadge).toHaveCount(0);
+
+    await replyAndPoll(page, fake, fake.refs.feed[0], REPLY);
+
+    await expect(page.locator('.bsky-nav-toast[data-toast-kind="watch"]')).toBeVisible();
+    await expect(item.locator('.bsky-nav-watch-count:not([hidden])')).toHaveText('1');
+    await expect(navBadge.first()).toBeVisible();
+  });
+
+  test('x dismisses the toast', async ({ page, fake }) => {
+    const feed = await ready(page);
+    await feed.pressKey('w');
+    await expect(feed.selectedPost.locator(BELL)).toHaveAttribute('aria-pressed', 'true');
+    await replyAndPoll(page, fake, fake.refs.feed[0], REPLY);
+    const toast = page.locator('.bsky-nav-toast[data-toast-kind="watch"]');
+    await expect(toast).toBeVisible();
+    await feed.pressKey('x');
+    await expect(toast).toHaveCount(0);
+    await expect(feed.selectedPost).toBeVisible();
+  });
+
+  test('the Watched tab lists the thread and its new reply', async ({ page, fake }) => {
+    const feed = await ready(page);
+    await feed.pressKey('w');
+    await expect(feed.selectedPost.locator(BELL)).toHaveAttribute('aria-pressed', 'true');
+    await replyAndPoll(page, fake, fake.refs.feed[0], REPLY);
+    await expect(page.locator('.bsky-nav-toast[data-toast-kind="watch"]')).toBeVisible();
+
+    await feed.pressKey('W');
+    const panel = page.locator(WATCHED_PANEL);
+    await expect(panel).toBeVisible();
+    const entry = panel.locator(`[data-post-id="${rkey(fake.refs.feed[0])}"]`);
+    await expect(entry).toContainText('(post 1)');
+    await expect(entry.locator('.bsky-nav-watched-reply-text')).toHaveText(REPLY);
+  });
+});
+
+const NOTIF_SCREEN = '[data-testid="notificationsScreen"]';
+const WATCHED_PANEL = `${NOTIF_SCREEN} .bsky-nav-watched-panel`;
+// bsky.app's list of notifications (one page per tab), hidden while Watched is open
+const BLUESKY_LIST = `${NOTIF_SCREEN} [data-testid="notificationsPagerView"]`;
+const ACTIVE_ATTR = 'data-bsky-nav-watched-active';
+const EMPTY_MESSAGE =
+  'No watched threads. Press w on a post, or click its bell, to watch it for new replies.';
+
+// Under the fake, bsky.app's Notifications page settles without its own tab bar (All,
+// Mentions), so the script shows the Watched panel without a tab to sit beside. The tests that
+// switch between bsky.app's tabs and the Watched tab stay in tests/e2e/watch-threads.spec.ts.
+test.describe('the Watched tab', () => {
+  test('W opens it, over the empty state', async ({ page }) => {
+    const feed = await ready(page);
+    await feed.pressKey('W');
+    await expect(page).toHaveURL(/\/notifications#watched$/);
+    const panel = page.locator(WATCHED_PANEL);
+    await expect(panel).toBeVisible();
+    await expect(panel).toContainText(EMPTY_MESSAGE);
+    await expect(page.locator(NOTIF_SCREEN)).toHaveAttribute(ACTIVE_ATTR, '');
+    await expect(page.locator(BLUESKY_LIST)).toBeHidden();
+  });
+
+  // The fixture's readiness wait needs a feed, so the page starts on Home and loads the URL.
+  test('/notifications#watched opens it, with no watch badge', async ({ page }) => {
+    await ready(page);
+    await page.goto('https://bsky.app/notifications#watched');
+    await expect(page.locator(WATCHED_PANEL)).toBeVisible();
+    await expect(page.locator(WATCHED_PANEL)).toContainText(EMPTY_MESSAGE);
+    await expect(page.locator(NOTIF_SCREEN)).toHaveAttribute(ACTIVE_ATTR, '');
+    // Nothing is watched, so nothing is unseen.
+    await expect(page.locator('a[aria-label="Notifications"]').first()).toBeVisible();
+    await expect(page.locator('.bsky-nav-watch-nav-badge:not([hidden])')).toHaveCount(0);
+  });
+});

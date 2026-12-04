@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { walkthroughSettings } from '../browser/settings.mjs';
+import { walkthroughSettings } from '../settings.mjs';
 
 const configOf = (values) => JSON.parse(Object.values(values)[0]);
 

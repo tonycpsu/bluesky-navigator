@@ -1,0 +1,59 @@
+# Smoke tests against the real bsky.app with a real test account (tests/e2e), in Firefox with
+# Tampermonkey. Nightly, on pushes to main and by hand; never a pull request check (the fake-backed
+# "Playwright Tests" workflow is the PR check). A failed nightly run emails the workflow owner
+# through GitHub's default notifications.
+#
+# SECURITY: never upload Playwright output from this workflow. A trace, screenshot or video of a
+# real run can contain the test account's login values (a failed setup's trace did, and was
+# published as an artifact). So there is no artifact upload here, only the job log, and no
+# `--trace` flag: tests/playwright.config.ts sets trace and video to "off" for the real projects,
+# and nothing below may turn them on.
+
+name: Real Bluesky smoke tests
+
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  real:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright browsers
+        run: npx playwright install firefox
+
+      - name: Install system dependencies for headed mode
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb unzip
+
+      - name: Run test setup (downloads Tampermonkey)
+        run: npm run test:setup
+
+      - name: Create .env file for tests
+        run: |
+          echo "BSKY_IDENTIFIER=${{ secrets.BSKY_IDENTIFIER }}" > tests/.env
+          echo "BSKY_APP_PASSWORD=${{ secrets.BSKY_APP_PASSWORD }}" >> tests/.env
+
+      - name: Run real-account smoke tests
+        run: xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" npm run test:real
+        env:
+          CI: true

@@ -72,7 +72,7 @@ export default {
 
     // : flips the order of the feed (state feedSortReverse, saved with the script's other state).
     // The oldest loaded post comes first, and the selection starts again at the top. The feed is
-    // the first page only (setup), so that is the trail map update (world/world.mjs).
+    // the first page only (setup), so that is the trail map update (fake-bluesky/world/world.mjs).
     await ov.pressKey(page, ':', ': switch between newest first and oldest first');
     await page
       .waitForFunction(

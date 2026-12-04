@@ -8,21 +8,21 @@
  * Note: Heavy setup (extension install, userscript, auth) is handled by auth.setup.ts
  */
 
-import { test as base, firefox, BrowserContext, Page } from "@playwright/test";
-import path from "path";
-import fs from "fs";
-import net from "net";
-import { fileURLToPath } from "url";
-import dotenv from "dotenv";
+import { test as base, firefox, BrowserContext, Page } from '@playwright/test';
+import path from 'path';
+import fs from 'fs';
+import net from 'net';
+import { fileURLToPath } from 'url';
+import dotenv from 'dotenv';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const TESTS_DIR = path.dirname(__dirname);
 
 // Load environment variables
-dotenv.config({ path: path.join(TESTS_DIR, ".env") });
+dotenv.config({ path: path.join(TESTS_DIR, '.env') });
 
-const TAMPERMONKEY_PATH = path.join(TESTS_DIR, "extensions", "tampermonkey");
-const USER_DATA_DIR = path.join(TESTS_DIR, "user-data-firefox");
+const TAMPERMONKEY_PATH = path.join(TESTS_DIR, 'extensions', 'tampermonkey');
+const USER_DATA_DIR = path.join(TESTS_DIR, 'user-data-firefox');
 
 const DEBUGGER_PORT = 12345;
 
@@ -33,7 +33,7 @@ const DEBUGGER_PORT = 12345;
 async function installExtensionViaRDP(extensionPath: string): Promise<{ id: string }> {
   return new Promise((resolve, reject) => {
     const client = new net.Socket();
-    let buffer = "";
+    let buffer = '';
     let step = 0;
     let addonsActor: string | null = null;
 
@@ -48,7 +48,7 @@ async function installExtensionViaRDP(extensionPath: string): Promise<{ id: stri
       const messages: object[] = [];
 
       while (buffer.length > 0) {
-        const colonIndex = buffer.indexOf(":");
+        const colonIndex = buffer.indexOf(':');
         if (colonIndex === -1) break;
 
         const length = parseInt(buffer.substring(0, colonIndex), 10);
@@ -72,21 +72,21 @@ async function installExtensionViaRDP(extensionPath: string): Promise<{ id: stri
       return messages;
     };
 
-    client.connect(DEBUGGER_PORT, "localhost", () => {});
+    client.connect(DEBUGGER_PORT, 'localhost', () => {});
 
-    client.on("data", (data) => {
+    client.on('data', (data) => {
       const messages = parseMessages(data);
 
       for (const msg of messages) {
         const m = msg as Record<string, unknown>;
         if (step === 0) {
-          sendMessage({ to: "root", type: "getRoot" });
+          sendMessage({ to: 'root', type: 'getRoot' });
           step = 1;
         } else if (step === 1 && m.addonsActor) {
           addonsActor = m.addonsActor as string;
           sendMessage({
             to: addonsActor,
-            type: "installTemporaryAddon",
+            type: 'installTemporaryAddon',
             addonPath: extensionPath,
           });
           step = 2;
@@ -102,12 +102,12 @@ async function installExtensionViaRDP(extensionPath: string): Promise<{ id: stri
       }
     });
 
-    client.on("error", reject);
+    client.on('error', reject);
 
     setTimeout(() => {
       if (step < 2) {
         client.destroy();
-        reject(new Error("Timeout waiting for extension install"));
+        reject(new Error('Timeout waiting for extension install'));
       }
     }, 10000);
   });
@@ -121,14 +121,16 @@ async function login(page: Page): Promise<void> {
   const password = process.env.BSKY_APP_PASSWORD;
 
   if (!identifier || !password) {
-    throw new Error("Missing BSKY_IDENTIFIER or BSKY_APP_PASSWORD");
+    throw new Error('Missing BSKY_IDENTIFIER or BSKY_APP_PASSWORD');
   }
 
-  await page.waitForLoadState("networkidle");
+  await page.waitForLoadState('networkidle');
 
   // Dismiss welcome modal if present
   try {
-    const closeBtn = page.locator('button[aria-label="Close welcome modal"], button[aria-label="Close"]');
+    const closeBtn = page.locator(
+      'button[aria-label="Close welcome modal"], button[aria-label="Close"]'
+    );
     if (await closeBtn.first().isVisible({ timeout: 1500 })) {
       await closeBtn.first().click();
       await page.waitForTimeout(300);
@@ -136,14 +138,14 @@ async function login(page: Page): Promise<void> {
   } catch {}
 
   const signInLocator = page.locator('a:has-text("Sign in"), button:has-text("Sign in")').first();
-  await signInLocator.waitFor({ state: "visible", timeout: 10000 });
+  await signInLocator.waitFor({ state: 'visible', timeout: 10000 });
   await signInLocator.click();
   await page.fill('input[autocomplete="username"]', identifier);
   await page.click('button:has-text("Next")');
   await page.fill('input[type="password"]', password);
   await page.click('button:has-text("Next")');
   await page.waitForSelector('[data-testid="homeScreenFeedTabs"]', { timeout: 30000 });
-  console.log("Login successful");
+  console.log('Login successful');
 }
 
 // Define fixture types. The browser context is worker-scoped (launched once per
@@ -163,24 +165,27 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
   sharedContext: [
     async ({}, use) => {
       // Verify extension exists
-      if (!fs.existsSync(path.join(TAMPERMONKEY_PATH, "manifest.json"))) {
-        throw new Error("Tampermonkey extension not found. Run: npm run test:setup");
+      if (!fs.existsSync(path.join(TAMPERMONKEY_PATH, 'manifest.json'))) {
+        throw new Error('Tampermonkey extension not found. Run: npm run test:setup');
       }
 
+      // No tracing or video here, deliberately: this context is launched by hand, and the
+      // `setup` and `real` projects set trace/video off in playwright.config.ts so credentials
+      // never reach a trace or recording. Do not add context.tracing.start() or recordVideo.
       // Launch with persistent context (preserves userscript & auth from setup)
       const context = await firefox.launchPersistentContext(USER_DATA_DIR, {
         headless: false,
-        args: ["-start-debugger-server", String(DEBUGGER_PORT)],
+        args: ['-start-debugger-server', String(DEBUGGER_PORT)],
         viewport: { width: 1280, height: 720 },
         firefoxUserPrefs: {
-          "devtools.debugger.remote-enabled": true,
-          "devtools.debugger.prompt-connection": false,
-          "xpinstall.signatures.required": false,
-          "xpinstall.whitelist.required": false,
-          "extensions.autoDisableScopes": 0,
-          "extensions.enabledScopes": 15,
-          "browser.shell.checkDefaultBrowser": false,
-          "browser.startup.homepage_override.mstone": "ignore",
+          'devtools.debugger.remote-enabled': true,
+          'devtools.debugger.prompt-connection': false,
+          'xpinstall.signatures.required': false,
+          'xpinstall.whitelist.required': false,
+          'extensions.autoDisableScopes': 0,
+          'extensions.enabledScopes': 15,
+          'browser.shell.checkDefaultBrowser': false,
+          'browser.startup.homepage_override.mstone': 'ignore',
         },
       });
 
@@ -189,7 +194,7 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
         await installExtensionViaRDP(TAMPERMONKEY_PATH);
       } catch (e) {
         // May already be installed or error is benign
-        console.log("Extension install note:", (e as Error).message);
+        console.log('Extension install note:', (e as Error).message);
       }
 
       // Brief wait for extension to initialize
@@ -198,7 +203,7 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
       await use(context);
       await context.close().catch(() => {});
     },
-    { scope: "worker" },
+    { scope: 'worker' },
   ],
 
   authenticatedPage: async ({ sharedContext: context }, use) => {
@@ -211,7 +216,7 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
       page = await Promise.race([
         context.newPage(),
         new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new Error("newPage() timed out after 20s")), 20000);
+          timer = setTimeout(() => reject(new Error('newPage() timed out after 20s')), 20000);
         }),
       ]);
     } catch (e) {
@@ -229,20 +234,22 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
       if (other !== page) await other.close().catch(() => {});
     }
 
-    await page.goto("https://bsky.app", { waitUntil: "domcontentloaded", timeout: 30000 });
+    await page.goto('https://bsky.app', { waitUntil: 'domcontentloaded', timeout: 30000 });
     await page.evaluate(() => document.body.focus());
 
     // Quick check if login needed
     await page.waitForTimeout(500);
 
     const needsLogin = await page
-      .locator('button:has-text("Sign in"), a:has-text("Sign in"), button:has-text("Create account")')
+      .locator(
+        'button:has-text("Sign in"), a:has-text("Sign in"), button:has-text("Create account")'
+      )
       .first()
       .isVisible({ timeout: 2000 })
       .catch(() => false);
 
     if (needsLogin) {
-      console.log("Session expired, re-authenticating...");
+      console.log('Session expired, re-authenticating...');
       await login(page);
     }
 
@@ -256,7 +263,7 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
     let scriptFound = false;
     for (let i = 0; i < 15; i++) {
       const hasElements = await page.evaluate(() => {
-        return document.querySelector("#bsky-navigator-global-statusbar") !== null;
+        return document.querySelector('#bsky-navigator-global-statusbar') !== null;
       });
       if (hasElements) {
         scriptFound = true;
@@ -266,17 +273,17 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
     }
 
     if (!scriptFound) {
-      const screenshotPath = path.join(TESTS_DIR, "test-results", "no-userscript.png");
+      const screenshotPath = path.join(TESTS_DIR, 'test-results', 'no-userscript.png');
       await fs.promises.mkdir(path.dirname(screenshotPath), { recursive: true });
       await page.screenshot({ path: screenshotPath });
-      throw new Error("Userscript not running - statusbar not found");
+      throw new Error('Userscript not running - statusbar not found');
     }
 
     await use(page);
 
     // Debug pause if enabled
-    if (process.env.DEBUG_PAUSE === "true") {
-      console.log("Pausing 30s for observation...");
+    if (process.env.DEBUG_PAUSE === 'true') {
+      console.log('Pausing 30s for observation...');
       await page.waitForTimeout(30000).catch(() => {});
     }
 
@@ -291,4 +298,4 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
   },
 });
 
-export { expect } from "@playwright/test";
+export { expect } from '@playwright/test';

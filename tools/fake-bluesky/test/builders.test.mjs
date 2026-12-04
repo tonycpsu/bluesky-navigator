@@ -1,0 +1,252 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { createFakeBluesky } from '../fake/xrpc.mjs';
+import { worldBuilder } from '../world/builders.mjs';
+import { imageJpeg } from '../world/images.mjs';
+import { WALKTHROUGH_NOW, createWorld } from '../world/world.mjs';
+import { assertWorldInvariants, imageKeys } from './helpers.mjs';
+
+const timeline = (world) => {
+  const fake = createFakeBluesky(world);
+  const { status, json } = fake.handle({
+    method: 'GET',
+    nsid: 'app.bsky.feed.getTimeline',
+    params: { limit: '100' },
+  });
+  assert.equal(status, 200);
+  return json.feed;
+};
+const uris = (feed) => feed.map((item) => item.post.uri);
+
+test('an empty build is a world with just the demo account', () => {
+  const world = worldBuilder().build();
+  assert.equal(world.accounts.get(world.me).handle, 'demo.test');
+  assert.equal(world.accounts.size, 4);
+  assert.deepEqual(timeline(world), []);
+  assertWorldInvariants(world, 'empty');
+});
+
+test('withAccounts adds followed accounts with vendored avatars', () => {
+  const world = worldBuilder().withAccounts(5).build();
+  assert.equal(world.accounts.size, 6);
+  assert.equal(world.follows.size, 5);
+  for (const account of world.accounts.values()) assert.ok(imageJpeg(account.avatarKey).length);
+  assert.throws(() => worldBuilder().withAccounts(0), /withAccounts/);
+  assert.throws(() => worldBuilder().withAccounts(11), /at most 10/);
+});
+
+test('withFeed answers getTimeline with n posts, newest first, minutesApart apart', () => {
+  const builder = worldBuilder().withAccounts(2).withFeed(4, { minutesApart: 10 });
+  const world = builder.build();
+  const feed = timeline(world);
+  assert.deepEqual(uris(feed), builder.refs().feed);
+  assert.equal(feed.length, 4);
+  const times = feed.map((item) => Date.parse(item.post.record.createdAt));
+  assert.deepEqual(
+    times.slice(1).map((t, i) => times[i] - t),
+    [600_000, 600_000, 600_000]
+  );
+  assert.equal(new Set(feed.map((item) => item.post.author.handle)).size, 2);
+  assert.equal(new Set(feed.map((item) => item.post.record.text)).size, 4);
+  assertWorldInvariants(world, 'feed');
+});
+
+test('builds are deterministic and independent of call order', () => {
+  const make = () => worldBuilder().withFeed(3).withQuote(1).withLink(0).build();
+  assert.deepStrictEqual(make(), make());
+  assert.deepStrictEqual(
+    worldBuilder().withLink(0).withQuote(1).withFeed(3).build(),
+    worldBuilder().withFeed(3).withQuote(1).withLink(0).build()
+  );
+});
+
+test('withSelfThread chains replies to the root, all in the feed', () => {
+  const builder = worldBuilder().withFeed(3).withSelfThread({ length: 4 });
+  const world = builder.build();
+  const { feed, selfThread } = builder.refs();
+  assert.equal(selfThread.length, 4);
+  selfThread.forEach((uri, i) => {
+    const post = world.posts.get(uri);
+    assert.equal(post.authorDid, world.posts.get(selfThread[0]).authorDid);
+    if (i === 0) assert.equal(post.reply, undefined);
+    else assert.deepEqual(post.reply, { root: selfThread[0], parent: selfThread[i - 1] });
+  });
+  const items = timeline(world);
+  assert.equal(items.length, 7);
+  assert.deepEqual(uris(items), [...selfThread.toReversed(), ...feed]);
+  assertWorldInvariants(world, 'self-thread');
+});
+
+test('withSelfThread({ firstInFeed: false }) leaves the first post out of the timeline', () => {
+  const builder = worldBuilder().withFeed(2).withSelfThread({ firstInFeed: false });
+  const world = builder.build();
+  const { feed, selfThread } = builder.refs();
+  assert.equal(selfThread.length, 3);
+  assert.deepEqual(uris(timeline(world)), [...selfThread.slice(1).toReversed(), ...feed]);
+  assert.ok(world.posts.has(selfThread[0]));
+  assertWorldInvariants(world, 'self-thread, first not in feed');
+});
+
+test('withSelfThread takes an author, including the demo account', () => {
+  const builder = worldBuilder().withSelfThread({ author: 'demo.test', length: 2 });
+  const world = builder.build();
+  for (const uri of builder.refs().selfThread) {
+    assert.equal(world.posts.get(uri).authorDid, world.me);
+  }
+  assert.throws(() => worldBuilder().withSelfThread({ author: 'nobody.test' }).build());
+});
+
+test('withReplies adds replies under a feed post, out of the timeline', () => {
+  const builder = worldBuilder().withFeed(3).withReplies(1, 4);
+  const world = builder.build();
+  const { feed, replies } = builder.refs();
+  assert.equal(replies[1].length, 4);
+  assert.equal(world.posts.get(feed[1]).replyCount, 4);
+  for (const uri of replies[1]) assert.equal(world.posts.get(uri).reply.parent, feed[1]);
+  assert.deepEqual(uris(timeline(world)), feed);
+  assertWorldInvariants(world, 'replies');
+});
+
+test('withRepost puts a repost of a feed post in the timeline', () => {
+  const builder = worldBuilder().withFeed(3).withRepost(2, 'orla.test');
+  const world = builder.build();
+  const { feed } = builder.refs();
+  const items = timeline(world);
+  assert.equal(items.length, 4);
+  const repost = items.find((item) => item.reason);
+  assert.equal(repost.reason.by.handle, 'orla.test');
+  assert.equal(repost.post.uri, feed[2]);
+  assert.ok(Date.parse(repost.reason.indexedAt) > Date.parse(repost.post.record.createdAt));
+  assertWorldInvariants(world, 'repost');
+});
+
+test('withQuote adds a post that embeds the feed post', () => {
+  const builder = worldBuilder().withFeed(3).withQuote(0);
+  const world = builder.build();
+  const [quote] = builder.refs().quotes;
+  const items = timeline(world);
+  assert.equal(items.length, 4);
+  const view = items.find((item) => item.post.uri === quote).post;
+  assert.equal(view.embed.$type, 'app.bsky.embed.record#view');
+  assert.equal(view.embed.record.uri, builder.refs().feed[0]);
+  assertWorldInvariants(world, 'quote');
+});
+
+test('withLink gives a feed post a link facet, an external embed and a link card', () => {
+  const builder = worldBuilder().withFeed(3).withLink(1);
+  const world = builder.build();
+  const [link] = builder.refs().links;
+  assert.equal(link, builder.refs().feed[1]);
+  const view = timeline(world).find((item) => item.post.uri === link).post;
+  assert.equal(view.embed.$type, 'app.bsky.embed.external#view');
+  const { uri } = view.embed.external;
+  assert.equal(view.record.facets[0].features[0].uri, uri);
+  assert.ok(world.linkCards.get(uri).imageKey);
+  assert.ok(imageKeys(world).size > 0);
+  assertWorldInvariants(world, 'link');
+});
+
+test('withMutedWord adds one post, older than the feed, that says the word', () => {
+  const builder = worldBuilder().withFeed(3).withMutedWord('toaster');
+  const world = builder.build();
+  const [muted] = builder.refs().muted;
+  assert.match(world.posts.get(muted).text, /toaster/);
+  assert.deepEqual(uris(timeline(world)), [...builder.refs().feed, muted]);
+  for (const uri of builder.refs().feed) assert.doesNotMatch(world.posts.get(uri).text, /toaster/);
+  assert.throws(() => worldBuilder().withMutedWord(''));
+});
+
+test('a builder that uses every method makes a valid world', () => {
+  const builder = worldBuilder()
+    .withAccounts(4)
+    .withFeed(8)
+    .withSelfThread({ author: 'orla.test', length: 3, firstInFeed: false })
+    .withReplies(0, 6)
+    .withReplies(3, 2)
+    .withRepost(1)
+    .withQuote(2)
+    .withLink(4)
+    .withMutedWord('beans');
+  const world = builder.build();
+  assertWorldInvariants(world, 'everything');
+  assert.equal(imageKeys(world).size > 0, true);
+  assert.ok(Date.parse(WALKTHROUGH_NOW) > 0);
+});
+
+test('post indexes outside the feed are rejected at build', () => {
+  assert.throws(() => worldBuilder().withFeed(2).withReplies(2, 1).build(), /no post 2/);
+  assert.throws(() => worldBuilder().withFeed(2).withRepost(5).build(), /no post 5/);
+  assert.throws(() => worldBuilder().withQuote(0).build(), /no post 0/);
+});
+
+test('the base world is unchanged by the builder module', () => {
+  assert.deepStrictEqual(createWorld(), createWorld());
+});
+
+test('reposts and quotes stay between their neighbors in the feed order', () => {
+  const builder = worldBuilder().withFeed(4, { minutesApart: 2 }).withRepost(1).withQuote(2);
+  const world = builder.build();
+  const { feed, quotes } = builder.refs();
+  const order = timeline(world).map((item) =>
+    item.reason ? `repost:${item.post.uri}` : item.post.uri
+  );
+  assert.deepEqual(order, [feed[0], `repost:${feed[1]}`, feed[1], quotes[0], feed[2], feed[3]]);
+  assertWorldInvariants(world, 'minutesApart 2');
+});
+
+test('reposts and quotes need minutesApart of at least 2', () => {
+  assert.throws(
+    () => worldBuilder().withFeed(3, { minutesApart: 1 }).withQuote(1).build(),
+    /at least 2/
+  );
+  assert.throws(
+    () => worldBuilder().withFeed(3, { minutesApart: 1 }).withRepost(1).build(),
+    /at least 2/
+  );
+  const builder = worldBuilder().withFeed(3, { minutesApart: 1 }).withLink(1).withReplies(0, 2);
+  const world = builder.build();
+  assert.deepEqual(uris(timeline(world)), builder.refs().feed);
+});
+
+test('a long self-thread is rejected rather than interleaving with the feed', () => {
+  assert.throws(
+    () => worldBuilder().withFeed(2).withSelfThread({ length: 21 }).build(),
+    /at most 20/
+  );
+  const builder = worldBuilder().withFeed(2).withSelfThread({ length: 20 });
+  const items = uris(timeline(builder.build()));
+  assert.deepEqual(items.slice(-2), builder.refs().feed);
+});
+
+test('withSelfThread copies its options and names an unknown author', () => {
+  const opts = { length: 2 };
+  const builder = worldBuilder().withSelfThread(opts);
+  opts.length = 5;
+  builder.build();
+  assert.equal(builder.refs().selfThread.length, 2);
+  assert.throws(
+    () => worldBuilder().withSelfThread({ author: 'nobody.test' }).build(),
+    /unknown author "nobody.test"/
+  );
+});
+
+test('refs() throws when the builder changed after the last build', () => {
+  const builder = worldBuilder().withFeed(2);
+  assert.equal(builder.refs().feed.length, 2);
+  builder.build();
+  builder.withFeed(3);
+  assert.throws(() => builder.refs(), /stale/);
+  builder.build();
+  assert.equal(builder.refs().feed.length, 3);
+});
+
+test('withImage gives a feed post an image embed with the vendored photo', () => {
+  const builder = worldBuilder().withFeed(2).withImage(1);
+  const feed = timeline(builder.build());
+  const view = feed.find((item) => item.post.uri === builder.refs().feed[1]).post;
+  assert.equal(view.embed.$type, 'app.bsky.embed.images#view');
+  assert.match(view.embed.images[0].thumb, /garden-tomatoes@jpeg$/);
+  assert.ok(imageJpeg('garden-tomatoes').length > 0);
+  assert.throws(() => worldBuilder().withFeed(1).withImage(3).build(), /no post 3/);
+  assert.throws(() => worldBuilder().withFeed(1).withLink(0).withImage(0).build(), /link card/);
+});

@@ -42,3 +42,10 @@ jobs:
         run: gh workflow run walkthrough.yml --repo "$GITHUB_REPOSITORY" --ref main
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # For the same reason the real-server tests' push trigger never fires for these merges.
+      - name: Run the real-server tests
+        if: ${{ steps.automerge.outputs.mergeResult == 'merged' }}
+        run: gh workflow run test-real.yml --repo "$GITHUB_REPOSITORY" --ref main
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

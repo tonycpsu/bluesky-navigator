@@ -30,6 +30,7 @@ npm run test:fake-firefox  # Same specs in Firefox
 - `ShortcutOverlay.js` - Keyboard shortcuts help overlay
 - `PostViewModal.js` - Full-screen post view with sidecar
 - `LeftSidebar.js` - Desktop left nav modes (`leftSidebarMode`: Fixed / Collapsible / Auto-hide). Widens the center column into the nav's space by measuring the natural layout (so it composes with `hideRightSidebar`, `compactLayout`, `postWidthDesktop`); collapsed state persists in config (`leftSidebarCollapsed`). Anything that changes the column's natural width should dispatch `LAYOUT_CHANGED_EVENT` so it re-measures. Alt+B (Handler.js) dispatches `TOGGLE_LEFT_SIDEBAR_EVENT` to toggle it in Collapsible mode
+- `JumpButton.js` - Mobile-view floating jump button (`mobileJumpButton`): tap moves forward, long press back, through targets from the active handler's provider methods (`jumpTargets`, `jumpForward`, `jumpBack`, `jumpPosition`, `canJumpForward`). Feeds: next unread post; thread pages (`PostItemHandler`): top-level replies, found from the DOM: a nested reply has bsky.app's 2px thread-line marker (`div[style*="width: 2px"]`) in its first row, a direct reply to the URL post doesn't (a canary test in `mobile-nav.spec.ts` checks the marker); the button is mounted only in mobile view
 
 ### Other
 - `src/assets/css/style.css` - All CSS styles

@@ -170,6 +170,12 @@ const CONFIG_SCHEMA = {
         default: true,
         help: 'Focus posts when scrolling through the feed',
       },
+      mobileJumpButton: {
+        label: 'Show the jump button on mobile',
+        type: 'checkbox',
+        default: true,
+        help: 'A floating button on phones: tap for the next unread post, long-press to go back',
+      },
       hoverToFocus: {
         label: 'Hover to focus',
         type: 'checkbox',

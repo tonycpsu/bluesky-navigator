@@ -152,17 +152,34 @@ export function worldBuilder() {
     }
 
     refs.replies = {};
-    for (const [index, n] of plan.replies) {
+    refs.topLevelReplies = {};
+    for (const [index, { n, nested }] of plan.replies) {
       const uri = feedPost(index, 'withReplies');
       const replies = [];
+      const topLevel = [];
+      let after = 0;
       for (let i = 0; i < n; i++) {
+        after += 1;
         replies.push([
           nameOf(others(authorIndexOf(index) + 1 + i)),
-          i + 1,
+          after,
           `${REPLY_TEXTS[i % REPLY_TEXTS.length]} (reply ${i + 1})`,
         ]);
+        const parentOrdinal = replies.length;
+        topLevel.push(parentOrdinal - 1);
+        for (let j = 0; j < nested; j++) {
+          after += 1;
+          replies.push([
+            nameOf(others(authorIndexOf(index) + 1 + n + j)),
+            after,
+            `${REPLY_TEXTS[(i + j + 1) % REPLY_TEXTS.length]} (reply ${i + 1}.${j + 1})`,
+            parentOrdinal,
+          ]);
+        }
       }
-      refs.replies[index] = world.addReplies(uri, replies);
+      const uris = world.addReplies(uri, replies);
+      refs.replies[index] = uris;
+      refs.topLevelReplies[index] = topLevel.map((k) => uris[k]);
     }
 
     refs.reposts = [];
@@ -232,11 +249,13 @@ export function worldBuilder() {
       dirty = true;
       return builder;
     },
-    /** `n` replies under feed post `postIndex`, out of the home timeline (n is under about 59: each is a minute after the post). */
-    withReplies(postIndex, n) {
+    /** `n` replies under feed post `postIndex`, out of the home timeline (n plus all nested replies is under about 59: each is a minute after the post). `opts.nested` gives each of the `n` replies that many child replies. */
+    withReplies(postIndex, n, opts = {}) {
       requireInteger(postIndex, 'withReplies postIndex', 0);
       requireInteger(n, 'withReplies n', 1);
-      plan.replies.set(postIndex, n);
+      const nested = opts.nested ?? 0;
+      requireInteger(nested, 'withReplies nested', 0);
+      plan.replies.set(postIndex, { n, nested });
       dirty = true;
       return builder;
     },
@@ -289,7 +308,7 @@ export function worldBuilder() {
     /**
      * Stable URIs for assertions, from the world `build()` made (it builds one if needed):
      * `feed` (feed order, newest first), `selfThread` (in order, only with `withSelfThread`),
-     * `replies` (feed index to the reply URIs), `reposts` and `links` (the URIs of the feed posts
+     * `replies` (feed index to all reply URIs, in creation order), `topLevelReplies` (the same without nested ones), `reposts` and `links` (the URIs of the feed posts
      * reposted or given a card), `quotes` (the new quoting posts) and `muted` (the word's post).
      */
     refs() {

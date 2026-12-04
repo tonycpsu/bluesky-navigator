@@ -33,8 +33,8 @@ import {
 import { GestureHandler } from '../components/GestureHandler.js';
 import { BottomSheet } from '../components/BottomSheet.js';
 import { PostViewModal } from '../components/PostViewModal.js';
+import { JumpButton } from '../components/JumpButton.js';
 import { NavigableList } from '../utils/NavigableList.js';
-import icons from '../icons.js';
 import { isDarkTheme, getThemeBackground } from '../theme.js';
 import { watchService, WATCH_CHANGED_EVENT } from '../watch/WatchService.js';
 import { WATCH_LIMIT_MESSAGE } from '../watch/watchCopy.js';
@@ -91,11 +91,6 @@ export class ItemHandler extends Handler {
 
   // Use shared color palette from constants
   FILTER_LIST_COLORS = constants.FILTER_LIST_COLORS;
-
-  FLOATING_BUTTON_IMAGES = {
-    prev: [icons.upArrow],
-    next: [icons.downArrow],
-  };
 
   constructor(name, config, state, api, selector) {
     super(name, config, state, api);
@@ -155,6 +150,9 @@ export class ItemHandler extends Handler {
     this.onSidecarItemMouseOver = this.onSidecarItemMouseOver.bind(this);
     this.getTimestampForItem = this.getTimestampForItem.bind(this);
     this.onWheel = this.onWheel.bind(this);
+    this.onTouchStart = this.onTouchStart.bind(this);
+    this.onTouchEnd = this.onTouchEnd.bind(this);
+    this.onTouchScroll = this.onTouchScroll.bind(this);
     this.onProfileHoverCardAdd = this.onProfileHoverCardAdd.bind(this);
     this.onProfileHoverCardRemove = this.onProfileHoverCardRemove.bind(this);
 
@@ -267,13 +265,19 @@ export class ItemHandler extends Handler {
     this.setupIntersectionObservers();
     this.setupItemObserver();
     this.setupLoadNewerObserver();
-    this.setupFloatingButtons();
 
     this.enableScrollMonitor = true;
     this.enableIntersectionObserver = true;
     $(document).on('scroll', this.onScroll);
     $(document).on('wheel', this.onWheel);
     $(document).on('scrollend', this.onScrollEnd);
+    // Touch scrolling (mobile view): select the post at the focus line once the scroll settles.
+    // Native passive listeners, so they never delay the browser's own scrolling.
+    this.touchActive = false;
+    document.addEventListener('touchstart', this.onTouchStart, { passive: true });
+    document.addEventListener('touchend', this.onTouchEnd, { passive: true });
+    document.addEventListener('touchcancel', this.onTouchEnd, { passive: true });
+    document.addEventListener('scroll', this.onTouchScroll, { passive: true });
 
     installWatchButtonClicks((info, button) => this.toggleWatch(info, button));
     this.onWatchChanged = () => {
@@ -290,6 +294,13 @@ export class ItemHandler extends Handler {
       refreshWatchButtons();
     };
     document.addEventListener(WATCH_CHANGED_EVENT, this.onWatchChanged);
+
+    // The mobile jump button, for handlers that provide jump targets: mounted only while in
+    // mobile view (main.js sends MOBILE_VIEW_EVENT when that changes)
+    this.syncJumpButton = this.syncJumpButton.bind(this);
+    window.addEventListener('resize', this.syncJumpButton);
+    window.addEventListener(constants.MOBILE_VIEW_EVENT, this.syncJumpButton);
+    this.syncJumpButton();
 
     super.activate();
   }
@@ -310,7 +321,6 @@ export class ItemHandler extends Handler {
   }
 
   deactivate() {
-    if (this.floatingButtonsObserver) this.floatingButtonsObserver.disconnect();
     if (this.loadNewerObserver) {
       this.loadNewerObserver.disconnect();
       this.loadNewerObserver = null;
@@ -325,6 +335,14 @@ export class ItemHandler extends Handler {
     if (this.intersectionDebounceTimeout) clearTimeout(this.intersectionDebounceTimeout);
     clearTimeout(this._scrollEndTimeout);
     this._scrollEndTimeout = null;
+    document.removeEventListener('touchstart', this.onTouchStart);
+    document.removeEventListener('touchend', this.onTouchEnd);
+    document.removeEventListener('touchcancel', this.onTouchEnd);
+    document.removeEventListener('scroll', this.onTouchScroll);
+    clearTimeout(this._touchSettleTimeout);
+    this._touchSettleTimeout = null;
+    this.touchActive = false;
+    this._touchScrolled = false;
     // The scrollend timer normally resets these; don't carry them into the next
     // activation (selectBestVisibleItem would move selection off a restored post)
     this.userInitiatedScroll = false;
@@ -371,7 +389,25 @@ export class ItemHandler extends Handler {
       document.removeEventListener(WATCH_CHANGED_EVENT, this.onWatchChanged);
       this.onWatchChanged = null;
     }
+    window.removeEventListener('resize', this.syncJumpButton);
+    window.removeEventListener(constants.MOBILE_VIEW_EVENT, this.syncJumpButton);
+    if (this.jumpButton) {
+      this.jumpButton.destroy();
+      this.jumpButton = null;
+    }
     super.deactivate();
+  }
+
+  /** Mount the jump button in mobile view, remove it otherwise. */
+  syncJumpButton() {
+    const wanted = typeof this.jumpTargets === 'function' && !!this.state.mobileView;
+    if (wanted && !this.jumpButton) {
+      this.jumpButton = new JumpButton(this.config, this.state, this);
+      this.jumpButton.mount();
+    } else if (!wanted && this.jumpButton) {
+      this.jumpButton.destroy();
+      this.jumpButton = null;
+    }
   }
 
   // ===========================================================================
@@ -475,6 +511,7 @@ export class ItemHandler extends Handler {
     this.threadNavList = null;
     this.postId = this.postIdForItem($(item));
     this.updateInfoIndicator();
+    if (this.jumpButton) this.jumpButton.scheduleUpdate();
 
     // Save focus position to persistent state for restore on page reload
     // StateManager debounces these updates automatically
@@ -4209,41 +4246,6 @@ export class ItemHandler extends Handler {
     setTimeout(() => pill.remove(), 200);
   }
 
-  setupFloatingButtons() {
-    this.floatingButtonsObserver = waitForElement(
-      this.state.mobileView ? constants.HOME_SCREEN_SELECTOR : constants.LEFT_SIDEBAR_SELECTOR,
-      (container) => {
-        if (!this.prevButton) {
-          this.prevButton = $(
-            `<div id="prevButton" title="previous post"><img id="prevButtonImage" class="indicator-image" src="${this.FLOATING_BUTTON_IMAGES.prev[0]}"/></div>`
-          );
-          $(container).append(this.prevButton);
-          if (this.state.mobileView) {
-            $('#prevButton').addClass('mobile');
-          }
-          $('#prevButton').on('click', (event) => {
-            event.preventDefault();
-            this.jumpToPrev(true);
-          });
-        }
-
-        if (!this.nextButton) {
-          this.nextButton = $(
-            `<div id="nextButton" title="next post"><img id="nextButtonImage" class="indicator-image" src="${this.FLOATING_BUTTON_IMAGES.next[0]}"/></div>`
-          );
-          $(this.prevButton).after(this.nextButton);
-          if (this.state.mobileView) {
-            $('#nextButton').addClass('mobile');
-          }
-          $('#nextButton').on('click', (event) => {
-            event.preventDefault();
-            this.jumpToNext(true);
-          });
-        }
-      }
-    );
-  }
-
   enableFooterObserver() {
     // Watch only the current last post: a previous last post left observed in the middle
     // of the feed would load more and throw the selection ahead when it scrolls into view
@@ -4297,6 +4299,100 @@ export class ItemHandler extends Handler {
    */
   onWheel(_event) {
     this.userInitiatedScroll = true;
+  }
+
+  /**
+   * A finger is down: never select until it lifts and the scroll settles.
+   */
+  onTouchStart(_event) {
+    this.touchActive = true;
+    this._touchScrolled = false;
+    clearTimeout(this._touchSettleTimeout);
+    this._touchSettleTimeout = null;
+  }
+
+  /**
+   * The finger lifted (or the touch was cancelled): start the settle timer.
+   */
+  onTouchEnd(_event) {
+    this.touchActive = false;
+    // A tap (no scroll while the finger was down) starts nothing: a script scroll right
+    // after it must not read as a touch scroll
+    if (this._touchScrolled) this.restartTouchSettle();
+  }
+
+  /**
+   * Forget any touch scroll in progress: a jump (jump button) picks the selection itself,
+   * and its scroll must not settle into a focus-line selection.
+   */
+  cancelTouchSettle() {
+    clearTimeout(this._touchSettleTimeout);
+    this._touchSettleTimeout = null;
+    this._touchScrolled = false;
+  }
+
+  /**
+   * Any scroll (finger drag or momentum) restarts the settle timer while a touch is in play.
+   * A scroll with no finger down and no settle pending isn't a touch scroll.
+   */
+  onTouchScroll(_event) {
+    if (this.touchActive) {
+      this._touchScrolled = true;
+      return;
+    }
+    if (this._touchSettleTimeout) {
+      this._touchScrolled = true;
+      this.restartTouchSettle();
+    }
+  }
+
+  restartTouchSettle() {
+    clearTimeout(this._touchSettleTimeout);
+    this._touchSettleTimeout = setTimeout(() => {
+      this._touchSettleTimeout = null;
+      const scrolled = this._touchScrolled;
+      this._touchScrolled = false;
+      // A tap (no scroll) leaves the selection alone
+      if (!scrolled || this.touchActive) return;
+      if (!this.state.mobileView || !this.config.get('scrollToFocus')) return;
+      this.selectAtFocusLine();
+    }, constants.TOUCH_SETTLE_MS);
+  }
+
+  /**
+   * Select the visible, non-filtered, non-embedded item crossing the focus line (one third
+   * of the way down the area between the toolbar and the status bar), or the one nearest
+   * to it, without scrolling.
+   * @returns {boolean} whether the selection changed
+   */
+  selectAtFocusLine() {
+    const viewportTop = this.getToolbarHeight();
+    const viewportBottom = window.innerHeight - this.getStatusBarHeight();
+    const focusLine = viewportTop + (viewportBottom - viewportTop) / 3;
+
+    let newIndex = -1;
+    let closestDist = Infinity;
+    $(this.items).each((arrayIndex, item) => {
+      if ($(item).parents(this.selector).length > 0) return;
+      if ($(item).hasClass('filtered') || $(item).closest('.filtered').length) return;
+      const rect = item.getBoundingClientRect();
+      if (rect.height <= 0 || rect.bottom <= viewportTop || rect.top >= viewportBottom) return;
+      const dist =
+        rect.top <= focusLine && rect.bottom >= focusLine
+          ? 0
+          : Math.min(Math.abs(rect.top - focusLine), Math.abs(rect.bottom - focusLine));
+      if (dist < closestDist) {
+        closestDist = dist;
+        newIndex = arrayIndex;
+      }
+      // Crossing the line: no closer item exists
+      if (dist === 0) return false;
+    });
+
+    if (newIndex < 0 || newIndex === this.index) return false;
+    // Same call selectBestVisibleItem uses: update=false so the page doesn't scroll
+    this.setIndex(newIndex, false, false, true);
+    return true;
   }
 
   /**

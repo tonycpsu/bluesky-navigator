@@ -1770,6 +1770,7 @@ function startNavigator() {
         const isMobileByElement = $(element).is(constants.DRAWER_MENU_SELECTOR);
         const isMobileByWidth = window.innerWidth <= 800;
         state.mobileView = isMobileByElement || isMobileByWidth;
+        window.dispatchEvent(new window.Event(constants.MOBILE_VIEW_EVENT));
         startMonitor();
         setContextFromUrl();
         // Updates are applied on config save via updateContentWidth(); this is the startup path

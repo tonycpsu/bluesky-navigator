@@ -100,6 +100,28 @@ test.describe('mobile view', () => {
   });
 });
 
+// The replies panel is hidden on mobile, so its connector line would point at nothing.
+test.describe('mobile view, replies sidecar on', () => {
+  test.use({
+    mobile: true,
+    world: worldBuilder().withAccounts().withFeed(POSTS),
+    settings: { showReplySidecar: true },
+  });
+
+  test('the replies panel connector line is not drawn', async ({ page }) => {
+    const feed = new FeedPage(page);
+    const selected = selectedNumber(feed);
+    await expect.poll(selected).toBe(1);
+    await expect(page.locator('#fixed-sidecar-panel')).toBeAttached();
+    await touchScroll(page, 600);
+    await expect.poll(selected).not.toBe(1);
+    const connector = page.locator('#fixed-sidecar-connector');
+    // One connector: setting the panel up again must replace it, not add another
+    await expect(connector).toHaveCount(1);
+    await expect(connector).toBeHidden();
+  });
+});
+
 test.describe('mobile view, scroll-to-focus off', () => {
   test.use({
     mobile: true,

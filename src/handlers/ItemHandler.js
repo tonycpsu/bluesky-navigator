@@ -1284,6 +1284,7 @@ export class ItemHandler extends Handler {
     // Remove any existing panel and toggle button
     $('#fixed-sidecar-panel').remove();
     $('#fixed-sidecar-toggle').remove();
+    $('#fixed-sidecar-connector').remove();
 
     // Create the fixed panel
     this.fixedSidecarPanel = $(`
@@ -1451,7 +1452,9 @@ export class ItemHandler extends Handler {
       return;
     }
 
-    if (!panel.hasClass('visible')) {
+    // On mobile the panel keeps its .visible class but CSS hides it (display: none), so also
+    // check that it takes up space; otherwise the line would point at nothing.
+    if (!panel.hasClass('visible') || panel[0].getClientRects().length === 0) {
       connector.removeClass('visible');
       return;
     }

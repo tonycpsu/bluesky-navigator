@@ -3764,7 +3764,7 @@ export class ItemHandler extends Handler {
           const parent = highlight.parentNode;
           const textContent = highlight.textContent;
           const textNode = document.createTextNode(textContent);
-          unwrappedHighlights.push({ parent, highlight, nextSibling: highlight.nextSibling });
+          unwrappedHighlights.push({ highlight, textNode });
           parent.replaceChild(textNode, highlight);
         });
 
@@ -3875,11 +3875,11 @@ export class ItemHandler extends Handler {
         });
 
         // Restore highlight elements (in reverse order to maintain positions)
-        unwrappedHighlights.reverse().forEach(({ parent, highlight, nextSibling }) => {
-          if (nextSibling && nextSibling.parentNode === parent) {
-            parent.insertBefore(highlight, nextSibling);
-          } else {
-            parent.appendChild(highlight);
+        // Swap each placeholder text node back out for its highlight; inserting
+        // the highlight alongside the placeholder would duplicate the text.
+        unwrappedHighlights.reverse().forEach(({ highlight, textNode }) => {
+          if (textNode.parentNode) {
+            textNode.parentNode.replaceChild(highlight, textNode);
           }
         });
 

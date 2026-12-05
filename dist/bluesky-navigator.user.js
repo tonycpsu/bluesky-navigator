@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        bluesky-navigator
 // @description Adds Vim-like navigation, read/unread post-tracking, and other features to Bluesky
-// @version     1.0.49+686.9ea21766
+// @version     1.0.50+688.a92c4d41
 // @author      https://bsky.app/profile/tonyc.org
 // @namespace   https://tonyc.org/
 // @match       https://bsky.app/*
@@ -76533,7 +76533,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
             const parent = highlight.parentNode;
             const textContent = highlight.textContent;
             const textNode = document.createTextNode(textContent);
-            unwrappedHighlights.push({ parent, highlight, nextSibling: highlight.nextSibling });
+            unwrappedHighlights.push({ highlight, textNode });
             parent.replaceChild(textNode, highlight);
           });
           const highlightStyleProps = ["background-color", "border", "border-radius", "padding", "box-shadow"];
@@ -76614,11 +76614,9 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
               item2.el.style.display = item2.display;
             }
           });
-          unwrappedHighlights.reverse().forEach(({ parent, highlight, nextSibling }) => {
-            if (nextSibling && nextSibling.parentNode === parent) {
-              parent.insertBefore(highlight, nextSibling);
-            } else {
-              parent.appendChild(highlight);
+          unwrappedHighlights.reverse().forEach(({ highlight, textNode }) => {
+            if (textNode.parentNode) {
+              textNode.parentNode.replaceChild(highlight, textNode);
             }
           });
           const contentHider = item.querySelector('[data-testid="contentHider-post"]');

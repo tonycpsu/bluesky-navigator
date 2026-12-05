@@ -76,3 +76,27 @@ test('C captures a clean copy and puts the selection styling back', async ({
   await expect(feed.selectedPost).toHaveCount(1);
   await expect(banner).toBeVisible();
 });
+
+test.describe('with a content rule highlighting the post text', () => {
+  test.use({
+    settings: { rulesConfig: '[marker]\nallow content "post 1"\n', ruleColorCoding: true },
+  });
+
+  test('C twice leaves the highlighted phrase in the text once', async ({ page, browserName }) => {
+    const feed = new FeedPage(page);
+    const postText = feed.feedItems.first().locator('div[data-testid="postText"]');
+    const highlight = postText.locator('.rule-content-highlight');
+    await expect(highlight).toHaveText('post 1');
+    const count = async () => ((await postText.textContent()) ?? '').split('post 1').length - 1;
+    expect(await count()).toBe(1);
+
+    for (let i = 0; i < 2; i++) {
+      await feed.pressKey('C');
+      await expectCaptured(page, browserName, true);
+      await expect(page.locator('.bsky-nav-status-toast')).toHaveCount(0, { timeout: 5000 });
+    }
+
+    await expect(highlight).toHaveCount(1);
+    expect(await count()).toBe(1);
+  });
+});

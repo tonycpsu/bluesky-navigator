@@ -50,6 +50,7 @@ export function worldBuilder() {
     quotes: [],
     links: new Set(),
     images: new Map(),
+    texts: new Map(),
     mutedWord: undefined,
   };
   let built;
@@ -85,7 +86,9 @@ export function worldBuilder() {
     }
     const minutesAgoOf = (i) => FIRST_POST_MINUTES_AGO + i * minutesApart;
     for (let i = 0; i < count; i++) {
-      let text = `${TOPICS[i % TOPICS.length]} (post ${i + 1})`;
+      let text = plan.texts.has(i)
+        ? `${plan.texts.get(i)} (post ${i + 1})`
+        : `${TOPICS[i % TOPICS.length]} (post ${i + 1})`;
       let embed;
       let facets;
       if (plan.links.has(i)) {
@@ -108,7 +111,7 @@ export function worldBuilder() {
         if (embed) throw new Error(`withImage: feed post ${i} already has a link card`);
         embed = {
           type: 'images',
-          images: [{ key: plan.images.get(i), alt: 'A photo', width: 1200, height: 800 }],
+          images: [{ alt: 'A photo', ...plan.images.get(i) }],
         };
       }
       refs.feed.push(
@@ -128,6 +131,7 @@ export function worldBuilder() {
     const authorIndexOf = (index) => index % handles.length;
 
     for (const index of plan.images.keys()) feedPost(index, 'withImage');
+    for (const index of plan.texts.keys()) feedPost(index, 'withText');
     if (plan.selfThread) {
       const { author = handles[0], length = 3, firstInFeed = true } = plan.selfThread;
       if (![...handles, 'demo.test'].includes(author)) {
@@ -283,10 +287,22 @@ export function worldBuilder() {
     /**
      * Feed post `postIndex` gets one image, the photo vendored as `key` (default
      * 'garden-tomatoes'). A key with no vendored JPEG makes the image request fail the run.
+     * `width` and `height` are the size the post declares (its aspect ratio; default 1200x800,
+     * landscape), whatever the vendored photo's own size.
      */
-    withImage(postIndex, key = 'garden-tomatoes') {
+    withImage(postIndex, key = 'garden-tomatoes', { width = 1200, height = 800 } = {}) {
       requireInteger(postIndex, 'withImage postIndex', 0);
-      plan.images.set(postIndex, key);
+      requireInteger(width, 'withImage width', 1);
+      requireInteger(height, 'withImage height', 1);
+      plan.images.set(postIndex, { key, width, height });
+      dirty = true;
+      return builder;
+    },
+    /** Feed post `postIndex` says `text` (followed by its "(post n)" marker) instead of a topic. */
+    withText(postIndex, text) {
+      requireInteger(postIndex, 'withText postIndex', 0);
+      if (typeof text !== 'string' || text.length === 0) throw new Error('withText needs a text');
+      plan.texts.set(postIndex, text);
       dirty = true;
       return builder;
     },

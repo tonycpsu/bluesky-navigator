@@ -33,6 +33,23 @@ const FADE_HOVER_VAR = '--bsky-nav-fit-fade-hover';
 const HOVER_OVERLAY_SELECTOR =
   'div[style*="position: absolute"][style*="inset: 0px"][style*="pointer-events: none"][style*="transition-property: opacity"]';
 
+// Media shrinking: on a post taller than the cap, fitPostMedia() narrows its media boxes (the
+// height follows through each box's aspect-ratio) until the whole post fits. The box gets
+// FIT_MEDIA_ATTR and its width in FIT_MEDIA_WIDTH_VAR; the CSS rule that applies it is inert
+// with the setting off and while a screenshot captures the post.
+export const FIT_MEDIA_ATTR = 'data-bsky-nav-fit-media';
+const FIT_MEDIA_WIDTH_VAR = '--bsky-nav-fit-media-width';
+// Media is not shrunk below this height; a post still too tall scrolls inside instead
+const MIN_MEDIA_HEIGHT = 150;
+// Ratio boxes narrower than this (avatars, emoji) are not media
+const MIN_MEDIA_BOX_WIDTH = 80;
+// Measure-and-shrink rounds per post; gaps between media rows can leave a little over after one
+const MAX_FIT_PASSES = 3;
+// A box whose width/height ratio moves more than this when narrowed isn't width-driven
+const RATIO_TOLERANCE = 0.02;
+// Per post: what its last fit was computed for, so an unchanged post is skipped
+let fitStates = new WeakMap();
+
 // True while applyMeasurement has taken the body class off for a very short window
 let shortWindow = false;
 const STATUS_BAR_SELECTOR = '#statusBar';
@@ -143,6 +160,95 @@ function updateFitFade(el, readHoverColor = false) {
 }
 
 /**
+ * The post's media boxes: the outermost elements with an inline aspect-ratio that hold an
+ * image or a video (single images, grid cells, videos, link card thumbnails, a quoted post's
+ * media), in document order.
+ */
+function mediaBoxes(item) {
+  const boxes = [];
+  for (const el of item.querySelectorAll('[style*="aspect-ratio"]')) {
+    if (boxes.some((box) => box.contains(el))) continue;
+    if (!el.querySelector('img, video')) continue;
+    if (el.getBoundingClientRect().width < MIN_MEDIA_BOX_WIDTH) continue;
+    boxes.push(el);
+  }
+  return boxes;
+}
+
+/** Total height the rects cover vertically (rects side by side count once). */
+function verticalExtent(rects) {
+  const spans = rects.map((r) => [r.top, r.bottom]).sort((a, b) => a[0] - b[0]);
+  let total = 0;
+  let [start, end] = spans[0];
+  for (const [top, bottom] of spans.slice(1)) {
+    if (top > end) {
+      total += end - start;
+      [start, end] = [top, bottom];
+    } else {
+      end = Math.max(end, bottom);
+    }
+  }
+  return total + end - start;
+}
+
+function clearPostMedia(item) {
+  for (const el of item.querySelectorAll(`[${FIT_MEDIA_ATTR}]`)) {
+    el.removeAttribute(FIT_MEDIA_ATTR);
+    el.style.removeProperty(FIT_MEDIA_WIDTH_VAR);
+  }
+}
+
+/**
+ * Shrink a capped post's media so the whole post, action buttons included, fits within the
+ * cap. Every media box is narrowed by the same factor, so a grid keeps its shape; media stops
+ * at MIN_MEDIA_HEIGHT, and anything still too tall (long text) scrolls inside the post. A
+ * post that already fits is left as bsky.app lays it out. Skipped while nothing the fit
+ * depends on (cap, width, classes, content height) has changed.
+ */
+function fitPostMedia(item, cap) {
+  if (item.classList.contains(FIT_CAPTURE_CLASS) || item.querySelector('.unrolled-replies')) {
+    return;
+  }
+  // The fade's own classes don't change the layout; leave them out so toggling them is no change
+  const key = () => {
+    const classes = [...item.classList]
+      .filter((name) => name !== FIT_MORE_CLASS && name !== FIT_RESET_PENDING_CLASS)
+      .join(' ');
+    return `${cap}|${item.clientWidth}|${classes}|${item.scrollHeight}`;
+  };
+  if (fitStates.get(item) === key()) return;
+  clearPostMedia(item);
+  for (let pass = 0; pass < MAX_FIT_PASSES; pass++) {
+    const overflow = item.scrollHeight - item.clientHeight;
+    if (overflow <= FIT_SCROLL_SLACK) break;
+    const boxes = mediaBoxes(item);
+    if (!boxes.length) break;
+    const before = boxes.map((box) => box.getBoundingClientRect());
+    const tallest = Math.max(...before.map((r) => r.height));
+    if (tallest <= MIN_MEDIA_HEIGHT) break;
+    const floor = MIN_MEDIA_HEIGHT / tallest;
+    const scale = Math.max(1 - overflow / verticalExtent(before), floor);
+    if (scale >= 1) break;
+    boxes.forEach((box, i) => {
+      box.setAttribute(FIT_MEDIA_ATTR, '');
+      box.style.setProperty(FIT_MEDIA_WIDTH_VAR, `${Math.ceil(before[i].width * scale)}px`);
+    });
+    const after = boxes.map((box) => box.getBoundingClientRect());
+    const distorted = after.some((r, i) => {
+      const was = before[i].width / before[i].height;
+      return !r.height || Math.abs(r.width / r.height - was) > was * RATIO_TOLERANCE;
+    });
+    if (distorted) {
+      // Its height doesn't follow its width (or it didn't move): leave this post to scroll
+      clearPostMedia(item);
+      break;
+    }
+    if (scale === floor) break;
+  }
+  fitStates.set(item, key());
+}
+
+/**
  * Refresh the fade on the posts within a screen of the viewport. Posts further away
  * keep their last state and are refreshed once a page scroll brings them near.
  */
@@ -165,15 +271,21 @@ function refreshFades() {
   }
   const lo = -window.innerHeight;
   const hi = 2 * window.innerHeight;
+  const cap = document.body.classList.contains(FIT_BODY_CLASS)
+    ? document.documentElement.style.getPropertyValue(FIT_HEIGHT_VAR)
+    : '';
   for (const el of document.querySelectorAll(FIT_ITEM_SELECTOR)) {
     const rect = el.getBoundingClientRect();
     if (rect.bottom < lo || rect.top > hi) continue;
+    if (cap) fitPostMedia(el, cap);
     // Re-read the hover color here (not on every scroll event) so a theme change follows
     updateFitFade(el, true);
   }
 }
 
 function clearFades() {
+  clearPostMedia(document);
+  fitStates = new WeakMap();
   document
     .querySelectorAll(`.${FIT_RESET_PENDING_CLASS}`)
     .forEach((el) => el.classList.remove(FIT_RESET_PENDING_CLASS));
@@ -232,7 +344,13 @@ function startWatcher() {
   };
   // Cheap: just schedules one frame; the work above is a few querySelectorAll calls per frame
   const mutations = new window.MutationObserver(schedule);
-  mutations.observe(document.body, { childList: true, subtree: true });
+  // Class changes too: selection expands a post under "Collapse posts", capture lifts the cap
+  mutations.observe(document.body, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ['class'],
+  });
   window.addEventListener('resize', schedule);
   document.addEventListener(LAYOUT_CHANGED_EVENT, schedule);
   document.addEventListener('scroll', onScroll, { capture: true, passive: true });

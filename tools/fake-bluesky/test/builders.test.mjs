@@ -263,3 +263,28 @@ test('withImage gives a feed post an image embed with the vendored photo', () =>
   assert.throws(() => worldBuilder().withFeed(1).withImage(3).build(), /no post 3/);
   assert.throws(() => worldBuilder().withFeed(1).withLink(0).withImage(0).build(), /link card/);
 });
+
+test('withText replaces a feed post text, keeping its marker', () => {
+  const builder = worldBuilder().withFeed(2).withText(1, 'One\ntwo');
+  const feed = timeline(builder.build());
+  const text = (index) =>
+    feed.find((item) => item.post.uri === builder.refs().feed[index]).post.record.text;
+  assert.equal(text(1), 'One\ntwo (post 2)');
+  assert.match(text(0), /\(post 1\)$/);
+  assert.throws(() => worldBuilder().withFeed(1).withText(2, 'x').build(), /no post 2/);
+  assert.throws(() => worldBuilder().withText(0, ''), /needs a text/);
+});
+
+test('withImage declares the given size as the aspect ratio, landscape by default', () => {
+  const builder = worldBuilder()
+    .withFeed(2)
+    .withImage(0)
+    .withImage(1, 'ridge-sunrise', { width: 1053, height: 1340 });
+  const feed = timeline(builder.build());
+  const ratio = (index) =>
+    feed.find((item) => item.post.uri === builder.refs().feed[index]).post.embed.images[0]
+      .aspectRatio;
+  assert.deepEqual(ratio(0), { width: 1200, height: 800 });
+  assert.deepEqual(ratio(1), { width: 1053, height: 1340 });
+  assert.throws(() => worldBuilder().withImage(0, 'ridge-sunrise', { width: 0 }), /width/);
+});

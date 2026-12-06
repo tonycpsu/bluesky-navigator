@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        bluesky-navigator
 // @description Adds Vim-like navigation, read/unread post-tracking, and other features to Bluesky
-// @version     1.0.50+688.a92c4d41
+// @version     1.0.51+689.2ca2381a
 // @author      https://bsky.app/profile/tonyc.org
 // @namespace   https://tonyc.org/
 // @match       https://bsky.app/*
@@ -189,6 +189,25 @@
     // Window event main.js sends after state.mobileView is (re)computed
     MOBILE_VIEW_EVENT: "bsky-navigator-mobile-view",
     DEFAULT_HISTORY_MAX: 5e3,
+    // A load that found no posts keeps them hidden this long for bsky.app to render some,
+    // then reveals the (empty) feed anyway
+    EMPTY_FEED_REVEAL_FALLBACK_MS: 5e3,
+    // Set on a post once a load has filtered and sorted it (the loading CSS in style.css names
+    // it too): while a load runs, only posts without it are hidden
+    PROCESSED_ITEM_ATTR: "data-bsky-nav-processed",
+    // The posts the loading CSS in style.css hides
+    LOADING_HIDDEN_ITEM_SELECTOR: 'div[data-testid^="feedItem-by-"], div[data-testid^="postThreadItem-by-"]',
+    // ...and the ones it hides now: not yet processed by a load
+    UNPROCESSED_ITEM_SELECTOR: 'div[data-testid^="feedItem-by-"]:not([data-bsky-nav-processed]), div[data-testid^="postThreadItem-by-"]:not([data-bsky-nav-processed])',
+    // Body class that turns on the CSS hiding posts no load has processed yet (style.css). On
+    // whenever an item handler runs, whatever showLoadingIndicator (which is only the spinner)
+    HIDE_UNPROCESSED_CLASS: "bsky-nav-hide-unprocessed",
+    // Delay of the reload onItemAdded() schedules (restarted by each post added); new posts are
+    // hidden until it runs. Not shorter: at 150 ms the extra reloads race the thread unroll
+    // (threads.spec.ts failed ~2% of runs, shown posts duplicated or missing).
+    ITEM_ADDED_RELOAD_MS: 500,
+    // How often, at most, the unprocessed-post watcher looks for posts no load has processed
+    UNPROCESSED_CHECK_MS: 250,
     SIDECAR_SVG_REPLY: `<svg fill="none" width="18" viewBox="0 0 24 24" height="18"><path fill="currentColor" d="M20.002 7a2 2 0 0 0-2-2h-12a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2a1 1 0 0 1 1 1v1.918l3.375-2.7a1 1 0 0 1 .625-.218h5a2 2 0 0 0 2-2V7Zm2 8a4 4 0 0 1-4 4h-4.648l-4.727 3.781A1.001 1.001 0 0 1 7.002 22v-3h-1a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4h12a4 4 0 0 1 4 4v8Z"></path></svg>`,
     SIDECAR_SVG_REPOST: [
       `<svg fill="none" width="18" viewBox="0 0 24 24" height="18"><path fill="currentColor" fill-rule="evenodd" clip-rule="evenodd" d="M17.957 2.293a1 1 0 1 0-1.414 1.414L17.836 5H6a3 3 0 0 0-3 3v3a1 1 0 1 0 2 0V8a1 1 0 0 1 1-1h11.836l-1.293 1.293a1 1 0 0 0 1.414 1.414l2.47-2.47a1.75 1.75 0 0 0 0-2.474l-2.47-2.47ZM20 12a1 1 0 0 1 1 1v3a3 3 0 0 1-3 3H6.164l1.293 1.293a1 1 0 1 1-1.414 1.414l-2.47-2.47a1.75 1.75 0 0 1 0-2.474l2.47-2.47a1 1 0 0 1 1.414 1.414L6.164 17H18a1 1 0 0 0 1-1v-3a1 1 0 0 1 1-1Z"></path></svg>`,
@@ -948,12 +967,13 @@
   };
   let stateManager;
   const target = {
-    init(key, config2, onSuccess) {
+    init(key, config2, onSuccess, onFailure) {
       StateManager.create(key, DEFAULT_STATE, config2).then((initializedStateManager) => {
         stateManager = initializedStateManager;
         onSuccess();
       }).catch((error) => {
         console.error("Failed to initialize StateManager:", error);
+        onFailure?.();
       });
     }
   };
@@ -54263,11 +54283,17 @@ div.thread.unrolled-view-full-thread-hidden,
    Feed Loading State - Hide items until sorted (only when loading indicator enabled)
    ========================================================================== */
 
-/* Hide all feed items by default until processing is complete.
-   Specificity (0,3,3) is deliberately above the generated read/unread rules
-   (html[data-bsky-nav-theme] .item.item-read, 0,3,1) so those cannot reveal items early. */
-html body.bsky-nav-loading-enabled:not(.bsky-nav-feed-ready) div[data-testid^="feedItem-by-"],
-html body.bsky-nav-loading-enabled:not(.bsky-nav-feed-ready) div[data-testid^="postThreadItem-by-"] {
+/* Hide feed items until a load has filtered and sorted them (data-bsky-nav-processed, set in
+   ItemHandler._doLoadItemsInner), also once the feed is ready: posts bsky.app appends later
+   (its infinite scroll) stay hidden until the onItemAdded() reload processes them. Processed
+   items stay shown while a later load runs (load older/newer, re-sort).
+   bsky-nav-hide-unprocessed is on wherever an item handler runs, whatever the "Show loading
+   indicator" setting (that one is only the spinner, bsky-nav-loading-enabled).
+   Specificity (0,3,3) is deliberately above the show rule below (0,2,2) and the generated
+   read/unread rules (html[data-bsky-nav-theme] .item.item-read, 0,3,1) so those cannot reveal
+   items early. */
+html body.bsky-nav-hide-unprocessed div[data-testid^="feedItem-by-"]:not([data-bsky-nav-processed]),
+html body.bsky-nav-hide-unprocessed div[data-testid^="postThreadItem-by-"]:not([data-bsky-nav-processed]) {
   opacity: 0 !important;
   pointer-events: none;
 }
@@ -73770,6 +73796,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     activate() {
       ItemHandler.currentHandler = this;
       this.keyState = [];
+      this.watchUnprocessedItems();
       this.popupObserver = waitForElement$2(
         this.POPUP_MENU_SELECTOR,
         this.onPopupAdd,
@@ -73835,7 +73862,32 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
         }
       }, 500);
     }
+    /**
+     * The loading CSS hides posts no load has processed yet. onItemAdded() schedules that load,
+     * but its observer misses some posts (those added inside a .thread, any added while the user
+     * types), so this watcher makes sure a load follows any unprocessed post: none stays hidden.
+     */
+    watchUnprocessedItems() {
+      if (this.unprocessedObserver) this.unprocessedObserver.disconnect();
+      this.unprocessedObserver = new MutationObserver(() => {
+        if (this._unprocessedCheckTimeout) return;
+        this._unprocessedCheckTimeout = setTimeout(() => {
+          this._unprocessedCheckTimeout = null;
+          if (this.loadItemsDebounceTimeout || this._loadItemsTimeout) return;
+          if (document.querySelector(constants.UNPROCESSED_ITEM_SELECTOR)) {
+            this.loadItems({ preserveSelection: true });
+          }
+        }, constants.UNPROCESSED_CHECK_MS);
+      });
+      this.unprocessedObserver.observe(document.body, { childList: true, subtree: true });
+    }
     deactivate() {
+      if (this.unprocessedObserver) {
+        this.unprocessedObserver.disconnect();
+        this.unprocessedObserver = null;
+      }
+      clearTimeout(this._unprocessedCheckTimeout);
+      this._unprocessedCheckTimeout = null;
       if (this.loadNewerObserver) {
         this.loadNewerObserver.disconnect();
         this.loadNewerObserver = null;
@@ -73863,6 +73915,8 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       this.loadItemsDebounceTimeout = null;
       clearTimeout(this._loadRetryTimeout);
       this._loadRetryTimeout = null;
+      clearTimeout(this._revealFallbackTimeout);
+      this._revealFallbackTimeout = null;
       let cancelledLoad = false;
       if (this._loadItemsTimeout) {
         clearTimeout(this._loadItemsTimeout);
@@ -76922,7 +76976,10 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       this.perfLog("onItemAdded");
       this.applyItemStyle(element);
       clearTimeout(this.loadItemsDebounceTimeout);
-      this.loadItemsDebounceTimeout = setTimeout(() => this.loadItems({ preserveSelection: true }), 500);
+      this.loadItemsDebounceTimeout = setTimeout(() => {
+        this.loadItemsDebounceTimeout = null;
+        this.loadItems({ preserveSelection: true });
+      }, constants.ITEM_ADDED_RELOAD_MS);
       if (this.gestureHandler) {
         this.gestureHandler.init(element);
       }
@@ -80137,6 +80194,7 @@ ${rule}`;
       this.messageContainer = null;
     }
     showFeedLoading() {
+      $("body").addClass(constants.HIDE_UNPROCESSED_CLASS);
       if (this.initialLoadComplete) {
         if (this.config.get("showLoadingIndicator") !== false) {
           $("body").addClass("bsky-nav-loading-enabled").removeClass("bsky-nav-feed-ready");
@@ -80165,6 +80223,8 @@ ${rule}`;
       }
     }
     hideFeedLoading() {
+      clearTimeout(this._revealFallbackTimeout);
+      this._revealFallbackTimeout = null;
       this.initialLoadComplete = true;
       $("body").addClass("bsky-nav-feed-ready");
       $("#feedLoadingIndicator").remove();
@@ -80217,6 +80277,11 @@ ${rule}`;
       const perfEnd = this.perfStart("_doLoadItems");
       const preserveSelection = !!(restoreTarget && restoreTarget.preserveSelection);
       this._suspendSelectionTracking = !preserveSelection;
+      if (!preserveSelection && this._index != null) {
+        const old = this.selectedItem[0];
+        if (old && document.contains(old)) this.applyItemStyle(old, false);
+        this._index = null;
+      }
       try {
         this._doLoadItemsInner(restoreTarget);
       } finally {
@@ -80459,7 +80524,17 @@ ${rule}`;
         this.hideMessage();
       }
       this.ignoreMouseMovement = false;
-      this.hideFeedLoading();
+      const posts = $(constants.LOADING_HIDDEN_ITEM_SELECTOR).attr(constants.PROCESSED_ITEM_ATTR, "");
+      if (posts.length === 0) {
+        if (!this._revealFallbackTimeout) {
+          this._revealFallbackTimeout = setTimeout(
+            () => this.hideFeedLoading(),
+            constants.EMPTY_FEED_REVEAL_FALLBACK_MS
+          );
+        }
+      } else {
+        this.hideFeedLoading();
+      }
       if (this._pendingProactiveUnrolls?.length > 0) {
         const pendingItems = this._pendingProactiveUnrolls;
         this._pendingProactiveUnrolls = [];
@@ -89784,6 +89859,12 @@ ${piece.url}`;
   function startEarlyUi() {
     GM_addStyle(style);
     startThemeWatcher();
+    const addHideUnprocessedClass = () => document.body.classList.add(constants.HIDE_UNPROCESSED_CLASS);
+    if (document.body) {
+      addHideUnprocessedClass();
+    } else {
+      document.addEventListener("DOMContentLoaded", addHideUnprocessedClass);
+    }
     const storedConfig = JSON.parse(GM_getValue("bluesky_navigator_config", "{}"));
     const showLoadingIndicator = storedConfig.showLoadingIndicator !== false;
     if (showLoadingIndicator) {
@@ -89949,7 +90030,10 @@ ${piece.url}`;
         unsafeWindow.__bskyNavSetDisableLoadMore(config.get("disableLoadMoreOnScroll"));
       }
       leftSidebar = new LeftSidebar(config, { onLayoutChange: refreshLayoutDependents });
-      state.init(constants.STATE_KEY, stateManagerConfig, onStateInit);
+      state.init(constants.STATE_KEY, stateManagerConfig, onStateInit, () => {
+        document.getElementById("feedLoadingIndicator")?.remove();
+        document.body.classList.remove("bsky-nav-loading-enabled", constants.HIDE_UNPROCESSED_CLASS);
+      });
     }
     function refreshLayoutDependents() {
       if (!handlers) return;
@@ -90612,7 +90696,7 @@ ${piece.url}`;
       if (!hasActiveItemHandler) {
         const indicator = document.getElementById("feedLoadingIndicator");
         if (indicator) indicator.remove();
-        document.body.classList.remove("bsky-nav-loading-enabled");
+        document.body.classList.remove("bsky-nav-loading-enabled", constants.HIDE_UNPROCESSED_CLASS);
         document.body.classList.add("bsky-nav-feed-ready");
       }
       if (state.rulesConfig) {
@@ -90795,7 +90879,7 @@ ${piece.url}`;
         /* Specificity (0,3,1): .item.item-* beats the show rule
            body.bsky-nav-feed-ready div[data-testid^="feedItem-by-"] { opacity: 1 !important } (0,2,2),
            but stays below the hide rule in style.css
-           html body.bsky-nav-loading-enabled:not(.bsky-nav-feed-ready) div[data-testid^="feedItem-by-"] (0,3,3),
+           html body.bsky-nav-hide-unprocessed div[data-testid^="feedItem-by-"]:not([data-bsky-nav-processed]) (0,3,3),
            so items stay hidden until the feed is sorted. */
         html[data-bsky-nav-theme="light"] .item.item-unread {
             ${config.get("unreadPosts")};
@@ -90930,7 +91014,10 @@ ${piece.url}`;
           setContext("default", urlChanged);
           const indicator = document.getElementById("feedLoadingIndicator");
           if (indicator) indicator.remove();
-          document.body.classList.remove("bsky-nav-loading-enabled");
+          document.body.classList.remove(
+            "bsky-nav-loading-enabled",
+            constants.HIDE_UNPROCESSED_CLASS
+          );
           document.body.classList.add("bsky-nav-feed-ready");
         }
       }

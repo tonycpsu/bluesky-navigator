@@ -12,6 +12,7 @@ import { worldBuilder } from '../../tools/fake-bluesky/index.mjs';
 import { test, expect } from '../fixtures/fake';
 import { FeedPage } from '../shared/pages/FeedPage';
 import { ThreadPage } from '../shared/pages/ThreadPage';
+import { selectedNumber } from './helpers';
 
 const THREAD_LENGTH = 3;
 const REPLIES = 3;
@@ -147,5 +148,106 @@ test.describe('replies sidecar', () => {
     await expect(thread.focusedReply).toContainText('(reply 2)');
     await feed.pressKey('ArrowLeft');
     await expect(thread.focusedReply).toHaveCount(0);
+  });
+});
+
+// Each post has its own number of replies, so the count tells whose replies the panel shows.
+test.describe('replies sidecar with a slow thread fetch', () => {
+  test.use({
+    world: worldBuilder()
+      .withAccounts()
+      .withFeed(4)
+      .withReplies(0, 3)
+      .withReplies(1, 1)
+      .withReplies(2, 2),
+    settings: { showReplySidecar: true },
+  });
+
+  // Moving on while the selected post's thread is still loading must not let that late
+  // response paint the panel over the post selected since.
+  test('shows the replies of the post selected last', async ({ page, fake }) => {
+    const feed = new FeedPage(page);
+    const thread = new ThreadPage(page);
+    await expect(thread.replies).toHaveCount(3);
+
+    // Hold the fetch of post 1's thread until post 2's replies are shown
+    const slowRkey = fake.refs.feed[1].split('/').pop()!;
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    let held = false;
+    await page.route('**/xrpc/app.bsky.feed.getPostThread*', async (route) => {
+      const uri = new URL(route.request().url()).searchParams.get('uri') ?? '';
+      if (uri.endsWith(`/${slowRkey}`)) {
+        held = true;
+        await released;
+      }
+      await route.fallback();
+    });
+
+    await feed.pressKey('j');
+    await expect.poll(() => held).toBe(true);
+    await feed.pressKey('j');
+    await expect(thread.replies).toHaveCount(2);
+
+    release();
+    // Let the late response arrive and render
+    await page.waitForResponse(
+      (r) => r.url().includes('getPostThread') && r.url().includes(slowRkey)
+    );
+    await page.waitForTimeout(1000);
+    await expect(thread.replies).toHaveCount(2);
+    await expect(thread.panel).toContainText('(reply 2)');
+  });
+});
+
+// Hiding the selected post moves the selection to the post that takes its place, at the same
+// index: the panel must follow it, not keep the hidden post's replies.
+test.describe('replies sidecar when the selected post is hidden', () => {
+  const world = () => worldBuilder().withAccounts().withFeed(4).withReplies(0, 3).withReplies(1, 1);
+  test.use({
+    world: world(),
+    settings: { showReplySidecar: true },
+    gmValues: {
+      bluesky_state: JSON.stringify({
+        seen: { [world().refs().feed[0].split('/').pop()!]: '2026-06-01T15:00:00.000Z' },
+        lastUpdated: '2026-06-01T15:00:00.000Z',
+      }),
+    },
+  });
+
+  test('shows the replies of the post selected in its place', async ({ page }) => {
+    const feed = new FeedPage(page);
+    const thread = new ThreadPage(page);
+    await expect(thread.replies).toHaveCount(3);
+    await feed.pressKey('Shift+"');
+    await expect(thread.replies).toHaveCount(1);
+    await expect(thread.panel).toContainText('(reply 1)');
+  });
+});
+
+// Post N has N replies, so the count tells whose replies the panel shows.
+test.describe('replies sidecar after scrolling', () => {
+  const POSTS = 10;
+  let world = worldBuilder().withAccounts().withFeed(POSTS);
+  for (let i = 0; i < POSTS; i++) world = world.withReplies(i, i + 1);
+  test.use({ world, settings: { showReplySidecar: true } });
+
+  // Scroll-to-focus moves the selection without the sidecar; once the scroll settles the panel
+  // must catch up with the post selected
+  test('shows the replies of the post the scroll selected', async ({ page }) => {
+    const feed = new FeedPage(page);
+    const thread = new ThreadPage(page);
+    const selected = selectedNumber(feed);
+    await expect.poll(selected).toBe(1);
+    await expect(thread.replies).toHaveCount(1);
+
+    // Away from the posts, so hovering one doesn't select it
+    await page.mouse.move(5, 400);
+    // Scroll-to-focus skips selecting while the script is loading items: scroll until it selects
+    await expect(async () => {
+      await page.mouse.wheel(0, 600);
+      await expect.poll(selected, { timeout: 1000 }).toBeGreaterThan(1);
+    }).toPass();
+    await expect.poll(async () => (await thread.replies.count()) === (await selected())).toBe(true);
   });
 });

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        bluesky-navigator
 // @description Adds Vim-like navigation, read/unread post-tracking, and other features to Bluesky
-// @version     1.0.52+690.96e7e866
+// @version     1.0.53+691.9c98c819
 // @author      https://bsky.app/profile/tonyc.org
 // @namespace   https://tonyc.org/
 // @match       https://bsky.app/*
@@ -73813,6 +73813,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       this._modalRenderSeq = 0;
       this._sidecarItem = null;
       this._sidecarRenderSeq = 0;
+      this._fixedSidecarSeq = 0;
       this.handleToDidCache = /* @__PURE__ */ new Map();
       this.hoverDebounceTimeout = null;
       this.hoverDebounceDelay = 100;
@@ -73959,6 +73960,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
           this.positionFixedSidecarToggle();
           $("#fixed-sidecar-toggle").addClass("visible");
         }
+        this.refreshSidecarForSelection();
       }, 500);
     }
     /**
@@ -75037,12 +75039,15 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
         return;
       }
       this._currentSidecarPostId = itemPostId;
+      const seq = ++this._fixedSidecarSeq;
       const drillStack = this.setSidecarThread(item, thread);
       const contentContainer = $("#fixed-sidecar-panel .fixed-sidecar-panel-content");
       contentContainer.html(this.getSkeletonContent());
       await this.waitForElementStable(item);
+      if (seq !== this._fixedSidecarSeq) return;
       this.showFixedSidecarPanel();
       const sidecarContent = await this.getSidecarContent(item, thread, drillStack);
+      if (seq !== this._fixedSidecarSeq) return;
       contentContainer.html(sidecarContent);
       this.refreshRenderedTimestampAges(contentContainer);
       this.bindSidecarHandlers(contentContainer);
@@ -75131,6 +75136,37 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     shouldExpand(item) {
       return this.shouldShowSidecar(item) || this.shouldUnroll(item);
     }
+    /**
+     * True when item is the selected post: the same element, or a re-render of it (bsky.app's
+     * React can re-create a post's node, and setItems() then moves the selection to the new one)
+     */
+    isSelectedPost(item) {
+      const el = $(item)[0];
+      const selected = this.selectedItem[0];
+      if (!el || !selected) return false;
+      if (el === selected) return true;
+      const postId = this.postIdForItem(el);
+      return postId != null && postId === this.postIdForItem(selected);
+    }
+    /**
+     * Show the selected post's replies in the fixed panel if it shows another post's: scroll
+     * selection (setIndex with skipSidecar) leaves the panel alone until the scroll settles
+     */
+    async refreshSidecarForSelection() {
+      const item = this.selectedItem;
+      if (!this.api || !item.length || !this.isFixedSidecar() || !this.shouldShowSidecar(item)) {
+        return;
+      }
+      if (this.config.get("fixedSidecarVisible") === false) return;
+      if (this._currentSidecarPostId === this.postIdForItem(item)) return;
+      try {
+        const thread = await this.getThreadForItem(item);
+        if (!thread || !this.isSelectedPost(item)) return;
+        await this.showSidecar(item, thread, true);
+      } catch (error) {
+        console.warn("[bsky-nav] Failed to refresh the replies sidecar:", error);
+      }
+    }
     async expandItem(item) {
       if (!this.shouldExpand(item)) {
         return;
@@ -75141,6 +75177,9 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       }
       if (this.shouldUnroll(item)) {
         await this.unrollThread(item, thread, true);
+      }
+      if (!this.isSelectedPost(item)) {
+        return;
       }
       if (this.shouldShowSidecar(item)) {
         await this.showSidecar(item, thread, true);
@@ -77142,6 +77181,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
         if (!scrolled || this.touchActive) return;
         if (!this.state.mobileView || !this.config.get("scrollToFocus")) return;
         this.selectAtFocusLine();
+        this.refreshSidecarForSelection();
       }, constants.TOUCH_SETTLE_MS);
     }
     /**

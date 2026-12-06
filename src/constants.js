@@ -117,6 +117,28 @@ const constants = {
   // Window event main.js sends after state.mobileView is (re)computed
   MOBILE_VIEW_EVENT: 'bsky-navigator-mobile-view',
   DEFAULT_HISTORY_MAX: 5000,
+  // A load that found no posts keeps them hidden this long for bsky.app to render some,
+  // then reveals the (empty) feed anyway
+  EMPTY_FEED_REVEAL_FALLBACK_MS: 5000,
+  // Set on a post once a load has filtered and sorted it (the loading CSS in style.css names
+  // it too): while a load runs, only posts without it are hidden
+  PROCESSED_ITEM_ATTR: 'data-bsky-nav-processed',
+  // The posts the loading CSS in style.css hides
+  LOADING_HIDDEN_ITEM_SELECTOR:
+    'div[data-testid^="feedItem-by-"], div[data-testid^="postThreadItem-by-"]',
+  // ...and the ones it hides now: not yet processed by a load
+  UNPROCESSED_ITEM_SELECTOR:
+    'div[data-testid^="feedItem-by-"]:not([data-bsky-nav-processed]), ' +
+    'div[data-testid^="postThreadItem-by-"]:not([data-bsky-nav-processed])',
+  // Body class that turns on the CSS hiding posts no load has processed yet (style.css). On
+  // whenever an item handler runs, whatever showLoadingIndicator (which is only the spinner)
+  HIDE_UNPROCESSED_CLASS: 'bsky-nav-hide-unprocessed',
+  // Delay of the reload onItemAdded() schedules (restarted by each post added); new posts are
+  // hidden until it runs. Not shorter: at 150 ms the extra reloads race the thread unroll
+  // (threads.spec.ts failed ~2% of runs, shown posts duplicated or missing).
+  ITEM_ADDED_RELOAD_MS: 500,
+  // How often, at most, the unprocessed-post watcher looks for posts no load has processed
+  UNPROCESSED_CHECK_MS: 250,
   SIDECAR_SVG_REPLY: `<svg fill="none" width="18" viewBox="0 0 24 24" height="18"><path fill="currentColor" d="M20.002 7a2 2 0 0 0-2-2h-12a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2a1 1 0 0 1 1 1v1.918l3.375-2.7a1 1 0 0 1 .625-.218h5a2 2 0 0 0 2-2V7Zm2 8a4 4 0 0 1-4 4h-4.648l-4.727 3.781A1.001 1.001 0 0 1 7.002 22v-3h-1a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4h12a4 4 0 0 1 4 4v8Z"></path></svg>`,
   SIDECAR_SVG_REPOST: [
     `<svg fill="none" width="18" viewBox="0 0 24 24" height="18"><path fill="currentColor" fill-rule="evenodd" clip-rule="evenodd" d="M17.957 2.293a1 1 0 1 0-1.414 1.414L17.836 5H6a3 3 0 0 0-3 3v3a1 1 0 1 0 2 0V8a1 1 0 0 1 1-1h11.836l-1.293 1.293a1 1 0 0 0 1.414 1.414l2.47-2.47a1.75 1.75 0 0 0 0-2.474l-2.47-2.47ZM20 12a1 1 0 0 1 1 1v3a3 3 0 0 1-3 3H6.164l1.293 1.293a1 1 0 1 1-1.414 1.414l-2.47-2.47a1.75 1.75 0 0 1 0-2.474l2.47-2.47a1 1 0 0 1 1.414 1.414L6.164 17H18a1 1 0 0 0 1-1v-3a1 1 0 0 1 1-1Z"></path></svg>`,

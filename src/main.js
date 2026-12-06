@@ -98,6 +98,16 @@ function startEarlyUi() {
   GM_addStyle(style);
   startThemeWatcher();
 
+  // Hide posts until the script has filtered and sorted them, whatever the spinner setting.
+  // Pages without an item handler turn this off again (startNavigator, setContextFromUrl).
+  const addHideUnprocessedClass = () =>
+    document.body.classList.add(constants.HIDE_UNPROCESSED_CLASS);
+  if (document.body) {
+    addHideUnprocessedClass();
+  } else {
+    document.addEventListener('DOMContentLoaded', addHideUnprocessedClass);
+  }
+
   // Show fullscreen loading indicator immediately on first load
   // Check config from GM storage (default to true if not set)
   const storedConfig = JSON.parse(GM_getValue('bluesky_navigator_config', '{}'));
@@ -349,7 +359,11 @@ function startNavigator() {
     // (avoids the nav flashing in before it collapses)
     leftSidebar = new LeftSidebar(config, { onLayoutChange: refreshLayoutDependents });
 
-    state.init(constants.STATE_KEY, stateManagerConfig, onStateInit);
+    // If the state never loads, no handler activates to process (and show) the posts
+    state.init(constants.STATE_KEY, stateManagerConfig, onStateInit, () => {
+      document.getElementById('feedLoadingIndicator')?.remove();
+      document.body.classList.remove('bsky-nav-loading-enabled', constants.HIDE_UNPROCESSED_CLASS);
+    });
   }
 
   /**
@@ -1283,7 +1297,7 @@ function startNavigator() {
     if (!hasActiveItemHandler) {
       const indicator = document.getElementById('feedLoadingIndicator');
       if (indicator) indicator.remove();
-      document.body.classList.remove('bsky-nav-loading-enabled');
+      document.body.classList.remove('bsky-nav-loading-enabled', constants.HIDE_UNPROCESSED_CLASS);
       document.body.classList.add('bsky-nav-feed-ready');
     }
 
@@ -1510,7 +1524,7 @@ function startNavigator() {
         /* Specificity (0,3,1): .item.item-* beats the show rule
            body.bsky-nav-feed-ready div[data-testid^="feedItem-by-"] { opacity: 1 !important } (0,2,2),
            but stays below the hide rule in style.css
-           html body.bsky-nav-loading-enabled:not(.bsky-nav-feed-ready) div[data-testid^="feedItem-by-"] (0,3,3),
+           html body.bsky-nav-hide-unprocessed div[data-testid^="feedItem-by-"]:not([data-bsky-nav-processed]) (0,3,3),
            so items stay hidden until the feed is sorted. */
         html[data-bsky-nav-theme="light"] .item.item-unread {
             ${config.get('unreadPosts')};
@@ -1672,7 +1686,10 @@ function startNavigator() {
         // Hide loading indicator since these pages don't process feed items
         const indicator = document.getElementById('feedLoadingIndicator');
         if (indicator) indicator.remove();
-        document.body.classList.remove('bsky-nav-loading-enabled');
+        document.body.classList.remove(
+          'bsky-nav-loading-enabled',
+          constants.HIDE_UNPROCESSED_CLASS
+        );
         document.body.classList.add('bsky-nav-feed-ready');
       }
     }

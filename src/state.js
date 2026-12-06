@@ -17,7 +17,7 @@ const DEFAULT_STATE = {
 let stateManager;
 
 const target = {
-  init(key, config, onSuccess) {
+  init(key, config, onSuccess, onFailure) {
     StateManager.create(key, DEFAULT_STATE, config)
       .then((initializedStateManager) => {
         stateManager = initializedStateManager;
@@ -25,6 +25,7 @@ const target = {
       })
       .catch((error) => {
         console.error('Failed to initialize StateManager:', error);
+        onFailure?.();
       });
   },
 };

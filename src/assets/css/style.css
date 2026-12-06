@@ -18,11 +18,17 @@ div.thread.unrolled-view-full-thread-hidden,
    Feed Loading State - Hide items until sorted (only when loading indicator enabled)
    ========================================================================== */
 
-/* Hide all feed items by default until processing is complete.
-   Specificity (0,3,3) is deliberately above the generated read/unread rules
-   (html[data-bsky-nav-theme] .item.item-read, 0,3,1) so those cannot reveal items early. */
-html body.bsky-nav-loading-enabled:not(.bsky-nav-feed-ready) div[data-testid^="feedItem-by-"],
-html body.bsky-nav-loading-enabled:not(.bsky-nav-feed-ready) div[data-testid^="postThreadItem-by-"] {
+/* Hide feed items until a load has filtered and sorted them (data-bsky-nav-processed, set in
+   ItemHandler._doLoadItemsInner), also once the feed is ready: posts bsky.app appends later
+   (its infinite scroll) stay hidden until the onItemAdded() reload processes them. Processed
+   items stay shown while a later load runs (load older/newer, re-sort).
+   bsky-nav-hide-unprocessed is on wherever an item handler runs, whatever the "Show loading
+   indicator" setting (that one is only the spinner, bsky-nav-loading-enabled).
+   Specificity (0,3,3) is deliberately above the show rule below (0,2,2) and the generated
+   read/unread rules (html[data-bsky-nav-theme] .item.item-read, 0,3,1) so those cannot reveal
+   items early. */
+html body.bsky-nav-hide-unprocessed div[data-testid^="feedItem-by-"]:not([data-bsky-nav-processed]),
+html body.bsky-nav-hide-unprocessed div[data-testid^="postThreadItem-by-"]:not([data-bsky-nav-processed]) {
   opacity: 0 !important;
   pointer-events: none;
 }

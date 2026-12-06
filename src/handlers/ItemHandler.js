@@ -228,6 +228,7 @@ export class ItemHandler extends Handler {
   activate() {
     ItemHandler.currentHandler = this;
     this.keyState = [];
+    this.watchUnprocessedItems();
     this.popupObserver = waitForElement(
       this.POPUP_MENU_SELECTOR,
       this.onPopupAdd,
@@ -320,7 +321,34 @@ export class ItemHandler extends Handler {
     }, 500);
   }
 
+  /**
+   * The loading CSS hides posts no load has processed yet. onItemAdded() schedules that load,
+   * but its observer misses some posts (those added inside a .thread, any added while the user
+   * types), so this watcher makes sure a load follows any unprocessed post: none stays hidden.
+   */
+  watchUnprocessedItems() {
+    if (this.unprocessedObserver) this.unprocessedObserver.disconnect();
+    this.unprocessedObserver = new MutationObserver(() => {
+      if (this._unprocessedCheckTimeout) return;
+      this._unprocessedCheckTimeout = setTimeout(() => {
+        this._unprocessedCheckTimeout = null;
+        // A scheduled load processes them anyway
+        if (this.loadItemsDebounceTimeout || this._loadItemsTimeout) return;
+        if (document.querySelector(constants.UNPROCESSED_ITEM_SELECTOR)) {
+          this.loadItems({ preserveSelection: true });
+        }
+      }, constants.UNPROCESSED_CHECK_MS);
+    });
+    this.unprocessedObserver.observe(document.body, { childList: true, subtree: true });
+  }
+
   deactivate() {
+    if (this.unprocessedObserver) {
+      this.unprocessedObserver.disconnect();
+      this.unprocessedObserver = null;
+    }
+    clearTimeout(this._unprocessedCheckTimeout);
+    this._unprocessedCheckTimeout = null;
     if (this.loadNewerObserver) {
       this.loadNewerObserver.disconnect();
       this.loadNewerObserver = null;
@@ -354,6 +382,8 @@ export class ItemHandler extends Handler {
     this.loadItemsDebounceTimeout = null;
     clearTimeout(this._loadRetryTimeout);
     this._loadRetryTimeout = null;
+    clearTimeout(this._revealFallbackTimeout);
+    this._revealFallbackTimeout = null;
     let cancelledLoad = false;
     if (this._loadItemsTimeout) {
       clearTimeout(this._loadItemsTimeout);
@@ -4282,7 +4312,11 @@ export class ItemHandler extends Handler {
     clearTimeout(this.loadItemsDebounceTimeout);
     // Don't pass restore target here - let the existing selection persist
     // The initial restore happens in activate() -> loadItems({ postId, index })
-    this.loadItemsDebounceTimeout = setTimeout(() => this.loadItems({ preserveSelection: true }), 500);
+    // New posts are hidden until this reload runs
+    this.loadItemsDebounceTimeout = setTimeout(() => {
+      this.loadItemsDebounceTimeout = null;
+      this.loadItems({ preserveSelection: true });
+    }, constants.ITEM_ADDED_RELOAD_MS);
 
     // Initialize swipe gestures and long press on mobile
     if (this.gestureHandler) {
@@ -8443,6 +8477,9 @@ export class ItemHandler extends Handler {
   }
 
   showFeedLoading() {
+    // Posts no load has processed stay hidden, with or without the spinner (a page without an
+    // item handler may have turned this off)
+    $('body').addClass(constants.HIDE_UNPROCESSED_CLASS);
     // Only show loading indicator on first load (early indicator from main.js)
     // Subsequent loads just use the CSS hiding without the spinner
     if (this.initialLoadComplete) {
@@ -8484,6 +8521,8 @@ export class ItemHandler extends Handler {
   }
 
   hideFeedLoading() {
+    clearTimeout(this._revealFallbackTimeout);
+    this._revealFallbackTimeout = null;
     // Mark initial load complete so subsequent loads don't show spinner
     this.initialLoadComplete = true;
 
@@ -8555,6 +8594,14 @@ export class ItemHandler extends Handler {
     // other loads choose a new one (target post / top) after the rebuild.
     const preserveSelection = !!(restoreTarget && restoreTarget.preserveSelection);
     this._suspendSelectionTracking = !preserveSelection;
+    if (!preserveSelection && this._index != null) {
+      // Drop the old selection first: setIndex() skips the index already selected, so when
+      // the rebuild put another post there (hide-read hid the top posts) the old, now hidden
+      // post would keep the selection styling and postId
+      const old = this.selectedItem[0];
+      if (old && document.contains(old)) this.applyItemStyle(old, false);
+      this._index = null;
+    }
     try {
       this._doLoadItemsInner(restoreTarget);
     } finally {
@@ -8934,8 +8981,26 @@ export class ItemHandler extends Handler {
     // Re-enable mouse focus after loading
     this.ignoreMouseMovement = false;
 
-    // Hide loading indicator now that items are fully processed and sorted
-    this.hideFeedLoading();
+    // Mark the posts this load has filtered and sorted: the loading CSS hides only unmarked
+    // ones, so a later load (older/newer posts, a re-sort) keeps these on screen. Counted with
+    // the loading CSS's own selector: this.selector can match other links before any post.
+    const posts = $(constants.LOADING_HIDDEN_ITEM_SELECTOR).attr(constants.PROCESSED_ITEM_ATTR, '');
+
+    // Hide loading indicator now that items are fully processed and sorted. A load that ran
+    // before bsky.app rendered any posts (activate() runs as soon as the route matches) has
+    // processed nothing: revealing now would show the posts unfiltered and unsorted when they
+    // arrive, until the debounced onItemAdded() reload. Wait for that reload instead, with a
+    // fallback so a feed that really is empty doesn't keep the loading indicator up.
+    if (posts.length === 0) {
+      if (!this._revealFallbackTimeout) {
+        this._revealFallbackTimeout = setTimeout(
+          () => this.hideFeedLoading(),
+          constants.EMPTY_FEED_REVEAL_FALLBACK_MS
+        );
+      }
+    } else {
+      this.hideFeedLoading();
+    }
 
     // Process any pending proactive unrolls (async, doesn't block loadItems)
     // These are self-thread continuation posts where the root post is missing/filtered

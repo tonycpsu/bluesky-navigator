@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        bluesky-navigator
 // @description Adds Vim-like navigation, read/unread post-tracking, and other features to Bluesky
-// @version     1.0.51+689.2ca2381a
+// @version     1.0.52+690.96e7e866
 // @author      https://bsky.app/profile/tonyc.org
 // @namespace   https://tonyc.org/
 // @match       https://bsky.app/*
@@ -57982,22 +57982,37 @@ html:is([data-bsky-nav-theme="dim"], [data-bsky-nav-theme="dark"]) .feed-map-too
    and .bsky-nav-fit-capture on the top-level post lifts every cap within it.
    ========================================================================== */
 
+/* Media is never taller than the cap on its own. A post that is still too tall gets its
+   media narrowed by fitPosts.js (fitPostMedia, the rule just below) until the whole post fits,
+   action buttons included; posts that fit keep bsky.app's media size. */
 body.bsky-nav-fit-posts {
-  --bsky-nav-fit-media-height: calc(var(--bsky-nav-fit-height) * 0.7);
+  --bsky-nav-fit-media-height: var(--bsky-nav-fit-height);
 }
 
+/* A media box fitPostMedia narrowed: its height follows its width through its aspect-ratio
+   (bsky.app's inline width: 100% would otherwise win). It keeps bsky.app's left alignment. */
+body.bsky-nav-fit-posts
+  .item:not(.item .item):not(.bsky-nav-fit-capture)
+  [data-bsky-nav-fit-media] {
+  max-width: min(100%, var(--bsky-nav-fit-media-width)) !important;
+}
+
+/* overflow-y needs !important: bsky.app gives a thread page's anchor post an inline
+   overflow: hidden, which would clip it at the cap with no way to scroll to the rest
+   (its action buttons, under a tall image). */
 body.bsky-nav-fit-posts .item:not(.item .item):not(.bsky-nav-fit-capture) {
   max-height: var(--bsky-nav-fit-height);
-  overflow-y: auto;
+  overflow-y: auto !important;
   overscroll-behavior: auto;
   scrollbar-width: thin;
 }
 
 /* Unrolled threads: the container scrolls (not the item), so the item loses its cap.
-   Same specificity as the .item cap above, so it wins by coming later. */
+   Same specificity as the .item cap above, so it wins by coming later (overflow-y is
+   !important there, so here too). */
 body.bsky-nav-fit-posts .item:not(.item .item):has(.unrolled-replies) {
   max-height: none;
-  overflow-y: visible;
+  overflow-y: visible !important;
 }
 
 /* !important is required: it beats the container's inline max-height: 80vH and
@@ -71740,6 +71755,13 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
   const FADE_HEIGHT_VAR = "--bsky-nav-fit-fade-height";
   const FADE_HOVER_VAR = "--bsky-nav-fit-fade-hover";
   const HOVER_OVERLAY_SELECTOR = 'div[style*="position: absolute"][style*="inset: 0px"][style*="pointer-events: none"][style*="transition-property: opacity"]';
+  const FIT_MEDIA_ATTR = "data-bsky-nav-fit-media";
+  const FIT_MEDIA_WIDTH_VAR = "--bsky-nav-fit-media-width";
+  const MIN_MEDIA_HEIGHT = 150;
+  const MIN_MEDIA_BOX_WIDTH = 80;
+  const MAX_FIT_PASSES = 3;
+  const RATIO_TOLERANCE = 0.02;
+  let fitStates = /* @__PURE__ */ new WeakMap();
   let shortWindow = false;
   const STATUS_BAR_SELECTOR = "#statusBar";
   const MOBILE_MAX_WIDTH = 800;
@@ -71809,6 +71831,74 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       }
     }
   }
+  function mediaBoxes(item) {
+    const boxes = [];
+    for (const el of item.querySelectorAll('[style*="aspect-ratio"]')) {
+      if (boxes.some((box) => box.contains(el))) continue;
+      if (!el.querySelector("img, video")) continue;
+      if (el.getBoundingClientRect().width < MIN_MEDIA_BOX_WIDTH) continue;
+      boxes.push(el);
+    }
+    return boxes;
+  }
+  function verticalExtent(rects) {
+    const spans = rects.map((r) => [r.top, r.bottom]).sort((a, b) => a[0] - b[0]);
+    let total = 0;
+    let [start, end] = spans[0];
+    for (const [top, bottom] of spans.slice(1)) {
+      if (top > end) {
+        total += end - start;
+        [start, end] = [top, bottom];
+      } else {
+        end = Math.max(end, bottom);
+      }
+    }
+    return total + end - start;
+  }
+  function clearPostMedia(item) {
+    for (const el of item.querySelectorAll(`[${FIT_MEDIA_ATTR}]`)) {
+      el.removeAttribute(FIT_MEDIA_ATTR);
+      el.style.removeProperty(FIT_MEDIA_WIDTH_VAR);
+    }
+  }
+  function fitPostMedia(item, cap) {
+    if (item.classList.contains(FIT_CAPTURE_CLASS) || item.querySelector(".unrolled-replies")) {
+      return;
+    }
+    const key = () => {
+      const classes = [...item.classList].filter((name) => name !== FIT_MORE_CLASS && name !== FIT_RESET_PENDING_CLASS).join(" ");
+      return `${cap}|${item.clientWidth}|${classes}|${item.scrollHeight}`;
+    };
+    if (fitStates.get(item) === key()) return;
+    clearPostMedia(item);
+    for (let pass = 0; pass < MAX_FIT_PASSES; pass++) {
+      const overflow = item.scrollHeight - item.clientHeight;
+      if (overflow <= FIT_SCROLL_SLACK) break;
+      const boxes = mediaBoxes(item);
+      if (!boxes.length) break;
+      const before = boxes.map((box) => box.getBoundingClientRect());
+      const tallest = Math.max(...before.map((r) => r.height));
+      if (tallest <= MIN_MEDIA_HEIGHT) break;
+      const floor = MIN_MEDIA_HEIGHT / tallest;
+      const scale = Math.max(1 - overflow / verticalExtent(before), floor);
+      if (scale >= 1) break;
+      boxes.forEach((box, i) => {
+        box.setAttribute(FIT_MEDIA_ATTR, "");
+        box.style.setProperty(FIT_MEDIA_WIDTH_VAR, `${Math.ceil(before[i].width * scale)}px`);
+      });
+      const after = boxes.map((box) => box.getBoundingClientRect());
+      const distorted = after.some((r, i) => {
+        const was = before[i].width / before[i].height;
+        return !r.height || Math.abs(r.width / r.height - was) > was * RATIO_TOLERANCE;
+      });
+      if (distorted) {
+        clearPostMedia(item);
+        break;
+      }
+      if (scale === floor) break;
+    }
+    fitStates.set(item, key());
+  }
   function isInVisibleArea(el) {
     const rect = el.getBoundingClientRect();
     const bottom = window.innerHeight - measureStatusBarHeight() - measureBottomBarHeight();
@@ -71824,13 +71914,17 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     }
     const lo = -window.innerHeight;
     const hi = 2 * window.innerHeight;
+    const cap = document.body.classList.contains(FIT_BODY_CLASS) ? document.documentElement.style.getPropertyValue(FIT_HEIGHT_VAR) : "";
     for (const el of document.querySelectorAll(FIT_ITEM_SELECTOR)) {
       const rect = el.getBoundingClientRect();
       if (rect.bottom < lo || rect.top > hi) continue;
+      if (cap) fitPostMedia(el, cap);
       updateFitFade(el, true);
     }
   }
   function clearFades() {
+    clearPostMedia(document);
+    fitStates = /* @__PURE__ */ new WeakMap();
     document.querySelectorAll(`.${FIT_RESET_PENDING_CLASS}`).forEach((el) => el.classList.remove(FIT_RESET_PENDING_CLASS));
     document.querySelectorAll(`.${FIT_MORE_CLASS}`).forEach((el) => {
       el.classList.remove(FIT_MORE_CLASS);
@@ -71881,7 +71975,12 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       }
     };
     const mutations = new window.MutationObserver(schedule);
-    mutations.observe(document.body, { childList: true, subtree: true });
+    mutations.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["class"]
+    });
     window.addEventListener("resize", schedule);
     document.addEventListener(LAYOUT_CHANGED_EVENT, schedule);
     document.addEventListener("scroll", onScroll, { capture: true, passive: true });

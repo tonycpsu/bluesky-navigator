@@ -3717,22 +3717,37 @@ html:is([data-bsky-nav-theme="dim"], [data-bsky-nav-theme="dark"]) .feed-map-too
    and .bsky-nav-fit-capture on the top-level post lifts every cap within it.
    ========================================================================== */
 
+/* Media is never taller than the cap on its own. A post that is still too tall gets its
+   media narrowed by fitPosts.js (fitPostMedia, the rule just below) until the whole post fits,
+   action buttons included; posts that fit keep bsky.app's media size. */
 body.bsky-nav-fit-posts {
-  --bsky-nav-fit-media-height: calc(var(--bsky-nav-fit-height) * 0.7);
+  --bsky-nav-fit-media-height: var(--bsky-nav-fit-height);
 }
 
+/* A media box fitPostMedia narrowed: its height follows its width through its aspect-ratio
+   (bsky.app's inline width: 100% would otherwise win). It keeps bsky.app's left alignment. */
+body.bsky-nav-fit-posts
+  .item:not(.item .item):not(.bsky-nav-fit-capture)
+  [data-bsky-nav-fit-media] {
+  max-width: min(100%, var(--bsky-nav-fit-media-width)) !important;
+}
+
+/* overflow-y needs !important: bsky.app gives a thread page's anchor post an inline
+   overflow: hidden, which would clip it at the cap with no way to scroll to the rest
+   (its action buttons, under a tall image). */
 body.bsky-nav-fit-posts .item:not(.item .item):not(.bsky-nav-fit-capture) {
   max-height: var(--bsky-nav-fit-height);
-  overflow-y: auto;
+  overflow-y: auto !important;
   overscroll-behavior: auto;
   scrollbar-width: thin;
 }
 
 /* Unrolled threads: the container scrolls (not the item), so the item loses its cap.
-   Same specificity as the .item cap above, so it wins by coming later. */
+   Same specificity as the .item cap above, so it wins by coming later (overflow-y is
+   !important there, so here too). */
 body.bsky-nav-fit-posts .item:not(.item .item):has(.unrolled-replies) {
   max-height: none;
-  overflow-y: visible;
+  overflow-y: visible !important;
 }
 
 /* !important is required: it beats the container's inline max-height: 80vH and

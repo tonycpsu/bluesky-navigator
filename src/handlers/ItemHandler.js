@@ -120,6 +120,7 @@ export class ItemHandler extends Handler {
     this._modalRenderSeq = 0;
     this._sidecarItem = null; // Main post element the sidecar drill state belongs to
     this._sidecarRenderSeq = 0; // Bumped per sidecar render so stale async renders are dropped
+    this._fixedSidecarSeq = 0; // Bumped per fixed panel update so an older one can't paint over it
     this.handleToDidCache = new Map(); // Cache handle -> DID mappings for Clearsky block checking
 
     // Hover debounce for mouse focus
@@ -318,6 +319,8 @@ export class ItemHandler extends Handler {
         this.positionFixedSidecarToggle();
         $('#fixed-sidecar-toggle').addClass('visible');
       }
+      // Scroll-to-focus skips the sidecar per post passed; catch up once it settles
+      this.refreshSidecarForSelection();
     }, 500);
   }
 
@@ -1705,6 +1708,7 @@ export class ItemHandler extends Handler {
       return; // Already showing content for this item
     }
     this._currentSidecarPostId = itemPostId;
+    const seq = ++this._fixedSidecarSeq;
     const drillStack = this.setSidecarThread(item, thread);
 
     // Use direct DOM selection to avoid stale jQuery reference
@@ -1715,10 +1719,13 @@ export class ItemHandler extends Handler {
 
     // Wait for selected item to stop moving before positioning panel
     await this.waitForElementStable(item);
+    // A later update (another post selected meanwhile) owns the panel now
+    if (seq !== this._fixedSidecarSeq) return;
     this.showFixedSidecarPanel();
 
     // Get the sidecar content, at the current drill level
     const sidecarContent = await this.getSidecarContent(item, thread, drillStack);
+    if (seq !== this._fixedSidecarSeq) return;
 
     // Update the panel content
     contentContainer.html(sidecarContent);
@@ -1836,6 +1843,40 @@ export class ItemHandler extends Handler {
     return this.shouldShowSidecar(item) || this.shouldUnroll(item);
   }
 
+  /**
+   * True when item is the selected post: the same element, or a re-render of it (bsky.app's
+   * React can re-create a post's node, and setItems() then moves the selection to the new one)
+   */
+  isSelectedPost(item) {
+    const el = $(item)[0];
+    const selected = this.selectedItem[0];
+    if (!el || !selected) return false;
+    if (el === selected) return true;
+    const postId = this.postIdForItem(el);
+    return postId != null && postId === this.postIdForItem(selected);
+  }
+
+  /**
+   * Show the selected post's replies in the fixed panel if it shows another post's: scroll
+   * selection (setIndex with skipSidecar) leaves the panel alone until the scroll settles
+   */
+  async refreshSidecarForSelection() {
+    const item = this.selectedItem;
+    if (!this.api || !item.length || !this.isFixedSidecar() || !this.shouldShowSidecar(item)) {
+      return;
+    }
+    // Hidden with `t`: nothing shown to go stale
+    if (this.config.get('fixedSidecarVisible') === false) return;
+    if (this._currentSidecarPostId === this.postIdForItem(item)) return;
+    try {
+      const thread = await this.getThreadForItem(item);
+      if (!thread || !this.isSelectedPost(item)) return;
+      await this.showSidecar(item, thread, true);
+    } catch (error) {
+      console.warn('[bsky-nav] Failed to refresh the replies sidecar:', error);
+    }
+  }
+
   async expandItem(item) {
     if (!this.shouldExpand(item)) {
       return;
@@ -1847,6 +1888,11 @@ export class ItemHandler extends Handler {
     // Unroll setting controls visual rearrangement
     if (this.shouldUnroll(item)) {
       await this.unrollThread(item, thread, true);
+    }
+    // The selection moved on while the thread loaded: its replies would replace those of
+    // the post selected now
+    if (!this.isSelectedPost(item)) {
+      return;
     }
     // Sidecar setting controls showing replies panel
     if (this.shouldShowSidecar(item)) {
@@ -4393,6 +4439,7 @@ export class ItemHandler extends Handler {
       if (!scrolled || this.touchActive) return;
       if (!this.state.mobileView || !this.config.get('scrollToFocus')) return;
       this.selectAtFocusLine();
+      this.refreshSidecarForSelection();
     }, constants.TOUCH_SETTLE_MS);
   }
 

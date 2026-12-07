@@ -47,7 +47,8 @@ Features
       reply count badge, and toggle button to reopen when closed
     - navigate within unrolled threads using j/k keys
     - full-screen post view with sidecar (`v`) and reader mode (`V`)
-    - capture post screenshots to clipboard (`c`)
+    - capture post screenshots to clipboard (`c`, or `C` for a clean one), or a whole thread
+      (`Alt+c` / `Alt+C`, in thread view and reader view)
     - dynamically filter posts by authors, keywords, etc. using configurable
       rules (with visual rule builder UI)
     - **rule color coding**: highlight matching authors and content phrases with
@@ -134,6 +135,12 @@ replies beside it in the sidecar. `v` opens the thread full screen with its repl
 opens reader mode: the thread author's own posts, numbered. Uses **Unroll threads** and **Show
 replies sidecar** (Threads & Sidecar settings, both off by default). Needs an App Password (AT
 Protocol settings).
+
+To save a thread as one image, press `Alt+c` on a thread's page or in reader view (Option+c
+on macOS). It copies the selected post's author's thread: their chain of self-replies, from its
+first post. `C` and `Alt+C` leave out the script's styling and the post numbers. A long thread
+wraps into up to four columns, read down then across, so the image comes out roughly square.
+In reader view, `c` / `C` copy just the post nearest the top of the window.
 
 [▶ Watch the clip](https://tonycpsu.github.io/bluesky-navigator/#thread-view)
 
@@ -249,7 +256,10 @@ post, or profile).
  | P            | repost immediately                                 |
  | s            | save/unsave post                                   |
  | S            | open share menu                                    |
- | c            | capture screenshot to clipboard                    |
+ | c            | capture selected post screenshot to clipboard      |
+ | C            | capture a clean screenshot (no script styling)     |
+ | Alt+c        | capture the whole thread (Option+c on macOS)       |
+ | Alt+C        | capture a clean whole thread                       |
  | v            | open full-screen post view with sidecar            |
  | V            | open reader mode (full thread)                     |
  | t            | show or hide sidecar                               |

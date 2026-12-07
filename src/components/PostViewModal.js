@@ -26,6 +26,8 @@ export class PostViewModal {
     this.previousActiveElement = null;
     this.isReaderMode = false;
     this.navList = null;
+    // Reader mode c / C: called with whether the capture should be clean
+    this.onCapture = null;
 
     instance = this;
   }
@@ -418,6 +420,17 @@ export class PostViewModal {
       e.stopPropagation();
       e.stopImmediatePropagation();
       this.hide();
+      return;
+    }
+
+    // In reader view, c / C capture one post and Alt+c / Alt+C the whole thread (the feed's
+    // keys are blocked meanwhile). Match the code for Alt: macOS Option+c types "ç".
+    const isCaptureKey = e.altKey ? e.code === 'KeyC' : e.key === 'c' || e.key === 'C';
+    if (this.isReaderMode && !e.ctrlKey && !e.metaKey && isCaptureKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      this.onCapture?.({ clean: e.shiftKey, wholeThread: e.altKey });
       return;
     }
 

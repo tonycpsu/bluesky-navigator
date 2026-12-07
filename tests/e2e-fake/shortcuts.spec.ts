@@ -40,6 +40,21 @@ test.describe('shortcuts overlay', () => {
     await expect(overlay.getByRole('heading', { name: 'Post Actions' })).toBeVisible();
     await expect(overlay.getByRole('heading', { name: 'Feed Controls' })).toBeVisible();
   });
+
+  test('lists the screenshot shortcuts', async ({ page }) => {
+    const shortcuts = new ShortcutsPage(page);
+    await shortcuts.open();
+    await shortcuts.waitForVisible();
+    const overlay = page.locator('.shortcut-overlay');
+    for (const description of [
+      'Screenshot to clipboard',
+      'Clean screenshot (no styling)',
+      'Screenshot the whole thread',
+      'Clean screenshot of the whole thread',
+    ]) {
+      await expect(overlay.getByText(description, { exact: true })).toBeVisible();
+    }
+  });
 });
 
 test.describe('post actions', () => {

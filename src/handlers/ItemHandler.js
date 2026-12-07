@@ -17,6 +17,7 @@ import {
 } from '../fitPosts.js';
 import { formatPost, urlForPost } from './postFormatting.js';
 import { planUnrolledPostScroll } from './unrollScroll.js';
+import { chooseCaptureColumns, chooseCapturePixelRatio } from './captureLayout.js';
 import {
   getLevelReplies,
   hasChildReplies,
@@ -55,6 +56,14 @@ import {
   showWatchButtonNotice,
   watchInfoFromButton,
 } from '../watch/watchButton.js';
+
+// Frames a captured whole thread (padding and theme background), in thread view and reader view
+const CAPTURE_FRAME_CLASS = 'bsky-nav-capture-frame';
+// Wraps a long captured thread into columns; the count is in CAPTURE_COLUMNS_PROPERTY
+const CAPTURE_COLUMNS_CLASS = 'bsky-nav-capture-columns';
+const CAPTURE_COLUMNS_PROPERTY = '--bsky-nav-capture-columns';
+const THREAD_CAPTURE_NEEDS_API =
+  'Thread screenshots need an App Password (AT Protocol settings)';
 
 const { waitForElement, announceToScreenReader, getAnimationDuration } = utils;
 
@@ -2595,6 +2604,12 @@ export class ItemHandler extends Handler {
     }
 
     if (event.altKey) {
+      // Alt+c / Alt+C on a thread page: the author's whole thread. Match the code, not the
+      // key, since macOS Option+c types "ç".
+      if (event.code === 'KeyC' && this.name === 'post') {
+        this.captureThreadScreenshot(this.selectedItem[0], { clean: event.shiftKey });
+        return event.key;
+      }
       return this.handleRuleShortcut(event);
     }
 
@@ -3673,7 +3688,7 @@ export class ItemHandler extends Handler {
   }
 
   async captureScreenshot(item, options = {}) {
-    const { clean = false } = options;
+    const { clean = false, pixelRatio = constants.CAPTURE_PIXEL_RATIO } = options;
     // Lift the fit-to-screen caps so the whole post is captured
     item.classList.add(FIT_CAPTURE_CLASS);
     try {
@@ -3913,10 +3928,15 @@ export class ItemHandler extends Handler {
         }
       });
 
+      // Test hook: let tests see what is about to be rendered
+      if (typeof window.__bskyNavCaptureHook === 'function') {
+        window.__bskyNavCaptureHook(item.outerHTML);
+      }
+
       // Use html-to-image which handles modern CSS better than html2canvas
       const blob = await htmlToImage.toBlob(item, {
         backgroundColor: getThemeBackground(),
-        pixelRatio: 2,
+        pixelRatio,
         skipFonts: true,  // Skip font processing to avoid issues
         filter: (node) => {
           // Skip script and style link elements
@@ -4017,6 +4037,82 @@ export class ItemHandler extends Handler {
     }
   }
 
+  /**
+   * The thread from the top of the author's self-reply chain the given thread's post is in:
+   * walk up the parents while they are by the same author, and fetch the topmost one's thread
+   * (parent nodes come without their replies). Returns the given thread when it is the top.
+   */
+  async getAuthorThreadTop(thread) {
+    const authorDid = thread?.post?.author?.did;
+    if (!authorDid) return thread;
+    let top = thread;
+    while (top.parent?.post?.author?.did === authorDid) {
+      top = top.parent;
+    }
+    if (top === thread) return thread;
+    // Parent nodes come without their replies. If the refetch finds nothing, the top node
+    // itself will do: unrollThread fetches missing replies when its replyCount is set.
+    return (await this.api.getThread(top.post.uri)) || top;
+  }
+
+  /**
+   * Copy the author's whole thread (from the top of their self-reply chain, in reader-view
+   * layout) as one image: the layout is rendered off-screen, captured, then removed.
+   */
+  async captureThreadScreenshot(item, { clean = false } = {}) {
+    if (!item || this._threadCaptureBusy) return;
+    if (!this.api) {
+      this.showThreadCaptureError(THREAD_CAPTURE_NEEDS_API);
+      return;
+    }
+    this._threadCaptureBusy = true;
+    const progress = $('<div>')
+      .addClass('bsky-nav-status-toast')
+      .text('Capturing thread…')
+      .appendTo('body');
+    let container;
+    try {
+      const thread = await this.getAuthorThreadTop(await this.getThreadForItem(item));
+      if (!thread) throw new Error('Could not load thread');
+      const posts = await this.api.unrollThread(thread);
+      const authorName = thread.post.author.displayName || thread.post.author.handle;
+
+      container = document.createElement('div');
+      container.className = 'bsky-nav-thread-capture post-view-modal-reader-content';
+      if (clean) container.classList.add('bsky-nav-clean-capture');
+      container.style.fontSize = `${this.config.get('readerModeFontSize') || 16}px`;
+      container.innerHTML = this.buildReaderContent(posts, authorName);
+      // Off-screen images would otherwise wait to load until scrolled into view
+      container.querySelectorAll('img[loading="lazy"]').forEach((img) => {
+        img.loading = 'eager';
+      });
+      document.body.appendChild(container);
+
+      const threadEl = container.querySelector('.reader-mode-thread');
+      if (!threadEl) throw new Error('No posts found');
+      threadEl.classList.add(CAPTURE_FRAME_CLASS);
+      progress.remove();
+      // The container is removed afterward, so the columns need no undoing
+      const { pixelRatio } = await this.layOutCaptureColumns(threadEl);
+      await this.captureScreenshot(threadEl, { clean, pixelRatio });
+    } catch (err) {
+      console.error('Failed to capture thread screenshot:', err);
+      this.showThreadCaptureError('Screenshot failed: ' + (err.message || 'Unknown error'));
+    } finally {
+      this._threadCaptureBusy = false;
+      progress.remove();
+      container?.remove();
+    }
+  }
+
+  showThreadCaptureError(message) {
+    const errorNotification = $('<div>')
+      .addClass('bsky-nav-status-toast bsky-nav-status-toast-error')
+      .text(message);
+    $('body').append(errorNotification);
+    setTimeout(() => errorNotification.fadeOut(500, () => errorNotification.remove()), 3000);
+  }
+
   async showPostViewModal(item) {
     const postElement = item[0];
     if (!postElement) {
@@ -4082,10 +4178,22 @@ export class ItemHandler extends Handler {
 
     // Show modal immediately with loading state
     this.postViewModal.showReaderMode(null, 'Reader View');
+    this.postViewModal.onCapture = ({ clean, wholeThread }) =>
+      wholeThread ? this.captureReaderThread(clean) : this.captureReaderPost(clean);
+
+    if (!this.api) {
+      this.postViewModal.updateReaderContent(
+        `<div class="post-view-modal-error">${THREAD_CAPTURE_NEEDS_API}</div>`
+      );
+      return;
+    }
 
     // Fetch thread data and build reader content
     try {
-      const thread = await this.getThreadForItem(postElement);
+      // From the top of the author's self-reply chain, so a later post shows (and captures)
+      // the whole chain
+      const selected = await this.getThreadForItem(postElement);
+      const thread = selected && (await this.getAuthorThreadTop(selected));
       if (thread) {
         // Get all posts in the thread by the same author (unrolled)
         const unrolledPosts = await this.api.unrollThread(thread);
@@ -4101,6 +4209,107 @@ export class ItemHandler extends Handler {
       console.error('Failed to load thread for reader mode:', err);
       this.postViewModal.updateReaderContent('<div class="post-view-modal-error">Error loading thread</div>');
     }
+  }
+
+  /**
+   * The reader post nearest the top of the modal's scroll area: the first one whose middle is
+   * at or below the top edge (reader view has no focused post).
+   */
+  getTopReaderPost(content) {
+    const posts = Array.from(content.querySelectorAll('.reader-mode-post'));
+    const top = content.getBoundingClientRect().top;
+    return (
+      posts.find((post) => {
+        const rect = post.getBoundingClientRect();
+        return rect.top + rect.height / 2 >= top;
+      }) || posts[posts.length - 1]
+    );
+  }
+
+  /**
+   * Copy one reader-view post as an image (c / C in reader view): the post nearest the top of
+   * the visible area, with the same frame as a thread capture.
+   */
+  async captureReaderPost(clean) {
+    const content = this.postViewModal?.modalEl?.querySelector('.post-view-modal-reader-content');
+    const postEl = content && this.getTopReaderPost(content);
+    if (!postEl || this._threadCaptureBusy) return;
+    if (!this.api) {
+      this.showThreadCaptureError(THREAD_CAPTURE_NEEDS_API);
+      return;
+    }
+    this._threadCaptureBusy = true;
+    postEl.classList.add(CAPTURE_FRAME_CLASS);
+    if (clean) content.classList.add('bsky-nav-clean-capture');
+    try {
+      await this.captureScreenshot(postEl, { clean });
+    } finally {
+      this._threadCaptureBusy = false;
+      postEl.classList.remove(CAPTURE_FRAME_CLASS);
+      content.classList.remove('bsky-nav-clean-capture');
+    }
+  }
+
+  /**
+   * Copy the reader view's whole thread as one image (Alt+c / Alt+C in reader view). Does nothing until
+   * the thread has loaded. The thread gets the same frame as the thread-view capture.
+   */
+  async captureReaderThread(clean) {
+    const content = this.postViewModal?.modalEl?.querySelector('.post-view-modal-reader-content');
+    const threadEl = content?.querySelector('.reader-mode-thread');
+    if (!threadEl || this._threadCaptureBusy) return;
+    if (!this.api) {
+      this.showThreadCaptureError(THREAD_CAPTURE_NEEDS_API);
+      return;
+    }
+    this._threadCaptureBusy = true;
+    threadEl.classList.add(CAPTURE_FRAME_CLASS);
+    // The clean numbering rules apply to descendants, so the class goes on the container
+    if (clean) content.classList.add('bsky-nav-clean-capture');
+    let restoreColumns = () => {};
+    try {
+      const layout = await this.layOutCaptureColumns(threadEl);
+      restoreColumns = layout.restore;
+      await this.captureScreenshot(threadEl, { clean, pixelRatio: layout.pixelRatio });
+    } finally {
+      this._threadCaptureBusy = false;
+      restoreColumns();
+      threadEl.classList.remove(CAPTURE_FRAME_CLASS);
+      content.classList.remove('bsky-nav-clean-capture');
+    }
+  }
+
+  /**
+   * Wrap a captured thread's frame into columns when that brings the image closer to square
+   * (one column, as it is, for short threads). Returns the pixel ratio to capture it at, lowered
+   * if the image would exceed the canvas limits, and a function that undoes the columns.
+   */
+  async layOutCaptureColumns(frame) {
+    // Measure with the photos loaded, so their height counts
+    await Promise.all(
+      Array.from(frame.querySelectorAll('img')).map((img) =>
+        img.complete
+          ? null
+          : new Promise((resolve) => {
+              img.addEventListener('load', resolve, { once: true });
+              img.addEventListener('error', resolve, { once: true });
+              setTimeout(resolve, 1000);
+            })
+      )
+    );
+    const columns = chooseCaptureColumns(frame.getBoundingClientRect().height);
+    if (columns > 1) {
+      frame.style.setProperty(CAPTURE_COLUMNS_PROPERTY, String(columns));
+      frame.classList.add(CAPTURE_COLUMNS_CLASS);
+    }
+    const { width, height } = frame.getBoundingClientRect();
+    return {
+      pixelRatio: chooseCapturePixelRatio(width, height),
+      restore: () => {
+        frame.classList.remove(CAPTURE_COLUMNS_CLASS);
+        frame.style.removeProperty(CAPTURE_COLUMNS_PROPERTY);
+      },
+    };
   }
 
   buildReaderContent(posts, authorName) {

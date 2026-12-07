@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        bluesky-navigator
 // @description Adds Vim-like navigation, read/unread post-tracking, and other features to Bluesky
-// @version     1.0.54+692.3bddce29
+// @version     1.0.55+693.acb9a905
 // @author      https://bsky.app/profile/tonyc.org
 // @namespace   https://tonyc.org/
 // @match       https://bsky.app/*
@@ -72798,7 +72798,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
           announceToScreenReader$2("Marked as read");
           break;
         case "screenshot":
-          this.itemHandler.captureScreenshot(this.currentItem);
+          this.itemHandler.capturePostScreenshot(this.currentItem);
           break;
       }
     }
@@ -75832,7 +75832,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
         return false;
       }
       if (event.altKey) {
-        if (event.code === "KeyC" && this.name === "post") {
+        if (event.code === "KeyC") {
           this.captureThreadScreenshot(this.selectedItem[0], { clean: event.shiftKey });
           return event.key;
         }
@@ -75902,10 +75902,10 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
           }
           break;
         case "c":
-          this.captureScreenshot(item[0]);
+          this.capturePostScreenshot(item[0]);
           break;
         case "C":
-          this.captureScreenshot(item[0], { clean: true });
+          this.capturePostScreenshot(item[0], { clean: true });
           break;
         case "v":
           this.showPostViewModal(item);
@@ -76694,9 +76694,30 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       const action = wasLiked ? "unliked" : "liked";
       announceToScreenReader$1(`Post ${action}. ${newCount} ${newCount === 1 ? "like" : "likes"}.`);
     }
+    /**
+     * Copy one post of an item as an image (c / C). An item with an unrolled thread holds the
+     * thread's later posts too: copy the unrolled post selected in it (j/k with unrolled-post
+     * selection), else the item with its unrolled posts hidden. Alt+c copies the whole thread.
+     */
+    capturePostScreenshot(item, options = {}) {
+      const unrolled = item ? [...item.querySelectorAll(".unrolled-replies")] : [];
+      if (!unrolled.length) return this.captureScreenshot(item, options);
+      const post = this.selectedPost[0];
+      if (post && item.contains(post) && post.matches(".unrolled-reply, .proactive-unroll-root")) {
+        const divider = [...post.querySelectorAll(".unrolled-divider")];
+        return this.captureScreenshot(post, { ...options, hide: divider });
+      }
+      return this.captureScreenshot(item, { ...options, hide: unrolled });
+    }
     async captureScreenshot(item, options = {}) {
-      const { clean: clean2 = false, pixelRatio = constants.CAPTURE_PIXEL_RATIO } = options;
+      const { clean: clean2 = false, pixelRatio = constants.CAPTURE_PIXEL_RATIO, hide = [] } = options;
       item.classList.add(FIT_CAPTURE_CLASS);
+      const hidden2 = hide.map((el) => ({
+        el,
+        value: el.style.getPropertyValue("display"),
+        priority: el.style.getPropertyPriority("display")
+      }));
+      hide.forEach((el) => el.style.setProperty("display", "none", "important"));
       try {
         const fetchImageAsDataUrl = (url) => {
           return new Promise((resolve) => {
@@ -76970,6 +76991,10 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
         setTimeout(() => errorNotification.fadeOut(500, () => errorNotification.remove()), 3e3);
       } finally {
         item.classList.remove(FIT_CAPTURE_CLASS);
+        hidden2.forEach(({ el, value, priority }) => {
+          if (value) el.style.setProperty("display", value, priority);
+          else el.style.removeProperty("display");
+        });
       }
     }
     /**

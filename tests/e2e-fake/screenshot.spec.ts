@@ -22,6 +22,8 @@ const canReadClipboard = (browserName: string) => browserName === 'chromium';
 const THREAD_DESCRIBE = 'thread view full-thread capture';
 const READER_DESCRIBE = 'reader view full-thread capture';
 const COLUMNS_DESCRIBE = 'thread capture columns';
+const FEED_DESCRIBE = 'feed full-thread capture';
+const UNROLLED_DESCRIBE = 'c on an unrolled thread in the feed';
 
 test.beforeEach(async ({ page, browserName }) => {
   if (canReadClipboard(browserName)) {
@@ -30,9 +32,15 @@ test.beforeEach(async ({ page, browserName }) => {
     });
   }
   // The thread world's feed starts with the self-thread, whose posts aren't "(post N)"
-  if (
+  if (test.info().titlePath.includes(UNROLLED_DESCRIBE)) {
+    // With unrolled-post selection on, the item may hand its selection to its first post
+    await expect(page.locator('.item-selection-active, .item-selection-child-focused')).toHaveCount(
+      1
+    );
+  } else if (
     test.info().titlePath.includes(THREAD_DESCRIBE) ||
     test.info().titlePath.includes(READER_DESCRIBE) ||
+    test.info().titlePath.includes(FEED_DESCRIBE) ||
     test.info().titlePath.some((title) => title.startsWith(COLUMNS_DESCRIBE))
   ) {
     await expect(page.locator('.item-selection-active')).toHaveCount(1);
@@ -294,6 +302,130 @@ test.describe(THREAD_DESCRIBE, () => {
     expect(root.text).toContain('(1/3)');
     expect(root.text).not.toContain('(2/3)');
     await expect(page.locator('.bsky-nav-thread-capture')).toHaveCount(0);
+  });
+});
+
+test.describe(FEED_DESCRIBE, () => {
+  const world = worldBuilder()
+    .withAccounts()
+    .withFeed(3)
+    .withSelfThread({ length: 3, imageAt: 1, otherReplyAt: 0 });
+  test.use({ world });
+
+  const recordHtml = (page: Page) =>
+    page.evaluate(() => {
+      const w = window as unknown as Record<string, unknown>;
+      const captures: string[] = [];
+      w.__captures = captures;
+      w.__bskyNavCaptureHook = (html: string) => captures.push(html);
+    });
+
+  const capturedHtml = (page: Page) =>
+    page.evaluate(() => (window as unknown as Record<string, unknown>).__captures as string[]);
+
+  const postTexts = (page: Page, html: string) =>
+    page.evaluate(
+      (h) =>
+        [
+          ...new DOMParser().parseFromString(h, 'text/html').querySelectorAll('.reader-mode-post'),
+        ].map((p) => p.textContent ?? ''),
+      html
+    );
+
+  test("Alt+c on the thread's first post copies the whole thread", async ({ page }) => {
+    await recordHtml(page);
+    await pressAltC(page);
+    await expect(page.locator('.bsky-nav-status-toast-success')).toHaveText(
+      'Screenshot copied to clipboard!'
+    );
+    const all = await capturedHtml(page);
+    expect(all).toHaveLength(1);
+    const posts = await postTexts(page, all[0]);
+    expect(posts).toHaveLength(3);
+    posts.forEach((post, i) => expect(post).toContain(`(${i + 1}/3)`));
+    expect(posts.join('')).not.toContain('(reply to the thread)');
+  });
+
+  test('Alt+c on a feed post that is not in a thread copies just that post', async ({ page }) => {
+    const feed = new FeedPage(page);
+    // Move off the self-thread to a post that is not part of it
+    for (let i = 0; i < 6; i++) {
+      const text = (await page.locator('.item-selection-active').textContent()) ?? '';
+      if (!/\(\d\/3\)/.test(text)) break;
+      await feed.pressKey('j');
+    }
+    await expect(page.locator('.item-selection-active')).not.toContainText('/3)');
+    await recordHtml(page);
+    await pressAltC(page);
+    await expect(page.locator('.bsky-nav-status-toast-success')).toHaveText(
+      'Screenshot copied to clipboard!'
+    );
+    const all = await capturedHtml(page);
+    expect(all).toHaveLength(1);
+    expect(await postTexts(page, all[0])).toHaveLength(1);
+  });
+});
+
+test.describe(UNROLLED_DESCRIBE, () => {
+  // The feed starts with a three-post self-thread, unrolled into one item
+  test.use({
+    world: worldBuilder().withAccounts().withFeed(3).withSelfThread({ length: 3 }),
+    settings: { unrollThreads: true, unrolledPostSelection: true },
+  });
+
+  /** Record the text each capture shows (what is rendered: hidden parts left out). */
+  const recordVisibleText = (page: Page) =>
+    page.evaluate(() => {
+      const w = window as unknown as Record<string, unknown>;
+      const captures: string[] = [];
+      w.__captures = captures;
+      w.__bskyNavCaptureHook = () => {
+        const el = document.querySelector('.bsky-nav-fit-capture') as HTMLElement;
+        captures.push(el.innerText);
+      };
+    });
+
+  const capturedText = (page: Page) =>
+    page.evaluate(() => (window as unknown as Record<string, unknown>).__captures as string[]);
+
+  const expectOnly = (text: string, n: number) => {
+    for (let i = 1; i <= 3; i++) {
+      if (i === n) expect(text).toContain(`(${i}/3)`);
+      else expect(text).not.toContain(`(${i}/3)`);
+    }
+  };
+
+  test.beforeEach(async ({ page }) => {
+    await expect(page.locator('.unrolled-reply')).toHaveCount(2);
+  });
+
+  for (const key of ['c', 'C']) {
+    test(`${key} copies the thread's first post, not the unrolled posts`, async ({ page }) => {
+      await recordVisibleText(page);
+      await new FeedPage(page).pressKey(key);
+      await expect(page.locator('.bsky-nav-status-toast-success')).toBeVisible();
+      const all = await capturedText(page);
+      expect(all).toHaveLength(1);
+      expectOnly(all[0], 1);
+      // The unrolled posts show again afterward
+      await expect(page.locator('.unrolled-replies')).toBeVisible();
+      await expect(page.locator('.unrolled-reply').first()).toBeVisible();
+    });
+  }
+
+  test('c copies the unrolled post that is selected', async ({ page }) => {
+    const feed = new FeedPage(page);
+    const selectedReply = page.locator('.unrolled-reply.reply-selection-active');
+    for (let i = 0; i < 8 && !(await selectedReply.count()); i++) {
+      await feed.pressKey('j');
+    }
+    await expect(selectedReply).toContainText('(2/3)');
+    await recordVisibleText(page);
+    await feed.pressKey('c');
+    await expect(page.locator('.bsky-nav-status-toast-success')).toBeVisible();
+    const all = await capturedText(page);
+    expect(all).toHaveLength(1);
+    expectOnly(all[0], 2);
   });
 });
 

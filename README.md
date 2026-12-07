@@ -48,7 +48,7 @@ Features
     - navigate within unrolled threads using j/k keys
     - full-screen post view with sidecar (`v`) and reader mode (`V`)
     - capture post screenshots to clipboard (`c`, or `C` for a clean one), or a whole thread
-      (`Alt+c` / `Alt+C`, in thread view and reader view)
+      (`Alt+c` / `Alt+C`, from the feed, any post list, thread view and reader view)
     - dynamically filter posts by authors, keywords, etc. using configurable
       rules (with visual rule builder UI)
     - **rule color coding**: highlight matching authors and content phrases with

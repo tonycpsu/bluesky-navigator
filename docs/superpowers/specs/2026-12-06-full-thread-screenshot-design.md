@@ -11,7 +11,7 @@ multi-post thread has to be captured post by post. Only the author's own chain o
 ## Goals
 
 - One image of the author's whole thread, copied to the clipboard.
-- Works in thread view (`/post/` pages) and reader view (`V`).
+- Works wherever `c` / `C` do: the feed and other post lists, thread view (`/post/` pages) and reader view (`V`).
 - Both the regular (`c`) and clean (`C`) variants.
 
 ## Non-goals
@@ -37,8 +37,9 @@ multi-post thread has to be captured post by post. Only the author's own chain o
 ## Design
 
 - **Keys:**
-  - Alt+`c` / Alt+`C` (regular / clean) capture the author's whole thread, in thread view
-    and reader view alike. Match on `event.code === 'KeyC'` so macOS Option+c (which types
+  - Alt+`c` / Alt+`C` (regular / clean) capture the whole thread of the selected post's author
+    (from the first post of their self-reply chain; just the post if it isn't in a thread), wherever
+    `c` / `C` work: the feed, other post lists, thread view and reader view. Match on `event.code === 'KeyC'` so macOS Option+c (which types
     `ç`) works.
   - `c` / `C` capture a single post. Thread view: the selected post (unchanged). Reader view
     has no focused post, so it captures the `.reader-mode-post` nearest the top of the

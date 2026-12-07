@@ -2604,9 +2604,9 @@ export class ItemHandler extends Handler {
     }
 
     if (event.altKey) {
-      // Alt+c / Alt+C on a thread page: the author's whole thread. Match the code, not the
-      // key, since macOS Option+c types "ç".
-      if (event.code === 'KeyC' && this.name === 'post') {
+      // Alt+c / Alt+C: the selected post's author's whole thread (just the post when it isn't
+      // in one). Match the code, not the key, since macOS Option+c types "ç".
+      if (event.code === 'KeyC') {
         this.captureThreadScreenshot(this.selectedItem[0], { clean: event.shiftKey });
         return event.key;
       }
@@ -2705,11 +2705,11 @@ export class ItemHandler extends Handler {
         break;
 
       case 'c':
-        this.captureScreenshot(item[0]);
+        this.capturePostScreenshot(item[0]);
         break;
 
       case 'C':
-        this.captureScreenshot(item[0], { clean: true });
+        this.capturePostScreenshot(item[0], { clean: true });
         break;
 
       case 'v':
@@ -3687,10 +3687,33 @@ export class ItemHandler extends Handler {
     announceToScreenReader(`Post ${action}. ${newCount} ${newCount === 1 ? 'like' : 'likes'}.`);
   }
 
+  /**
+   * Copy one post of an item as an image (c / C). An item with an unrolled thread holds the
+   * thread's later posts too: copy the unrolled post selected in it (j/k with unrolled-post
+   * selection), else the item with its unrolled posts hidden. Alt+c copies the whole thread.
+   */
+  capturePostScreenshot(item, options = {}) {
+    const unrolled = item ? [...item.querySelectorAll('.unrolled-replies')] : [];
+    if (!unrolled.length) return this.captureScreenshot(item, options);
+    const post = this.selectedPost[0];
+    if (post && item.contains(post) && post.matches('.unrolled-reply, .proactive-unroll-root')) {
+      const divider = [...post.querySelectorAll('.unrolled-divider')];
+      return this.captureScreenshot(post, { ...options, hide: divider });
+    }
+    return this.captureScreenshot(item, { ...options, hide: unrolled });
+  }
+
   async captureScreenshot(item, options = {}) {
-    const { clean = false, pixelRatio = constants.CAPTURE_PIXEL_RATIO } = options;
+    const { clean = false, pixelRatio = constants.CAPTURE_PIXEL_RATIO, hide = [] } = options;
     // Lift the fit-to-screen caps so the whole post is captured
     item.classList.add(FIT_CAPTURE_CLASS);
+    // Leave out the parts the caller doesn't want in the image (e.g. an unrolled thread's posts)
+    const hidden = hide.map((el) => ({
+      el,
+      value: el.style.getPropertyValue('display'),
+      priority: el.style.getPropertyPriority('display'),
+    }));
+    hide.forEach((el) => el.style.setProperty('display', 'none', 'important'));
     try {
       // Helper to fetch image as data URL using GM_xmlhttpRequest (bypasses CORS)
       const fetchImageAsDataUrl = (url) => {
@@ -4034,6 +4057,10 @@ export class ItemHandler extends Handler {
       setTimeout(() => errorNotification.fadeOut(500, () => errorNotification.remove()), 3000);
     } finally {
       item.classList.remove(FIT_CAPTURE_CLASS);
+      hidden.forEach(({ el, value, priority }) => {
+        if (value) el.style.setProperty('display', value, priority);
+        else el.style.removeProperty('display');
+      });
     }
   }
 

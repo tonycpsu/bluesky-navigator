@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        bluesky-navigator
 // @description Adds Vim-like navigation, read/unread post-tracking, and other features to Bluesky
-// @version     1.0.53+691.9c98c819
+// @version     1.0.55+693.acb9a905
 // @author      https://bsky.app/profile/tonyc.org
 // @namespace   https://tonyc.org/
 // @match       https://bsky.app/*
@@ -217,7 +217,17 @@
       `<svg fill="none" width="18" viewBox="0 0 24 24" height="18"><path fill="currentColor" fill-rule="evenodd" clip-rule="evenodd" d="M16.734 5.091c-1.238-.276-2.708.047-4.022 1.38a1 1 0 0 1-1.424 0C9.974 5.137 8.504 4.814 7.266 5.09c-1.263.282-2.379 1.206-2.92 2.556C3.33 10.18 4.252 14.84 12 19.348c7.747-4.508 8.67-9.168 7.654-11.7-.541-1.351-1.657-2.275-2.92-2.557Zm4.777 1.812c1.604 4-.494 9.69-9.022 14.47a1 1 0 0 1-.978 0C2.983 16.592.885 10.902 2.49 6.902c.779-1.942 2.414-3.334 4.342-3.764 1.697-.378 3.552.003 5.169 1.286 1.617-1.283 3.472-1.664 5.17-1.286 1.927.43 3.562 1.822 4.34 3.764Z"></path></svg>`,
       `<svg class="bsky-nav-icon-liked" fill="none" width="18" viewBox="0 0 24 24" height="18"><path fill="currentColor" fill-rule="evenodd" clip-rule="evenodd" d="M12.489 21.372c8.528-4.78 10.626-10.47 9.022-14.47-.779-1.941-2.414-3.333-4.342-3.763-1.697-.378-3.552.003-5.169 1.287-1.617-1.284-3.472-1.665-5.17-1.287-1.927.43-3.562 1.822-4.34 3.764-1.605 4 .493 9.69 9.021 14.47a1 1 0 0 0 .978 0Z"></path></svg>`
     ],
-    WIDTH_OFFSET: 32
+    WIDTH_OFFSET: 32,
+    // Thread screenshots: column layout (keep in step with .bsky-nav-capture-frame in style.css)
+    CAPTURE_COLUMN_WIDTH: 600,
+    CAPTURE_COLUMN_GAP: 24,
+    CAPTURE_FRAME_PADDING: 16,
+    CAPTURE_MAX_COLUMNS: 4,
+    CAPTURE_PIXEL_RATIO: 2,
+    // Largest canvas to draw a capture on, per side and in total pixels; the pixel ratio is
+    // lowered to fit (Chromium's limits; other browsers' may be lower)
+    CAPTURE_MAX_CANVAS_SIDE: 16384,
+    CAPTURE_MAX_CANVAS_AREA: 268435456
   };
   const DEFAULT_HISTORY_MAX = constants.DEFAULT_HISTORY_MAX;
   const DEFAULT_SYNC_DELAY = 5e3;
@@ -56638,6 +56648,69 @@ div.item-banner {
   color: var(--bsky-nav-text-medium);
 }
 
+/* Full-thread screenshot: reader-view layout rendered off-screen at a fixed column width */
+.bsky-nav-thread-capture {
+  position: fixed;
+  left: -10000px;
+  top: 0;
+  width: 600px;
+  padding: 0;
+  overflow: visible;
+  background: var(--bsky-nav-bg);
+}
+
+/* A captured thread (thread view and reader view alike): one width, room around it, theme background */
+.bsky-nav-capture-frame {
+  box-sizing: border-box;
+  width: 600px;
+  max-width: none;
+  padding: 16px;
+  background: var(--bsky-nav-bg);
+}
+
+/* A long captured thread wraps into columns (count set by the script), read down then across;
+   widths and gap match the CAPTURE_* constants in constants.js */
+.bsky-nav-capture-frame.bsky-nav-capture-columns {
+  width: calc(
+    var(--bsky-nav-capture-columns) * 600px + (var(--bsky-nav-capture-columns) - 1) * 24px + 32px
+  );
+  column-count: var(--bsky-nav-capture-columns);
+  column-width: 600px;
+  column-gap: 24px;
+  column-fill: balance;
+}
+
+.bsky-nav-capture-columns .reader-mode-author {
+  column-span: all;
+}
+
+/* A post never splits between two columns */
+.bsky-nav-capture-columns .reader-mode-post {
+  break-inside: avoid;
+}
+
+/* A single captured reader post keeps the number's gutter inside the frame's padding */
+.reader-mode-post.bsky-nav-capture-frame {
+  padding-left: 68px;
+}
+
+.reader-mode-post.bsky-nav-capture-frame .reader-mode-post-number {
+  left: 16px;
+}
+
+/* Clean captures leave out the post numbering (and the gutter it sits in) */
+.bsky-nav-clean-capture .reader-mode-post-number {
+  display: none;
+}
+
+.bsky-nav-clean-capture .reader-mode-post {
+  padding-left: 0;
+}
+
+.bsky-nav-clean-capture .reader-mode-post.bsky-nav-capture-frame {
+  padding-left: 16px;
+}
+
 .reader-mode-divider {
   border: none;
   border-top: 1px solid var(--bsky-nav-border);
@@ -62138,6 +62211,9 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
         { keys: ["i"], description: "Open first link" },
         { keys: ["m"], description: "Toggle media/video" },
         { keys: ["c"], description: "Screenshot to clipboard" },
+        { keys: ["C"], description: "Clean screenshot (no styling)" },
+        { keys: ["Alt+c"], description: "Screenshot the whole thread" },
+        { keys: ["Alt+C"], description: "Clean screenshot of the whole thread" },
         { keys: ["v"], description: "Full-screen post view" },
         { keys: ["V"], description: "Reader mode (thread)" },
         { keys: ["t"], description: "Show or hide sidecar" },
@@ -72216,6 +72292,27 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     if (Math.abs(pageDelta) <= TOLERANCE) pageDelta = 0;
     return { containerScrollTop, pageDelta: Math.round(pageDelta) };
   }
+  const frameWidth = (columns) => columns * constants.CAPTURE_COLUMN_WIDTH + (columns - 1) * constants.CAPTURE_COLUMN_GAP + 2 * constants.CAPTURE_FRAME_PADDING;
+  function chooseCaptureColumns(singleColumnHeight) {
+    const padding = 2 * constants.CAPTURE_FRAME_PADDING;
+    const content = Math.max(0, singleColumnHeight - padding);
+    let best = 1;
+    let bestSkew = Infinity;
+    for (let n = 1; n <= constants.CAPTURE_MAX_COLUMNS; n++) {
+      const skew = Math.abs(Math.log(frameWidth(n) / (content / n + padding)));
+      if (skew < bestSkew) {
+        best = n;
+        bestSkew = skew;
+      }
+    }
+    return best;
+  }
+  function chooseCapturePixelRatio(width, height) {
+    const side = constants.CAPTURE_MAX_CANVAS_SIDE / Math.max(width, height, 1);
+    const area = Math.sqrt(constants.CAPTURE_MAX_CANVAS_AREA / Math.max(width * height, 1));
+    const ratio = Math.min(constants.CAPTURE_PIXEL_RATIO, side, area);
+    return Math.max(1, Math.floor(ratio * 100) / 100);
+  }
   function sortReplyPosts(posts, sortOrder) {
     return [...posts].sort((a, b) => {
       switch (sortOrder) {
@@ -72701,7 +72798,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
           announceToScreenReader$2("Marked as read");
           break;
         case "screenshot":
-          this.itemHandler.captureScreenshot(this.currentItem);
+          this.itemHandler.capturePostScreenshot(this.currentItem);
           break;
       }
     }
@@ -72960,6 +73057,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       this.previousActiveElement = null;
       this.isReaderMode = false;
       this.navList = null;
+      this.onCapture = null;
       instance = this;
     }
     /**
@@ -73267,6 +73365,14 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
         e.stopPropagation();
         e.stopImmediatePropagation();
         this.hide();
+        return;
+      }
+      const isCaptureKey = e.altKey ? e.code === "KeyC" : e.key === "c" || e.key === "C";
+      if (this.isReaderMode && !e.ctrlKey && !e.metaKey && isCaptureKey) {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        this.onCapture?.({ clean: e.shiftKey, wholeThread: e.altKey });
         return;
       }
       if (this.drillHooks && this.focusedPane === "sidecar" && !e.altKey && !e.ctrlKey && !e.metaKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
@@ -73771,6 +73877,10 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     }
     window.addEventListener("keydown", onBellKeydown, true);
   }
+  const CAPTURE_FRAME_CLASS = "bsky-nav-capture-frame";
+  const CAPTURE_COLUMNS_CLASS = "bsky-nav-capture-columns";
+  const CAPTURE_COLUMNS_PROPERTY = "--bsky-nav-capture-columns";
+  const THREAD_CAPTURE_NEEDS_API = "Thread screenshots need an App Password (AT Protocol settings)";
   const { waitForElement: waitForElement$2, announceToScreenReader: announceToScreenReader$1, getAnimationDuration } = utils$1;
   const PENDING_REPLY_KEY = "bsky-nav-pending-reply";
   const PENDING_REPLY_TTL_MS = 1e4;
@@ -75722,6 +75832,10 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
         return false;
       }
       if (event.altKey) {
+        if (event.code === "KeyC") {
+          this.captureThreadScreenshot(this.selectedItem[0], { clean: event.shiftKey });
+          return event.key;
+        }
         return this.handleRuleShortcut(event);
       }
       return this.handleItemAction(event);
@@ -75788,10 +75902,10 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
           }
           break;
         case "c":
-          this.captureScreenshot(item[0]);
+          this.capturePostScreenshot(item[0]);
           break;
         case "C":
-          this.captureScreenshot(item[0], { clean: true });
+          this.capturePostScreenshot(item[0], { clean: true });
           break;
         case "v":
           this.showPostViewModal(item);
@@ -76580,9 +76694,30 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       const action = wasLiked ? "unliked" : "liked";
       announceToScreenReader$1(`Post ${action}. ${newCount} ${newCount === 1 ? "like" : "likes"}.`);
     }
+    /**
+     * Copy one post of an item as an image (c / C). An item with an unrolled thread holds the
+     * thread's later posts too: copy the unrolled post selected in it (j/k with unrolled-post
+     * selection), else the item with its unrolled posts hidden. Alt+c copies the whole thread.
+     */
+    capturePostScreenshot(item, options = {}) {
+      const unrolled = item ? [...item.querySelectorAll(".unrolled-replies")] : [];
+      if (!unrolled.length) return this.captureScreenshot(item, options);
+      const post = this.selectedPost[0];
+      if (post && item.contains(post) && post.matches(".unrolled-reply, .proactive-unroll-root")) {
+        const divider = [...post.querySelectorAll(".unrolled-divider")];
+        return this.captureScreenshot(post, { ...options, hide: divider });
+      }
+      return this.captureScreenshot(item, { ...options, hide: unrolled });
+    }
     async captureScreenshot(item, options = {}) {
-      const { clean: clean2 = false } = options;
+      const { clean: clean2 = false, pixelRatio = constants.CAPTURE_PIXEL_RATIO, hide = [] } = options;
       item.classList.add(FIT_CAPTURE_CLASS);
+      const hidden2 = hide.map((el) => ({
+        el,
+        value: el.style.getPropertyValue("display"),
+        priority: el.style.getPropertyPriority("display")
+      }));
+      hide.forEach((el) => el.style.setProperty("display", "none", "important"));
       try {
         const fetchImageAsDataUrl = (url) => {
           return new Promise((resolve) => {
@@ -76780,9 +76915,12 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
             container.style.display = "none";
           }
         });
+        if (typeof window.__bskyNavCaptureHook === "function") {
+          window.__bskyNavCaptureHook(item.outerHTML);
+        }
         const blob2 = await toBlob(item, {
           backgroundColor: getThemeBackground(),
-          pixelRatio: 2,
+          pixelRatio,
           skipFonts: true,
           // Skip font processing to avoid issues
           filter: (node) => {
@@ -76853,7 +76991,73 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
         setTimeout(() => errorNotification.fadeOut(500, () => errorNotification.remove()), 3e3);
       } finally {
         item.classList.remove(FIT_CAPTURE_CLASS);
+        hidden2.forEach(({ el, value, priority }) => {
+          if (value) el.style.setProperty("display", value, priority);
+          else el.style.removeProperty("display");
+        });
       }
+    }
+    /**
+     * The thread from the top of the author's self-reply chain the given thread's post is in:
+     * walk up the parents while they are by the same author, and fetch the topmost one's thread
+     * (parent nodes come without their replies). Returns the given thread when it is the top.
+     */
+    async getAuthorThreadTop(thread) {
+      const authorDid = thread?.post?.author?.did;
+      if (!authorDid) return thread;
+      let top = thread;
+      while (top.parent?.post?.author?.did === authorDid) {
+        top = top.parent;
+      }
+      if (top === thread) return thread;
+      return await this.api.getThread(top.post.uri) || top;
+    }
+    /**
+     * Copy the author's whole thread (from the top of their self-reply chain, in reader-view
+     * layout) as one image: the layout is rendered off-screen, captured, then removed.
+     */
+    async captureThreadScreenshot(item, { clean: clean2 = false } = {}) {
+      if (!item || this._threadCaptureBusy) return;
+      if (!this.api) {
+        this.showThreadCaptureError(THREAD_CAPTURE_NEEDS_API);
+        return;
+      }
+      this._threadCaptureBusy = true;
+      const progress = $("<div>").addClass("bsky-nav-status-toast").text("Capturing thread\u2026").appendTo("body");
+      let container;
+      try {
+        const thread = await this.getAuthorThreadTop(await this.getThreadForItem(item));
+        if (!thread) throw new Error("Could not load thread");
+        const posts = await this.api.unrollThread(thread);
+        const authorName = thread.post.author.displayName || thread.post.author.handle;
+        container = document.createElement("div");
+        container.className = "bsky-nav-thread-capture post-view-modal-reader-content";
+        if (clean2) container.classList.add("bsky-nav-clean-capture");
+        container.style.fontSize = `${this.config.get("readerModeFontSize") || 16}px`;
+        container.innerHTML = this.buildReaderContent(posts, authorName);
+        container.querySelectorAll('img[loading="lazy"]').forEach((img) => {
+          img.loading = "eager";
+        });
+        document.body.appendChild(container);
+        const threadEl = container.querySelector(".reader-mode-thread");
+        if (!threadEl) throw new Error("No posts found");
+        threadEl.classList.add(CAPTURE_FRAME_CLASS);
+        progress.remove();
+        const { pixelRatio } = await this.layOutCaptureColumns(threadEl);
+        await this.captureScreenshot(threadEl, { clean: clean2, pixelRatio });
+      } catch (err) {
+        console.error("Failed to capture thread screenshot:", err);
+        this.showThreadCaptureError("Screenshot failed: " + (err.message || "Unknown error"));
+      } finally {
+        this._threadCaptureBusy = false;
+        progress.remove();
+        container?.remove();
+      }
+    }
+    showThreadCaptureError(message2) {
+      const errorNotification = $("<div>").addClass("bsky-nav-status-toast bsky-nav-status-toast-error").text(message2);
+      $("body").append(errorNotification);
+      setTimeout(() => errorNotification.fadeOut(500, () => errorNotification.remove()), 3e3);
     }
     async showPostViewModal(item) {
       const postElement = item[0];
@@ -76899,8 +77103,16 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       }
       this.isPopupVisible = true;
       this.postViewModal.showReaderMode(null, "Reader View");
+      this.postViewModal.onCapture = ({ clean: clean2, wholeThread }) => wholeThread ? this.captureReaderThread(clean2) : this.captureReaderPost(clean2);
+      if (!this.api) {
+        this.postViewModal.updateReaderContent(
+          `<div class="post-view-modal-error">${THREAD_CAPTURE_NEEDS_API}</div>`
+        );
+        return;
+      }
       try {
-        const thread = await this.getThreadForItem(postElement);
+        const selected = await this.getThreadForItem(postElement);
+        const thread = selected && await this.getAuthorThreadTop(selected);
         if (thread) {
           const unrolledPosts = await this.api.unrollThread(thread);
           const authorName = thread.post.author.displayName || thread.post.author.handle;
@@ -76913,6 +77125,98 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
         console.error("Failed to load thread for reader mode:", err);
         this.postViewModal.updateReaderContent('<div class="post-view-modal-error">Error loading thread</div>');
       }
+    }
+    /**
+     * The reader post nearest the top of the modal's scroll area: the first one whose middle is
+     * at or below the top edge (reader view has no focused post).
+     */
+    getTopReaderPost(content) {
+      const posts = Array.from(content.querySelectorAll(".reader-mode-post"));
+      const top = content.getBoundingClientRect().top;
+      return posts.find((post) => {
+        const rect = post.getBoundingClientRect();
+        return rect.top + rect.height / 2 >= top;
+      }) || posts[posts.length - 1];
+    }
+    /**
+     * Copy one reader-view post as an image (c / C in reader view): the post nearest the top of
+     * the visible area, with the same frame as a thread capture.
+     */
+    async captureReaderPost(clean2) {
+      const content = this.postViewModal?.modalEl?.querySelector(".post-view-modal-reader-content");
+      const postEl = content && this.getTopReaderPost(content);
+      if (!postEl || this._threadCaptureBusy) return;
+      if (!this.api) {
+        this.showThreadCaptureError(THREAD_CAPTURE_NEEDS_API);
+        return;
+      }
+      this._threadCaptureBusy = true;
+      postEl.classList.add(CAPTURE_FRAME_CLASS);
+      if (clean2) content.classList.add("bsky-nav-clean-capture");
+      try {
+        await this.captureScreenshot(postEl, { clean: clean2 });
+      } finally {
+        this._threadCaptureBusy = false;
+        postEl.classList.remove(CAPTURE_FRAME_CLASS);
+        content.classList.remove("bsky-nav-clean-capture");
+      }
+    }
+    /**
+     * Copy the reader view's whole thread as one image (Alt+c / Alt+C in reader view). Does nothing until
+     * the thread has loaded. The thread gets the same frame as the thread-view capture.
+     */
+    async captureReaderThread(clean2) {
+      const content = this.postViewModal?.modalEl?.querySelector(".post-view-modal-reader-content");
+      const threadEl = content?.querySelector(".reader-mode-thread");
+      if (!threadEl || this._threadCaptureBusy) return;
+      if (!this.api) {
+        this.showThreadCaptureError(THREAD_CAPTURE_NEEDS_API);
+        return;
+      }
+      this._threadCaptureBusy = true;
+      threadEl.classList.add(CAPTURE_FRAME_CLASS);
+      if (clean2) content.classList.add("bsky-nav-clean-capture");
+      let restoreColumns = () => {
+      };
+      try {
+        const layout = await this.layOutCaptureColumns(threadEl);
+        restoreColumns = layout.restore;
+        await this.captureScreenshot(threadEl, { clean: clean2, pixelRatio: layout.pixelRatio });
+      } finally {
+        this._threadCaptureBusy = false;
+        restoreColumns();
+        threadEl.classList.remove(CAPTURE_FRAME_CLASS);
+        content.classList.remove("bsky-nav-clean-capture");
+      }
+    }
+    /**
+     * Wrap a captured thread's frame into columns when that brings the image closer to square
+     * (one column, as it is, for short threads). Returns the pixel ratio to capture it at, lowered
+     * if the image would exceed the canvas limits, and a function that undoes the columns.
+     */
+    async layOutCaptureColumns(frame) {
+      await Promise.all(
+        Array.from(frame.querySelectorAll("img")).map(
+          (img) => img.complete ? null : new Promise((resolve) => {
+            img.addEventListener("load", resolve, { once: true });
+            img.addEventListener("error", resolve, { once: true });
+            setTimeout(resolve, 1e3);
+          })
+        )
+      );
+      const columns = chooseCaptureColumns(frame.getBoundingClientRect().height);
+      if (columns > 1) {
+        frame.style.setProperty(CAPTURE_COLUMNS_PROPERTY, String(columns));
+        frame.classList.add(CAPTURE_COLUMNS_CLASS);
+      }
+      const { width, height } = frame.getBoundingClientRect();
+      return {
+        pixelRatio: chooseCapturePixelRatio(width, height),
+        restore: () => {
+          frame.classList.remove(CAPTURE_COLUMNS_CLASS);
+          frame.style.removeProperty(CAPTURE_COLUMNS_PROPERTY);
+        }
+      };
     }
     buildReaderContent(posts, authorName) {
       if (!posts || posts.length === 0) {

@@ -2373,6 +2373,69 @@ div.item-banner {
   color: var(--bsky-nav-text-medium);
 }
 
+/* Full-thread screenshot: reader-view layout rendered off-screen at a fixed column width */
+.bsky-nav-thread-capture {
+  position: fixed;
+  left: -10000px;
+  top: 0;
+  width: 600px;
+  padding: 0;
+  overflow: visible;
+  background: var(--bsky-nav-bg);
+}
+
+/* A captured thread (thread view and reader view alike): one width, room around it, theme background */
+.bsky-nav-capture-frame {
+  box-sizing: border-box;
+  width: 600px;
+  max-width: none;
+  padding: 16px;
+  background: var(--bsky-nav-bg);
+}
+
+/* A long captured thread wraps into columns (count set by the script), read down then across;
+   widths and gap match the CAPTURE_* constants in constants.js */
+.bsky-nav-capture-frame.bsky-nav-capture-columns {
+  width: calc(
+    var(--bsky-nav-capture-columns) * 600px + (var(--bsky-nav-capture-columns) - 1) * 24px + 32px
+  );
+  column-count: var(--bsky-nav-capture-columns);
+  column-width: 600px;
+  column-gap: 24px;
+  column-fill: balance;
+}
+
+.bsky-nav-capture-columns .reader-mode-author {
+  column-span: all;
+}
+
+/* A post never splits between two columns */
+.bsky-nav-capture-columns .reader-mode-post {
+  break-inside: avoid;
+}
+
+/* A single captured reader post keeps the number's gutter inside the frame's padding */
+.reader-mode-post.bsky-nav-capture-frame {
+  padding-left: 68px;
+}
+
+.reader-mode-post.bsky-nav-capture-frame .reader-mode-post-number {
+  left: 16px;
+}
+
+/* Clean captures leave out the post numbering (and the gutter it sits in) */
+.bsky-nav-clean-capture .reader-mode-post-number {
+  display: none;
+}
+
+.bsky-nav-clean-capture .reader-mode-post {
+  padding-left: 0;
+}
+
+.bsky-nav-clean-capture .reader-mode-post.bsky-nav-capture-frame {
+  padding-left: 16px;
+}
+
 .reader-mode-divider {
   border: none;
   border-top: 1px solid var(--bsky-nav-border);

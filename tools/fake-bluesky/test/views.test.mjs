@@ -83,9 +83,14 @@ test('threadView nests replies and gives replies a parent', () => {
 });
 
 test('threadView honors depth', () => {
-  const { world, root } = threadWorld();
+  const { world, root, second, aside } = threadWorld();
   const view = threadView(world, root, { depth: 1 });
-  assert.ok(view.replies.every((r) => r.replies.length === 0));
+  const byUri = new Map(view.replies.map((r) => [r.post.uri, r]));
+  // As the real AppView does: a post at the depth limit with replies has no replies key, so
+  // clients know to fetch more; one without replies has an empty list
+  assert.equal(byUri.get(second).post.replyCount, 1);
+  assert.ok(!('replies' in byUri.get(second)));
+  assert.deepEqual(byUri.get(aside).replies, []);
 });
 
 test('feedViewPost for a reply includes root and parent', () => {

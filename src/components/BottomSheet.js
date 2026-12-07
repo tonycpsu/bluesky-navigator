@@ -269,7 +269,7 @@ export class BottomSheet {
         announceToScreenReader('Marked as read');
         break;
       case 'screenshot':
-        this.itemHandler.captureScreenshot(this.currentItem);
+        this.itemHandler.capturePostScreenshot(this.currentItem);
         break;
     }
   }

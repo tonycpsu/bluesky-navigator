@@ -223,10 +223,10 @@ test('reposts and quotes need minutesApart of at least 2', () => {
 
 test('a long self-thread is rejected rather than interleaving with the feed', () => {
   assert.throws(
-    () => worldBuilder().withFeed(2).withSelfThread({ length: 21 }).build(),
-    /at most 20/
+    () => worldBuilder().withFeed(2).withSelfThread({ length: 26 }).build(),
+    /at most 25/
   );
-  const builder = worldBuilder().withFeed(2).withSelfThread({ length: 20 });
+  const builder = worldBuilder().withFeed(2).withSelfThread({ length: 25 });
   const items = uris(timeline(builder.build()));
   assert.deepEqual(items.slice(-2), builder.refs().feed);
 });
@@ -241,6 +241,46 @@ test('withSelfThread copies its options and names an unknown author', () => {
     () => worldBuilder().withSelfThread({ author: 'nobody.test' }).build(),
     /unknown author "nobody.test"/
   );
+});
+
+test("withSelfThread places a photo and another account's reply at the given posts", () => {
+  const builder = worldBuilder()
+    .withAccounts()
+    .withSelfThread({ length: 3, imageAt: 1, otherReplyAt: 2 });
+  const world = builder.build();
+  const { selfThread, selfThreadReplies } = builder.refs();
+  const byUri = new Map(timeline(world).map((item) => [item.post.uri, item.post]));
+  assert.deepEqual(
+    selfThread.map((uri) => byUri.get(uri).embed?.$type),
+    [undefined, 'app.bsky.embed.images#view', undefined]
+  );
+  assert.equal(selfThreadReplies.length, 1);
+  const { status, json } = createFakeBluesky(world).handle({
+    method: 'GET',
+    nsid: 'app.bsky.feed.getPostThread',
+    params: { uri: selfThread[2] },
+  });
+  assert.equal(status, 200);
+  assert.deepEqual(
+    json.thread.replies.map((reply) => reply.post.uri),
+    selfThreadReplies
+  );
+  assert.notEqual(json.thread.replies[0].post.author.did, json.thread.post.author.did);
+  assertWorldInvariants(world, 'self thread image and reply');
+});
+
+test('withSelfThread rejects imageAt and otherReplyAt outside the thread', () => {
+  for (const name of ['imageAt', 'otherReplyAt']) {
+    for (const at of [-1, 3, 1.5, '1']) {
+      assert.throws(
+        () =>
+          worldBuilder()
+            .withSelfThread({ length: 3, [name]: at })
+            .build(),
+        new RegExp(`${name} must be a thread post index`)
+      );
+    }
+  }
 });
 
 test('refs() throws when the builder changed after the last build', () => {
@@ -287,4 +327,16 @@ test('withImage declares the given size as the aspect ratio, landscape by defaul
   assert.deepEqual(ratio(0), { width: 1200, height: 800 });
   assert.deepEqual(ratio(1), { width: 1053, height: 1340 });
   assert.throws(() => worldBuilder().withImage(0, 'ridge-sunrise', { width: 0 }), /width/);
+});
+
+test('withSelfThread({ longText: true }) fills each post close to the 300-character limit', () => {
+  const builder = worldBuilder().withAccounts().withSelfThread({ length: 4, longText: true });
+  const world = builder.build();
+  const byUri = new Map(timeline(world).map((item) => [item.post.uri, item.post]));
+  builder.refs().selfThread.forEach((uri, i) => {
+    const text = byUri.get(uri).record.text;
+    assert.ok(text.length > 250 && text.length <= 300, `post ${i + 1} is ${text.length} long`);
+    assert.ok(text.endsWith(`(${i + 1}/4)`));
+  });
+  assertWorldInvariants(world, 'self thread long text');
 });

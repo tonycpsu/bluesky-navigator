@@ -9,7 +9,7 @@ import { BASE_ACCOUNTS, World, facet } from './world.mjs';
 
 const MAX_ACCOUNTS = BASE_ACCOUNTS.length - 1;
 const FIRST_POST_MINUTES_AGO = 60;
-const MAX_THREAD_LENGTH = 20; // the thread spans 20 + 2 * (length - 1) minutes, under the feed's first post
+const MAX_THREAD_LENGTH = 25; // the thread spans 10 + 2 * (length - 1) minutes, under the feed's first post
 const LINK_URL = 'https://notes.example.test/field-day';
 
 const TOPICS = [
@@ -38,6 +38,17 @@ const THREAD_TEXTS = [
   'More tomorrow, once the shelves arrive.',
   'The shelves have arrived. They are enormous.',
 ];
+
+/** Thread post `i`'s text; long text runs through the texts until near the 300-character limit. */
+function threadText(i, long) {
+  let text = THREAD_TEXTS[i % THREAD_TEXTS.length];
+  for (let k = i + 1; long; k++) {
+    const next = `${text} ${THREAD_TEXTS[k % THREAD_TEXTS.length]}`;
+    if (next.length > 285) break;
+    text = next;
+  }
+  return text;
+}
 
 /** A builder for a small world; every method but `build` and `refs` returns the builder. */
 export function worldBuilder() {
@@ -133,25 +144,53 @@ export function worldBuilder() {
     for (const index of plan.images.keys()) feedPost(index, 'withImage');
     for (const index of plan.texts.keys()) feedPost(index, 'withText');
     if (plan.selfThread) {
-      const { author = handles[0], length = 3, firstInFeed = true } = plan.selfThread;
+      const {
+        author = handles[0],
+        length = 3,
+        firstInFeed = true,
+        imageAt,
+        otherReplyAt,
+        longText = false,
+      } = plan.selfThread;
       if (![...handles, 'demo.test'].includes(author)) {
         throw new Error(`withSelfThread: unknown author "${author}"`);
       }
       if (length > MAX_THREAD_LENGTH) {
         throw new Error(`withSelfThread length is at most ${MAX_THREAD_LENGTH}`);
       }
+      for (const [name, at] of [
+        ['imageAt', imageAt],
+        ['otherReplyAt', otherReplyAt],
+      ]) {
+        if (at !== undefined && (!Number.isInteger(at) || at < 0 || at >= length)) {
+          throw new Error(`withSelfThread ${name} must be a thread post index, got ${at}`);
+        }
+      }
       refs.selfThread = [];
-      // The thread is newer than the feed: posts two minutes apart, the last 20 minutes ago.
+      // The thread is newer than the feed: posts two minutes apart, the last 10 minutes ago.
       for (let i = 0; i < length; i++) {
         refs.selfThread.push(
           world.addPost({
             author,
-            minutesAgo: 20 + 2 * (length - 1 - i),
-            text: `${THREAD_TEXTS[i % THREAD_TEXTS.length]} (${i + 1}/${length})`,
+            minutesAgo: 10 + 2 * (length - 1 - i),
+            text: `${threadText(i, longText)} (${i + 1}/${length})`,
             ...(i > 0 && { replyTo: refs.selfThread[i - 1] }),
             ...(i === 0 && !firstInFeed && { timeline: false }),
+            ...(i === imageAt && {
+              embed: {
+                type: 'images',
+                images: [{ alt: 'A photo', key: 'garden-tomatoes', width: 1200, height: 800 }],
+              },
+            }),
           })
         );
+      }
+      if (otherReplyAt !== undefined) {
+        // One minute after the post, before the author's next post two minutes after it
+        const other = [...handles, 'demo.test'].find((handle) => handle !== author);
+        refs.selfThreadReplies = world.addReplies(refs.selfThread[otherReplyAt], [
+          [nameOf(other), 1, `${REPLY_TEXTS[0]} (reply to the thread)`],
+        ]);
       }
     }
 
@@ -245,7 +284,10 @@ export function worldBuilder() {
     /**
      * A thread of `length` posts by `author` (default the first account), each replying to the
      * one before, newer than the feed. With `firstInFeed: false` the first post is out of the
-     * home timeline, as when the feed shows only the later posts of a thread.
+     * home timeline, as when the feed shows only the later posts of a thread. `imageAt` gives
+     * thread post at that index a photo; `otherReplyAt` gives it one reply from another account
+     * (in refs as `selfThreadReplies`), out of the timeline. `longText: true` fills each post
+     * close to the 300-character limit.
      */
     withSelfThread(opts = {}) {
       if (opts.length !== undefined) requireInteger(opts.length, 'withSelfThread length', 1);
@@ -323,7 +365,8 @@ export function worldBuilder() {
     },
     /**
      * Stable URIs for assertions, from the world `build()` made (it builds one if needed):
-     * `feed` (feed order, newest first), `selfThread` (in order, only with `withSelfThread`),
+     * `feed` (feed order, newest first), `selfThread` (in order, only with `withSelfThread`; with
+     * its `otherReplyAt`, `selfThreadReplies` too),
      * `replies` (feed index to all reply URIs, in creation order), `topLevelReplies` (the same without nested ones), `reposts` and `links` (the URIs of the feed posts
      * reposted or given a card), `quotes` (the new quoting posts) and `muted` (the word's post).
      */

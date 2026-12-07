@@ -264,8 +264,10 @@ function descendants(world, uri, depth) {
     replies: [],
     threadContext: {},
   };
-  if (depth > 0)
-    node.replies = repliesOf(world, uri).map((p) => descendants(world, p.uri, depth - 1));
+  const replies = repliesOf(world, uri);
+  if (depth > 0) node.replies = replies.map((p) => descendants(world, p.uri, depth - 1));
+  // Like the real AppView, a post cut off by the depth limit has no replies key at all
+  else if (replies.length > 0) delete node.replies;
   return node;
 }
 

@@ -149,6 +149,16 @@ const constants = {
     `<svg class="bsky-nav-icon-liked" fill="none" width="18" viewBox="0 0 24 24" height="18"><path fill="currentColor" fill-rule="evenodd" clip-rule="evenodd" d="M12.489 21.372c8.528-4.78 10.626-10.47 9.022-14.47-.779-1.941-2.414-3.333-4.342-3.763-1.697-.378-3.552.003-5.169 1.287-1.617-1.284-3.472-1.665-5.17-1.287-1.927.43-3.562 1.822-4.34 3.764-1.605 4 .493 9.69 9.021 14.47a1 1 0 0 0 .978 0Z"></path></svg>`,
   ],
   WIDTH_OFFSET: 32,
+  // Thread screenshots: column layout (keep in step with .bsky-nav-capture-frame in style.css)
+  CAPTURE_COLUMN_WIDTH: 600,
+  CAPTURE_COLUMN_GAP: 24,
+  CAPTURE_FRAME_PADDING: 16,
+  CAPTURE_MAX_COLUMNS: 4,
+  CAPTURE_PIXEL_RATIO: 2,
+  // Largest canvas to draw a capture on, per side and in total pixels; the pixel ratio is
+  // lowered to fit (Chromium's limits; other browsers' may be lower)
+  CAPTURE_MAX_CANVAS_SIDE: 16384,
+  CAPTURE_MAX_CANVAS_AREA: 268435456,
 };
 
 export default constants;

@@ -1,6 +1,6 @@
 /**
  * The fake Clearsky: answers the script's requests to Clearsky's public API
- * (`api.clearsky.services`) from the invented world, as `fake/xrpc.mjs` answers bsky.app's XRPC.
+ * (`api.clearsky.app`) from the invented world, as `fake/xrpc.mjs` answers bsky.app's XRPC.
  *
  * The script calls (src/StateManager.js, updateBlockList; src/handlers/ItemHandler.js,
  * resolveHandleToDidForClearsky):
@@ -19,7 +19,7 @@
 
 import { WALKTHROUGH_NOW } from '../world/world.mjs';
 
-export const CLEARSKY_HOST = 'api.clearsky.services';
+export const CLEARSKY_HOST = 'api.clearsky.app';
 
 const LIST_PATHS = {
   '/api/v1/anon/lists/fun-facts': 'all',

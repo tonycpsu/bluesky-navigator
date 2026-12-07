@@ -62,7 +62,7 @@ recording on top of it: the scenes, the overlay, the intro and title cards, and 
   load only when scrolled to. Writes (likes, posts, follows) change the world. `fake-bluesky/ENDPOINTS.md` lists
   what bsky.app calls and what the fake answers.
 - **Clearsky** (`fake-bluesky/fake/clearsky.mjs`): the script's requests to Clearsky's public API
-  (`api.clearsky.services`) are answered from the world too: the all-time and recent most-blocked
+  (`api.clearsky.app`) are answered from the world too: the all-time and recent most-blocked
   lists (`/api/v1/anon/lists/fun-facts` and `/funer-facts`) list the accounts in
   `world.clearsky` (empty unless a scene fills it). Any other path on that host fails the run, as
   an unknown XRPC method does. The script's `get-did` fallback is not faked: with the harness's

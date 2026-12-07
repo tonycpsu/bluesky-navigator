@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        bluesky-navigator
 // @description Adds Vim-like navigation, read/unread post-tracking, and other features to Bluesky
-// @version     1.0.55+693.acb9a905
+// @version     1.0.56+693.2aff908b
 // @author      https://bsky.app/profile/tonyc.org
 // @namespace   https://tonyc.org/
 // @match       https://bsky.app/*
@@ -10,7 +10,7 @@
 // @require     https://code.jquery.com/ui/1.14.2/jquery-ui.min.js
 // @downloadURL https://github.com/tonycpsu/bluesky-navigator/raw/refs/heads/main/dist/bluesky-navigator.user.js
 // @updateURL   https://github.com/tonycpsu/bluesky-navigator/raw/refs/heads/main/dist/bluesky-navigator.user.js
-// @connect     clearsky.services
+// @connect     clearsky.app
 // @connect     surreal.cloud
 // @connect     cdn.bsky.app
 // @grant       GM_setValue
@@ -921,14 +921,13 @@
       this.listeners.forEach((callback) => callback(this.state));
     }
     handleBlockListResponse(response, responseKey, stateKey) {
-      const jsonResponse = $.parseJSON(response.response);
+      this.state.blocks[stateKey].updated = Date.now();
       try {
-        this.state.blocks[stateKey].dids = jsonResponse.data[responseKey].map(
-          (entry) => entry.did
-        );
-        this.state.blocks[stateKey].updated = Date.now();
-      } catch (_error) {
-        console.warn("[Clearsky] couldn't fetch block list");
+        if (response.status !== 200) throw new Error(`HTTP ${response.status}`);
+        const jsonResponse = JSON.parse(response.responseText);
+        this.state.blocks[stateKey].dids = jsonResponse.data[responseKey].map((entry) => entry.did);
+      } catch (error) {
+        console.warn(`[Clearsky] couldn't fetch the ${stateKey} block list:`, error.message);
       }
     }
     /**
@@ -939,11 +938,11 @@
       if (!enabled) return;
       const blockConfig = {
         all: {
-          url: "https://api.clearsky.services/api/v1/anon/lists/fun-facts",
+          url: "https://api.clearsky.app/api/v1/anon/lists/fun-facts",
           responseKey: "blocked"
         },
         recent: {
-          url: "https://api.clearsky.services/api/v1/anon/lists/funer-facts",
+          url: "https://api.clearsky.app/api/v1/anon/lists/funer-facts",
           responseKey: "blocked"
         }
       };
@@ -80487,11 +80486,14 @@ ${rule}`;
     }
     applyBlockStatus(element) {
       if (!this.config.get("clearskyEnabled")) return;
+      if (!this.state.blocks?.all?.dids?.length && !this.state.blocks?.recent?.dids?.length) return;
       let did2 = this.didFromItem(element);
       const handle2 = this.getAuthorHandle(element);
       if (!did2 && handle2) {
+        const cached = this.handleToDidCache.has(handle2);
         did2 = this.handleToDidCache.get(handle2);
-        if (!did2) {
+        if (!cached) {
+          this.handleToDidCache.set(handle2, null);
           this.resolveHandleToDidForClearsky(handle2).then((resolvedDid) => {
             if (resolvedDid) {
               this.handleToDidCache.set(handle2, resolvedDid);
@@ -80520,7 +80522,7 @@ ${rule}`;
       return new Promise((resolve) => {
         GM_xmlhttpRequest({
           method: "GET",
-          url: `https://api.clearsky.services/api/v1/anon/get-did/${encodeURIComponent(handle2)}`,
+          url: `https://api.clearsky.app/api/v1/anon/get-did/${encodeURIComponent(handle2)}`,
           headers: { Accept: "application/json" },
           onload: (response) => {
             try {

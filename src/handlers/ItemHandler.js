@@ -8573,6 +8573,9 @@ export class ItemHandler extends Handler {
   applyBlockStatus(element) {
     // Check if Clearsky is enabled
     if (!this.config.get('clearskyEnabled')) return;
+    // Nothing to check against (e.g. the block lists couldn't be fetched),
+    // so don't resolve every author's handle for nothing
+    if (!this.state.blocks?.all?.dids?.length && !this.state.blocks?.recent?.dids?.length) return;
 
     // Try to get DID from profile link (when posts use DID-based URLs)
     let did = this.didFromItem(element);
@@ -8581,10 +8584,14 @@ export class ItemHandler extends Handler {
 
     // If no DID in URL, try the cache
     if (!did && handle) {
+      // A cached null means resolution is in flight or already failed;
+      // either way don't ask again for every render of this author's posts
+      const cached = this.handleToDidCache.has(handle);
       did = this.handleToDidCache.get(handle);
 
       // If not in cache, resolve async (non-blocking)
-      if (!did) {
+      if (!cached) {
+        this.handleToDidCache.set(handle, null);
         this.resolveHandleToDidForClearsky(handle).then((resolvedDid) => {
           if (resolvedDid) {
             this.handleToDidCache.set(handle, resolvedDid);
@@ -8621,7 +8628,7 @@ export class ItemHandler extends Handler {
     return new Promise((resolve) => {
       GM_xmlhttpRequest({
         method: 'GET',
-        url: `https://api.clearsky.services/api/v1/anon/get-did/${encodeURIComponent(handle)}`,
+        url: `https://api.clearsky.app/api/v1/anon/get-did/${encodeURIComponent(handle)}`,
         headers: { Accept: 'application/json' },
         onload: (response) => {
           try {

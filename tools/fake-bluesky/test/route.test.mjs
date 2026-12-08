@@ -9,6 +9,7 @@ import {
   installRoutes,
   xrpcRequest,
 } from '../browser/route.mjs';
+import { constellationResponse } from '../fake/constellation.mjs';
 import { skylensResponse } from '../fake/skylens.mjs';
 import { imageJpeg } from '../world/images.mjs';
 import { createWorld } from '../world/world.mjs';
@@ -31,6 +32,9 @@ test('classifyRequest sorts URLs by who answers them', () => {
     'https://skylens.redflag.ps/stats.json': 'fake-skylens',
     'https://skylens.redflag.ps/anything': 'fake-skylens',
     'http://skylens.redflag.ps/stats.json': 'blocked',
+    'https://constellation.microcosm.blue/links/count?target=x': 'fake-constellation',
+    'https://constellation.microcosm.blue/anything': 'fake-constellation',
+    'http://constellation.microcosm.blue/links/count': 'blocked',
     'https://surreal.cloud/x': 'blocked',
     'https://example.org/': 'blocked',
   };
@@ -324,4 +328,47 @@ test('installRoutes fails the run for an unknown Skylens path', async () => {
   assert.equal(errors.length, 1);
   assert.match(errors[0], /unknown Skylens path/);
   assert.match(errors[0], /stats7d/);
+});
+
+const blockCountUrl = (target, { collection = 'app.bsky.graph.block', path = '.subject' } = {}) =>
+  `https://constellation.microcosm.blue/links/count?${new URLSearchParams({ target, collection, path })}`;
+
+test('installRoutes answers Constellation block counts from the world', async () => {
+  const world = createWorld();
+  const rafferty = world.resolve('rafferty.test');
+  world.blockCounts.set(rafferty, 21439);
+  const { send, errors } = await routeWith({ handle: () => ({ status: 200, json: {} }) }, world);
+  const res = await send(blockCountUrl(rafferty));
+  assert.equal(res.status, 200);
+  // The script reads `total` (src/blockCounts.js)
+  assert.deepEqual(JSON.parse(res.body), { total: 21439 });
+  const unknown = await send(blockCountUrl(world.resolve('calder.test')));
+  assert.deepEqual(JSON.parse(unknown.body), { total: 0 });
+  assert.deepEqual(errors, []);
+});
+
+test('constellationResponse gives 0 for unknown accounts and null for other requests', () => {
+  const world = createWorld();
+  assert.deepEqual(constellationResponse(world, blockCountUrl('did:plc:nobody')).json, {
+    total: 0,
+  });
+  assert.equal(
+    constellationResponse(world, 'https://constellation.microcosm.blue/links?target=x'),
+    null
+  );
+  assert.equal(
+    constellationResponse(world, blockCountUrl('did:plc:x', { collection: 'app.bsky.feed.like' })),
+    null
+  );
+  assert.equal(constellationResponse(world, blockCountUrl('did:plc:x', { path: '.other' })), null);
+  assert.equal(constellationResponse(world, 'https://example.org/links/count?target=x'), null);
+});
+
+test('installRoutes fails the run for an unknown Constellation path', async () => {
+  const { send, errors } = await routeWith({ handle: () => ({ status: 200, json: {} }) });
+  const res = await send('https://constellation.microcosm.blue/links/all?target=x');
+  assert.equal(res.status, 404);
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /unknown Constellation request/);
+  assert.match(errors[0], /links\/all/);
 });

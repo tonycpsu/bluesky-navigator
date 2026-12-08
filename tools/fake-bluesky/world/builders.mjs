@@ -64,6 +64,7 @@ export function worldBuilder() {
     texts: new Map(),
     mutedWord: undefined,
     mostBlocked: { all: [], recent: [] },
+    blockCounts: new Map(),
   };
   let built;
   let dirty = false;
@@ -269,6 +270,11 @@ export function worldBuilder() {
         world.skylens[list].push({ handle: handles[index], blockCount: 1000 - index });
       }
     }
+    // Constellation's block counts (fake/constellation.mjs), by followed-account index.
+    for (const [index, count] of plan.blockCounts) {
+      if (!handles[index]) throw new Error(`withBlockCounts: there is no account ${index}`);
+      world.blockCounts.set(world.resolve(handles[index]), count);
+    }
     return { world, refs };
   }
 
@@ -373,6 +379,21 @@ export function worldBuilder() {
     withMostBlocked({ all = [], recent = [] } = {}) {
       for (const index of [...all, ...recent]) requireInteger(index, 'withMostBlocked index', 0);
       plan.mostBlocked = { all: [...all], recent: [...recent] };
+      dirty = true;
+      return builder;
+    },
+    /**
+     * How many accounts block followed accounts (by index, 0-based, in `withAccounts` order), as
+     * Constellation counts them: `{[index]: count}`. Accounts not given are blocked by no one.
+     * @param {Record<number, number>} counts
+     */
+    withBlockCounts(counts = {}) {
+      const entries = Object.entries(counts).map(([index, count]) => [Number(index), count]);
+      for (const [index, count] of entries) {
+        requireInteger(index, 'withBlockCounts index', 0);
+        requireInteger(count, 'withBlockCounts count', 0);
+      }
+      plan.blockCounts = new Map(entries);
       dirty = true;
       return builder;
     },

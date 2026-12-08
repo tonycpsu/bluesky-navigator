@@ -56,6 +56,11 @@ walkthrough answers it through this hook (`tools/walkthrough/card-route.mjs`).
   accounts in `world.skylens` (empty unless a caller fills it). Any other path on that host fails
   the run, as an unknown XRPC method does. The script resolves handles to DIDs through the fake
   XRPC. See `ENDPOINTS.md` for the answer's shape.
+- **Constellation** (`fake/constellation.mjs`): the script's block-count requests to microcosm's
+  backlink index (`https://constellation.microcosm.blue/links/count`, made only when
+  `blockCountEnabled` is on) are answered with `{total}` from `world.blockCounts` (DID -> count;
+  `withBlockCounts({[accountIndex]: count})` fills it), 0 for any other account. Any other path on
+  that host fails the run.
 - **Images** (`assets/`): avatars, post images and link-card thumbnails are real photos, vendored in
   the repository: public domain or CC0 only, so nothing needs attribution, and no people, logos,
   brands or text in them. `assets/README.md` has the rule and the list, and `assets/manifest.json`

@@ -88,6 +88,9 @@ export class World {
     // Skylens' most-blocked lists (fake/skylens.mjs): `[{handle, blockCount}]` of accounts
     // here, all-time and last 24 hours. Empty unless a scene fills them.
     this.skylens = { all: [], recent: [] };
+    // Constellation's block counts (fake/constellation.mjs): DID -> how many accounts block it.
+    // An account not here is blocked by no one.
+    this.blockCounts = new Map();
     this.seq = 0;
   }
 

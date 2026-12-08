@@ -373,7 +373,7 @@ hook (`src/markdownLinks/pageHook.js`) intercepts exactly those two paths.
 The userscript also fetches cardyb (`src/markdownLinks/card.js`: `GET
 https://cardyb.bsky.app/v1/extract?url=`) and the card's `image` URL for a thumbnail.
 
-It also calls Clearsky's public API (`api.clearsky.services`, not part of bsky.app; not seen by
+It also calls Clearsky's public API (`api.clearsky.app`, not part of bsky.app; not seen by
 recon, which doesn't run the script) when **Enable Clearsky integration** is on (the default),
 through `GM_xmlhttpRequest`. The fake answers it (`fake/clearsky.mjs`); any other
 path on that host fails the run.

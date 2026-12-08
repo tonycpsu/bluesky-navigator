@@ -26,10 +26,10 @@ test('classifyRequest sorts URLs by who answers them', () => {
     'https://oyster.us-east.host.bsky.network/xrpc/x': 'fake-xrpc',
     'https://cdn.bsky.app/img/avatar/plain/did/x@jpeg': 'fake-image',
     'https://cardyb.bsky.app/v1/extract?url=x': 'fake-card',
-    'https://clearsky.services/x': 'blocked',
-    'https://api.clearsky.services/api/v1/anon/lists/fun-facts': 'fake-clearsky',
-    'https://api.clearsky.services/anything': 'fake-clearsky',
-    'http://api.clearsky.services/api/v1/anon/lists/fun-facts': 'blocked',
+    'https://clearsky.app/x': 'blocked',
+    'https://api.clearsky.app/api/v1/anon/lists/fun-facts': 'fake-clearsky',
+    'https://api.clearsky.app/anything': 'fake-clearsky',
+    'http://api.clearsky.app/api/v1/anon/lists/fun-facts': 'blocked',
     'https://surreal.cloud/x': 'blocked',
     'https://example.org/': 'blocked',
   };
@@ -296,7 +296,7 @@ test('installRoutes answers Clearsky block lists from the world', async () => {
   world.clearsky.all.push({ handle: 'rafferty.test', blockCount: 4210 });
   world.clearsky.recent.push({ handle: 'calder.test', blockCount: 312 });
   const { send, errors } = await routeWith({ handle: () => ({ status: 200, json: {} }) }, world);
-  const all = await send('https://api.clearsky.services/api/v1/anon/lists/fun-facts');
+  const all = await send('https://api.clearsky.app/api/v1/anon/lists/fun-facts');
   assert.equal(all.status, 200);
   const body = JSON.parse(all.body);
   // The script reads data.blocked[].did (src/StateManager.js, handleBlockListResponse).
@@ -307,7 +307,7 @@ test('installRoutes answers Clearsky block lists from the world', async () => {
   assert.equal(body.data.blocked[0].Handle, 'rafferty.test');
   assert.deepEqual(body.data.blockers, []);
   const recent = JSON.parse(
-    (await send('https://api.clearsky.services/api/v1/anon/lists/funer-facts')).body
+    (await send('https://api.clearsky.app/api/v1/anon/lists/funer-facts')).body
   );
   assert.deepEqual(
     recent.data.blocked.map((e) => e.did),
@@ -318,20 +318,17 @@ test('installRoutes answers Clearsky block lists from the world', async () => {
 
 test('clearskyResponse gives empty lists for the base world and null for unknown paths', () => {
   const world = createWorld();
-  const answer = clearskyResponse(
-    world,
-    'https://api.clearsky.services/api/v1/anon/lists/fun-facts'
-  );
+  const answer = clearskyResponse(world, 'https://api.clearsky.app/api/v1/anon/lists/fun-facts');
   assert.deepEqual(answer.json.data.blocked, []);
   assert.equal(
-    clearskyResponse(world, 'https://api.clearsky.services/api/v1/anon/get-did/orla.test'),
+    clearskyResponse(world, 'https://api.clearsky.app/api/v1/anon/get-did/orla.test'),
     null
   );
 });
 
 test('installRoutes fails the run for an unknown Clearsky path', async () => {
   const { send, errors } = await routeWith({ handle: () => ({ status: 200, json: {} }) });
-  const res = await send('https://api.clearsky.services/api/v1/anon/get-did/orla.test');
+  const res = await send('https://api.clearsky.app/api/v1/anon/get-did/orla.test');
   assert.equal(res.status, 404);
   assert.equal(errors.length, 1);
   assert.match(errors[0], /unknown Clearsky path/);

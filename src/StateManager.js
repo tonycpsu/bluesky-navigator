@@ -854,15 +854,16 @@ export class StateManager {
   }
 
   handleBlockListResponse(response, responseKey, stateKey) {
-    const jsonResponse = $.parseJSON(response.response);
-
+    // Count a failed fetch as an update too, so a down service (Clearsky
+    // now answers with an HTML "Service Suspended" page) is retried once per
+    // refresh interval instead of on every page load.
+    this.state.blocks[stateKey].updated = Date.now();
     try {
-      this.state.blocks[stateKey].dids = jsonResponse.data[responseKey].map(
-        (entry) => entry.did
-      );
-      this.state.blocks[stateKey].updated = Date.now();
-    } catch (_error) {
-      console.warn("[Clearsky] couldn't fetch block list");
+      if (response.status !== 200) throw new Error(`HTTP ${response.status}`);
+      const jsonResponse = JSON.parse(response.responseText);
+      this.state.blocks[stateKey].dids = jsonResponse.data[responseKey].map((entry) => entry.did);
+    } catch (error) {
+      console.warn(`[Clearsky] couldn't fetch the ${stateKey} block list:`, error.message);
     }
   }
 
@@ -876,11 +877,11 @@ export class StateManager {
 
     const blockConfig = {
       all: {
-        url: 'https://api.clearsky.services/api/v1/anon/lists/fun-facts',
+        url: 'https://api.clearsky.app/api/v1/anon/lists/fun-facts',
         responseKey: 'blocked',
       },
       recent: {
-        url: 'https://api.clearsky.services/api/v1/anon/lists/funer-facts',
+        url: 'https://api.clearsky.app/api/v1/anon/lists/funer-facts',
         responseKey: 'blocked',
       },
     };

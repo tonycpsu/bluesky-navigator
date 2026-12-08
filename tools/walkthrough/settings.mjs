@@ -11,7 +11,7 @@ import { scriptSettings } from '../fake-bluesky/index.mjs';
 export function walkthroughSettings(overrides = {}) {
   return scriptSettings({
     overrides: {
-      // Clearsky (on by default) fetches block lists from api.clearsky.services. The fake answers
+      // Clearsky (on by default) fetches block lists from api.clearsky.app. The fake answers
       // them (fake-bluesky/fake/clearsky.mjs), but only the clearsky scene shows the feature, so
       // it turns it back on; elsewhere it stays off.
       clearskyEnabled: false,

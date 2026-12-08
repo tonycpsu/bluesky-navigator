@@ -38,6 +38,7 @@ import { JumpButton } from '../components/JumpButton.js';
 import { NavigableList } from '../utils/NavigableList.js';
 import { isDarkTheme, getThemeBackground } from '../theme.js';
 import { watchService, WATCH_CHANGED_EVENT } from '../watch/WatchService.js';
+import { blockCounts } from '../blockCounts.js';
 import { WATCH_LIMIT_MESSAGE } from '../watch/watchCopy.js';
 import {
   periodToMs,
@@ -8570,12 +8571,29 @@ export class ItemHandler extends Handler {
     });
   }
 
+  /** Whether either most-blocked list is on and has anyone on it. */
+  blockListsActive() {
+    return (
+      this.config.get('clearskyEnabled') &&
+      Boolean(this.state.blocks?.all?.dids?.length || this.state.blocks?.recent?.dids?.length)
+    );
+  }
+
+  /** Whether authors blocked by at least the threshold are marked. */
+  blockCountActive() {
+    return Boolean(this.config.get('blockCountEnabled'));
+  }
+
+  /** The block-count threshold from config (at least 1). */
+  blockCountThreshold() {
+    const threshold = Number(this.config.get('blockCountThreshold'));
+    return Number.isFinite(threshold) && threshold >= 1 ? threshold : 1000;
+  }
+
   applyBlockStatus(element) {
-    // Check if the most-blocked lists are enabled
-    if (!this.config.get('clearskyEnabled')) return;
-    // Nothing to check against (e.g. the block lists couldn't be fetched),
+    // Nothing to check against (lists off or couldn't be fetched, block counts off),
     // so don't resolve every author's handle for nothing
-    if (!this.state.blocks?.all?.dids?.length && !this.state.blocks?.recent?.dids?.length) return;
+    if (!this.blockListsActive() && !this.blockCountActive()) return;
 
     // Try to get DID from profile link (when posts use DID-based URLs)
     let did = this.didFromItem(element);
@@ -8636,76 +8654,87 @@ export class ItemHandler extends Handler {
   }
 
   /**
-   * Get most-blocked list info for a handle (synchronous, uses cache).
-   * Returns { type: 'all'|'recent'|null, color: string|null, styleType: string|null }
+   * How an author's DID is marked, from cached data only (never starts a lookup).
+   * Precedence: last-24-hours list, then all-time list, then the block-count threshold.
+   * Returns { type: 'recent'|'all'|'count'|null, color, styleType, count }
+   * (count: the cached block count for 'count', else null).
+   */
+  getBlockInfoForDid(did) {
+    const none = { type: null, color: null, styleType: null, count: null };
+    if (!did) return none;
+
+    if (this.config.get('clearskyEnabled')) {
+      if ((this.state.blocks?.recent?.dids || []).includes(did)) {
+        return {
+          type: 'recent',
+          color: this.config.get('clearskyColorRecent'),
+          styleType: this.config.get('clearskyStyleTypeRecent'),
+          count: null,
+        };
+      }
+      if ((this.state.blocks?.all?.dids || []).includes(did)) {
+        return {
+          type: 'all',
+          color: this.config.get('clearskyColorAll'),
+          styleType: this.config.get('clearskyStyleTypeAll'),
+          count: null,
+        };
+      }
+    }
+
+    if (this.blockCountActive()) {
+      const count = blockCounts.get(did);
+      if (typeof count === 'number' && count >= this.blockCountThreshold()) {
+        return {
+          type: 'count',
+          color: this.config.get('blockCountColor'),
+          styleType: this.config.get('blockCountStyleType'),
+          count,
+        };
+      }
+    }
+
+    return none;
+  }
+
+  /**
+   * Get most-blocked info for a handle (synchronous, uses cache; the feed map calls this).
+   * Returns { type: 'recent'|'all'|'count'|null, color, styleType, count }
    */
   getClearskyBlockInfo(handle) {
-    if (!this.config.get('clearskyEnabled') || !handle) {
-      return { type: null, color: null, styleType: null };
-    }
-
-    const did = this.handleToDidCache.get(handle);
-    if (!did) {
-      return { type: null, color: null, styleType: null };
-    }
-
-    const allBlocks = this.state.blocks?.all?.dids || [];
-    const recentBlocks = this.state.blocks?.recent?.dids || [];
-
-    // Check recent first (more severe)
-    if (recentBlocks.includes(did)) {
-      return {
-        type: 'recent',
-        color: this.config.get('clearskyColorRecent'),
-        styleType: this.config.get('clearskyStyleTypeRecent'),
-      };
-    }
-
-    if (allBlocks.includes(did)) {
-      return {
-        type: 'all',
-        color: this.config.get('clearskyColorAll'),
-        styleType: this.config.get('clearskyStyleTypeAll'),
-      };
-    }
-
-    return { type: null, color: null, styleType: null };
+    if (!handle) return this.getBlockInfoForDid(null);
+    return this.getBlockInfoForDid(this.handleToDidCache.get(handle));
   }
 
   applyBlockStatusWithDid(element, did) {
-    const allBlocks = this.state.blocks?.all?.dids || [];
-    const recentBlocks = this.state.blocks?.recent?.dids || [];
+    const info = this.getBlockInfoForDid(did);
+
+    // Not on a list and the count isn't known yet: look it up, then apply again.
+    // A failed lookup resolves to null (and is cached), so this can't loop.
+    if (!info.type && this.blockCountActive() && blockCounts.get(did) === undefined) {
+      blockCounts.lookup(did).then((count) => {
+        if (count !== null) this.applyBlockStatusWithDid(element, did);
+      });
+    }
+
+    if (!info.type) return;
 
     const $el = $(element);
-    const avatar = $el.find('div[data-testid="userAvatarImage"]').first();
-
-    // Helper to apply styling to both profile link and avatar
-    const applyBlockStyle = (styleType, color) => {
-      const style = this.getClearskyStyle(styleType, color);
-      if (style) {
-        $el.find(constants.PROFILE_SELECTOR).css(style);
-      }
-      // Also apply to avatar (consistent with rule color styling)
-      if (avatar.length && color) {
-        avatar.css({
-          'box-shadow': `0 0 0 3px ${color}`,
-          'border-radius': '50%'
-        });
-      }
-    };
-
-    // Recent blocks take priority (checked second, overwrites all blocks styling)
-    if (allBlocks.includes(did)) {
-      applyBlockStyle(
-        this.config.get('clearskyStyleTypeAll'),
-        this.config.get('clearskyColorAll')
-      );
+    const style = this.getClearskyStyle(info.styleType, info.color);
+    const $links = $el.find(constants.PROFILE_SELECTOR);
+    if (style) {
+      $links.css(style);
     }
-    if (recentBlocks.includes(did)) {
-      applyBlockStyle(
-        this.config.get('clearskyStyleTypeRecent'),
-        this.config.get('clearskyColorRecent')
-      );
+    if (info.type === 'count') {
+      $links.first().attr('title', `Blocked by ${info.count.toLocaleString('en-US')} accounts`);
+    }
+    // Also apply to avatar (consistent with rule color styling)
+    const avatar = $el.find('div[data-testid="userAvatarImage"]').first();
+    if (avatar.length && info.color) {
+      avatar.css({
+        'box-shadow': `0 0 0 3px ${info.color}`,
+        'border-radius': '50%'
+      });
     }
   }
 

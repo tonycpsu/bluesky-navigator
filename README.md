@@ -196,6 +196,14 @@ and the top of the last 24 hours) have their handle marked in color, with a styl
 each list in the Most Blocked settings. The lists refresh hourly.
 Needs no setting changes (**Mark most-blocked accounts** is on by default).
 
+**Mark accounts blocked by many** (off by default, in the same tab) also marks any author blocked
+by at least a number of accounts you choose (**Blocked by at least**, default 1,000), with its own
+style and color; hovering the marked handle shows the count. The counts come from
+[Constellation](https://constellation.microcosm.blue/), microcosm's public index of AT Protocol
+links: the script sends it one request per author it shows (each author's DID, cached for a day),
+so turning it on shares the authors you see with that third-party service. An author on either
+most-blocked list keeps that list's style.
+
 [▶ Watch the clip](https://tonycpsu.github.io/bluesky-navigator/#clearsky)
 
 ### Keyboard shortcuts

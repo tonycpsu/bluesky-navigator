@@ -362,3 +362,19 @@ test('withMostBlocked puts accounts on the Skylens lists by index', () => {
   );
   assert.deepEqual(worldBuilder().withAccounts().build().skylens, { all: [], recent: [] });
 });
+
+test('withBlockCounts sets Constellation block counts by account index', () => {
+  const world = worldBuilder().withAccounts(3).withBlockCounts({ 0: 5000, 2: 12 }).build();
+  assert.equal(world.blockCounts.size, 2);
+  for (const [did, count] of world.blockCounts) {
+    assert.ok(did.startsWith('did:'), did);
+    assert.ok([5000, 12].includes(count));
+  }
+  assert.throws(
+    () => worldBuilder().withAccounts(2).withBlockCounts({ 5: 1 }).build(),
+    /no account 5/
+  );
+  assert.throws(() => worldBuilder().withBlockCounts({ 0: -1 }), /count must be an integer/);
+  assert.throws(() => worldBuilder().withBlockCounts({ x: 1 }), /index must be an integer/);
+  assert.equal(worldBuilder().withAccounts().build().blockCounts.size, 0);
+});

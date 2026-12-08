@@ -1,11 +1,13 @@
 import { Buffer } from 'node:buffer';
+import { CONSTELLATION_HOST, constellationResponse } from '../fake/constellation.mjs';
 import { SKYLENS_HOST, skylensResponse } from '../fake/skylens.mjs';
 import { imageJpeg } from '../world/images.mjs';
 
 /**
  * Request routing for the fake Bluesky. Every request the browser makes goes through
  * `installRoutes`: bsky.app's own page and static assets load from the internet, XRPC, images
- * link cards and Skylens' most-blocked lists are answered by the fake, telemetry gets a neutral
+ * link cards, Skylens' most-blocked lists and Constellation's block counts are answered by the
+ * fake, telemetry gets a neutral
  * local answer, and everything else is aborted and reported as blocked (which fails the run).
  */
 
@@ -43,7 +45,8 @@ const CARD_IMAGE_HOST = 'https://img.walkthrough.test/';
 
 /**
  * Who answers a URL: `'page'` (the internet), `'fake-xrpc'`, `'fake-image'`, `'fake-card'`,
- * `'fake-skylens'` (any path on Skylens' host; fake/skylens.mjs),
+ * `'fake-skylens'` (any path on Skylens' host; fake/skylens.mjs), `'fake-constellation'` (any
+ * path on Constellation's host; fake/constellation.mjs),
  * `'harmless'` (a local neutral answer), `'drop'` (silently aborted noise) or `'blocked'`.
  */
 export function classifyRequest(url) {
@@ -63,6 +66,7 @@ export function classifyRequest(url) {
   if (hostname === 'cardyb.bsky.app' && pathname === '/v1/extract') return 'fake-card';
   if (hostname === 'cardyb.bsky.app' && pathname === '/v1/image') return 'fake-image';
   if (hostname === SKYLENS_HOST) return 'fake-skylens';
+  if (hostname === CONSTELLATION_HOST) return 'fake-constellation';
   if (HARMLESS_HOSTS.has(hostname)) return 'harmless';
   if (SILENT_DROP_HOSTS.has(hostname)) return 'drop';
   return 'blocked';
@@ -218,8 +222,8 @@ const isExpectedError = (request, status) =>
  * from `world`. `onBlocked(url)` hears about every aborted unexpected request and
  * every WebSocket. `onFakeError(message)` hears about every unexpected error answer from the
  * fake and every throw inside it (which is answered with a 500), and about every request to a
- * Skylens path the fake doesn't know (answered 404), so it fails the run as an unknown XRPC
- * method does.
+ * Skylens or Constellation path the fake doesn't know (answered 404), so it fails the run as an
+ * unknown XRPC method does.
  *
  * `extraRoutes(url)` lets a caller answer URLs of its own (the walkthrough's title cards). It runs
  * before the shared routing, and returns a `route.fulfill` response (`{status, contentType, body}`)
@@ -317,6 +321,20 @@ export async function installRoutes(
       }
       if (!answer) {
         onFakeError(`${request.method()} ${url}: unknown Skylens path`);
+        return fulfillJson(route, request, { status: 404, json: { error: 'unknown path' } });
+      }
+      checked(undefined, answer.status);
+      return fulfillJson(route, request, answer);
+    }
+    if (kind === 'fake-constellation') {
+      let answer;
+      try {
+        answer = constellationResponse(world, url);
+      } catch (error) {
+        return crashed(error);
+      }
+      if (!answer) {
+        onFakeError(`${request.method()} ${url}: unknown Constellation request`);
         return fulfillJson(route, request, { status: 404, json: { error: 'unknown path' } });
       }
       checked(undefined, answer.status);

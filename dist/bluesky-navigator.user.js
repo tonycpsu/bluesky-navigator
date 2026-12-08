@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        bluesky-navigator
 // @description Adds Vim-like navigation, read/unread post-tracking, and other features to Bluesky
-// @version     1.0.57+694.19231988
+// @version     1.0.58+695.45cdc6b1
 // @author      https://bsky.app/profile/tonyc.org
 // @namespace   https://tonyc.org/
 // @match       https://bsky.app/*
@@ -11,6 +11,7 @@
 // @downloadURL https://github.com/tonycpsu/bluesky-navigator/raw/refs/heads/main/dist/bluesky-navigator.user.js
 // @updateURL   https://github.com/tonycpsu/bluesky-navigator/raw/refs/heads/main/dist/bluesky-navigator.user.js
 // @connect     skylens.redflag.ps
+// @connect     constellation.microcosm.blue
 // @connect     surreal.cloud
 // @connect     cdn.bsky.app
 // @grant       GM_setValue
@@ -50975,8 +50976,8 @@
   const TIMESTAMP_AGE_PERIODS = ["1 day", "3 days", "1 week", "2 weeks", "1 month"];
   const DEFAULT_TIMESTAMP_AGE_PERIOD = "1 week";
   const OLD_LEVEL = 5;
-  const HOUR_MS = 36e5;
-  const DAY_MS = 24 * HOUR_MS;
+  const HOUR_MS$1 = 36e5;
+  const DAY_MS = 24 * HOUR_MS$1;
   const PERIOD_MS = {
     "1 day": DAY_MS,
     "3 days": 3 * DAY_MS,
@@ -50984,7 +50985,7 @@
     "2 weeks": 14 * DAY_MS,
     "1 month": 30 * DAY_MS
   };
-  const FIXED_BOUNDS_MS = [HOUR_MS, 6 * HOUR_MS, DAY_MS];
+  const FIXED_BOUNDS_MS = [HOUR_MS$1, 6 * HOUR_MS$1, DAY_MS];
   function periodToMs(option) {
     return PERIOD_MS[option] ?? PERIOD_MS[DEFAULT_TIMESTAMP_AGE_PERIOD];
   }
@@ -51450,6 +51451,35 @@
           default: "#cc4040",
           help: "Color for users most blocked in the last 24 hours",
           showWhen: { clearskyEnabled: true }
+        },
+        blockCountEnabled: {
+          label: "Mark accounts blocked by many",
+          type: "checkbox",
+          default: false,
+          help: "Mark authors blocked by many accounts, counted by Constellation (constellation.microcosm.blue), a third-party service: sends it one request per author (cached for a day)"
+        },
+        blockCountThreshold: {
+          label: "Blocked by at least",
+          type: "number",
+          default: 1e3,
+          min: 1,
+          help: "Mark an author blocked by at least this many accounts",
+          showWhen: { blockCountEnabled: true }
+        },
+        blockCountStyleType: {
+          label: "Blocked-by-many style",
+          type: "select",
+          options: ["Background", "Border", "Underline", "Text color", "None"],
+          default: "Background",
+          help: "Style type for authors blocked by at least the threshold",
+          showWhen: { blockCountEnabled: true }
+        },
+        blockCountColor: {
+          label: "Blocked-by-many color",
+          type: "color",
+          default: "#ffb366",
+          help: "Color for authors blocked by at least the threshold",
+          showWhen: { blockCountEnabled: true }
         }
       }
     },
@@ -73759,6 +73789,144 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     const value = window.getComputedStyle(document.documentElement).getPropertyValue("--bsky-nav-bg").trim();
     return value || "#FFFFFF";
   }
+  const CONSTELLATION_COUNT_URL = "https://constellation.microcosm.blue/links/count";
+  const CONSTELLATION_USER_AGENT = "bluesky-navigator (+https://github.com/tonycpsu/bluesky-navigator; @tonyc.org)";
+  const HOUR_MS = 60 * 60 * 1e3;
+  const BLOCK_COUNT_DEFAULTS = {
+    // A count is good for a day
+    ttlMs: 24 * HOUR_MS,
+    // A failed lookup isn't retried for an hour
+    failureTtlMs: HOUR_MS,
+    // After a 429, a 5xx or a network error, no request at all for this long
+    backoffMs: 5 * 60 * 1e3,
+    // Requests in flight at once; the rest wait in a queue
+    maxConcurrent: 4,
+    // Counts kept in memory (oldest dropped first)
+    maxEntries: 5e3,
+    timeoutMs: 15e3
+  };
+  function blockCountUrl(did2) {
+    const target2 = encodeURIComponent(did2);
+    return `${CONSTELLATION_COUNT_URL}?target=${target2}&collection=app.bsky.graph.block&path=.subject`;
+  }
+  function gmRequest(url, timeoutMs) {
+    return new Promise((resolve) => {
+      const failed = () => resolve({ status: 0, responseText: "" });
+      try {
+        GM_xmlhttpRequest({
+          method: "GET",
+          url,
+          headers: { Accept: "application/json", "User-Agent": CONSTELLATION_USER_AGENT },
+          timeout: timeoutMs,
+          onload: (response) => resolve(response),
+          onerror: failed,
+          ontimeout: failed,
+          onabort: failed
+        });
+      } catch {
+        failed();
+      }
+    });
+  }
+  class BlockCounts {
+    /**
+     * @param {object} [options] - Overrides for BLOCK_COUNT_DEFAULTS, plus `request(url)`
+     *   (resolves `{status, responseText}`; defaults to GM_xmlhttpRequest) and `now()`.
+     */
+    constructor(options = {}) {
+      const { request, now, ...tunables } = options;
+      this.options = { ...BLOCK_COUNT_DEFAULTS, ...tunables };
+      this.request = request || ((url) => gmRequest(url, this.options.timeoutMs));
+      this.now = now || (() => Date.now());
+      this.cache = /* @__PURE__ */ new Map();
+      this.pending = /* @__PURE__ */ new Map();
+      this.queue = [];
+      this.active = 0;
+      this.backoffUntil = 0;
+      this.warned = false;
+    }
+    /**
+     * The cached count for `did`: a number, null for a cached failure, or undefined if not
+     * looked up (or expired). Never starts a lookup.
+     */
+    get(did2) {
+      const entry = this.cache.get(did2);
+      if (!entry) return void 0;
+      if (entry.expires <= this.now()) {
+        this.cache.delete(did2);
+        return void 0;
+      }
+      return entry.count;
+    }
+    /** Resolves the count for `did` (null if it can't be had), looking it up if not cached. */
+    lookup(did2) {
+      if (!did2) return Promise.resolve(null);
+      const cached = this.get(did2);
+      if (cached !== void 0) return Promise.resolve(cached);
+      const pending = this.pending.get(did2);
+      if (pending) return pending;
+      if (this.backingOff()) return Promise.resolve(null);
+      const promise = new Promise((resolve) => {
+        this.queue.push({ did: did2, resolve });
+      }).finally(() => this.pending.delete(did2));
+      this.pending.set(did2, promise);
+      this.drain();
+      return promise;
+    }
+    backingOff() {
+      return this.backoffUntil > this.now();
+    }
+    drain() {
+      while (this.active < this.options.maxConcurrent && this.queue.length) {
+        const job = this.queue.shift();
+        this.active++;
+        this.run(job.did).then(job.resolve, () => job.resolve(null)).finally(() => {
+          this.active--;
+          this.drain();
+        });
+      }
+    }
+    async run(did2) {
+      if (this.backingOff()) return null;
+      const response = await this.request(blockCountUrl(did2));
+      const status = response?.status ?? 0;
+      let count = null;
+      let problem = null;
+      if (status === 200) {
+        try {
+          const total = JSON.parse(response.responseText)?.total;
+          if (Number.isFinite(total) && total >= 0) count = total;
+          else problem = "no total in the answer";
+        } catch {
+          problem = "the answer is not JSON";
+        }
+      } else {
+        problem = status ? `HTTP ${status}` : "network error";
+        if (status === 0 || status === 429 || status >= 500) {
+          this.backoffUntil = this.now() + this.options.backoffMs;
+        }
+      }
+      if (count === null) {
+        if (!this.warned) {
+          this.warned = true;
+          console.warn(`[Constellation] couldn't get block counts (${problem}); will retry later`);
+        }
+        this.store(did2, null, this.options.failureTtlMs);
+        return null;
+      }
+      this.warned = false;
+      this.store(did2, count, this.options.ttlMs);
+      return count;
+    }
+    store(did2, count, ttlMs) {
+      this.cache.delete(did2);
+      this.cache.set(did2, { count, expires: this.now() + ttlMs });
+      while (this.cache.size > this.options.maxEntries) {
+        this.cache.delete(this.cache.keys().next().value);
+      }
+    }
+  }
+  const blockCounts = new BlockCounts();
   const WATCH_BUTTON_CLASS = "bsky-nav-watch-btn";
   const WRAP_CLASS = "bsky-nav-watch-wrap";
   const COUNT_CLASS = "bsky-nav-watch-count";
@@ -80504,9 +80672,21 @@ ${rule}`;
         Array.from(this.childNodes).forEach(processNode);
       });
     }
+    /** Whether either most-blocked list is on and has anyone on it. */
+    blockListsActive() {
+      return this.config.get("clearskyEnabled") && Boolean(this.state.blocks?.all?.dids?.length || this.state.blocks?.recent?.dids?.length);
+    }
+    /** Whether authors blocked by at least the threshold are marked. */
+    blockCountActive() {
+      return Boolean(this.config.get("blockCountEnabled"));
+    }
+    /** The block-count threshold from config (at least 1). */
+    blockCountThreshold() {
+      const threshold = Number(this.config.get("blockCountThreshold"));
+      return Number.isFinite(threshold) && threshold >= 1 ? threshold : 1e3;
+    }
     applyBlockStatus(element) {
-      if (!this.config.get("clearskyEnabled")) return;
-      if (!this.state.blocks?.all?.dids?.length && !this.state.blocks?.recent?.dids?.length) return;
+      if (!this.blockListsActive() && !this.blockCountActive()) return;
       let did2 = this.didFromItem(element);
       const handle2 = this.getAuthorHandle(element);
       if (!did2 && handle2) {
@@ -80551,63 +80731,76 @@ ${rule}`;
       }
     }
     /**
-     * Get most-blocked list info for a handle (synchronous, uses cache).
-     * Returns { type: 'all'|'recent'|null, color: string|null, styleType: string|null }
+     * How an author's DID is marked, from cached data only (never starts a lookup).
+     * Precedence: last-24-hours list, then all-time list, then the block-count threshold.
+     * Returns { type: 'recent'|'all'|'count'|null, color, styleType, count }
+     * (count: the cached block count for 'count', else null).
+     */
+    getBlockInfoForDid(did2) {
+      const none = { type: null, color: null, styleType: null, count: null };
+      if (!did2) return none;
+      if (this.config.get("clearskyEnabled")) {
+        if ((this.state.blocks?.recent?.dids || []).includes(did2)) {
+          return {
+            type: "recent",
+            color: this.config.get("clearskyColorRecent"),
+            styleType: this.config.get("clearskyStyleTypeRecent"),
+            count: null
+          };
+        }
+        if ((this.state.blocks?.all?.dids || []).includes(did2)) {
+          return {
+            type: "all",
+            color: this.config.get("clearskyColorAll"),
+            styleType: this.config.get("clearskyStyleTypeAll"),
+            count: null
+          };
+        }
+      }
+      if (this.blockCountActive()) {
+        const count = blockCounts.get(did2);
+        if (typeof count === "number" && count >= this.blockCountThreshold()) {
+          return {
+            type: "count",
+            color: this.config.get("blockCountColor"),
+            styleType: this.config.get("blockCountStyleType"),
+            count
+          };
+        }
+      }
+      return none;
+    }
+    /**
+     * Get most-blocked info for a handle (synchronous, uses cache; the feed map calls this).
+     * Returns { type: 'recent'|'all'|'count'|null, color, styleType, count }
      */
     getClearskyBlockInfo(handle2) {
-      if (!this.config.get("clearskyEnabled") || !handle2) {
-        return { type: null, color: null, styleType: null };
-      }
-      const did2 = this.handleToDidCache.get(handle2);
-      if (!did2) {
-        return { type: null, color: null, styleType: null };
-      }
-      const allBlocks = this.state.blocks?.all?.dids || [];
-      const recentBlocks = this.state.blocks?.recent?.dids || [];
-      if (recentBlocks.includes(did2)) {
-        return {
-          type: "recent",
-          color: this.config.get("clearskyColorRecent"),
-          styleType: this.config.get("clearskyStyleTypeRecent")
-        };
-      }
-      if (allBlocks.includes(did2)) {
-        return {
-          type: "all",
-          color: this.config.get("clearskyColorAll"),
-          styleType: this.config.get("clearskyStyleTypeAll")
-        };
-      }
-      return { type: null, color: null, styleType: null };
+      if (!handle2) return this.getBlockInfoForDid(null);
+      return this.getBlockInfoForDid(this.handleToDidCache.get(handle2));
     }
     applyBlockStatusWithDid(element, did2) {
-      const allBlocks = this.state.blocks?.all?.dids || [];
-      const recentBlocks = this.state.blocks?.recent?.dids || [];
-      const $el = $(element);
-      const avatar = $el.find('div[data-testid="userAvatarImage"]').first();
-      const applyBlockStyle = (styleType, color) => {
-        const style2 = this.getClearskyStyle(styleType, color);
-        if (style2) {
-          $el.find(constants.PROFILE_SELECTOR).css(style2);
-        }
-        if (avatar.length && color) {
-          avatar.css({
-            "box-shadow": `0 0 0 3px ${color}`,
-            "border-radius": "50%"
-          });
-        }
-      };
-      if (allBlocks.includes(did2)) {
-        applyBlockStyle(
-          this.config.get("clearskyStyleTypeAll"),
-          this.config.get("clearskyColorAll")
-        );
+      const info = this.getBlockInfoForDid(did2);
+      if (!info.type && this.blockCountActive() && blockCounts.get(did2) === void 0) {
+        blockCounts.lookup(did2).then((count) => {
+          if (count !== null) this.applyBlockStatusWithDid(element, did2);
+        });
       }
-      if (recentBlocks.includes(did2)) {
-        applyBlockStyle(
-          this.config.get("clearskyStyleTypeRecent"),
-          this.config.get("clearskyColorRecent")
-        );
+      if (!info.type) return;
+      const $el = $(element);
+      const style2 = this.getClearskyStyle(info.styleType, info.color);
+      const $links = $el.find(constants.PROFILE_SELECTOR);
+      if (style2) {
+        $links.css(style2);
+      }
+      if (info.type === "count") {
+        $links.first().attr("title", `Blocked by ${info.count.toLocaleString("en-US")} accounts`);
+      }
+      const avatar = $el.find('div[data-testid="userAvatarImage"]').first();
+      if (avatar.length && info.color) {
+        avatar.css({
+          "box-shadow": `0 0 0 3px ${info.color}`,
+          "border-radius": "50%"
+        });
       }
     }
     // ===========================================================================

@@ -388,6 +388,20 @@ the two lists was checked against a real stats.json on 2026-12-07. Handles are r
 through the API login (`ItemHandler.resolveHandleToDidForBlockList`), which the fake XRPC
 answers.
 
+When **Mark accounts blocked by many** (`blockCountEnabled`, off by default) is on, it also asks
+Constellation (`constellation.microcosm.blue`, microcosm's public backlink index, not part of
+bsky.app) how many accounts block each author it shows, one request per author DID, through
+`GM_xmlhttpRequest` (`src/blockCounts.js`: cached a day, at most four at once). The fake answers
+it (`fake/constellation.mjs`); any other path on that host, or a count of anything but blocks by
+`.subject`, fails the run.
+
+| Path                                                                          | Caller                            | Answer the script reads | Faked |
+| ----------------------------------------------------------------------------- | --------------------------------- | ----------------------- | ----- |
+| `GET /links/count?target=<did>&collection=app.bsky.graph.block&path=.subject` | `BlockCounts.lookup` (per author) | `total` (a number)      | yes   |
+
+The fake answers `{total}` from `world.blockCounts` (DID -> count, filled by `withBlockCounts`),
+0 for an account not in it. The shape was checked against the real service on 2026-12-08.
+
 Remote state sync (`stateSyncEnabled`, a SurrealDB server) is never turned on, and no sync host
 is answered.
 

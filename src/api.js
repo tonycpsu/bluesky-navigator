@@ -547,6 +547,40 @@ export class BlueskyAPI {
     };
   }
 
+  /**
+   * The logged-in user's DID, logging in first if needed
+   * @returns {Promise<string>}
+   */
+  async getSessionDid() {
+    await this.login();
+    return this.requireSession();
+  }
+
+  /**
+   * The DIDs of every account the logged-in user follows (all pages of getFollows)
+   * @returns {Promise<string[]>}
+   */
+  async getMyFollowDids() {
+    const actor = await this.getSessionDid();
+    this.checkRateLimit();
+    const params = { actor, limit: 100 };
+    const dids = [];
+    let cursor = null;
+
+    try {
+      do {
+        if (cursor) params.cursor = cursor;
+        const { data } = await this.agent.app.bsky.graph.getFollows(params);
+        dids.push(...data.follows.map((follow) => follow.did));
+        // An empty page ends it too, so a cursor that never runs out can't loop forever
+        cursor = data.follows.length ? data.cursor : null;
+      } while (cursor);
+      return dids;
+    } catch (error) {
+      this.handleApiError(error);
+    }
+  }
+
   async unrollThread(thread) {
     const originalAuthor = thread.post.author.did;
 

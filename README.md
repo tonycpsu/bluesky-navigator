@@ -204,6 +204,23 @@ links: the script sends it one request per author it shows (each author's DID, c
 so turning it on shares the authors you see with that third-party service. An author on either
 most-blocked list keeps that list's style.
 
+**Measure** picks how "blocked by many" is judged. **Block count** (the default) is the raw number
+above. **Block share** is blocks ÷ (blocks + followers), both counted by Constellation, so a big
+account isn't marked just for being big: nytimes.com, blocked by about 21,000 accounts, has a 5%
+share, while an account with 4,356 blocks and 13,068 followers has 25%. Authors with a share of at
+least **Block share at least (%)** (default 20) are marked; those with fewer than **Minimum
+blocks** (default 100) never are, since a small account's share swings easily. Share mode sends
+Constellation a second request per author (for the follower count), skipped for authors under the
+minimum. Hovering a marked handle shows e.g. "Blocked by 4,356 accounts · 25% block share".
+(Constellation's index lacks older history; taking followers from it too keeps both counts on
+the same footing.)
+
+Accounts you follow get none of these marks (lists, count or share), and aren't looked up on
+Constellation, unless you turn on **Also mark accounts you follow**. Who you follow comes from
+your own Bluesky login (the app password in the AT Protocol tab); without it, follows aren't known
+and everyone is marked. The list is kept in the userscript's local storage (not the synced state)
+and fetched again when it is over an hour old.
+
 [▶ Watch the clip](https://tonycpsu.github.io/bluesky-navigator/#clearsky)
 
 ### Keyboard shortcuts

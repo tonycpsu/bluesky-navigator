@@ -38,7 +38,13 @@ import { JumpButton } from '../components/JumpButton.js';
 import { NavigableList } from '../utils/NavigableList.js';
 import { isDarkTheme, getThemeBackground } from '../theme.js';
 import { watchService, WATCH_CHANGED_EVENT } from '../watch/WatchService.js';
-import { blockCounts } from '../blockCounts.js';
+import {
+  blockCounts,
+  blockCountMatch,
+  blockCountsNeeded,
+  BLOCK_COUNT_MODES,
+} from '../blockCounts.js';
+import { followedAccounts } from '../followedAccounts.js';
 import { WATCH_LIMIT_MESSAGE } from '../watch/watchCopy.js';
 import {
   periodToMs,
@@ -6562,6 +6568,7 @@ export class ItemHandler extends Handler {
           return;
         }
         await this.api.follow(did);
+        followedAccounts.setFollowed(did, true);
         this.showRuleAddedNotification(`Followed @${handle}`, 'success');
       } else {
         if (!followUri) {
@@ -6569,6 +6576,7 @@ export class ItemHandler extends Handler {
           return;
         }
         await this.api.unfollow(followUri);
+        followedAccounts.setFollowed(did, false);
         this.showRuleAddedNotification(`Unfollowed @${handle}`, 'success');
       }
     } catch (error) {
@@ -8590,6 +8598,33 @@ export class ItemHandler extends Handler {
     return Number.isFinite(threshold) && threshold >= 1 ? threshold : 1000;
   }
 
+  /** What blockCountMatch needs from config: the mode and its thresholds. */
+  blockCountSettings() {
+    const number = (key, fallback, min, max = Infinity) => {
+      const value = Number(this.config.get(key));
+      return Number.isFinite(value) && value >= min && value <= max ? value : fallback;
+    };
+    return {
+      mode:
+        this.config.get('blockCountMode') === BLOCK_COUNT_MODES.share
+          ? BLOCK_COUNT_MODES.share
+          : BLOCK_COUNT_MODES.count,
+      threshold: this.blockCountThreshold(),
+      shareThreshold: number('blockShareThreshold', 20, 1, 100),
+      minBlocks: number('blockShareMinBlocks', 100, 0),
+    };
+  }
+
+  /** Whether accounts the user follows are left unmarked (the default). */
+  blockMarksSkipFollowed() {
+    return !this.config.get('blockMarksApplyToFollowed');
+  }
+
+  /** Whether `did` is an account the user follows and so isn't marked. */
+  blockMarksExempt(did) {
+    return this.blockMarksSkipFollowed() && followedAccounts.isFollowed(did);
+  }
+
   applyBlockStatus(element) {
     // Nothing to check against (lists off or couldn't be fetched, block counts off),
     // so don't resolve every author's handle for nothing
@@ -8655,13 +8690,15 @@ export class ItemHandler extends Handler {
 
   /**
    * How an author's DID is marked, from cached data only (never starts a lookup).
-   * Precedence: last-24-hours list, then all-time list, then the block-count threshold.
-   * Returns { type: 'recent'|'all'|'count'|null, color, styleType, count }
-   * (count: the cached block count for 'count', else null).
+   * Accounts the user follows aren't marked unless `blockMarksApplyToFollowed` is on.
+   * Precedence: last-24-hours list, then all-time list, then the block count or share.
+   * Returns { type: 'recent'|'all'|'count'|null, color, styleType, count, share }
+   * (count: the cached block count for 'count', else null; share: the block share, 0 to 1, in
+   * share mode, else null).
    */
   getBlockInfoForDid(did) {
-    const none = { type: null, color: null, styleType: null, count: null };
-    if (!did) return none;
+    const none = { type: null, color: null, styleType: null, count: null, share: null };
+    if (!did || this.blockMarksExempt(did)) return none;
 
     if (this.config.get('clearskyEnabled')) {
       if ((this.state.blocks?.recent?.dids || []).includes(did)) {
@@ -8670,6 +8707,7 @@ export class ItemHandler extends Handler {
           color: this.config.get('clearskyColorRecent'),
           styleType: this.config.get('clearskyStyleTypeRecent'),
           count: null,
+          share: null,
         };
       }
       if ((this.state.blocks?.all?.dids || []).includes(did)) {
@@ -8678,18 +8716,24 @@ export class ItemHandler extends Handler {
           color: this.config.get('clearskyColorAll'),
           styleType: this.config.get('clearskyStyleTypeAll'),
           count: null,
+          share: null,
         };
       }
     }
 
     if (this.blockCountActive()) {
-      const count = blockCounts.get(did);
-      if (typeof count === 'number' && count >= this.blockCountThreshold()) {
+      const match = blockCountMatch(
+        blockCounts.get(did),
+        blockCounts.getFollowers(did),
+        this.blockCountSettings()
+      );
+      if (match) {
         return {
           type: 'count',
           color: this.config.get('blockCountColor'),
           styleType: this.config.get('blockCountStyleType'),
-          count,
+          count: match.blocks,
+          share: match.share,
         };
       }
     }
@@ -8699,7 +8743,7 @@ export class ItemHandler extends Handler {
 
   /**
    * Get most-blocked info for a handle (synchronous, uses cache; the feed map calls this).
-   * Returns { type: 'recent'|'all'|'count'|null, color, styleType, count }
+   * Returns { type: 'recent'|'all'|'count'|null, color, styleType, count, share }
    */
   getClearskyBlockInfo(handle) {
     if (!handle) return this.getBlockInfoForDid(null);
@@ -8707,14 +8751,35 @@ export class ItemHandler extends Handler {
   }
 
   applyBlockStatusWithDid(element, did) {
+    // Followed accounts aren't marked: until the follow list has been fetched once, wait for it,
+    // so no followed author is marked, or looked up on Constellation, in the meantime. With a
+    // copy already fetched, use it and refresh in the background when it's old.
+    if (this.blockMarksSkipFollowed() && this.api) {
+      if (!followedAccounts.hasList()) {
+        followedAccounts.load(this.api).then(() => this.markBlockStatus(element, did));
+        return;
+      }
+      followedAccounts.load(this.api);
+    }
+    this.markBlockStatus(element, did);
+  }
+
+  /** Mark the author `did` of `element` from what's known, looking up missing counts first. */
+  markBlockStatus(element, did) {
     const info = this.getBlockInfoForDid(did);
 
-    // Not on a list and the count isn't known yet: look it up, then apply again.
-    // A failed lookup resolves to null (and is cached), so this can't loop.
-    if (!info.type && this.blockCountActive() && blockCounts.get(did) === undefined) {
-      blockCounts.lookup(did).then((count) => {
-        if (count !== null) this.applyBlockStatusWithDid(element, did);
-      });
+    // Not on a list, not followed, and counts the mode needs aren't known yet: look them up,
+    // then apply again. Failed lookups resolve to null and are cached (so nothing is needed
+    // any more), and a lookup skipped while backing off isn't applied again, so this can't loop.
+    if (!info.type && this.blockCountActive() && !this.blockMarksExempt(did)) {
+      const settings = this.blockCountSettings();
+      const needed = () =>
+        blockCountsNeeded(blockCounts.get(did), blockCounts.getFollowers(did), settings);
+      if (needed()) {
+        blockCounts.lookupFor(did, settings).then(() => {
+          if (!needed()) this.markBlockStatus(element, did);
+        });
+      }
     }
 
     if (!info.type) return;
@@ -8726,7 +8791,9 @@ export class ItemHandler extends Handler {
       $links.css(style);
     }
     if (info.type === 'count') {
-      $links.first().attr('title', `Blocked by ${info.count.toLocaleString('en-US')} accounts`);
+      let title = `Blocked by ${info.count.toLocaleString('en-US')} accounts`;
+      if (info.share !== null) title += ` · ${Math.round(info.share * 100)}% block share`;
+      $links.first().attr('title', title);
     }
     // Also apply to avatar (consistent with rule color styling)
     const avatar = $el.find('div[data-testid="userAvatarImage"]').first();

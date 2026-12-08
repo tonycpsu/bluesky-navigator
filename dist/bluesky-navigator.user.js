@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        bluesky-navigator
 // @description Adds Vim-like navigation, read/unread post-tracking, and other features to Bluesky
-// @version     1.0.58+695.45cdc6b1
+// @version     1.0.59+696.7eec91de
 // @author      https://bsky.app/profile/tonyc.org
 // @namespace   https://tonyc.org/
 // @match       https://bsky.app/*
@@ -50751,6 +50751,36 @@
         followUri: profile.viewer?.following || null
       };
     }
+    /**
+     * The logged-in user's DID, logging in first if needed
+     * @returns {Promise<string>}
+     */
+    async getSessionDid() {
+      await this.login();
+      return this.requireSession();
+    }
+    /**
+     * The DIDs of every account the logged-in user follows (all pages of getFollows)
+     * @returns {Promise<string[]>}
+     */
+    async getMyFollowDids() {
+      const actor = await this.getSessionDid();
+      this.checkRateLimit();
+      const params2 = { actor, limit: 100 };
+      const dids = [];
+      let cursor = null;
+      try {
+        do {
+          if (cursor) params2.cursor = cursor;
+          const { data } = await this.agent.app.bsky.graph.getFollows(params2);
+          dids.push(...data.follows.map((follow) => follow.did));
+          cursor = data.follows.length ? data.cursor : null;
+        } while (cursor);
+        return dids;
+      } catch (error) {
+        this.handleApiError(error);
+      }
+    }
     async unrollThread(thread) {
       const originalAuthor = thread.post.author.did;
       const collectPosts = async (threadNode, parentAuthorDid, posts = []) => {
@@ -51456,7 +51486,15 @@
           label: "Mark accounts blocked by many",
           type: "checkbox",
           default: false,
-          help: "Mark authors blocked by many accounts, counted by Constellation (constellation.microcosm.blue), a third-party service: sends it one request per author (cached for a day)"
+          help: "Mark authors blocked by many accounts, counted by Constellation (constellation.microcosm.blue), a third-party service: sends it one request per author (two in Block share mode), cached for a day"
+        },
+        blockCountMode: {
+          label: "Measure",
+          type: "select",
+          options: ["Block count", "Block share"],
+          default: "Block count",
+          help: "Block count: how many accounts block the author. Block share: blocks \xF7 (blocks + followers), both counted by Constellation, so a big account needs proportionally more blocks; asks Constellation for the follower count too (two requests per author)",
+          showWhen: { blockCountEnabled: true }
         },
         blockCountThreshold: {
           label: "Blocked by at least",
@@ -51464,22 +51502,45 @@
           default: 1e3,
           min: 1,
           help: "Mark an author blocked by at least this many accounts",
-          showWhen: { blockCountEnabled: true }
+          showWhen: { blockCountEnabled: true, blockCountMode: "Block count" }
+        },
+        blockShareThreshold: {
+          label: "Block share at least (%)",
+          type: "number",
+          default: 20,
+          min: 1,
+          max: 100,
+          help: "Mark an author whose blocks are at least this percentage of blocks + followers",
+          showWhen: { blockCountEnabled: true, blockCountMode: "Block share" }
+        },
+        blockShareMinBlocks: {
+          label: "Minimum blocks",
+          type: "number",
+          default: 100,
+          min: 0,
+          help: "Ignore authors blocked by fewer accounts than this (small accounts swing to high shares easily); their follower count is not requested",
+          showWhen: { blockCountEnabled: true, blockCountMode: "Block share" }
         },
         blockCountStyleType: {
           label: "Blocked-by-many style",
           type: "select",
           options: ["Background", "Border", "Underline", "Text color", "None"],
           default: "Background",
-          help: "Style type for authors blocked by at least the threshold",
+          help: "Style type for authors over the block count or block share threshold",
           showWhen: { blockCountEnabled: true }
         },
         blockCountColor: {
           label: "Blocked-by-many color",
           type: "color",
           default: "#ffb366",
-          help: "Color for authors blocked by at least the threshold",
+          help: "Color for authors over the block count or block share threshold",
           showWhen: { blockCountEnabled: true }
+        },
+        blockMarksApplyToFollowed: {
+          label: "Also mark accounts you follow",
+          type: "checkbox",
+          default: false,
+          help: "When off, accounts you follow get none of these marks (lists, block count or share), and are never looked up on Constellation. Who you follow comes from your own Bluesky login (AT Protocol tab); without it, follows are unknown and everyone is marked"
         }
       }
     },
@@ -73805,9 +73866,35 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     maxEntries: 5e3,
     timeoutMs: 15e3
   };
-  function blockCountUrl(did2) {
+  const COLLECTIONS = {
+    blocks: "app.bsky.graph.block",
+    followers: "app.bsky.graph.follow"
+  };
+  function constellationCountUrl(did2, kind) {
     const target2 = encodeURIComponent(did2);
-    return `${CONSTELLATION_COUNT_URL}?target=${target2}&collection=app.bsky.graph.block&path=.subject`;
+    return `${CONSTELLATION_COUNT_URL}?target=${target2}&collection=${COLLECTIONS[kind]}&path=.subject`;
+  }
+  function blockShare(blocks, followers) {
+    if (!Number.isFinite(blocks) || !Number.isFinite(followers)) return null;
+    const total = blocks + followers;
+    return total > 0 ? blocks / total : null;
+  }
+  const BLOCK_COUNT_MODES = { count: "Block count", share: "Block share" };
+  function blockCountMatch(blocks, followers, settings) {
+    if (typeof blocks !== "number") return null;
+    if (settings.mode !== BLOCK_COUNT_MODES.share) {
+      return blocks >= settings.threshold ? { blocks, followers: null, share: null } : null;
+    }
+    if (blocks < settings.minBlocks || typeof followers !== "number") return null;
+    const share = blockShare(blocks, followers);
+    if (share === null || share * 100 < settings.shareThreshold) return null;
+    return { blocks, followers, share };
+  }
+  function blockCountsNeeded(blocks, followers, settings) {
+    if (blocks === void 0) return true;
+    if (settings.mode !== BLOCK_COUNT_MODES.share) return false;
+    if (blocks === null || blocks < settings.minBlocks) return false;
+    return followers === void 0;
   }
   function gmRequest(url, timeoutMs) {
     return new Promise((resolve) => {
@@ -73846,30 +73933,64 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       this.warned = false;
     }
     /**
-     * The cached count for `did`: a number, null for a cached failure, or undefined if not
+     * The cached block count for `did`: a number, null for a cached failure, or undefined if not
      * looked up (or expired). Never starts a lookup.
      */
     get(did2) {
-      const entry = this.cache.get(did2);
+      return this.cached(did2, "blocks");
+    }
+    /** The cached follower count for `did`, as `get` gives the block count. */
+    getFollowers(did2) {
+      return this.cached(did2, "followers");
+    }
+    cached(did2, kind) {
+      const entry = this.cache.get(did2)?.[kind];
       if (!entry) return void 0;
       if (entry.expires <= this.now()) {
-        this.cache.delete(did2);
+        this.forget(did2, kind);
         return void 0;
       }
       return entry.count;
     }
-    /** Resolves the count for `did` (null if it can't be had), looking it up if not cached. */
+    forget(did2, kind) {
+      const counts = this.cache.get(did2);
+      if (!counts) return;
+      delete counts[kind];
+      if (!counts.blocks && !counts.followers) this.cache.delete(did2);
+    }
+    /** Resolves the block count for `did` (null if it can't be had), looking it up if not cached. */
     lookup(did2) {
+      return this.lookupKind(did2, "blocks");
+    }
+    /** Resolves the follower count for `did`, as `lookup` does the block count. */
+    lookupFollowers(did2) {
+      return this.lookupKind(did2, "followers");
+    }
+    /**
+     * Looks up what `settings` (see blockCountMatch) needs for `did`: the block count, then in
+     * share mode the follower count, but only for an author with at least `minBlocks` blocks.
+     * Resolves `{blocks, followers}` (each a number, null or undefined, as `get` gives them).
+     */
+    async lookupFor(did2, settings) {
+      const blocks = await this.lookup(did2);
+      let followers = this.getFollowers(did2);
+      if (blockCountsNeeded(blocks, followers, settings)) {
+        followers = await this.lookupFollowers(did2);
+      }
+      return { blocks, followers };
+    }
+    lookupKind(did2, kind) {
       if (!did2) return Promise.resolve(null);
-      const cached = this.get(did2);
+      const cached = this.cached(did2, kind);
       if (cached !== void 0) return Promise.resolve(cached);
-      const pending = this.pending.get(did2);
+      const key = `${kind} ${did2}`;
+      const pending = this.pending.get(key);
       if (pending) return pending;
       if (this.backingOff()) return Promise.resolve(null);
       const promise = new Promise((resolve) => {
-        this.queue.push({ did: did2, resolve });
-      }).finally(() => this.pending.delete(did2));
-      this.pending.set(did2, promise);
+        this.queue.push({ did: did2, kind, resolve });
+      }).finally(() => this.pending.delete(key));
+      this.pending.set(key, promise);
       this.drain();
       return promise;
     }
@@ -73880,15 +74001,15 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       while (this.active < this.options.maxConcurrent && this.queue.length) {
         const job = this.queue.shift();
         this.active++;
-        this.run(job.did).then(job.resolve, () => job.resolve(null)).finally(() => {
+        this.run(job.did, job.kind).then(job.resolve, () => job.resolve(null)).finally(() => {
           this.active--;
           this.drain();
         });
       }
     }
-    async run(did2) {
+    async run(did2, kind) {
       if (this.backingOff()) return null;
-      const response = await this.request(blockCountUrl(did2));
+      const response = await this.request(constellationCountUrl(did2, kind));
       const status = response?.status ?? 0;
       let count = null;
       let problem = null;
@@ -73909,24 +74030,172 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       if (count === null) {
         if (!this.warned) {
           this.warned = true;
-          console.warn(`[Constellation] couldn't get block counts (${problem}); will retry later`);
+          console.warn(`[Constellation] couldn't get ${kind} counts (${problem}); will retry later`);
         }
-        this.store(did2, null, this.options.failureTtlMs);
+        this.store(did2, kind, null, this.options.failureTtlMs);
         return null;
       }
       this.warned = false;
-      this.store(did2, count, this.options.ttlMs);
+      this.store(did2, kind, count, this.options.ttlMs);
       return count;
     }
-    store(did2, count, ttlMs) {
+    store(did2, kind, count, ttlMs) {
+      const counts = this.cache.get(did2) || {};
       this.cache.delete(did2);
-      this.cache.set(did2, { count, expires: this.now() + ttlMs });
+      counts[kind] = { count, expires: this.now() + ttlMs };
+      this.cache.set(did2, counts);
       while (this.cache.size > this.options.maxEntries) {
         this.cache.delete(this.cache.keys().next().value);
       }
     }
   }
   const blockCounts = new BlockCounts();
+  const MINUTE_MS = 60 * 1e3;
+  const FOLLOWS_GM_KEY = "bluesky_navigator_follows";
+  const STORAGE_VERSION$1 = 1;
+  const FOLLOWED_DEFAULTS = {
+    // The list is fetched again after this long
+    ttlMs: 60 * MINUTE_MS,
+    // After a failed fetch (no login, rate limited), no new attempt for this long
+    retryMs: 5 * MINUTE_MS,
+    // A stored copy bigger than this (characters of JSON, or DIDs) is ignored and fetched again
+    maxStoredChars: 20 * 1024 * 1024,
+    maxDids: 2e5
+  };
+  function gmStorage() {
+    if (typeof GM_getValue !== "function" || typeof GM_setValue !== "function") return null;
+    return { get: (key) => GM_getValue(key, null), set: (key, value) => GM_setValue(key, value) };
+  }
+  class FollowedAccounts {
+    /**
+     * @param {object} [options] - Overrides for FOLLOWED_DEFAULTS, plus `now()` and `storage`
+     *   (`{get(key), set(key, value)}` of strings; defaults to GM storage; null for none).
+     */
+    constructor(options = {}) {
+      const { now, storage, ...tunables } = options;
+      this.options = { ...FOLLOWED_DEFAULTS, ...tunables };
+      this.now = now || (() => Date.now());
+      this.storage = storage === void 0 ? gmStorage() : storage;
+      this.userDid = null;
+      this.dids = /* @__PURE__ */ new Set();
+      this.loadedAt = null;
+      this.failedAt = null;
+      this.pending = null;
+      this.refreshing = null;
+    }
+    /** Whether the user follows `did`, as far as is known (false when unknown). */
+    isFollowed(did2) {
+      return Boolean(did2) && this.dids.has(did2);
+    }
+    /** Whether a list (fetched or stored) is known. */
+    hasList() {
+      return this.loadedAt !== null;
+    }
+    /** Whether the list is known and still fresh. */
+    isFresh() {
+      return this.loadedAt !== null && this.now() - this.loadedAt < this.options.ttlMs;
+    }
+    /**
+     * Gets the follow list through `api` (a BlueskyAPI) unless it is fresh: a stored copy for the
+     * logged-in account is used at once (and refreshed in the background when stale); with none,
+     * it is fetched. Concurrent calls share the work, and after a failure nothing is tried for
+     * `retryMs`. Never throws; resolves true when a list is known (possibly an older copy kept
+     * after a failed refresh).
+     */
+    load(api) {
+      if (this.isFresh()) return Promise.resolve(true);
+      if (this.pending) return this.pending;
+      if (this.refreshing) return this.hasList() ? Promise.resolve(true) : this.refreshing;
+      if (!api || this.failedAt !== null && this.now() - this.failedAt < this.options.retryMs) {
+        return Promise.resolve(this.hasList());
+      }
+      this.pending = this.start(api).finally(() => {
+        this.pending = null;
+      });
+      return this.pending;
+    }
+    async start(api) {
+      let userDid;
+      try {
+        userDid = await api.getSessionDid();
+      } catch (error) {
+        return this.failed(error);
+      }
+      if (userDid !== this.userDid) {
+        this.userDid = userDid;
+        this.dids = /* @__PURE__ */ new Set();
+        this.loadedAt = null;
+        this.restore(userDid);
+      }
+      if (this.isFresh()) return true;
+      const refresh = this.refresh(api, userDid);
+      return this.hasList() ? true : refresh;
+    }
+    refresh(api, userDid) {
+      this.refreshing = api.getMyFollowDids().then((dids) => {
+        if (userDid !== this.userDid) return this.hasList();
+        this.dids = new Set(dids);
+        this.loadedAt = this.now();
+        this.failedAt = null;
+        this.save();
+        return true;
+      }).catch((error) => this.failed(error)).finally(() => {
+        this.refreshing = null;
+      });
+      return this.refreshing;
+    }
+    failed(error) {
+      this.failedAt = this.now();
+      console.warn("[Most blocked] couldn't get the accounts you follow:", error?.message || error);
+      return this.hasList();
+    }
+    /** Use the stored list if it is for `userDid` and well formed; anything else is ignored. */
+    restore(userDid) {
+      if (!this.storage) return;
+      let stored;
+      try {
+        const raw = this.storage.get(FOLLOWS_GM_KEY);
+        if (typeof raw !== "string" || raw.length > this.options.maxStoredChars) return;
+        stored = JSON.parse(raw);
+      } catch {
+        return;
+      }
+      const { v, did: did2, dids, fetchedAt } = stored ?? {};
+      if (v !== STORAGE_VERSION$1 || did2 !== userDid) return;
+      if (!Array.isArray(dids) || dids.length > this.options.maxDids) return;
+      if (!dids.every((d) => typeof d === "string" && d.startsWith("did:"))) return;
+      if (!Number.isFinite(fetchedAt) || fetchedAt > this.now()) return;
+      this.dids = new Set(dids);
+      this.loadedAt = fetchedAt;
+    }
+    save() {
+      if (!this.storage || !this.userDid || !this.hasList()) return;
+      try {
+        this.storage.set(
+          FOLLOWS_GM_KEY,
+          JSON.stringify({
+            v: STORAGE_VERSION$1,
+            did: this.userDid,
+            dids: [...this.dids],
+            fetchedAt: this.loadedAt
+          })
+        );
+      } catch (error) {
+        console.warn(
+          "[Most blocked] couldn't save the accounts you follow:",
+          error?.message || error
+        );
+      }
+    }
+    /** Record a follow or unfollow the script made, without waiting for the next fetch. */
+    setFollowed(did2, followed) {
+      if (!did2) return;
+      if (followed) this.dids.add(did2);
+      else this.dids.delete(did2);
+      this.save();
+    }
+  }
+  const followedAccounts = new FollowedAccounts();
   const WATCH_BUTTON_CLASS = "bsky-nav-watch-btn";
   const WRAP_CLASS = "bsky-nav-watch-wrap";
   const COUNT_CLASS = "bsky-nav-watch-count";
@@ -79119,6 +79388,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
             return;
           }
           await this.api.follow(did2);
+          followedAccounts.setFollowed(did2, true);
           this.showRuleAddedNotification(`Followed @${handle2}`, "success");
         } else {
           if (!followUri) {
@@ -79126,6 +79396,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
             return;
           }
           await this.api.unfollow(followUri);
+          followedAccounts.setFollowed(did2, false);
           this.showRuleAddedNotification(`Unfollowed @${handle2}`, "success");
         }
       } catch (error) {
@@ -80685,6 +80956,27 @@ ${rule}`;
       const threshold = Number(this.config.get("blockCountThreshold"));
       return Number.isFinite(threshold) && threshold >= 1 ? threshold : 1e3;
     }
+    /** What blockCountMatch needs from config: the mode and its thresholds. */
+    blockCountSettings() {
+      const number = (key, fallback, min, max = Infinity) => {
+        const value = Number(this.config.get(key));
+        return Number.isFinite(value) && value >= min && value <= max ? value : fallback;
+      };
+      return {
+        mode: this.config.get("blockCountMode") === BLOCK_COUNT_MODES.share ? BLOCK_COUNT_MODES.share : BLOCK_COUNT_MODES.count,
+        threshold: this.blockCountThreshold(),
+        shareThreshold: number("blockShareThreshold", 20, 1, 100),
+        minBlocks: number("blockShareMinBlocks", 100, 0)
+      };
+    }
+    /** Whether accounts the user follows are left unmarked (the default). */
+    blockMarksSkipFollowed() {
+      return !this.config.get("blockMarksApplyToFollowed");
+    }
+    /** Whether `did` is an account the user follows and so isn't marked. */
+    blockMarksExempt(did2) {
+      return this.blockMarksSkipFollowed() && followedAccounts.isFollowed(did2);
+    }
     applyBlockStatus(element) {
       if (!this.blockListsActive() && !this.blockCountActive()) return;
       let did2 = this.didFromItem(element);
@@ -80732,20 +81024,23 @@ ${rule}`;
     }
     /**
      * How an author's DID is marked, from cached data only (never starts a lookup).
-     * Precedence: last-24-hours list, then all-time list, then the block-count threshold.
-     * Returns { type: 'recent'|'all'|'count'|null, color, styleType, count }
-     * (count: the cached block count for 'count', else null).
+     * Accounts the user follows aren't marked unless `blockMarksApplyToFollowed` is on.
+     * Precedence: last-24-hours list, then all-time list, then the block count or share.
+     * Returns { type: 'recent'|'all'|'count'|null, color, styleType, count, share }
+     * (count: the cached block count for 'count', else null; share: the block share, 0 to 1, in
+     * share mode, else null).
      */
     getBlockInfoForDid(did2) {
-      const none = { type: null, color: null, styleType: null, count: null };
-      if (!did2) return none;
+      const none = { type: null, color: null, styleType: null, count: null, share: null };
+      if (!did2 || this.blockMarksExempt(did2)) return none;
       if (this.config.get("clearskyEnabled")) {
         if ((this.state.blocks?.recent?.dids || []).includes(did2)) {
           return {
             type: "recent",
             color: this.config.get("clearskyColorRecent"),
             styleType: this.config.get("clearskyStyleTypeRecent"),
-            count: null
+            count: null,
+            share: null
           };
         }
         if ((this.state.blocks?.all?.dids || []).includes(did2)) {
@@ -80753,18 +81048,24 @@ ${rule}`;
             type: "all",
             color: this.config.get("clearskyColorAll"),
             styleType: this.config.get("clearskyStyleTypeAll"),
-            count: null
+            count: null,
+            share: null
           };
         }
       }
       if (this.blockCountActive()) {
-        const count = blockCounts.get(did2);
-        if (typeof count === "number" && count >= this.blockCountThreshold()) {
+        const match2 = blockCountMatch(
+          blockCounts.get(did2),
+          blockCounts.getFollowers(did2),
+          this.blockCountSettings()
+        );
+        if (match2) {
           return {
             type: "count",
             color: this.config.get("blockCountColor"),
             styleType: this.config.get("blockCountStyleType"),
-            count
+            count: match2.blocks,
+            share: match2.share
           };
         }
       }
@@ -80772,18 +81073,33 @@ ${rule}`;
     }
     /**
      * Get most-blocked info for a handle (synchronous, uses cache; the feed map calls this).
-     * Returns { type: 'recent'|'all'|'count'|null, color, styleType, count }
+     * Returns { type: 'recent'|'all'|'count'|null, color, styleType, count, share }
      */
     getClearskyBlockInfo(handle2) {
       if (!handle2) return this.getBlockInfoForDid(null);
       return this.getBlockInfoForDid(this.handleToDidCache.get(handle2));
     }
     applyBlockStatusWithDid(element, did2) {
+      if (this.blockMarksSkipFollowed() && this.api) {
+        if (!followedAccounts.hasList()) {
+          followedAccounts.load(this.api).then(() => this.markBlockStatus(element, did2));
+          return;
+        }
+        followedAccounts.load(this.api);
+      }
+      this.markBlockStatus(element, did2);
+    }
+    /** Mark the author `did` of `element` from what's known, looking up missing counts first. */
+    markBlockStatus(element, did2) {
       const info = this.getBlockInfoForDid(did2);
-      if (!info.type && this.blockCountActive() && blockCounts.get(did2) === void 0) {
-        blockCounts.lookup(did2).then((count) => {
-          if (count !== null) this.applyBlockStatusWithDid(element, did2);
-        });
+      if (!info.type && this.blockCountActive() && !this.blockMarksExempt(did2)) {
+        const settings = this.blockCountSettings();
+        const needed = () => blockCountsNeeded(blockCounts.get(did2), blockCounts.getFollowers(did2), settings);
+        if (needed()) {
+          blockCounts.lookupFor(did2, settings).then(() => {
+            if (!needed()) this.markBlockStatus(element, did2);
+          });
+        }
       }
       if (!info.type) return;
       const $el = $(element);
@@ -80793,7 +81109,9 @@ ${rule}`;
         $links.css(style2);
       }
       if (info.type === "count") {
-        $links.first().attr("title", `Blocked by ${info.count.toLocaleString("en-US")} accounts`);
+        let title = `Blocked by ${info.count.toLocaleString("en-US")} accounts`;
+        if (info.share !== null) title += ` \xB7 ${Math.round(info.share * 100)}% block share`;
+        $links.first().attr("title", title);
       }
       const avatar = $el.find('div[data-testid="userAvatarImage"]').first();
       if (avatar.length && info.color) {

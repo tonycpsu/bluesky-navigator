@@ -91,6 +91,9 @@ export class World {
     // Constellation's block counts (fake/constellation.mjs): DID -> how many accounts block it.
     // An account not here is blocked by no one.
     this.blockCounts = new Map();
+    // Constellation's follower counts (block share mode): DID -> how many accounts follow it.
+    // An account not here has no followers there.
+    this.followerCounts = new Map();
     this.seq = 0;
   }
 

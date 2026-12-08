@@ -378,3 +378,27 @@ test('withBlockCounts sets Constellation block counts by account index', () => {
   assert.throws(() => worldBuilder().withBlockCounts({ x: 1 }), /index must be an integer/);
   assert.equal(worldBuilder().withAccounts().build().blockCounts.size, 0);
 });
+
+test('withFollowerCounts sets Constellation follower counts by account index', () => {
+  const world = worldBuilder().withAccounts(3).withFollowerCounts({ 1: 13068 }).build();
+  assert.equal(world.followerCounts.size, 1);
+  assert.deepEqual([...world.followerCounts.values()], [13068]);
+  assert.throws(
+    () => worldBuilder().withAccounts(2).withFollowerCounts({ 5: 1 }).build(),
+    /no account 5/
+  );
+  assert.throws(() => worldBuilder().withFollowerCounts({ 0: -1 }), /count must be an integer/);
+  assert.equal(worldBuilder().withAccounts().build().followerCounts.size, 0);
+});
+
+test('withUnfollowed unfollows accounts by index and keeps their posts on the timeline', () => {
+  const builder = worldBuilder().withAccounts(3).withFeed(3).withUnfollowed([0, 2]);
+  const world = builder.build();
+  const authors = builder.refs().feed.map((uri) => world.posts.get(uri).authorDid);
+  assert.equal(world.follows.size, 1);
+  assert.ok(world.follows.has(authors[1]));
+  assert.ok(!world.follows.has(authors[0]));
+  for (const uri of builder.refs().feed) assert.ok(world.timeline.includes(uri));
+  assert.throws(() => worldBuilder().withAccounts(2).withUnfollowed([5]).build(), /no account 5/);
+  assert.throws(() => worldBuilder().withUnfollowed([-1]), /index must be an integer/);
+});

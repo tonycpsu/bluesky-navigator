@@ -340,3 +340,25 @@ test('withSelfThread({ longText: true }) fills each post close to the 300-charac
   });
   assertWorldInvariants(world, 'self thread long text');
 });
+
+test('withMostBlocked puts accounts on the Skylens lists by index', () => {
+  const world = worldBuilder()
+    .withAccounts(3)
+    .withMostBlocked({ all: [0], recent: [1, 2] })
+    .build();
+  const handles = (list) => world.skylens[list].map((entry) => entry.handle);
+  assert.equal(handles('all').length, 1);
+  assert.equal(handles('recent').length, 2);
+  for (const handle of [...handles('all'), ...handles('recent')]) {
+    assert.ok(world.resolve(handle).startsWith('did:'), handle);
+  }
+  assert.throws(
+    () =>
+      worldBuilder()
+        .withAccounts(2)
+        .withMostBlocked({ all: [5] })
+        .build(),
+    /no account 5/
+  );
+  assert.deepEqual(worldBuilder().withAccounts().build().skylens, { all: [], recent: [] });
+});

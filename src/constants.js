@@ -108,7 +108,9 @@ const constants = {
   WIDTH_SELECTOR: 'div[style*="removed-body-scroll-bar-size"][style*="width: 100%"]',
   PROFILE_SELECTOR: 'a[aria-label="View profile"]',
   LINK_SELECTOR: 'a[target="_blank"]',
-  CLEARSKY_LIST_REFRESH_INTERVAL: 60 * 60 * 24,
+  // Skylens' most-blocked lists (stats.json); its last-24-hours list changes hourly
+  SKYLENS_STATS_URL: 'https://skylens.redflag.ps/stats.json',
+  BLOCK_LIST_REFRESH_INTERVAL: 60 * 60,
   CLEARSKY_BLOCKED_ALL_CSS: { 'background-color': '#ff8080' },
   CLEARSKY_BLOCKED_RECENT_CSS: { 'background-color': '#cc4040' },
   ITEM_SCROLL_MARGIN: 100,

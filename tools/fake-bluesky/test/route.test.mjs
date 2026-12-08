@@ -9,7 +9,7 @@ import {
   installRoutes,
   xrpcRequest,
 } from '../browser/route.mjs';
-import { clearskyResponse } from '../fake/clearsky.mjs';
+import { skylensResponse } from '../fake/skylens.mjs';
 import { imageJpeg } from '../world/images.mjs';
 import { createWorld } from '../world/world.mjs';
 
@@ -26,10 +26,11 @@ test('classifyRequest sorts URLs by who answers them', () => {
     'https://oyster.us-east.host.bsky.network/xrpc/x': 'fake-xrpc',
     'https://cdn.bsky.app/img/avatar/plain/did/x@jpeg': 'fake-image',
     'https://cardyb.bsky.app/v1/extract?url=x': 'fake-card',
-    'https://clearsky.app/x': 'blocked',
-    'https://api.clearsky.app/api/v1/anon/lists/fun-facts': 'fake-clearsky',
-    'https://api.clearsky.app/anything': 'fake-clearsky',
-    'http://api.clearsky.app/api/v1/anon/lists/fun-facts': 'blocked',
+    'https://redflag.ps/x': 'blocked',
+    'https://api.clearsky.app/api/v1/anon/lists/fun-facts': 'blocked',
+    'https://skylens.redflag.ps/stats.json': 'fake-skylens',
+    'https://skylens.redflag.ps/anything': 'fake-skylens',
+    'http://skylens.redflag.ps/stats.json': 'blocked',
     'https://surreal.cloud/x': 'blocked',
     'https://example.org/': 'blocked',
   };
@@ -291,46 +292,36 @@ test('installRoutes serves vendored photos and fails the run for a key with none
   assert.match(errors[0], /No vendored image for key "no-such-key"/);
 });
 
-test('installRoutes answers Clearsky block lists from the world', async () => {
+test('installRoutes answers Skylens most-blocked lists from the world', async () => {
   const world = createWorld();
-  world.clearsky.all.push({ handle: 'rafferty.test', blockCount: 4210 });
-  world.clearsky.recent.push({ handle: 'calder.test', blockCount: 312 });
+  world.skylens.all.push({ handle: 'rafferty.test', blockCount: 4210 });
+  world.skylens.recent.push({ handle: 'calder.test', blockCount: 312 });
   const { send, errors } = await routeWith({ handle: () => ({ status: 200, json: {} }) }, world);
-  const all = await send('https://api.clearsky.app/api/v1/anon/lists/fun-facts');
-  assert.equal(all.status, 200);
-  const body = JSON.parse(all.body);
-  // The script reads data.blocked[].did (src/StateManager.js, handleBlockListResponse).
-  assert.deepEqual(
-    body.data.blocked.map((e) => e.did),
-    [world.resolve('rafferty.test')]
-  );
-  assert.equal(body.data.blocked[0].Handle, 'rafferty.test');
-  assert.deepEqual(body.data.blockers, []);
-  const recent = JSON.parse(
-    (await send('https://api.clearsky.app/api/v1/anon/lists/funer-facts')).body
-  );
-  assert.deepEqual(
-    recent.data.blocked.map((e) => e.did),
-    [world.resolve('calder.test')]
-  );
+  const res = await send('https://skylens.redflag.ps/stats.json');
+  assert.equal(res.status, 200);
+  const body = JSON.parse(res.body);
+  // The script reads teasers.alltime.blocked and top.blocked24h, each [[did, count], ...]
+  // (src/StateManager.js, handleBlockListResponse).
+  assert.deepEqual(body.teasers.alltime.blocked, [[world.resolve('rafferty.test'), 4210]]);
+  assert.deepEqual(body.top.blocked24h, [[world.resolve('calder.test'), 312]]);
+  assert.equal(typeof body.generated, 'number');
   assert.deepEqual(errors, []);
 });
 
-test('clearskyResponse gives empty lists for the base world and null for unknown paths', () => {
+test('skylensResponse gives empty lists for the base world and null for unknown paths', () => {
   const world = createWorld();
-  const answer = clearskyResponse(world, 'https://api.clearsky.app/api/v1/anon/lists/fun-facts');
-  assert.deepEqual(answer.json.data.blocked, []);
-  assert.equal(
-    clearskyResponse(world, 'https://api.clearsky.app/api/v1/anon/get-did/orla.test'),
-    null
-  );
+  const answer = skylensResponse(world, 'https://skylens.redflag.ps/stats.json');
+  assert.deepEqual(answer.json.teasers.alltime.blocked, []);
+  assert.deepEqual(answer.json.top.blocked24h, []);
+  assert.equal(skylensResponse(world, 'https://skylens.redflag.ps/stats7d.json'), null);
+  assert.equal(skylensResponse(world, 'https://example.org/stats.json'), null);
 });
 
-test('installRoutes fails the run for an unknown Clearsky path', async () => {
+test('installRoutes fails the run for an unknown Skylens path', async () => {
   const { send, errors } = await routeWith({ handle: () => ({ status: 200, json: {} }) });
-  const res = await send('https://api.clearsky.app/api/v1/anon/get-did/orla.test');
+  const res = await send('https://skylens.redflag.ps/stats7d.json');
   assert.equal(res.status, 404);
   assert.equal(errors.length, 1);
-  assert.match(errors[0], /unknown Clearsky path/);
-  assert.match(errors[0], /get-did/);
+  assert.match(errors[0], /unknown Skylens path/);
+  assert.match(errors[0], /stats7d/);
 });

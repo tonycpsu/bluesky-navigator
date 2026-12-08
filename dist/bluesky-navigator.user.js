@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        bluesky-navigator
 // @description Adds Vim-like navigation, read/unread post-tracking, and other features to Bluesky
-// @version     1.0.56+693.2aff908b
+// @version     1.0.57+694.19231988
 // @author      https://bsky.app/profile/tonyc.org
 // @namespace   https://tonyc.org/
 // @match       https://bsky.app/*
@@ -10,7 +10,7 @@
 // @require     https://code.jquery.com/ui/1.14.2/jquery-ui.min.js
 // @downloadURL https://github.com/tonycpsu/bluesky-navigator/raw/refs/heads/main/dist/bluesky-navigator.user.js
 // @updateURL   https://github.com/tonycpsu/bluesky-navigator/raw/refs/heads/main/dist/bluesky-navigator.user.js
-// @connect     clearsky.app
+// @connect     skylens.redflag.ps
 // @connect     surreal.cloud
 // @connect     cdn.bsky.app
 // @grant       GM_setValue
@@ -180,7 +180,9 @@
     WIDTH_SELECTOR: 'div[style*="removed-body-scroll-bar-size"][style*="width: 100%"]',
     PROFILE_SELECTOR: 'a[aria-label="View profile"]',
     LINK_SELECTOR: 'a[target="_blank"]',
-    CLEARSKY_LIST_REFRESH_INTERVAL: 60 * 60 * 24,
+    // Skylens' most-blocked lists (stats.json); its last-24-hours list changes hourly
+    SKYLENS_STATS_URL: "https://skylens.redflag.ps/stats.json",
+    BLOCK_LIST_REFRESH_INTERVAL: 60 * 60,
     CLEARSKY_BLOCKED_ALL_CSS: { "background-color": "#ff8080" },
     CLEARSKY_BLOCKED_RECENT_CSS: { "background-color": "#cc4040" },
     ITEM_SCROLL_MARGIN: 100,
@@ -920,43 +922,61 @@
     notifyListeners() {
       this.listeners.forEach((callback) => callback(this.state));
     }
-    handleBlockListResponse(response, responseKey, stateKey) {
-      this.state.blocks[stateKey].updated = Date.now();
+    /**
+     * Fills both most-blocked lists from Skylens' stats.json:
+     * `teasers.alltime.blocked` (all-time top) and `top.blocked24h` (last 24 hours), each
+     * `[[did, count], ...]`. A list missing from the answer keeps its previous DIDs.
+     */
+    handleBlockListResponse(response) {
+      const now = Date.now();
+      this.state.blocks.all.updated = now;
+      this.state.blocks.recent.updated = now;
+      let stats;
       try {
         if (response.status !== 200) throw new Error(`HTTP ${response.status}`);
-        const jsonResponse = JSON.parse(response.responseText);
-        this.state.blocks[stateKey].dids = jsonResponse.data[responseKey].map((entry) => entry.did);
+        stats = JSON.parse(response.responseText);
       } catch (error) {
-        console.warn(`[Clearsky] couldn't fetch the ${stateKey} block list:`, error.message);
+        console.warn("[Skylens] couldn't fetch the most-blocked lists:", error.message);
+        return;
+      }
+      const lists = {
+        all: stats?.teasers?.alltime?.blocked,
+        recent: stats?.top?.blocked24h
+      };
+      const missing = [];
+      for (const [stateKey, entries] of Object.entries(lists)) {
+        if (!Array.isArray(entries)) {
+          missing.push(stateKey);
+          continue;
+        }
+        this.state.blocks[stateKey].dids = entries.map((entry) => Array.isArray(entry) ? entry[0] : null).filter((did2) => typeof did2 === "string");
+      }
+      if (missing.length) {
+        console.warn(`[Skylens] stats.json has no ${missing.join(" or ")} most-blocked list`);
       }
     }
     /**
-     * Fetches the Clearsky block lists if stale (cached for CLEARSKY_LIST_REFRESH_INTERVAL).
-     * @param {boolean} enabled - Whether Clearsky is enabled (defaults to the init config)
+     * Fetches the most-blocked lists from Skylens if stale (cached for BLOCK_LIST_REFRESH_INTERVAL).
+     * @param {boolean} enabled - Whether the lists are enabled (defaults to the init config)
      */
     updateBlockList(enabled = this.config.clearskyEnabled) {
       if (!enabled) return;
-      const blockConfig = {
-        all: {
-          url: "https://api.clearsky.app/api/v1/anon/lists/fun-facts",
-          responseKey: "blocked"
-        },
-        recent: {
-          url: "https://api.clearsky.app/api/v1/anon/lists/funer-facts",
-          responseKey: "blocked"
-        }
-      };
-      for (const [stateKey, cfg] of Object.entries(blockConfig)) {
-        if (this.state.blocks[stateKey].updated == null || Date.now() - this.state.blocks[stateKey].updated > constants.CLEARSKY_LIST_REFRESH_INTERVAL * 1e3) {
-          GM_xmlhttpRequest({
-            method: "GET",
-            url: cfg.url,
-            headers: {
-              Accept: "application/json"
-            },
-            onload: (response) => this.handleBlockListResponse(response, cfg.responseKey, stateKey)
-          });
-        }
+      const stale = ["all", "recent"].some(
+        (stateKey) => this.state.blocks[stateKey].updated == null || Date.now() - this.state.blocks[stateKey].updated > constants.BLOCK_LIST_REFRESH_INTERVAL * 1e3
+      );
+      if (!stale) return;
+      try {
+        GM_xmlhttpRequest({
+          method: "GET",
+          url: constants.SKYLENS_STATS_URL,
+          headers: {
+            Accept: "application/json"
+          },
+          onload: (response) => this.handleBlockListResponse(response),
+          onerror: () => this.handleBlockListResponse({ status: 0, responseText: "" })
+        });
+      } catch (error) {
+        console.warn("[Skylens] couldn't fetch the most-blocked lists:", error.message);
       }
     }
   }
@@ -51392,43 +51412,43 @@
         }
       }
     },
-    Clearsky: {
+    "Most Blocked": {
       icon: "\u{1F6AB}",
       fields: {
         clearskyEnabled: {
-          label: "Enable Clearsky integration",
+          label: "Mark most-blocked accounts",
           type: "checkbox",
           default: true,
-          help: "Highlight users who appear on Clearsky most-blocked lists"
+          help: "Highlight users on Skylens' most-blocked lists (all-time top and last 24 hours)"
         },
         clearskyStyleTypeAll: {
-          label: "Top blocked style",
+          label: "All-time style",
           type: "select",
           options: ["Background", "Border", "Underline", "Text color", "None"],
           default: "Background",
-          help: "Style type for all-time most blocked list",
+          help: "Style type for the all-time most-blocked list",
           showWhen: { clearskyEnabled: true }
         },
         clearskyColorAll: {
-          label: "Top blocked color",
+          label: "All-time color",
           type: "color",
           default: "#ff8080",
-          help: "Color for all-time most blocked users",
+          help: "Color for all-time most-blocked users",
           showWhen: { clearskyEnabled: true }
         },
         clearskyStyleTypeRecent: {
-          label: "Recently blocked style",
+          label: "Last-24-hours style",
           type: "select",
           options: ["Background", "Border", "Underline", "Text color", "None"],
           default: "Background",
-          help: "Style type for recently blocked list",
+          help: "Style type for the last-24-hours most-blocked list",
           showWhen: { clearskyEnabled: true }
         },
         clearskyColorRecent: {
-          label: "Recently blocked color",
+          label: "Last-24-hours color",
           type: "color",
           default: "#cc4040",
-          help: "Color for recently blocked users",
+          help: "Color for users most blocked in the last 24 hours",
           showWhen: { clearskyEnabled: true }
         }
       }
@@ -80494,7 +80514,7 @@ ${rule}`;
         did2 = this.handleToDidCache.get(handle2);
         if (!cached) {
           this.handleToDidCache.set(handle2, null);
-          this.resolveHandleToDidForClearsky(handle2).then((resolvedDid) => {
+          this.resolveHandleToDidForBlockList(handle2).then((resolvedDid) => {
             if (resolvedDid) {
               this.handleToDidCache.set(handle2, resolvedDid);
               this.applyBlockStatusWithDid(element, resolvedDid);
@@ -80508,33 +80528,12 @@ ${rule}`;
       }
     }
     /**
-     * Resolve a handle to DID for Clearsky block checking.
-     * Uses AT Protocol API if available, otherwise falls back to Clearsky's API.
+     * Resolve a handle to DID for most-blocked list checking, through the AT Protocol API.
+     * Returns null without the API.
      */
-    async resolveHandleToDidForClearsky(handle2) {
-      if (this.api) {
-        try {
-          const did2 = await this.api.resolveHandleToDid(handle2);
-          if (did2) return did2;
-        } catch (_e) {
-        }
-      }
-      return new Promise((resolve) => {
-        GM_xmlhttpRequest({
-          method: "GET",
-          url: `https://api.clearsky.app/api/v1/anon/get-did/${encodeURIComponent(handle2)}`,
-          headers: { Accept: "application/json" },
-          onload: (response) => {
-            try {
-              const data = JSON.parse(response.responseText);
-              resolve(data?.did || null);
-            } catch (_e) {
-              resolve(null);
-            }
-          },
-          onerror: () => resolve(null)
-        });
-      });
+    async resolveHandleToDidForBlockList(handle2) {
+      if (!this.api) return null;
+      return this.api.resolveHandleToDid(handle2);
     }
     getClearskyStyle(styleType, color) {
       if (styleType === "None" || !color) return null;
@@ -80552,7 +80551,7 @@ ${rule}`;
       }
     }
     /**
-     * Get Clearsky block info for a handle (synchronous, uses cache).
+     * Get most-blocked list info for a handle (synchronous, uses cache).
      * Returns { type: 'all'|'recent'|null, color: string|null, styleType: string|null }
      */
     getClearskyBlockInfo(handle2) {

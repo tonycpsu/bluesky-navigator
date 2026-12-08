@@ -451,7 +451,7 @@ export function renderZoomSegment(handler, $segment, segmentState, options) {
         avatarStyle += `; box-shadow: 0 0 0 2px ${color}; border-radius: 50%`;
       }
     }
-    // Apply Clearsky block styling (overrides rule color if blocked)
+    // Apply most-blocked styling (Skylens lists; overrides rule color if blocked)
     const blockInfo = handler.getClearskyBlockInfo(engData?.engagement?.handle);
     if (blockInfo.type && blockInfo.color) {
       avatarStyle += `; box-shadow: 0 0 0 3px ${blockInfo.color}; border-radius: 50%`;
@@ -471,7 +471,7 @@ export function renderZoomSegment(handler, $segment, segmentState, options) {
           reposterStyle += `; box-shadow: 0 0 0 1px ${color}`;
         }
       }
-      // Apply Clearsky block styling to reposter
+      // Apply most-blocked styling to reposter
       const reposterBlockInfo = handler.getClearskyBlockInfo(engData?.engagement?.reposterHandle);
       if (reposterBlockInfo.type && reposterBlockInfo.color) {
         reposterStyle += `; box-shadow: 0 0 0 2px ${reposterBlockInfo.color}`;
@@ -506,7 +506,7 @@ export function renderZoomSegment(handler, $segment, segmentState, options) {
         handleStyle = ` style="background-color: ${color}55; border: 1px solid ${color}88; border-radius: 3px; padding: 0 2px;"`;
       }
     }
-    // Apply Clearsky block styling (overrides rule color if blocked)
+    // Apply most-blocked styling (Skylens lists; overrides rule color if blocked)
     const blockInfo = handler.getClearskyBlockInfo(handle);
     if (blockInfo.type && blockInfo.color) {
       handleStyle = ` style="background-color: ${blockInfo.color}55; border: 2px solid ${blockInfo.color}; border-radius: 3px; padding: 0 2px;"`;

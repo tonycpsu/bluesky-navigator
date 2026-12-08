@@ -28,7 +28,7 @@ export default defineConfig((config) => {
             downloadURL: "https://github.com/tonycpsu/bluesky-navigator/raw/refs/heads/main/dist/bluesky-navigator.user.js",
             updateURL: "https://github.com/tonycpsu/bluesky-navigator/raw/refs/heads/main/dist/bluesky-navigator.user.js",
             connect: [
-                "clearsky.app",
+                "skylens.redflag.ps",
                 "surreal.cloud",
                 "cdn.bsky.app"
             ],

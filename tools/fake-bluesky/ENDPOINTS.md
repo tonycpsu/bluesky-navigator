@@ -373,21 +373,20 @@ hook (`src/markdownLinks/pageHook.js`) intercepts exactly those two paths.
 The userscript also fetches cardyb (`src/markdownLinks/card.js`: `GET
 https://cardyb.bsky.app/v1/extract?url=`) and the card's `image` URL for a thumbnail.
 
-It also calls Clearsky's public API (`api.clearsky.app`, not part of bsky.app; not seen by
-recon, which doesn't run the script) when **Enable Clearsky integration** is on (the default),
-through `GM_xmlhttpRequest`. The fake answers it (`fake/clearsky.mjs`); any other
-path on that host fails the run.
+It also fetches Skylens' public stats file (`skylens.redflag.ps`, not part of bsky.app; not seen
+by recon, which doesn't run the script) when **Mark most-blocked accounts** is on (the default),
+through `GM_xmlhttpRequest`, at most once an hour. The fake answers it (`fake/skylens.mjs`); any
+other path on that host fails the run.
 
-| Path                                 | Caller                                                                                                 | Answer the script reads | Faked                                      |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------ | ----------------------- | ------------------------------------------ |
-| `GET /api/v1/anon/lists/fun-facts`   | `StateManager.updateBlockList` (all-time list)                                                         | `data.blocked[].did`    | yes                                        |
-| `GET /api/v1/anon/lists/funer-facts` | `StateManager.updateBlockList` (recent list)                                                           | `data.blocked[].did`    | yes                                        |
-| `GET /api/v1/anon/get-did/:handle`   | `ItemHandler.resolveHandleToDidForClearsky`, only when the script's API login can't resolve the handle | top-level `did`         | no (never called with the harness's login) |
+| Path              | Caller                                               | Answer the script reads                                       | Faked |
+| ----------------- | ---------------------------------------------------- | ------------------------------------------------------------- | ----- |
+| `GET /stats.json` | `StateManager.updateBlockList` (both lists, at once) | `teasers.alltime.blocked`, `top.blocked24h`: `[[did, count]]` | yes   |
 
-The fake answers the lists as `{data: {blocked: [{Handle, block_count, did}], blockers: []},
-"as of": time}`. Only `data.blocked[].did` comes from the script's parser; the other keys are
-Clearsky's shape as recalled, not recorded (a read-only GET of `fun-facts` on 2026-12-02 got a
-non-JSON answer, so no shape was recorded).
+The fake answers `{generated, top: {blocked24h}, teasers: {alltime: {blocked}}}`, built from
+`world.skylens`. The real file has many more keys, which the script doesn't read; the shape of
+the two lists was checked against a real stats.json on 2026-12-07. Handles are resolved to DIDs
+through the API login (`ItemHandler.resolveHandleToDidForBlockList`), which the fake XRPC
+answers.
 
 Remote state sync (`stateSyncEnabled`, a SurrealDB server) is never turned on, and no sync host
 is answered.

@@ -63,6 +63,7 @@ export function worldBuilder() {
     images: new Map(),
     texts: new Map(),
     mutedWord: undefined,
+    mostBlocked: { all: [], recent: [] },
   };
   let built;
   let dirty = false;
@@ -261,6 +262,13 @@ export function worldBuilder() {
         })
       );
     }
+    // Skylens' most-blocked lists (fake/skylens.mjs), by followed-account index.
+    for (const list of ['all', 'recent']) {
+      for (const index of plan.mostBlocked[list]) {
+        if (!handles[index]) throw new Error(`withMostBlocked: there is no account ${index}`);
+        world.skylens[list].push({ handle: handles[index], blockCount: 1000 - index });
+      }
+    }
     return { world, refs };
   }
 
@@ -354,6 +362,17 @@ export function worldBuilder() {
         throw new Error('withMutedWord needs a word');
       }
       plan.mutedWord = word;
+      dirty = true;
+      return builder;
+    },
+    /**
+     * Put followed accounts (by index, 0-based, in `withAccounts` order) on Skylens' most-blocked
+     * lists: `all` (all-time) and `recent` (last 24 hours).
+     * @param {{all?: number[], recent?: number[]}} [lists]
+     */
+    withMostBlocked({ all = [], recent = [] } = {}) {
+      for (const index of [...all, ...recent]) requireInteger(index, 'withMostBlocked index', 0);
+      plan.mostBlocked = { all: [...all], recent: [...recent] };
       dirty = true;
       return builder;
     },

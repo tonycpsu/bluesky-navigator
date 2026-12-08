@@ -47,8 +47,8 @@ recording on top of it: the scenes, the overlay, the intro and title cards, and 
 - **The script** is the built userscript, injected into the page with stand-ins for the script
   manager's functions (`fake-bluesky/browser/userscript.mjs`). Its settings are preset
   (`settings.mjs`, a wrapper over the shared `scriptSettings`): the script's defaults, plus
-  what the harness needs (a fake login, no remote state sync, and Clearsky off except in the
-  clearsky scene), plus two the owner asked
+  what the harness needs (a fake login, no remote state sync, and the most-blocked lists off
+  except in the clearsky scene), plus two the owner asked
   for in every scene (the base settings): Smooth scrolling on (`enableSmoothScrolling`) and the feed
   map in the Top toolbar (`feedMapPosition`). The first scene's caption names Smooth scrolling and
   the feed-map scene's says the map is in the top toolbar; other captions name only the settings
@@ -61,13 +61,12 @@ recording on top of it: the scenes, the overlay, the intro and title cards, and 
   self-thread posts. The feed is longer than bsky.app's first page of 30 items, so the oldest posts
   load only when scrolled to. Writes (likes, posts, follows) change the world. `fake-bluesky/ENDPOINTS.md` lists
   what bsky.app calls and what the fake answers.
-- **Clearsky** (`fake-bluesky/fake/clearsky.mjs`): the script's requests to Clearsky's public API
-  (`api.clearsky.app`) are answered from the world too: the all-time and recent most-blocked
-  lists (`/api/v1/anon/lists/fun-facts` and `/funer-facts`) list the accounts in
-  `world.clearsky` (empty unless a scene fills it). Any other path on that host fails the run, as
-  an unknown XRPC method does. The script's `get-did` fallback is not faked: with the harness's
-  login the script resolves handles through the fake XRPC instead. See `fake-bluesky/ENDPOINTS.md` for where
-  the answer's shape comes from.
+- **Skylens** (`fake-bluesky/fake/skylens.mjs`): the script's request for Skylens' public stats
+  file (`https://skylens.redflag.ps/stats.json`) is answered from the world too: its all-time and
+  last-24-hours most-blocked lists (`teasers.alltime.blocked` and `top.blocked24h`) list the
+  accounts in `world.skylens` (empty unless a scene fills it). Any other path on that host fails
+  the run, as an unknown XRPC method does. The script resolves handles to DIDs through the fake
+  XRPC. See `fake-bluesky/ENDPOINTS.md` for the answer's shape.
 - **Images** (`fake-bluesky/assets/`): avatars, post images and link-card thumbnails are real photos, vendored in
   the repository: public domain or CC0 only, so the video needs no attribution, and no people,
   logos, brands or text in them. `fake-bluesky/assets/README.md` has the rule and the list, and
@@ -148,7 +147,7 @@ In order (`scenes/NN-<id>.mjs`); each chapter scene is also a clip:
 | 08-composer     | Markdown links                                      |
 | 09-ages-watch   | Timestamp ages and watched threads                  |
 | 10-timeouts     | Author timeouts                                     |
-| 11-clearsky     | Clearsky                                            |
+| 11-clearsky     | Most-blocked accounts                               |
 | 12-shortcuts    | Keyboard shortcuts                                  |
 | 13-settings     | Settings                                            |
 | 99-outro        | outro (overview only, folded into the last chapter) |
@@ -305,7 +304,7 @@ Found while making the video. Not fixed here.
 - Unconfirmed: bsky.app's thread page (the "View" link on the toast after posting a reply) renders
   blank with the script on. It may be a gap in the fake API rather than a script bug; not
   investigated.
-- Clearsky marks only the handle, not the display name or the avatar (seen in 11-clearsky; cause
+- The most-blocked mark covers only the handle, not the display name or the avatar (seen in 11-clearsky; cause
   read from the code, not confirmed by a fix): `applyBlockStatusWithDid` styles every
   `a[aria-label="View profile"]` and rings the avatar, but `applyRuleColorStyling` runs right
   after it on each pass (`src/handlers/ItemHandler.js:7563-7564`) and, with "Color-code rule
@@ -314,9 +313,6 @@ Found while making the video. Not fixed here.
 - A timeout's remaining time is rounded down: right after a 6-hour timeout, Settings → Timeouts
   says "expires in 5 hours" (`formatTimeRemaining` floors whole hours, in `ConfigModal.js` and
   `ItemHandler.js`). Seen in 10-timeouts.
-- Unverified: the Clearsky handle fallback (`resolveHandleToDidForClearsky`, used only without
-  the API login) reads a top-level `did` from `/api/v1/anon/get-did/:handle`. Clearsky's answer
-  was not checked (see `fake-bluesky/ENDPOINTS.md`); if the DID is nested, that fallback never marks anyone.
 - Not a script issue for a real keyboard (confirmed): a `?` keydown without Shift (key `?`, code
   `Slash`, `shiftKey` false), which Playwright's `press('?')` sends but no keyboard does, is taken
   by bsky.app as its `/` shortcut and focuses its Search box. The script only calls

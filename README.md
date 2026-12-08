@@ -189,11 +189,12 @@ the settings window lists active timeouts, and its `✕` ends one early. Needs n
 
 [▶ Watch the clip](https://tonycpsu.github.io/bluesky-navigator/#timeouts)
 
-### Clearsky
+### Most-blocked accounts
 
-Authors on Clearsky's most-blocked lists, all-time and recent, have their handle marked in
-color, with a style and color for each list in the Clearsky settings.
-Needs no setting changes (**Enable Clearsky integration** is on by default).
+Authors on the most-blocked lists from [Skylens](https://skylens.redflag.ps/) (the all-time top
+and the top of the last 24 hours) have their handle marked in color, with a style and color for
+each list in the Most Blocked settings. The lists refresh hourly.
+Needs no setting changes (**Mark most-blocked accounts** is on by default).
 
 [▶ Watch the clip](https://tonycpsu.github.io/bluesky-navigator/#clearsky)
 

@@ -1,12 +1,12 @@
 import { Buffer } from 'node:buffer';
-import { CLEARSKY_HOST, clearskyResponse } from '../fake/clearsky.mjs';
+import { SKYLENS_HOST, skylensResponse } from '../fake/skylens.mjs';
 import { imageJpeg } from '../world/images.mjs';
 
 /**
  * Request routing for the fake Bluesky. Every request the browser makes goes through
  * `installRoutes`: bsky.app's own page and static assets load from the internet, XRPC, images
- * link cards and Clearsky's block lists are answered by the fake, telemetry gets a neutral local answer, and
- * everything else is aborted and reported as blocked (which fails the run).
+ * link cards and Skylens' most-blocked lists are answered by the fake, telemetry gets a neutral
+ * local answer, and everything else is aborted and reported as blocked (which fails the run).
  */
 
 /** Hosts whose `/xrpc/` paths the fake answers (see ENDPOINTS.md, "Hosts"). */
@@ -43,7 +43,7 @@ const CARD_IMAGE_HOST = 'https://img.walkthrough.test/';
 
 /**
  * Who answers a URL: `'page'` (the internet), `'fake-xrpc'`, `'fake-image'`, `'fake-card'`,
- * `'fake-clearsky'` (any path on Clearsky's API host; fake/clearsky.mjs),
+ * `'fake-skylens'` (any path on Skylens' host; fake/skylens.mjs),
  * `'harmless'` (a local neutral answer), `'drop'` (silently aborted noise) or `'blocked'`.
  */
 export function classifyRequest(url) {
@@ -62,7 +62,7 @@ export function classifyRequest(url) {
   if (hostname === 'cdn.bsky.app' && pathname.startsWith('/img/')) return 'fake-image';
   if (hostname === 'cardyb.bsky.app' && pathname === '/v1/extract') return 'fake-card';
   if (hostname === 'cardyb.bsky.app' && pathname === '/v1/image') return 'fake-image';
-  if (hostname === CLEARSKY_HOST) return 'fake-clearsky';
+  if (hostname === SKYLENS_HOST) return 'fake-skylens';
   if (HARMLESS_HOSTS.has(hostname)) return 'harmless';
   if (SILENT_DROP_HOSTS.has(hostname)) return 'drop';
   return 'blocked';
@@ -218,7 +218,7 @@ const isExpectedError = (request, status) =>
  * from `world`. `onBlocked(url)` hears about every aborted unexpected request and
  * every WebSocket. `onFakeError(message)` hears about every unexpected error answer from the
  * fake and every throw inside it (which is answered with a 500), and about every request to a
- * Clearsky path the fake doesn't know (answered 404), so it fails the run as an unknown XRPC
+ * Skylens path the fake doesn't know (answered 404), so it fails the run as an unknown XRPC
  * method does.
  *
  * `extraRoutes(url)` lets a caller answer URLs of its own (the walkthrough's title cards). It runs
@@ -308,15 +308,15 @@ export async function installRoutes(
       checked(undefined, answer.status);
       return fulfillJson(route, request, answer);
     }
-    if (kind === 'fake-clearsky') {
+    if (kind === 'fake-skylens') {
       let answer;
       try {
-        answer = clearskyResponse(world, url);
+        answer = skylensResponse(world, url);
       } catch (error) {
         return crashed(error);
       }
       if (!answer) {
-        onFakeError(`${request.method()} ${url}: unknown Clearsky path`);
+        onFakeError(`${request.method()} ${url}: unknown Skylens path`);
         return fulfillJson(route, request, { status: 404, json: { error: 'unknown path' } });
       }
       checked(undefined, answer.status);

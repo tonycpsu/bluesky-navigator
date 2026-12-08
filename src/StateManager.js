@@ -853,53 +853,71 @@ export class StateManager {
     this.listeners.forEach((callback) => callback(this.state));
   }
 
-  handleBlockListResponse(response, responseKey, stateKey) {
-    // Count a failed fetch as an update too, so a down service (Clearsky
-    // now answers with an HTML "Service Suspended" page) is retried once per
-    // refresh interval instead of on every page load.
-    this.state.blocks[stateKey].updated = Date.now();
+  /**
+   * Fills both most-blocked lists from Skylens' stats.json:
+   * `teasers.alltime.blocked` (all-time top) and `top.blocked24h` (last 24 hours), each
+   * `[[did, count], ...]`. A list missing from the answer keeps its previous DIDs.
+   */
+  handleBlockListResponse(response) {
+    // Count a failed fetch as an update too, so a down service is retried
+    // once per refresh interval instead of on every page load.
+    const now = Date.now();
+    this.state.blocks.all.updated = now;
+    this.state.blocks.recent.updated = now;
+    let stats;
     try {
       if (response.status !== 200) throw new Error(`HTTP ${response.status}`);
-      const jsonResponse = JSON.parse(response.responseText);
-      this.state.blocks[stateKey].dids = jsonResponse.data[responseKey].map((entry) => entry.did);
+      stats = JSON.parse(response.responseText);
     } catch (error) {
-      console.warn(`[Clearsky] couldn't fetch the ${stateKey} block list:`, error.message);
+      console.warn("[Skylens] couldn't fetch the most-blocked lists:", error.message);
+      return;
+    }
+    const lists = {
+      all: stats?.teasers?.alltime?.blocked,
+      recent: stats?.top?.blocked24h,
+    };
+    const missing = [];
+    for (const [stateKey, entries] of Object.entries(lists)) {
+      if (!Array.isArray(entries)) {
+        missing.push(stateKey);
+        continue;
+      }
+      this.state.blocks[stateKey].dids = entries
+        .map((entry) => (Array.isArray(entry) ? entry[0] : null))
+        .filter((did) => typeof did === 'string');
+    }
+    if (missing.length) {
+      console.warn(`[Skylens] stats.json has no ${missing.join(' or ')} most-blocked list`);
     }
   }
 
   /**
-   * Fetches the Clearsky block lists if stale (cached for CLEARSKY_LIST_REFRESH_INTERVAL).
-   * @param {boolean} enabled - Whether Clearsky is enabled (defaults to the init config)
+   * Fetches the most-blocked lists from Skylens if stale (cached for BLOCK_LIST_REFRESH_INTERVAL).
+   * @param {boolean} enabled - Whether the lists are enabled (defaults to the init config)
    */
   updateBlockList(enabled = this.config.clearskyEnabled) {
-    // Skip if Clearsky is disabled
+    // Skip if the most-blocked lists are disabled
     if (!enabled) return;
 
-    const blockConfig = {
-      all: {
-        url: 'https://api.clearsky.app/api/v1/anon/lists/fun-facts',
-        responseKey: 'blocked',
-      },
-      recent: {
-        url: 'https://api.clearsky.app/api/v1/anon/lists/funer-facts',
-        responseKey: 'blocked',
-      },
-    };
-
-    for (const [stateKey, cfg] of Object.entries(blockConfig)) {
-      if (
+    const stale = ['all', 'recent'].some(
+      (stateKey) =>
         this.state.blocks[stateKey].updated == null ||
-        Date.now() - this.state.blocks[stateKey].updated > constants.CLEARSKY_LIST_REFRESH_INTERVAL * 1000
-      ) {
-        GM_xmlhttpRequest({
-          method: 'GET',
-          url: cfg.url,
-          headers: {
-            Accept: 'application/json',
-          },
-          onload: (response) => this.handleBlockListResponse(response, cfg.responseKey, stateKey),
-        });
-      }
+        Date.now() - this.state.blocks[stateKey].updated > constants.BLOCK_LIST_REFRESH_INTERVAL * 1000
+    );
+    if (!stale) return;
+
+    try {
+      GM_xmlhttpRequest({
+        method: 'GET',
+        url: constants.SKYLENS_STATS_URL,
+        headers: {
+          Accept: 'application/json',
+        },
+        onload: (response) => this.handleBlockListResponse(response),
+        onerror: () => this.handleBlockListResponse({ status: 0, responseText: '' }),
+      });
+    } catch (error) {
+      console.warn("[Skylens] couldn't fetch the most-blocked lists:", error.message);
     }
   }
 }

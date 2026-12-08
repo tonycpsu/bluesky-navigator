@@ -85,9 +85,9 @@ export class World {
     this.notifications = [];
     // Link-card metadata cardyb answers with: url -> {title, description, imageKey?}.
     this.linkCards = new Map();
-    // Clearsky's most-blocked lists (fake/clearsky.mjs): `[{handle, blockCount}]` of accounts
-    // here. Empty unless a scene fills them.
-    this.clearsky = { all: [], recent: [] };
+    // Skylens' most-blocked lists (fake/skylens.mjs): `[{handle, blockCount}]` of accounts
+    // here, all-time and last 24 hours. Empty unless a scene fills them.
+    this.skylens = { all: [], recent: [] };
     this.seq = 0;
   }
 

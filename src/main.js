@@ -443,7 +443,7 @@ function startNavigator() {
       state.stateManager.updateState({ rulesConfig: savedRulesConfig });
     }
     state.stateManager.saveStateImmediately(true, true);
-    // Fetch Clearsky block lists if just enabled (no-op if disabled or cache is fresh)
+    // Fetch the Skylens most-blocked lists if just enabled (no-op if disabled or cache is fresh)
     state.stateManager.updateBlockList(config.get('clearskyEnabled'));
     updateRightSidebarClass();
     watchService.applyConfig({

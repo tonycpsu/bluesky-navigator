@@ -130,7 +130,7 @@ export class ItemHandler extends Handler {
     this._sidecarItem = null; // Main post element the sidecar drill state belongs to
     this._sidecarRenderSeq = 0; // Bumped per sidecar render so stale async renders are dropped
     this._fixedSidecarSeq = 0; // Bumped per fixed panel update so an older one can't paint over it
-    this.handleToDidCache = new Map(); // Cache handle -> DID mappings for Clearsky block checking
+    this.handleToDidCache = new Map(); // Cache handle -> DID mappings for most-blocked list checking
 
     // Hover debounce for mouse focus
     this.hoverDebounceTimeout = null;
@@ -7921,7 +7921,7 @@ export class ItemHandler extends Handler {
     if (!uri) return;
     try {
       const thread = await this.api.getThread(uri);
-      // Cache author DID for Clearsky block checking
+      // Cache author DID for most-blocked list checking
       if (thread?.post?.author?.handle && thread?.post?.author?.did) {
         this.handleToDidCache.set(thread.post.author.handle, thread.post.author.did);
       }
@@ -8571,7 +8571,7 @@ export class ItemHandler extends Handler {
   }
 
   applyBlockStatus(element) {
-    // Check if Clearsky is enabled
+    // Check if the most-blocked lists are enabled
     if (!this.config.get('clearskyEnabled')) return;
     // Nothing to check against (e.g. the block lists couldn't be fetched),
     // so don't resolve every author's handle for nothing
@@ -8592,7 +8592,7 @@ export class ItemHandler extends Handler {
       // If not in cache, resolve async (non-blocking)
       if (!cached) {
         this.handleToDidCache.set(handle, null);
-        this.resolveHandleToDidForClearsky(handle).then((resolvedDid) => {
+        this.resolveHandleToDidForBlockList(handle).then((resolvedDid) => {
           if (resolvedDid) {
             this.handleToDidCache.set(handle, resolvedDid);
             // Re-apply block status now that we have the DID
@@ -8610,37 +8610,12 @@ export class ItemHandler extends Handler {
   }
 
   /**
-   * Resolve a handle to DID for Clearsky block checking.
-   * Uses AT Protocol API if available, otherwise falls back to Clearsky's API.
+   * Resolve a handle to DID for most-blocked list checking, through the AT Protocol API.
+   * Returns null without the API.
    */
-  async resolveHandleToDidForClearsky(handle) {
-    // Try AT Protocol API first if available
-    if (this.api) {
-      try {
-        const did = await this.api.resolveHandleToDid(handle);
-        if (did) return did;
-      } catch (_e) {
-        // Fall through to Clearsky
-      }
-    }
-
-    // Fallback to Clearsky API (works without AT Protocol)
-    return new Promise((resolve) => {
-      GM_xmlhttpRequest({
-        method: 'GET',
-        url: `https://api.clearsky.app/api/v1/anon/get-did/${encodeURIComponent(handle)}`,
-        headers: { Accept: 'application/json' },
-        onload: (response) => {
-          try {
-            const data = JSON.parse(response.responseText);
-            resolve(data?.did || null);
-          } catch (_e) {
-            resolve(null);
-          }
-        },
-        onerror: () => resolve(null),
-      });
-    });
+  async resolveHandleToDidForBlockList(handle) {
+    if (!this.api) return null;
+    return this.api.resolveHandleToDid(handle);
   }
 
   getClearskyStyle(styleType, color) {
@@ -8661,7 +8636,7 @@ export class ItemHandler extends Handler {
   }
 
   /**
-   * Get Clearsky block info for a handle (synchronous, uses cache).
+   * Get most-blocked list info for a handle (synchronous, uses cache).
    * Returns { type: 'all'|'recent'|null, color: string|null, styleType: string|null }
    */
   getClearskyBlockInfo(handle) {

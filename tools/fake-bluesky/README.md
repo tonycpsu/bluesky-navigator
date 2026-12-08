@@ -50,13 +50,12 @@ walkthrough answers it through this hook (`tools/walkthrough/card-route.mjs`).
   self-thread posts. The feed is longer than bsky.app's first page of 30 items, so the oldest posts
   load only when scrolled to. Writes (likes, posts, follows) change the world. `ENDPOINTS.md` lists
   what bsky.app calls and what the fake answers.
-- **Clearsky** (`fake/clearsky.mjs`): the script's requests to Clearsky's public API
-  (`api.clearsky.app`) are answered from the world too: the all-time and recent most-blocked
-  lists (`/api/v1/anon/lists/fun-facts` and `/funer-facts`) list the accounts in
-  `world.clearsky` (empty unless a caller fills it). Any other path on that host fails the run, as
-  an unknown XRPC method does. The script's `get-did` fallback is not faked: with the fake login
-  the script resolves handles through the fake XRPC instead. See `ENDPOINTS.md` for where the
-  answer's shape comes from.
+- **Skylens** (`fake/skylens.mjs`): the script's request for Skylens' public stats file
+  (`https://skylens.redflag.ps/stats.json`) is answered from the world too: its all-time and
+  last-24-hours most-blocked lists (`teasers.alltime.blocked` and `top.blocked24h`) list the
+  accounts in `world.skylens` (empty unless a caller fills it). Any other path on that host fails
+  the run, as an unknown XRPC method does. The script resolves handles to DIDs through the fake
+  XRPC. See `ENDPOINTS.md` for the answer's shape.
 - **Images** (`assets/`): avatars, post images and link-card thumbnails are real photos, vendored in
   the repository: public domain or CC0 only, so nothing needs attribution, and no people, logos,
   brands or text in them. `assets/README.md` has the rule and the list, and `assets/manifest.json`

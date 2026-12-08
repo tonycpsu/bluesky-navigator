@@ -1,6 +1,7 @@
-// Clearsky: authors on Clearsky's most-blocked lists (all-time and recent) get their handle
-// marked in the feed, in colors set in the Clearsky settings tab. The lists are answered
-// by the fake (fake-bluesky/fake/clearsky.mjs) from the invented world: two invented accounts are on them.
+// Most-blocked accounts: authors on Skylens' most-blocked lists (all-time and last 24 hours) get
+// their handle marked in the feed, in colors set in the Most Blocked settings tab. The lists are
+// answered by the fake (fake-bluesky/fake/skylens.mjs) from the invented world: two invented
+// accounts are on them. The scene keeps its old id, `clearsky`, so links to `#clearsky` work.
 
 const ALL_TIME = 'rafferty.test';
 const RECENT = 'calder.test';
@@ -9,25 +10,25 @@ const POSTS = [
   [ALL_TIME, 7, 'Reply if you agree. Reply if you don’t. Replying is the point.'],
 ];
 
-// The script's defaults (src/components/ConfigModal.js, Clearsky tab): Background style,
-// #ff8080 for the all-time list and #cc4040 for the recent one.
+// The script's defaults (src/components/ConfigModal.js, Most Blocked tab): Background style,
+// #ff8080 for the all-time list and #cc4040 for the last-24-hours one.
 const ALL_COLOR = 'rgb(255, 128, 128)';
 const RECENT_COLOR = 'rgb(204, 64, 64)';
 
 export default {
   id: 'clearsky',
-  title: 'Clearsky',
-  intro: 'Spot accounts that many people block, from Clearsky’s public lists',
+  title: 'Most-blocked accounts',
+  intro: 'Spot accounts that many people block, from Skylens’ public lists',
   chapter: true,
-  // "Enable Clearsky integration" is on by default (ConfigModal.js); the shared settings turn it
+  // "Mark most-blocked accounts" is on by default (ConfigModal.js); the shared settings turn it
   // off for the other scenes, so this scene puts the default back.
   settings: { clearskyEnabled: true },
   setup(world) {
     for (const [author, minutesAgo, text] of POSTS) {
       world.addPost({ author, minutesAgo, text, repostCount: 0, quoteCount: 0, timeline: true });
     }
-    world.clearsky.all.push({ handle: ALL_TIME, blockCount: 4210 });
-    world.clearsky.recent.push({ handle: RECENT, blockCount: 312 });
+    world.skylens.all.push({ handle: ALL_TIME, blockCount: 4210 });
+    world.skylens.recent.push({ handle: RECENT, blockCount: 312 });
   },
   async run({ page, ov }) {
     await page.locator('body.bsky-nav-feed-ready .item-selection-active').waitFor({
@@ -57,7 +58,7 @@ export default {
     const item = (handle) => page.locator(`[data-testid="feedItem-by-${handle}"]`).first();
     await ov.showAnnotation(
       page,
-      'Authors on Clearsky’s most-blocked lists have their handle marked in color',
+      'Authors on Skylens’ most-blocked lists have their handle marked in color',
       3200
     );
     await ov.spotlightWith(
@@ -67,21 +68,21 @@ export default {
       2800,
       { scrim: false }
     );
-    await ov.spotlightWith(page, item(RECENT), 'On the recently-blocked list: dark red', 2800, {
+    await ov.spotlightWith(page, item(RECENT), 'On the last-24-hours list: dark red', 2800, {
       scrim: false,
     });
 
-    // The Clearsky tab: the switch and the style and color of each list's mark.
+    // The Most Blocked tab: the switch and the style and color of each list's mark.
     await ov.pressKey(page, 'Alt+.', 'Alt+.: open the settings window');
     const modal = page.locator('.config-modal');
     await modal.waitFor({ state: 'visible', timeout: 5000 });
-    await ov.hoverAndClick(page, modal.locator('.config-tab[data-tab="Clearsky"]'));
-    const panel = modal.locator('.config-panel.active[data-panel="Clearsky"]');
+    await ov.hoverAndClick(page, modal.locator('.config-tab[data-tab="Most Blocked"]'));
+    const panel = modal.locator('.config-panel.active[data-panel="Most Blocked"]');
     await panel.waitFor({ timeout: 5000 });
     await ov.spotlightWith(
       page,
       panel,
-      'The Clearsky settings: on by default, with a style and color for each list',
+      'The Most Blocked settings: on by default, with a style and color for each list',
       3500,
       { scrim: false }
     );

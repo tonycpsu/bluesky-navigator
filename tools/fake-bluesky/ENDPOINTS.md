@@ -355,6 +355,7 @@ must either return a `didDoc` that points at itself, or omit `didDoc`.
 | `getAtprotoUri`, `resolveHandleToDid` | `GET com.atproto.identity.resolveHandle` (`handle`)                                     | read  | error shape only; success is `{did}` (lexicon) |
 | `getProfile`, `getFollowStatus`       | `GET app.bsky.actor.getProfile` (`actor`)                                               | read  | yes                                            |
 | `getLists`                            | `GET app.bsky.graph.getLists` (`actor`, `limit=100`, `cursor`)                          | read  | yes (recon's own call)                         |
+| `getMyFollowDids`                     | `GET app.bsky.graph.getFollows` (`actor` self, `limit=100`, `cursor`)                   | read  | yes (bsky.app's, `limit=10`)                   |
 | `getListMembers`                      | `GET app.bsky.graph.getList` (`list`, `limit=100`, `cursor`)                            | read  | yes (recon's own call)                         |
 | `getNotifications`                    | `GET app.bsky.notification.listNotifications`                                           | read  | yes                                            |
 | `markNotificationsSeen`               | `POST app.bsky.notification.updateSeen` (`{seenAt}`)                                    | write | no (blocked)                                   |
@@ -395,12 +396,21 @@ bsky.app) how many accounts block each author it shows, one request per author D
 it (`fake/constellation.mjs`); any other path on that host, or a count of anything but blocks by
 `.subject`, fails the run.
 
-| Path                                                                          | Caller                            | Answer the script reads | Faked |
-| ----------------------------------------------------------------------------- | --------------------------------- | ----------------------- | ----- |
-| `GET /links/count?target=<did>&collection=app.bsky.graph.block&path=.subject` | `BlockCounts.lookup` (per author) | `total` (a number)      | yes   |
+| Path                                                                           | Caller                                                | Answer the script reads | Faked |
+| ------------------------------------------------------------------------------ | ----------------------------------------------------- | ----------------------- | ----- |
+| `GET /links/count?target=<did>&collection=app.bsky.graph.block&path=.subject`  | `BlockCounts.lookup` (per author)                     | `total` (a number)      | yes   |
+| `GET /links/count?target=<did>&collection=app.bsky.graph.follow&path=.subject` | `BlockCounts.lookupFollowers` (Block share mode only) | `total` (a number)      | yes   |
 
-The fake answers `{total}` from `world.blockCounts` (DID -> count, filled by `withBlockCounts`),
-0 for an account not in it. The shape was checked against the real service on 2026-12-08.
+The fake answers `{total}` from `world.blockCounts` (DID -> count, filled by `withBlockCounts`)
+or `world.followerCounts` (`withFollowerCounts`), 0 for an account not in it. The shape was
+checked against the real service on 2026-12-08 (both collections).
+
+Unless **Also mark accounts you follow** (`blockMarksApplyToFollowed`) is on, the script first
+fetches the user's follow list through its API login (`BlueskyAPI.getMyFollowDids`, `GET
+app.bsky.graph.getFollows`, all pages, `src/followedAccounts.js`) and neither marks nor looks up
+followed accounts. The fake answers it from `world.follows` (`withUnfollowed` takes accounts out).
+The list is stored in GM storage (`bluesky_navigator_follows`, keyed by the user's DID) and not
+fetched again while under an hour old.
 
 Remote state sync (`stateSyncEnabled`, a SurrealDB server) is never turned on, and no sync host
 is answered.

@@ -347,6 +347,21 @@ test('installRoutes answers Constellation block counts from the world', async ()
   assert.deepEqual(errors, []);
 });
 
+test('installRoutes answers Constellation follower counts from the world', async () => {
+  const world = createWorld();
+  const rafferty = world.resolve('rafferty.test');
+  world.blockCounts.set(rafferty, 4356);
+  world.followerCounts.set(rafferty, 13068);
+  const { send, errors } = await routeWith({ handle: () => ({ status: 200, json: {} }) }, world);
+  const follow = { collection: 'app.bsky.graph.follow' };
+  const res = await send(blockCountUrl(rafferty, follow));
+  assert.equal(res.status, 200);
+  assert.deepEqual(JSON.parse(res.body), { total: 13068 });
+  const unknown = await send(blockCountUrl(world.resolve('calder.test'), follow));
+  assert.deepEqual(JSON.parse(unknown.body), { total: 0 });
+  assert.deepEqual(errors, []);
+});
+
 test('constellationResponse gives 0 for unknown accounts and null for other requests', () => {
   const world = createWorld();
   assert.deepEqual(constellationResponse(world, blockCountUrl('did:plc:nobody')).json, {
@@ -361,6 +376,13 @@ test('constellationResponse gives 0 for unknown accounts and null for other requ
     null
   );
   assert.equal(constellationResponse(world, blockCountUrl('did:plc:x', { path: '.other' })), null);
+  assert.equal(
+    constellationResponse(
+      world,
+      blockCountUrl('did:plc:x', { collection: 'app.bsky.graph.follow', path: '.other' })
+    ),
+    null
+  );
   assert.equal(constellationResponse(world, 'https://example.org/links/count?target=x'), null);
 });
 

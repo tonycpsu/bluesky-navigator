@@ -7,7 +7,8 @@
  *
  * Feed post i is by account i % 3, so post 1 is by account 0, post 2 by account 1 and post 3 by
  * account 2. Default colors (src/components/ConfigModal.js, Most Blocked tab): Background,
- * #ff8080 for the all-time list and #cc4040 for the last-24-hours one.
+ * #ff8080 for the all-time list and #cc4040 for the last-24-hours one. Accounts the user follows
+ * aren't marked by default, so the world unfollows all three (block-count.spec.ts covers that).
  */
 
 import type { Page } from '@playwright/test';
@@ -22,6 +23,7 @@ const HOUR_MS = 3600e3;
 const WORLD = worldBuilder()
   .withAccounts(3)
   .withFeed(3)
+  .withUnfollowed([0, 1, 2])
   .withMostBlocked({ all: [0], recent: [1] });
 
 // The accounts' handles and DIDs, in feed order (DIDs are derived from handles, so every build

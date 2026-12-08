@@ -59,8 +59,11 @@ walkthrough answers it through this hook (`tools/walkthrough/card-route.mjs`).
 - **Constellation** (`fake/constellation.mjs`): the script's block-count requests to microcosm's
   backlink index (`https://constellation.microcosm.blue/links/count`, made only when
   `blockCountEnabled` is on) are answered with `{total}` from `world.blockCounts` (DID -> count;
-  `withBlockCounts({[accountIndex]: count})` fills it), 0 for any other account. Any other path on
-  that host fails the run.
+  `withBlockCounts({[accountIndex]: count})` fills it), 0 for any other account. In Block share
+  mode it also asks for follower counts (`collection=app.bsky.graph.follow`), answered from
+  `world.followerCounts` (`withFollowerCounts`). Any other path on that host fails the run.
+  The script leaves accounts demo.test follows unmarked by default; `withUnfollowed([index])`
+  unfollows accounts while keeping their feed posts on the timeline.
 - **Images** (`assets/`): avatars, post images and link-card thumbnails are real photos, vendored in
   the repository: public domain or CC0 only, so nothing needs attribution, and no people, logos,
   brands or text in them. `assets/README.md` has the rule and the list, and `assets/manifest.json`

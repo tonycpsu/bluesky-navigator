@@ -65,6 +65,8 @@ export function worldBuilder() {
     mutedWord: undefined,
     mostBlocked: { all: [], recent: [] },
     blockCounts: new Map(),
+    followerCounts: new Map(),
+    unfollowed: new Set(),
   };
   let built;
   let dirty = false;
@@ -275,6 +277,15 @@ export function worldBuilder() {
       if (!handles[index]) throw new Error(`withBlockCounts: there is no account ${index}`);
       world.blockCounts.set(world.resolve(handles[index]), count);
     }
+    for (const [index, count] of plan.followerCounts) {
+      if (!handles[index]) throw new Error(`withFollowerCounts: there is no account ${index}`);
+      world.followerCounts.set(world.resolve(handles[index]), count);
+    }
+    // Unfollowed last, so the posts above are on the timeline all the same (as if reposted).
+    for (const index of plan.unfollowed) {
+      if (!handles[index]) throw new Error(`withUnfollowed: there is no account ${index}`);
+      world.follows.delete(world.resolve(handles[index]));
+    }
     return { world, refs };
   }
 
@@ -394,6 +405,33 @@ export function worldBuilder() {
         requireInteger(count, 'withBlockCounts count', 0);
       }
       plan.blockCounts = new Map(entries);
+      dirty = true;
+      return builder;
+    },
+    /**
+     * How many accounts follow followed accounts (by index), as Constellation counts them (Block
+     * share mode): `{[index]: count}`. Accounts not given have no followers there.
+     * @param {Record<number, number>} counts
+     */
+    withFollowerCounts(counts = {}) {
+      const entries = Object.entries(counts).map(([index, count]) => [Number(index), count]);
+      for (const [index, count] of entries) {
+        requireInteger(index, 'withFollowerCounts index', 0);
+        requireInteger(count, 'withFollowerCounts count', 0);
+      }
+      plan.followerCounts = new Map(entries);
+      dirty = true;
+      return builder;
+    },
+    /**
+     * Accounts (by index) that demo.test doesn't follow. Their feed posts stay on the home
+     * timeline (the world is built as if they were followed, then they're unfollowed), so a test
+     * can show a feed of authors the user doesn't follow.
+     * @param {number[]} indices
+     */
+    withUnfollowed(indices = []) {
+      for (const index of indices) requireInteger(index, 'withUnfollowed index', 0);
+      plan.unfollowed = new Set(indices);
       dirty = true;
       return builder;
     },

@@ -62,6 +62,8 @@ walkthrough answers it through this hook (`tools/walkthrough/card-route.mjs`).
   `withBlockCounts({[accountIndex]: count})` fills it), 0 for any other account. In Block share
   mode it also asks for follower counts (`collection=app.bsky.graph.follow`), answered from
   `world.followerCounts` (`withFollowerCounts`). Any other path on that host fails the run.
+  The hover text of a share mark also uses Bluesky's own follower count (the API's
+  `getProfiles`), which `withProfileFollowerCounts({[accountIndex]: count})` sets.
   The script leaves accounts demo.test follows unmarked by default; `withUnfollowed([index])`
   unfollows accounts while keeping their feed posts on the timeline.
 - **Images** (`assets/`): avatars, post images and link-card thumbnails are real photos, vendored in

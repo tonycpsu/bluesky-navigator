@@ -356,6 +356,7 @@ must either return a `didDoc` that points at itself, or omit `didDoc`.
 | `getProfile`, `getFollowStatus`       | `GET app.bsky.actor.getProfile` (`actor`)                                               | read  | yes                                            |
 | `getLists`                            | `GET app.bsky.graph.getLists` (`actor`, `limit=100`, `cursor`)                          | read  | yes (recon's own call)                         |
 | `getMyFollowDids`                     | `GET app.bsky.graph.getFollows` (`actor` self, `limit=100`, `cursor`)                   | read  | yes (bsky.app's, `limit=10`)                   |
+| `getFollowersCounts`                  | `GET app.bsky.actor.getProfiles` (`actors`, up to 25)                                   | read  | yes                                            |
 | `getListMembers`                      | `GET app.bsky.graph.getList` (`list`, `limit=100`, `cursor`)                            | read  | yes (recon's own call)                         |
 | `getNotifications`                    | `GET app.bsky.notification.listNotifications`                                           | read  | yes                                            |
 | `markNotificationsSeen`               | `POST app.bsky.notification.updateSeen` (`{seenAt}`)                                    | write | no (blocked)                                   |
@@ -411,6 +412,11 @@ app.bsky.graph.getFollows`, all pages, `src/followedAccounts.js`) and neither ma
 followed accounts. The fake answers it from `world.follows` (`withUnfollowed` takes accounts out).
 The list is stored in GM storage (`bluesky_navigator_follows`, keyed by the user's DID) and not
 fetched again while under an hour old.
+
+In Block share mode, a marked author's hover text also gives the share using Bluesky's own
+follower count, fetched through the API login (`BlueskyAPI.getFollowersCounts`, `GET
+app.bsky.actor.getProfiles`, up to 25 marked authors per request, `src/profileFollowerCounts.js`).
+The fake answers `followersCount` from the world's accounts (`withProfileFollowerCounts` sets it).
 
 Remote state sync (`stateSyncEnabled`, a SurrealDB server) is never turned on, and no sync host
 is answered.

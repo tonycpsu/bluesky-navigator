@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        bluesky-navigator
 // @description Adds Vim-like navigation, read/unread post-tracking, and other features to Bluesky
-// @version     1.0.59+696.7eec91de
+// @version     1.0.60+697.977c6708
 // @author      https://bsky.app/profile/tonyc.org
 // @namespace   https://tonyc.org/
 // @match       https://bsky.app/*
@@ -56741,6 +56741,13 @@ div.item-banner {
   font-size: inherit;
   line-height: 1.6;
   color: var(--bsky-nav-text);
+}
+
+/* The post text comes from the sidecar's body template, sized for the sidecar (a fixed size
+   and line height); in reader view it follows the reader's font-size control instead */
+.reader-mode-post-content .sidecar-post-content {
+  font-size: inherit;
+  line-height: inherit;
 }
 
 .reader-mode-post-content a {

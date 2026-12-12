@@ -54,6 +54,22 @@ export function blockShare(blocks, followers) {
   return total > 0 ? blocks / total : null;
 }
 
+/**
+ * The hover text of a block-count mark: "Blocked by 6,108 accounts", plus in share mode
+ * " · 24% block share", plus, when Bluesky's own follower count (`profileFollowers`) is known,
+ * " (12% using all 44,740 followers)".
+ */
+export function blockCountTitle(blocks, share, profileFollowers) {
+  let title = `Blocked by ${blocks.toLocaleString('en-US')} accounts`;
+  if (share === null || share === undefined) return title;
+  title += ` · ${Math.round(share * 100)}% block share`;
+  const fullShare = blockShare(blocks, profileFollowers);
+  if (fullShare !== null) {
+    title += ` (${Math.round(fullShare * 100)}% using all ${profileFollowers.toLocaleString('en-US')} followers)`;
+  }
+  return title;
+}
+
 /** The two ways an author gets marked: by block count, or by block share. */
 export const BLOCK_COUNT_MODES = { count: 'Block count', share: 'Block share' };
 

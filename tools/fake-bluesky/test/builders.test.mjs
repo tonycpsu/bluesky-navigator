@@ -402,3 +402,28 @@ test('withUnfollowed unfollows accounts by index and keeps their posts on the ti
   assert.throws(() => worldBuilder().withAccounts(2).withUnfollowed([5]).build(), /no account 5/);
   assert.throws(() => worldBuilder().withUnfollowed([-1]), /index must be an integer/);
 });
+
+test('withProfileFollowerCounts sets the followersCount getProfiles answers', () => {
+  const builder = worldBuilder()
+    .withAccounts(3)
+    .withFeed(3)
+    .withProfileFollowerCounts({ 0: 44740 });
+  const world = builder.build();
+  const author = world.posts.get(builder.refs().feed[0]).authorDid;
+  const fake = createFakeBluesky(world);
+  const { status, json } = fake.handle({
+    method: 'GET',
+    nsid: 'app.bsky.actor.getProfiles',
+    params: { actors: [author] },
+  });
+  assert.equal(status, 200);
+  assert.equal(json.profiles[0].followersCount, 44740);
+  assert.throws(
+    () => worldBuilder().withAccounts(2).withProfileFollowerCounts({ 5: 1 }).build(),
+    /no account 5/
+  );
+  assert.throws(
+    () => worldBuilder().withProfileFollowerCounts({ 0: -1 }),
+    /count must be an integer/
+  );
+});

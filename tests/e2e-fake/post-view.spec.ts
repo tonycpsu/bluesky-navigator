@@ -60,6 +60,25 @@ test.describe('post-view modal', () => {
   });
 });
 
+test.describe('reader view', () => {
+  test('the size control resizes the post text', async ({ page }) => {
+    const feed = new FeedPage(page);
+    await expect.poll(selectedNumber(feed)).toBe(1);
+    await feed.pressKey('V');
+    const reader = page.locator('.post-view-modal-reader-content');
+    await expect(reader.locator('.reader-mode-post')).not.toHaveCount(0);
+    const text = reader.locator('.reader-mode-post-content .sidecar-post-content').first();
+    const size = () => text.evaluate((el) => getComputedStyle(el).fontSize);
+    await expect.poll(size).toBe('16px');
+
+    const larger = page.locator('.reader-mode-font-btn[data-action="increase"]');
+    await larger.click();
+    await larger.click();
+    await expect(page.locator('.reader-mode-font-input')).toHaveValue('18');
+    await expect.poll(size).toBe('18px');
+  });
+});
+
 test.describe('media', () => {
   test('m opens the image of the selected post, Escape closes it', async ({ page }) => {
     const feed = new FeedPage(page);

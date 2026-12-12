@@ -2379,6 +2379,13 @@ div:has(> .proactive-unroll-root) > :not(.proactive-unroll-root, .unrolled-repli
   color: var(--bsky-nav-text);
 }
 
+/* The post text comes from the sidecar's body template, sized for the sidecar (a fixed size
+   and line height); in reader view it follows the reader's font-size control instead */
+.reader-mode-post-content .sidecar-post-content {
+  font-size: inherit;
+  line-height: inherit;
+}
+
 .reader-mode-post-content a {
   color: var(--bsky-nav-link);
   text-decoration: none;

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        bluesky-navigator
 // @description Adds Vim-like navigation, read/unread post-tracking, and other features to Bluesky
-// @version     1.0.59+696.7eec91de
+// @version     1.0.60+697.977c6708
 // @author      https://bsky.app/profile/tonyc.org
 // @namespace   https://tonyc.org/
 // @match       https://bsky.app/*
@@ -55334,6 +55334,27 @@ div.item-banner {
     display: none !important;
 }
 
+/* The script's first post sits under bsky.app's author row: space it as bsky.app spaces a
+   post's text from that row (20px from the name to the first line) */
+.proactive-unroll-root {
+    margin-top: 16px;
+}
+
+/* bsky.app's rows around that hidden post stay in place, between the script's posts. Its
+   author row heads the thread, without the hidden post's time (the link holds the " \xB7 " too):
+   each unrolled post shows its own. */
+div:has(> .proactive-unroll-root) > :not(.proactive-unroll-root, .unrolled-replies) a[data-tooltip*=" at "] {
+    display: none !important;
+}
+
+/* Its action row ends the thread as a thread-level row: bookmark, share, menu and watch.
+   The reply / repost / like buttons and counts are the hidden post's (each unrolled post has
+   its own), so they are hidden; visibility rather than display keeps them laid out, so menus
+   the shortcuts open from them (p, the mobile sheet) still anchor in place. */
+div:has(> .proactive-unroll-root) > :not(.proactive-unroll-root, .unrolled-replies) :is(button[data-testid="replyBtn"], button[data-testid="repostBtn"], button[data-testid="likeBtn"]) {
+    visibility: hidden !important;
+}
+
 /* First post in unrolled thread - positive color */
 .unrolled-post-first,
 .unrolled-post-first:hover {
@@ -81579,14 +81600,16 @@ ${rule}`;
       rootDiv.append($(this.bodyTemplate(this.formatPostData(rootPost))));
       rootDiv.append($(this.footerTemplate(this.formatPostData(rootPost))));
       this.refreshRenderedTimestampAges(rootDiv);
-      parent.prepend(rootDiv);
+      ownPost.before(rootDiv);
       const rootPostId = rootPost.uri.split("/").slice(-1)[0];
       if (this.state.seen[rootPostId]) {
         rootDiv.addClass("item-read");
       }
-      let div = parent.find("div.unrolled-replies");
-      if (!div.length) {
-        div = $('<div class="unrolled-replies"/>');
+      const actionRow = ownPost.nextAll().filter((_, el) => !!el.querySelector('button[data-testid="postDropdownBtn"]')).first();
+      const div = $('<div class="unrolled-replies"/>');
+      if (actionRow.length) {
+        actionRow.before(div);
+      } else {
         parent.append(div);
       }
       const unrolledIds = [];

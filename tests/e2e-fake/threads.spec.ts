@@ -9,6 +9,7 @@
  */
 
 import { worldBuilder } from '../../tools/fake-bluesky/index.mjs';
+import type { Locator } from '@playwright/test';
 import { test, expect } from '../fixtures/fake';
 import { FeedPage } from '../shared/pages/FeedPage';
 import { ThreadPage } from '../shared/pages/ThreadPage';
@@ -90,6 +91,78 @@ test.describe('unrolling a thread whose first post is hidden', () => {
         thread.unrolledItem.getByText(`(${n}/${THREAD_LENGTH})`).filter({ visible: true })
       ).toHaveCount(1);
       await expect(thread.visibleText(`(${n}/${THREAD_LENGTH})`)).toHaveCount(1);
+    }
+  });
+
+  // bsky.app's author row and action row belong to the item's own post, which is hidden (it is
+  // one of the unrolled posts). The author row heads the thread, without that post's time; the
+  // action row ends it, as a thread-level row of bookmark / share / menu / watch only.
+  test('heads the thread with the author and ends it with the thread actions', async ({ page }) => {
+    const thread = new ThreadPage(page);
+    const item = thread.unrolledItem;
+    await expect(thread.proactiveRoot).toHaveCount(1);
+    await expect(thread.unrolledPosts).toHaveCount(THREAD_LENGTH - 1);
+    const box = async (locator: Locator) => (await locator.boundingBox())!;
+
+    const author = item.getByRole('link', { name: 'View profile' }).first();
+    await expect(author).toBeVisible();
+    const authorBox = await box(author);
+    expect(authorBox.y + authorBox.height).toBeLessThanOrEqual((await box(thread.proactiveRoot)).y);
+    // Spaced from the author row as bsky.app spaces a post's text: 20px from the name to the
+    // first line, not pressed up against it
+    const firstLine = await box(thread.proactiveRoot.locator('.sidecar-post-content').first());
+    expect(firstLine.y - (authorBox.y + authorBox.height)).toBeGreaterThanOrEqual(16);
+
+    // The hidden post's time (bsky.app's timestamp link, " · " included) is not shown; each
+    // unrolled post shows its own
+    await expect(
+      item
+        .locator('a[data-tooltip*=" at "]:not(.proactive-unroll-root *):not(.unrolled-replies *)')
+        .filter({ visible: true })
+    ).toHaveCount(0);
+    await expect(item.getByText('·').filter({ visible: true })).toHaveCount(0);
+
+    // No bsky.app reply / repost / like buttons with the hidden post's counts
+    for (const id of ['replyBtn', 'repostBtn', 'likeBtn']) {
+      await expect(item.locator(`button[data-testid="${id}"]`)).toBeHidden();
+    }
+
+    // The thread-level row, after the last unrolled post
+    const lastPost = await box(thread.unrolledPosts.last());
+    for (const control of [
+      item.locator('button[data-testid="postBookmarkBtn"]'),
+      item.locator('button[data-testid="postShareBtn"]'),
+      item.locator('button[data-testid="postDropdownBtn"]'),
+      item.locator('.bsky-nav-watch-btn'),
+    ]) {
+      await expect(control).toBeVisible();
+      expect((await box(control)).y).toBeGreaterThanOrEqual(lastPost.y + lastPost.height);
+    }
+  });
+});
+
+test.describe('unrolling a thread from its first post', () => {
+  test.use({
+    world: worldBuilder().withAccounts().withFeed(3).withSelfThread({ length: THREAD_LENGTH }),
+    settings: { unrollThreads: true },
+  });
+
+  // The ordinary unroll: bsky.app's rows belong to the first post, and stay with it.
+  test("keeps the first post's author and action rows above the unrolled posts", async ({
+    page,
+  }) => {
+    const thread = new ThreadPage(page);
+    const item = thread.unrolledItem;
+    await expect(thread.unrolledPosts).toHaveCount(THREAD_LENGTH - 1);
+    const firstUnrolled = (await thread.unrolledPosts.first().boundingBox())!;
+    for (const control of [
+      item.locator('a[data-tooltip*=" at "]:not(.unrolled-replies *)'),
+      item.locator('button[data-testid="likeBtn"]'),
+      item.locator('button[data-testid="postDropdownBtn"]'),
+    ]) {
+      await expect(control).toBeVisible();
+      const controlBox = (await control.boundingBox())!;
+      expect(controlBox.y + controlBox.height).toBeLessThanOrEqual(firstUnrolled.y);
     }
   });
 });

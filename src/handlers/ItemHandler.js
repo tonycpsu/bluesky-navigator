@@ -9531,7 +9531,10 @@ export class ItemHandler extends Handler {
     rootDiv.append($(this.bodyTemplate(this.formatPostData(rootPost))));
     rootDiv.append($(this.footerTemplate(this.formatPostData(rootPost))));
     this.refreshRenderedTimestampAges(rootDiv);
-    parent.prepend(rootDiv);
+    // Below bsky.app's author row (the rows before the hidden post), which heads the thread.
+    // The CSS hides that row's timestamp: it is the hidden post's, and each unrolled post
+    // shows its own.
+    ownPost.before(rootDiv);
 
     // Mark root post as read (since it was likely already read/filtered)
     const rootPostId = rootPost.uri.split('/').slice(-1)[0];
@@ -9539,10 +9542,15 @@ export class ItemHandler extends Handler {
       rootDiv.addClass('item-read');
     }
 
-    // Create container for continuation posts
-    let div = parent.find('div.unrolled-replies');
-    if (!div.length) {
-      div = $('<div class="unrolled-replies"/>');
+    // Create container for continuation posts. It goes before bsky.app's action row (the
+    // hidden post's), which then ends the thread as its bookmark / share / menu / watch row;
+    // the CSS hides the reply / repost / like buttons there (each post has its own). Only the
+    // script's own nodes are placed: bsky.app's stay where React put them.
+    const actionRow = ownPost.nextAll().filter((_, el) => !!el.querySelector('button[data-testid="postDropdownBtn"]')).first();
+    const div = $('<div class="unrolled-replies"/>');
+    if (actionRow.length) {
+      actionRow.before(div);
+    } else {
       parent.append(div);
     }
 

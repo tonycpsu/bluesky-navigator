@@ -442,10 +442,10 @@ const CONFIG_SCHEMA = {
       blockShareThreshold: {
         label: 'Block share at least (%)',
         type: 'number',
-        default: 20,
+        default: 35,
         min: 1,
         max: 100,
-        help: 'Mark an author whose blocks are at least this percentage of blocks + followers',
+        help: "Mark an author whose blocks are at least this percentage of blocks + followers. Constellation only has history since early 2025, so older accounts' shares can read high; the hover text also shows the share using Bluesky's full follower count",
         showWhen: { blockCountEnabled: true, blockCountMode: 'Block share' },
       },
       blockShareMinBlocks: {

@@ -66,6 +66,7 @@ export function worldBuilder() {
     mostBlocked: { all: [], recent: [] },
     blockCounts: new Map(),
     followerCounts: new Map(),
+    profileFollowerCounts: new Map(),
     unfollowed: new Set(),
   };
   let built;
@@ -281,6 +282,12 @@ export function worldBuilder() {
       if (!handles[index]) throw new Error(`withFollowerCounts: there is no account ${index}`);
       world.followerCounts.set(world.resolve(handles[index]), count);
     }
+    // Bluesky's own follower counts (profiles' followersCount), by followed-account index.
+    for (const [index, count] of plan.profileFollowerCounts) {
+      if (!handles[index])
+        throw new Error(`withProfileFollowerCounts: there is no account ${index}`);
+      world.accounts.get(world.resolve(handles[index])).followersCount = count;
+    }
     // Unfollowed last, so the posts above are on the timeline all the same (as if reposted).
     for (const index of plan.unfollowed) {
       if (!handles[index]) throw new Error(`withUnfollowed: there is no account ${index}`);
@@ -420,6 +427,22 @@ export function worldBuilder() {
         requireInteger(count, 'withFollowerCounts count', 0);
       }
       plan.followerCounts = new Map(entries);
+      dirty = true;
+      return builder;
+    },
+    /**
+     * Followed accounts' follower counts (by index) as Bluesky reports them (profiles'
+     * `followersCount`, from getProfile and getProfiles): `{[index]: count}`. Accounts not given
+     * keep a made-up count.
+     * @param {Record<number, number>} counts
+     */
+    withProfileFollowerCounts(counts = {}) {
+      const entries = Object.entries(counts).map(([index, count]) => [Number(index), count]);
+      for (const [index, count] of entries) {
+        requireInteger(index, 'withProfileFollowerCounts index', 0);
+        requireInteger(count, 'withProfileFollowerCounts count', 0);
+      }
+      plan.profileFollowerCounts = new Map(entries);
       dirty = true;
       return builder;
     },

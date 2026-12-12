@@ -12,7 +12,9 @@
  *
  * In Block share mode (`blockCountMode`) the script also asks for follower counts
  * (`withFollowerCounts`) and marks authors whose blocks / (blocks + followers) is at least
- * `blockShareThreshold` percent, ignoring authors under `blockShareMinBlocks` blocks.
+ * `blockShareThreshold` percent (default 35), ignoring authors under `blockShareMinBlocks`
+ * blocks. A share mark's hover text also gives the share using Bluesky's own follower count
+ * (the API's getProfiles, set by `withProfileFollowerCounts`).
  *
  * Accounts the user follows get no mark unless `blockMarksApplyToFollowed` is on; the follow
  * list comes from the API login (the fake's getFollows). Every world here unfollows the accounts
@@ -41,9 +43,11 @@ const shares = () =>
     .withAccounts(3)
     .withFeed(3)
     .withUnfollowed([0, 1, 2])
-    // 0: 25% (marked); 1: 10%; 2: 100%, but under the 100 minimum blocks
-    .withBlockCounts({ 0: 4356, 1: 500, 2: 99 })
-    .withFollowerCounts({ 0: 13068, 1: 4500 });
+    // 0: 40% (marked; 10% with Bluesky's 39,204 followers); 1: 30%, under the 35% default;
+    // 2: 100%, but under the 100 minimum blocks
+    .withBlockCounts({ 0: 4356, 1: 600, 2: 99 })
+    .withFollowerCounts({ 0: 6534, 1: 1400 })
+    .withProfileFollowerCounts({ 0: 39204 });
 
 // The accounts' handles in feed order (the same for every build of the world).
 const SAMPLE = worldBuilder().withAccounts(3).withFeed(3);
@@ -134,15 +138,32 @@ test.describe('block share mode', () => {
     settings: { blockCountEnabled: true, blockCountMode: 'Block share' },
   });
 
-  test('marks authors over the share, not under it or under the minimum blocks', async ({
+  test('marks authors over the default 35% share, not under it or under the minimum blocks', async ({
     page,
   }) => {
     const [over, under, few] = HANDLES;
     await expect.poll(colors(page, over)).toContain(COUNT_COLOR);
-    const titles = (await links(page, over)()).map((link) => link.title);
-    expect(titles).toContain('Blocked by 4,356 accounts · 25% block share');
+    // The hover text gets the share using Bluesky's follower count once getProfiles answers
+    await expect
+      .poll(async () => (await links(page, over)()).map((link) => link.title))
+      .toContain('Blocked by 4,356 accounts · 40% block share (10% using all 39,204 followers)');
+    // 30%: marked at 20, not at the default 35
     expect(await colors(page, under)()).not.toContain(COUNT_COLOR);
     expect(await colors(page, few)()).not.toContain(COUNT_COLOR);
+  });
+});
+
+test.describe('block share mode at 30%', () => {
+  test.use({
+    world: shares(),
+    settings: { blockCountEnabled: true, blockCountMode: 'Block share', blockShareThreshold: 30 },
+  });
+
+  test('marks the 30% author the default leaves alone', async ({ page }) => {
+    await expect.poll(colors(page, HANDLES[1])).toContain(COUNT_COLOR);
+    await expect
+      .poll(async () => (await links(page, HANDLES[1])()).map((link) => link.title))
+      .toContainEqual(expect.stringMatching(/^Blocked by 600 accounts · 30% block share \(/));
   });
 });
 
@@ -170,7 +191,7 @@ test.describe('count mode with share counts in the world', () => {
   test('still compares the block count alone', async ({ page }) => {
     const [, overCount, under] = HANDLES;
     await expect.poll(colors(page, HANDLES[0])).toContain(COUNT_COLOR);
-    // 10% share, but 500 blocks
+    // 30% share, but 600 blocks
     await expect.poll(colors(page, overCount)).toContain(COUNT_COLOR);
     expect((await links(page, HANDLES[0])()).map((link) => link.title)).toContain(
       'Blocked by 4,356 accounts'

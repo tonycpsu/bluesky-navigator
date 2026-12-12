@@ -208,12 +208,18 @@ most-blocked list keeps that list's style.
 above. **Block share** is blocks ÷ (blocks + followers), both counted by Constellation, so a big
 account isn't marked just for being big: nytimes.com, blocked by about 21,000 accounts, has a 5%
 share, while an account with 4,356 blocks and 13,068 followers has 25%. Authors with a share of at
-least **Block share at least (%)** (default 20) are marked; those with fewer than **Minimum
+least **Block share at least (%)** (default 35) are marked; those with fewer than **Minimum
 blocks** (default 100) never are, since a small account's share swings easily. Share mode sends
 Constellation a second request per author (for the follower count), skipped for authors under the
-minimum. Hovering a marked handle shows e.g. "Blocked by 4,356 accounts · 25% block share".
-(Constellation's index lacks older history; taking followers from it too keeps both counts on
-the same footing.)
+minimum.
+
+Constellation's index only has history since early 2025, so for older accounts its follower count
+runs well below Bluesky's and their share reads high (hence the 35% default). The threshold uses
+Constellation's counts, which at least cover the same period for blocks and followers. Hovering a
+marked handle shows both shares, e.g. "Blocked by 6,108 accounts · 24% block share (12% using all
+44,740 followers)": the second uses Bluesky's own follower count, fetched through your Bluesky
+login (AT Protocol tab) for marked authors only, up to 25 per request, and cached for a day.
+Without a login it is left out.
 
 Accounts you follow get none of these marks (lists, count or share), and aren't looked up on
 Constellation, unless you turn on **Also mark accounts you follow**. Who you follow comes from

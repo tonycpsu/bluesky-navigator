@@ -14,6 +14,8 @@
 import type { Page } from '@playwright/test';
 import { FAKE_NOW, worldBuilder } from '../../tools/fake-bluesky/index.mjs';
 import { test, expect } from '../fixtures/fake';
+import { FeedPage } from '../shared/pages/FeedPage';
+import { selectedNumber } from './helpers';
 
 const STATE_KEY = 'bluesky_state';
 const ALL_COLOR = 'rgb(255, 128, 128)';
@@ -46,6 +48,28 @@ const linkColors = (page: Page, handle: string) => () =>
       ].map((link) => window.getComputedStyle(link).backgroundColor),
     handle
   );
+
+/** The box-shadow of the author's avatar in their feed item (the mark's ring). */
+const avatarRing = (page: Page, handle: string) => () =>
+  page.evaluate(
+    (handle) =>
+      document
+        .querySelector(`[data-testid="feedItem-by-${handle}"] div[data-testid="userAvatarImage"]`)
+        ?.getAttribute('style')
+        ?.match(/box-shadow:[^;]*/)?.[0] ?? '',
+    handle
+  );
+
+/** Select the second post and back (j, k): both are styled again (applyItemStyle). */
+const restyle = async (page: Page) => {
+  const feed = new FeedPage(page);
+  const selected = selectedNumber(feed);
+  await expect.poll(selected).toBe(1);
+  await feed.pressKey('j');
+  await expect.poll(selected).toBe(2);
+  await feed.pressKey('k');
+  await expect.poll(selected).toBe(1);
+};
 
 const isMarked = (colors: string[]) => colors.includes(ALL_COLOR) || colors.includes(RECENT_COLOR);
 
@@ -98,5 +122,40 @@ test.describe('turned off', () => {
     for (const { handle } of ACCOUNTS) {
       expect(isMarked(await linkColors(page, handle)())).toBe(false);
     }
+  });
+});
+
+// A post is styled again on every selection, hover and read change; the mark (on each profile
+// link and the avatar ring) has to survive that, and wins over an author rule's color, as in the
+// feed map (src/handlers/feedMapUtils.js).
+test.describe('a marked author, styled again', () => {
+  const author = ACCOUNTS[0].handle;
+
+  test('keeps the mark on every profile link and the avatar', async ({ page }) => {
+    await expect.poll(linkColors(page, author)).toContain(ALL_COLOR);
+    await restyle(page);
+    expect(await linkColors(page, author)()).toEqual([ALL_COLOR, ALL_COLOR]);
+    expect(await avatarRing(page, author)()).toContain(ALL_COLOR);
+  });
+
+  test.describe('with rule colors on and an author rule for them', () => {
+    test.use({
+      settings: {
+        ruleColorCoding: true,
+        rulesConfig: `[people]\nallow from @${author}\nallow from @${ACCOUNTS[2].handle}\n`,
+      },
+    });
+
+    test('shows the mark, not the rule color', async ({ page }) => {
+      await expect.poll(linkColors(page, author)).toContain(ALL_COLOR);
+      await restyle(page);
+      expect(await linkColors(page, author)()).toEqual([ALL_COLOR, ALL_COLOR]);
+      expect(await avatarRing(page, author)()).toContain(ALL_COLOR);
+      // Account 2, not marked, keeps the rule's ring
+      const ring = await avatarRing(page, ACCOUNTS[2].handle)();
+      expect(ring).toMatch(/box-shadow: rgb/);
+      expect(ring).not.toContain(ALL_COLOR);
+      expect(ring).not.toContain(RECENT_COLOR);
+    });
   });
 });

@@ -50781,6 +50781,26 @@
         this.handleApiError(error);
       }
     }
+    /**
+     * Bluesky's follower counts for up to 25 accounts (one app.bsky.actor.getProfiles call),
+     * logging in first if needed. Accounts the API doesn't return are left out.
+     * @param {string[]} actors - DIDs or handles
+     * @returns {Promise<Map<string, number>>} DID -> followersCount
+     */
+    async getFollowersCounts(actors) {
+      await this.login();
+      this.checkRateLimit();
+      try {
+        const { data } = await this.agent.getProfiles({ actors });
+        const counts = /* @__PURE__ */ new Map();
+        for (const profile of data.profiles) {
+          if (Number.isFinite(profile.followersCount)) counts.set(profile.did, profile.followersCount);
+        }
+        return counts;
+      } catch (error) {
+        this.handleApiError(error);
+      }
+    }
     async unrollThread(thread) {
       const originalAuthor = thread.post.author.did;
       const collectPosts = async (threadNode, parentAuthorDid, posts = []) => {
@@ -51006,8 +51026,8 @@
   const TIMESTAMP_AGE_PERIODS = ["1 day", "3 days", "1 week", "2 weeks", "1 month"];
   const DEFAULT_TIMESTAMP_AGE_PERIOD = "1 week";
   const OLD_LEVEL = 5;
-  const HOUR_MS$1 = 36e5;
-  const DAY_MS = 24 * HOUR_MS$1;
+  const HOUR_MS$2 = 36e5;
+  const DAY_MS = 24 * HOUR_MS$2;
   const PERIOD_MS = {
     "1 day": DAY_MS,
     "3 days": 3 * DAY_MS,
@@ -51015,7 +51035,7 @@
     "2 weeks": 14 * DAY_MS,
     "1 month": 30 * DAY_MS
   };
-  const FIXED_BOUNDS_MS = [HOUR_MS$1, 6 * HOUR_MS$1, DAY_MS];
+  const FIXED_BOUNDS_MS = [HOUR_MS$2, 6 * HOUR_MS$2, DAY_MS];
   function periodToMs(option) {
     return PERIOD_MS[option] ?? PERIOD_MS[DEFAULT_TIMESTAMP_AGE_PERIOD];
   }
@@ -51507,10 +51527,10 @@
         blockShareThreshold: {
           label: "Block share at least (%)",
           type: "number",
-          default: 20,
+          default: 35,
           min: 1,
           max: 100,
-          help: "Mark an author whose blocks are at least this percentage of blocks + followers",
+          help: "Mark an author whose blocks are at least this percentage of blocks + followers. Constellation only has history since early 2025, so older accounts' shares can read high; the hover text also shows the share using Bluesky's full follower count",
           showWhen: { blockCountEnabled: true, blockCountMode: "Block share" }
         },
         blockShareMinBlocks: {
@@ -55332,6 +55352,27 @@ div.item-banner {
 /* Item unrolled from a later post of its thread: its own post is among the unrolled ones */
 .proactive-unroll-own-post {
     display: none !important;
+}
+
+/* The script's first post sits under bsky.app's author row: space it as bsky.app spaces a
+   post's text from that row (20px from the name to the first line) */
+.proactive-unroll-root {
+    margin-top: 16px;
+}
+
+/* bsky.app's rows around that hidden post stay in place, between the script's posts. Its
+   author row heads the thread, without the hidden post's time (the link holds the " \xB7 " too):
+   each unrolled post shows its own. */
+div:has(> .proactive-unroll-root) > :not(.proactive-unroll-root, .unrolled-replies) a[data-tooltip*=" at "] {
+    display: none !important;
+}
+
+/* Its action row ends the thread as a thread-level row: bookmark, share, menu and watch.
+   The reply / repost / like buttons and counts are the hidden post's (each unrolled post has
+   its own), so they are hidden; visibility rather than display keeps them laid out, so menus
+   the shortcuts open from them (p, the mobile sheet) still anchor in place. */
+div:has(> .proactive-unroll-root) > :not(.proactive-unroll-root, .unrolled-replies) :is(button[data-testid="replyBtn"], button[data-testid="repostBtn"], button[data-testid="likeBtn"]) {
+    visibility: hidden !important;
 }
 
 /* First post in unrolled thread - positive color */
@@ -73859,12 +73900,12 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
   }
   const CONSTELLATION_COUNT_URL = "https://constellation.microcosm.blue/links/count";
   const CONSTELLATION_USER_AGENT = "bluesky-navigator (+https://github.com/tonycpsu/bluesky-navigator; @tonyc.org)";
-  const HOUR_MS = 60 * 60 * 1e3;
+  const HOUR_MS$1 = 60 * 60 * 1e3;
   const BLOCK_COUNT_DEFAULTS = {
     // A count is good for a day
-    ttlMs: 24 * HOUR_MS,
+    ttlMs: 24 * HOUR_MS$1,
     // A failed lookup isn't retried for an hour
-    failureTtlMs: HOUR_MS,
+    failureTtlMs: HOUR_MS$1,
     // After a 429, a 5xx or a network error, no request at all for this long
     backoffMs: 5 * 60 * 1e3,
     // Requests in flight at once; the rest wait in a queue
@@ -73885,6 +73926,16 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     if (!Number.isFinite(blocks) || !Number.isFinite(followers)) return null;
     const total = blocks + followers;
     return total > 0 ? blocks / total : null;
+  }
+  function blockCountTitle(blocks, share, profileFollowers) {
+    let title = `Blocked by ${blocks.toLocaleString("en-US")} accounts`;
+    if (share === null || share === void 0) return title;
+    title += ` \xB7 ${Math.round(share * 100)}% block share`;
+    const fullShare = blockShare(blocks, profileFollowers);
+    if (fullShare !== null) {
+      title += ` (${Math.round(fullShare * 100)}% using all ${profileFollowers.toLocaleString("en-US")} followers)`;
+    }
+    return title;
   }
   const BLOCK_COUNT_MODES = { count: "Block count", share: "Block share" };
   function blockCountMatch(blocks, followers, settings) {
@@ -74203,6 +74254,116 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     }
   }
   const followedAccounts = new FollowedAccounts();
+  const HOUR_MS = 60 * 60 * 1e3;
+  const PROFILE_FOLLOWER_DEFAULTS = {
+    // A count is good for a day
+    ttlMs: 24 * HOUR_MS,
+    // A failed lookup (or an account the API didn't return) isn't retried for an hour
+    failureTtlMs: HOUR_MS,
+    // DIDs asked for within this long of the first go out in one request
+    windowMs: 200,
+    // getProfiles takes at most 25 actors
+    maxBatch: 25,
+    // Counts kept in memory (oldest dropped first)
+    maxEntries: 5e3
+  };
+  class ProfileFollowerCounts {
+    /**
+     * @param {object} [options] - Overrides for PROFILE_FOLLOWER_DEFAULTS, plus
+     *   `fetch(dids, api)` (resolves a Map or object of DID -> followersCount; defaults to
+     *   `api.getFollowersCounts`), `now()`, and `setTimer(fn, ms)` / `clearTimer(id)` (default
+     *   setTimeout / clearTimeout).
+     */
+    constructor(options = {}) {
+      const { fetch: fetch2, now, setTimer, clearTimer, ...tunables } = options;
+      this.options = { ...PROFILE_FOLLOWER_DEFAULTS, ...tunables };
+      this.fetch = fetch2 || ((dids, api) => api.getFollowersCounts(dids));
+      this.now = now || (() => Date.now());
+      this.setTimer = setTimer || ((fn, ms) => setTimeout(fn, ms));
+      this.clearTimer = clearTimer || ((id2) => clearTimeout(id2));
+      this.cache = /* @__PURE__ */ new Map();
+      this.pending = /* @__PURE__ */ new Map();
+      this.queue = [];
+      this.timer = null;
+      this.api = null;
+      this.warned = false;
+    }
+    /**
+     * The cached follower count for `did`: a number, null for a cached failure, or undefined if not
+     * looked up (or expired). Never starts a lookup.
+     */
+    get(did2) {
+      const entry = this.cache.get(did2);
+      if (!entry) return void 0;
+      if (entry.expires <= this.now()) {
+        this.cache.delete(did2);
+        return void 0;
+      }
+      return entry.count;
+    }
+    /** Resolves the follower count for `did` (null if it can't be had), fetching it through `api`. */
+    lookup(did2, api) {
+      if (!did2 || !api) return Promise.resolve(null);
+      const cached = this.get(did2);
+      if (cached !== void 0) return Promise.resolve(cached);
+      const pending = this.pending.get(did2);
+      if (pending) return pending.promise;
+      this.api = api;
+      let resolve;
+      const promise = new Promise((r) => {
+        resolve = r;
+      });
+      this.pending.set(did2, { promise, resolve });
+      this.queue.push(did2);
+      if (this.queue.length >= this.options.maxBatch) this.flush();
+      else if (this.timer === null)
+        this.timer = this.setTimer(() => this.flush(), this.options.windowMs);
+      return promise;
+    }
+    /** Send everything queued, `maxBatch` DIDs per request. */
+    flush() {
+      if (this.timer !== null) {
+        this.clearTimer(this.timer);
+        this.timer = null;
+      }
+      while (this.queue.length) {
+        this.run(this.queue.splice(0, this.options.maxBatch));
+      }
+    }
+    async run(dids) {
+      let counts = null;
+      let problem = null;
+      try {
+        const answer = await this.fetch(dids, this.api);
+        counts = answer instanceof Map ? answer : new Map(Object.entries(answer ?? {}));
+      } catch (error) {
+        problem = error?.message || String(error);
+      }
+      if (counts) this.warned = false;
+      else if (!this.warned) {
+        this.warned = true;
+        console.warn(
+          `[Block share] couldn't get Bluesky follower counts (${problem}); will retry later`
+        );
+      }
+      for (const did2 of dids) {
+        const count = counts?.get(did2);
+        const known = Number.isFinite(count) && count >= 0;
+        this.store(did2, known ? count : null, known ? this.options.ttlMs : this.options.failureTtlMs);
+        const pending = this.pending.get(did2);
+        this.pending.delete(did2);
+        pending?.resolve(known ? count : null);
+      }
+    }
+    store(did2, count, ttlMs) {
+      this.cache.delete(did2);
+      this.cache.set(did2, { count, expires: this.now() + ttlMs });
+      while (this.cache.size > this.options.maxEntries) {
+        this.cache.delete(this.cache.keys().next().value);
+      }
+    }
+  }
+  const profileFollowerCounts = new ProfileFollowerCounts();
   const WATCH_BUTTON_CLASS = "bsky-nav-watch-btn";
   const WRAP_CLASS = "bsky-nav-watch-wrap";
   const COUNT_CLASS = "bsky-nav-watch-count";
@@ -74344,6 +74505,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
   const CAPTURE_COLUMNS_CLASS = "bsky-nav-capture-columns";
   const CAPTURE_COLUMNS_PROPERTY = "--bsky-nav-capture-columns";
   const THREAD_CAPTURE_NEEDS_API = "Thread screenshots need an App Password (AT Protocol settings)";
+  const BLOCK_MARK_ATTR = "data-bsky-nav-block-mark";
   const { waitForElement: waitForElement$2, announceToScreenReader: announceToScreenReader$1, getAnimationDuration } = utils$1;
   const PENDING_REPLY_KEY = "bsky-nav-pending-reply";
   const PENDING_REPLY_TTL_MS = 1e4;
@@ -80692,14 +80854,14 @@ ${rule}`;
         $(element).removeClass("item-read");
       }
     }
-    applyRuleColorStyling(element) {
+    /**
+     * The elements an author rule colors in a post: the display name (inside the first profile
+     * link, or that link itself) and the avatar.
+     * @returns {{ displayNameEl: jQuery, avatar: jQuery }}
+     */
+    ruleAuthorElements(element, handle2) {
       const $el = $(element);
       const avatar = $el.find('div[data-testid="userAvatarImage"]').first();
-      let postText = $el.find('div[data-testid="postText"]').first();
-      if (!postText.length) {
-        postText = $el.find('div[data-word-wrap="1"]').first();
-      }
-      const handle2 = this.getAuthorHandle(element);
       let profileLink = $el.find(constants.PROFILE_SELECTOR).first();
       if (!profileLink.length && handle2) {
         profileLink = $el.find(`a[href="/profile/${handle2}"]`).not(":has(img)").first();
@@ -80719,6 +80881,17 @@ ${rule}`;
       } else {
         displayNameEl = $();
       }
+      return { displayNameEl, avatar };
+    }
+    applyRuleColorStyling(element) {
+      const $el = $(element);
+      let postText = $el.find('div[data-testid="postText"]').first();
+      if (!postText.length) {
+        postText = $el.find('div[data-word-wrap="1"]').first();
+      }
+      const handle2 = this.getAuthorHandle(element);
+      const blockMarked = $el.is(`[${BLOCK_MARK_ATTR}]`);
+      const { displayNameEl, avatar } = blockMarked ? { displayNameEl: $(), avatar: $() } : this.ruleAuthorElements(element, handle2);
       const authorCategoryIndex = handle2 ? this.getFilterCategoryIndexForHandle(handle2) : -1;
       const $thread = $el.closest(".thread");
       const repostLink = $thread.find('a[aria-label*="Reposted by"]').first();
@@ -80972,7 +81145,7 @@ ${rule}`;
       return {
         mode: this.config.get("blockCountMode") === BLOCK_COUNT_MODES.share ? BLOCK_COUNT_MODES.share : BLOCK_COUNT_MODES.count,
         threshold: this.blockCountThreshold(),
-        shareThreshold: number("blockShareThreshold", 20, 1, 100),
+        shareThreshold: number("blockShareThreshold", 35, 1, 100),
         minBlocks: number("blockShareMinBlocks", 100, 0)
       };
     }
@@ -81108,17 +81281,30 @@ ${rule}`;
           });
         }
       }
-      if (!info.type) return;
       const $el = $(element);
+      if (!info.type) {
+        $el.removeAttr(BLOCK_MARK_ATTR);
+        return;
+      }
+      if (!$el.is(`[${BLOCK_MARK_ATTR}]`)) {
+        const { displayNameEl, avatar: avatar2 } = this.ruleAuthorElements(element, this.getAuthorHandle(element));
+        displayNameEl.css({ "background-color": "", border: "", "border-radius": "", padding: "" });
+        avatar2.css("box-shadow", "");
+      }
+      $el.attr(BLOCK_MARK_ATTR, info.type);
       const style2 = this.getClearskyStyle(info.styleType, info.color);
       const $links = $el.find(constants.PROFILE_SELECTOR);
       if (style2) {
         $links.css(style2);
       }
       if (info.type === "count") {
-        let title = `Blocked by ${info.count.toLocaleString("en-US")} accounts`;
-        if (info.share !== null) title += ` \xB7 ${Math.round(info.share * 100)}% block share`;
-        $links.first().attr("title", title);
+        const profileFollowers = profileFollowerCounts.get(did2);
+        if (info.share !== null && profileFollowers === void 0 && this.api) {
+          profileFollowerCounts.lookup(did2, this.api).then(() => {
+            if (profileFollowerCounts.get(did2) !== void 0) this.markBlockStatus(element, did2);
+          });
+        }
+        $links.first().attr("title", blockCountTitle(info.count, info.share, profileFollowers));
       }
       const avatar = $el.find('div[data-testid="userAvatarImage"]').first();
       if (avatar.length && info.color) {
@@ -81287,6 +81473,7 @@ ${rule}`;
         } catch (e) {
         }
       });
+      $(this.selector).filter(constants.LOADING_HIDDEN_ITEM_SELECTOR).not(".item").filter((i, item) => $(item).parents(this.selector).length === 0).each((i, item) => this.applyItemStyle(item));
       this.assignSortIndexes();
       let itemIndex = 0;
       let threadIndex = 0;
@@ -81586,14 +81773,16 @@ ${rule}`;
       rootDiv.append($(this.bodyTemplate(this.formatPostData(rootPost))));
       rootDiv.append($(this.footerTemplate(this.formatPostData(rootPost))));
       this.refreshRenderedTimestampAges(rootDiv);
-      parent.prepend(rootDiv);
+      ownPost.before(rootDiv);
       const rootPostId = rootPost.uri.split("/").slice(-1)[0];
       if (this.state.seen[rootPostId]) {
         rootDiv.addClass("item-read");
       }
-      let div = parent.find("div.unrolled-replies");
-      if (!div.length) {
-        div = $('<div class="unrolled-replies"/>');
+      const actionRow = ownPost.nextAll().filter((_, el) => !!el.querySelector('button[data-testid="postDropdownBtn"]')).first();
+      const div = $('<div class="unrolled-replies"/>');
+      if (actionRow.length) {
+        actionRow.before(div);
+      } else {
         parent.append(div);
       }
       const unrolledIds = [];

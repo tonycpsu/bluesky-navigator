@@ -43,8 +43,10 @@ import {
   blockCountMatch,
   blockCountsNeeded,
   BLOCK_COUNT_MODES,
+  blockCountTitle,
 } from '../blockCounts.js';
 import { followedAccounts } from '../followedAccounts.js';
+import { profileFollowerCounts } from '../profileFollowerCounts.js';
 import { WATCH_LIMIT_MESSAGE } from '../watch/watchCopy.js';
 import {
   periodToMs,
@@ -71,6 +73,9 @@ const CAPTURE_COLUMNS_CLASS = 'bsky-nav-capture-columns';
 const CAPTURE_COLUMNS_PROPERTY = '--bsky-nav-capture-columns';
 const THREAD_CAPTURE_NEEDS_API =
   'Thread screenshots need an App Password (AT Protocol settings)';
+// On a post whose author has a most-blocked or block-count mark (markBlockStatus): the mark's type.
+// Author rule colors leave such a post's display name and avatar to the mark.
+const BLOCK_MARK_ATTR = 'data-bsky-nav-block-mark';
 
 const { waitForElement, announceToScreenReader, getAnimationDuration } = utils;
 
@@ -8235,17 +8240,14 @@ export class ItemHandler extends Handler {
     }
   }
 
-  applyRuleColorStyling(element) {
+  /**
+   * The elements an author rule colors in a post: the display name (inside the first profile
+   * link, or that link itself) and the avatar.
+   * @returns {{ displayNameEl: jQuery, avatar: jQuery }}
+   */
+  ruleAuthorElements(element, handle) {
     const $el = $(element);
     const avatar = $el.find('div[data-testid="userAvatarImage"]').first();
-    // Try postText first (feed items), then data-word-wrap (post view items)
-    let postText = $el.find('div[data-testid="postText"]').first();
-    if (!postText.length) {
-      postText = $el.find('div[data-word-wrap="1"]').first();
-    }
-
-    // Get handle using shared method that handles both feed and post pages
-    const handle = this.getAuthorHandle(element);
 
     // Find the display name element (not the handle)
     // Try profile link first, then fall back to finding by handle URL
@@ -8271,6 +8273,27 @@ export class ItemHandler extends Handler {
     } else {
       displayNameEl = $(); // Empty jQuery object
     }
+    return { displayNameEl, avatar };
+  }
+
+  applyRuleColorStyling(element) {
+    const $el = $(element);
+    // Try postText first (feed items), then data-word-wrap (post view items)
+    let postText = $el.find('div[data-testid="postText"]').first();
+    if (!postText.length) {
+      postText = $el.find('div[data-word-wrap="1"]').first();
+    }
+
+    // Get handle using shared method that handles both feed and post pages
+    const handle = this.getAuthorHandle(element);
+
+    // A block mark (markBlockStatus) wins over the author rule's color, as in the feed map
+    // (feedMapUtils.js): with one, the display name and avatar are left to it, neither colored
+    // nor cleared here. Empty jQuery objects skip the author styling below.
+    const blockMarked = $el.is(`[${BLOCK_MARK_ATTR}]`);
+    const { displayNameEl, avatar } = blockMarked
+      ? { displayNameEl: $(), avatar: $() }
+      : this.ruleAuthorElements(element, handle);
 
     const authorCategoryIndex = handle ? this.getFilterCategoryIndexForHandle(handle) : -1;
 
@@ -8610,7 +8633,7 @@ export class ItemHandler extends Handler {
           ? BLOCK_COUNT_MODES.share
           : BLOCK_COUNT_MODES.count,
       threshold: this.blockCountThreshold(),
-      shareThreshold: number('blockShareThreshold', 20, 1, 100),
+      shareThreshold: number('blockShareThreshold', 35, 1, 100),
       minBlocks: number('blockShareMinBlocks', 100, 0),
     };
   }
@@ -8782,18 +8805,37 @@ export class ItemHandler extends Handler {
       }
     }
 
-    if (!info.type) return;
-
     const $el = $(element);
+    if (!info.type) {
+      $el.removeAttr(BLOCK_MARK_ATTR);
+      return;
+    }
+
+    // The mark wins over an author rule's color: take back what applyRuleColorStyling gave the
+    // display name and avatar (it leaves them alone from now on), then mark
+    if (!$el.is(`[${BLOCK_MARK_ATTR}]`)) {
+      const { displayNameEl, avatar } = this.ruleAuthorElements(element, this.getAuthorHandle(element));
+      displayNameEl.css({ 'background-color': '', border: '', 'border-radius': '', padding: '' });
+      avatar.css('box-shadow', '');
+    }
+    $el.attr(BLOCK_MARK_ATTR, info.type);
+
     const style = this.getClearskyStyle(info.styleType, info.color);
     const $links = $el.find(constants.PROFILE_SELECTOR);
     if (style) {
       $links.css(style);
     }
     if (info.type === 'count') {
-      let title = `Blocked by ${info.count.toLocaleString('en-US')} accounts`;
-      if (info.share !== null) title += ` · ${Math.round(info.share * 100)}% block share`;
-      $links.first().attr('title', title);
+      // In share mode the hover text also gives the share using Bluesky's own follower count
+      // (Constellation's runs low for older accounts), fetched through the user's API login
+      // only for marked authors; until it arrives (or without a login) it's left out.
+      const profileFollowers = profileFollowerCounts.get(did);
+      if (info.share !== null && profileFollowers === undefined && this.api) {
+        profileFollowerCounts.lookup(did, this.api).then(() => {
+          if (profileFollowerCounts.get(did) !== undefined) this.markBlockStatus(element, did);
+        });
+      }
+      $links.first().attr('title', blockCountTitle(info.count, info.share, profileFollowers));
     }
     // Also apply to avatar (consistent with rule color styling)
     const avatar = $el.find('div[data-testid="userAvatarImage"]').first();
@@ -9033,6 +9075,16 @@ export class ItemHandler extends Handler {
         // Ignore errors during visibility check
       }
     });
+
+    // Style posts the item observer skipped. It runs on the next animation frame and skips posts
+    // inside a .thread; a load that runs first (a timer can fire between bsky.app adding posts and
+    // that frame) marks their rows .thread, so they never get onItemAdded(). Unstyled, they have
+    // no .item: filterItems() would hide their threads and they'd get no read, block or rule marks.
+    $(this.selector)
+      .filter(constants.LOADING_HIDDEN_ITEM_SELECTOR)
+      .not('.item')
+      .filter((i, item) => $(item).parents(this.selector).length === 0)
+      .each((i, item) => this.applyItemStyle(item));
 
     // Stable sort indexes (feed order), counted over all posts, hidden ones included
     this.assignSortIndexes();
@@ -9479,7 +9531,10 @@ export class ItemHandler extends Handler {
     rootDiv.append($(this.bodyTemplate(this.formatPostData(rootPost))));
     rootDiv.append($(this.footerTemplate(this.formatPostData(rootPost))));
     this.refreshRenderedTimestampAges(rootDiv);
-    parent.prepend(rootDiv);
+    // Below bsky.app's author row (the rows before the hidden post), which heads the thread.
+    // The CSS hides that row's timestamp: it is the hidden post's, and each unrolled post
+    // shows its own.
+    ownPost.before(rootDiv);
 
     // Mark root post as read (since it was likely already read/filtered)
     const rootPostId = rootPost.uri.split('/').slice(-1)[0];
@@ -9487,10 +9542,15 @@ export class ItemHandler extends Handler {
       rootDiv.addClass('item-read');
     }
 
-    // Create container for continuation posts
-    let div = parent.find('div.unrolled-replies');
-    if (!div.length) {
-      div = $('<div class="unrolled-replies"/>');
+    // Create container for continuation posts. It goes before bsky.app's action row (the
+    // hidden post's), which then ends the thread as its bookmark / share / menu / watch row;
+    // the CSS hides the reply / repost / like buttons there (each post has its own). Only the
+    // script's own nodes are placed: bsky.app's stay where React put them.
+    const actionRow = ownPost.nextAll().filter((_, el) => !!el.querySelector('button[data-testid="postDropdownBtn"]')).first();
+    const div = $('<div class="unrolled-replies"/>');
+    if (actionRow.length) {
+      actionRow.before(div);
+    } else {
       parent.append(div);
     }
 

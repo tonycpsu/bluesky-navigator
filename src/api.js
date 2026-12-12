@@ -581,6 +581,27 @@ export class BlueskyAPI {
     }
   }
 
+  /**
+   * Bluesky's follower counts for up to 25 accounts (one app.bsky.actor.getProfiles call),
+   * logging in first if needed. Accounts the API doesn't return are left out.
+   * @param {string[]} actors - DIDs or handles
+   * @returns {Promise<Map<string, number>>} DID -> followersCount
+   */
+  async getFollowersCounts(actors) {
+    await this.login();
+    this.checkRateLimit();
+    try {
+      const { data } = await this.agent.getProfiles({ actors });
+      const counts = new Map();
+      for (const profile of data.profiles) {
+        if (Number.isFinite(profile.followersCount)) counts.set(profile.did, profile.followersCount);
+      }
+      return counts;
+    } catch (error) {
+      this.handleApiError(error);
+    }
+  }
+
   async unrollThread(thread) {
     const originalAuthor = thread.post.author.did;
 

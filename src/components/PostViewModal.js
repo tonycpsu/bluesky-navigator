@@ -38,7 +38,7 @@ export class PostViewModal {
    * @param {string} sidecarHtml - HTML content for the sidecar
    * @param {boolean} isUnrolledThread - Whether this is an unrolled thread (navigate posts, not replies)
    * @param {object|null} drillHooks - Reply drill callbacks: canDrillIn(index), drillIn(index),
-   *   drillUp(toDepth), isDrilled(), replyTo(index, onLeave)
+   *   drillUp(toDepth), isDrilled(), replyTo(index, onLeave), repostMenuFor(index)
    */
   show(postElement, sidecarHtml, isUnrolledThread = false, drillHooks = null) {
     if (this.isVisible) return;
@@ -97,6 +97,15 @@ export class PostViewModal {
 
     // Prevent body scroll
     document.body.style.overflow = 'hidden';
+  }
+
+  /**
+   * Close for bsky.app's reply or quote dialog, without handing focus back to the page: that
+   * would pull it from the dialog.
+   */
+  leaveForComposer() {
+    this.previousActiveElement = null;
+    this.hide();
   }
 
   /**
@@ -208,14 +217,14 @@ export class PostViewModal {
   }
 
   /**
-   * Drill with the mouse: a breadcrumb goes up to its level, a reply's count or marker
-   * drills into that reply
+   * Drill with the mouse: a breadcrumb goes up to its level, a reply's › marker drills into
+   * that reply
    * @param {MouseEvent} e - The click event
    */
   handleSidecarClick(e) {
     if (!this.drillHooks || typeof e.target.closest !== 'function') return;
     const crumb = e.target.closest('.sidecar-crumb');
-    const count = e.target.closest('.sidecar-post[data-has-replies="true"] .sidecar-count-replies');
+    const count = e.target.closest('.sidecar-post[data-has-replies="true"] .sidecar-drill-marker');
     if (crumb) {
       e.preventDefault();
       e.stopPropagation();
@@ -461,12 +470,13 @@ export class PostViewModal {
       }
     }
 
-    // r on a focused reply replies to it: opens its post (the reply dialog follows there)
-    // and closes the post view. In the thread pane r does nothing, as before.
+    // r on a focused reply replies to it: opens its post (the reply dialog follows there) and
+    // closes the post view. p opens the reply's repost menu (Repost / Quote post), whose Quote
+    // post does the same for a quote. In the thread pane they do nothing.
     if (
       this.drillHooks &&
       this.focusedPane === 'sidecar' &&
-      e.key === 'r' &&
+      (e.key === 'r' || e.key === 'p') &&
       !e.altKey &&
       !e.ctrlKey &&
       !e.metaKey
@@ -474,11 +484,12 @@ export class PostViewModal {
       e.preventDefault();
       e.stopPropagation();
       e.stopImmediatePropagation();
-      this.drillHooks.replyTo(this.navList?.getSelectedIndex(), () => {
-        // Don't hand focus back to the page once closed: it would pull it from the dialog
-        this.previousActiveElement = null;
-        this.hide();
-      });
+      const index = this.navList?.getSelectedIndex();
+      if (e.key === 'r') {
+        this.drillHooks.replyTo?.(index, () => this.leaveForComposer());
+      } else {
+        this.drillHooks.repostMenuFor?.(index);
+      }
       return;
     }
 

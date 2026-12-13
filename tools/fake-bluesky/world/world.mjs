@@ -131,7 +131,11 @@ export class World {
    * Add a post. `author` is a DID or handle. `replyTo` is a post URI.
    * `embed` is `{type: 'images', images: [{key, alt, width, height}]}` (`key` names a photo in
    * `assets/`, and width and height are its size),
-   * `{type: 'external', uri, title, description, thumbKey?}` or `{type: 'quote', uri}`.
+   * `{type: 'external', uri, title, description, thumbKey?}`,
+   * `{type: 'video', key, alt?, width, height}` (`key` names the photo its thumbnail shows),
+   * `{type: 'quote', uri, state?}` or `{type: 'recordWithMedia', uri, state?, media}` (`media`
+   * is an images, external or video embed). A quote's `state` makes the quoted post show as
+   * `'blocked'`, `'notFound'` or `'detached'` instead.
    * `facets` are record-form facets (see `facet`). Counts default to stable made-up numbers.
    * The time is `minutesAgo`, or `createdAt` (an ISO string) for a post a scene adds as if
    * written after NOW, once it has moved the page's clock past it.
@@ -147,7 +151,7 @@ export class World {
       reply = { root: parent.reply?.root ?? parent.uri, parent: parent.uri };
       parent.replyCount += 1;
     }
-    if (spec.embed?.type === 'quote') {
+    if (spec.embed?.type === 'quote' || spec.embed?.type === 'recordWithMedia') {
       const quoted = this.posts.get(spec.embed.uri);
       if (!quoted) throw new Error(`Unknown quoted post: ${spec.embed.uri}`);
       quoted.quoteCount += 1;
@@ -197,7 +201,8 @@ export class World {
   /**
    * Add a conversation under the post `uri`, kept out of the home timeline (it is seen in reply
    * panels and thread views). Each reply is `[author, minutes after the post at uri, text,
-   * number of the reply it answers]` (authors without `.test`; see `content.mjs`). Likes are
+   * number of the reply it answers, embed]` (authors without `.test`; see `content.mjs`; `embed`
+   * as for `addPost`). Likes are
    * small made-up numbers; links, mentions and hashtags get facets. Returns the new URIs.
    */
   addReplies(uri, replies) {
@@ -205,7 +210,7 @@ export class World {
     if (!post) throw new Error(`Unknown post: ${uri}`);
     const postMinutesAgo = (NOW_MS - Date.parse(post.createdAt) - 30_000) / 60_000;
     const uris = [];
-    for (const [author, after, text, answers] of replies) {
+    for (const [author, after, text, answers, embed] of replies) {
       const minutesAgo = postMinutesAgo - after;
       if (minutesAgo < 1) throw new Error(`Reply "${text}" would be newer than NOW`);
       if (answers !== undefined && !uris[answers - 1]) {
@@ -222,6 +227,7 @@ export class World {
           repostCount: 0,
           quoteCount: 0,
           ...(facets.length > 0 && { facets }),
+          ...(embed && { embed }),
           timeline: false,
         })
       );

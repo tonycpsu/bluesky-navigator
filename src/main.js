@@ -31,6 +31,11 @@ import LeftSidebar from './components/LeftSidebar.js';
 import { startThemeWatcher } from './theme.js';
 import { periodToMs, refreshTimestampAges, timestampAgeColorVars } from './timestampAge.js';
 import { setFitPostsEnabled } from './fitPosts.js';
+import {
+  actionsDisabledReason,
+  disableSidecarActions,
+  installSidecarActions,
+} from './sidecarActions.js';
 import { watchService, WATCH_CHANGED_EVENT } from './watch/WatchService.js';
 import { WatchStore } from './watch/WatchStore.js';
 import { postIdFromPath } from './watch/watchCopy.js';
@@ -1189,6 +1194,9 @@ function startNavigator() {
       // FIXME: async race condition
       api.login().catch((error) => {
         console.warn('Bluesky API login failed:', error);
+        // Footers rendered before the failure can't like or repost either
+        const reason = actionsDisabledReason(api);
+        if (reason) disableSidecarActions(reason);
       });
       markdownBackupApi = api;
 
@@ -1209,6 +1217,9 @@ function startNavigator() {
       }
       loadSidecarTemplate('body', sidecarTemplatesHtml);
     }
+
+    // Like and repost buttons in the script's own post footers (sidecar, unrolled threads)
+    installSidecarActions({ api });
 
     // Initialize list cache for rule filtering
     let listCache = null;

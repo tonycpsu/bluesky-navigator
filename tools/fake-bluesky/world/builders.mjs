@@ -11,6 +11,68 @@ const MAX_ACCOUNTS = BASE_ACCOUNTS.length - 1;
 const FIRST_POST_MINUTES_AGO = 60;
 const MAX_THREAD_LENGTH = 25; // the thread spans 10 + 2 * (length - 1) minutes, under the feed's first post
 const LINK_URL = 'https://notes.example.test/field-day';
+const LINK_CARD = {
+  type: 'external',
+  uri: LINK_URL,
+  title: 'Field day notes',
+  description: 'Schedule and what to bring.',
+  thumbKey: 'field-day-card',
+};
+const PHOTOS = [
+  { key: 'garden-tomatoes', alt: 'Tomatoes on the vine', width: 1200, height: 800 },
+  { key: 'sourdough-crumb', alt: 'A sliced sourdough loaf', width: 1000, height: 661 },
+  { key: 'ridge-sunrise', alt: 'Sunrise over a ridge', width: 1000, height: 563 },
+  { key: 'teapot-sketch', alt: 'A pencil sketch of a teapot', width: 1000, height: 1000 },
+];
+const VIDEO_EMBED = {
+  type: 'video',
+  key: 'ridge-sunrise',
+  alt: 'A clip of the ridge',
+  width: 1280,
+  height: 720,
+};
+/** Kinds of embed `withReplies`' `embeds` option takes, besides `null` (none). */
+const REPLY_EMBEDS = [
+  'image',
+  'images',
+  'video',
+  'link',
+  'quote',
+  'quoteWithImage',
+  'quoteBlocked',
+  'quoteNotFound',
+  'quoteDetached',
+];
+
+/** The embed for a reply embed `kind`, quoting `quoted` (a post URI) where it quotes. */
+function replyEmbed(kind, quoted) {
+  switch (kind) {
+    case 'image':
+      return { type: 'images', images: [PHOTOS[0]] };
+    case 'images':
+      return { type: 'images', images: PHOTOS };
+    case 'video':
+      return VIDEO_EMBED;
+    case 'link':
+      return LINK_CARD;
+    case 'quote':
+      return { type: 'quote', uri: quoted };
+    case 'quoteWithImage':
+      return {
+        type: 'recordWithMedia',
+        uri: quoted,
+        media: { type: 'images', images: [PHOTOS[1]] },
+      };
+    case 'quoteBlocked':
+      return { type: 'quote', uri: quoted, state: 'blocked' };
+    case 'quoteNotFound':
+      return { type: 'quote', uri: quoted, state: 'notFound' };
+    case 'quoteDetached':
+      return { type: 'quote', uri: quoted, state: 'detached' };
+    default:
+      return undefined;
+  }
+}
 
 const TOPICS = [
   'The kettle finally boiled, so the morning can begin.',
@@ -61,6 +123,7 @@ export function worldBuilder() {
     quotes: [],
     links: new Set(),
     images: new Map(),
+    videos: new Map(),
     texts: new Map(),
     mutedWord: undefined,
     mostBlocked: { all: [], recent: [] },
@@ -110,13 +173,7 @@ export function worldBuilder() {
       if (plan.links.has(i)) {
         text = `${text} More at ${LINK_URL}`;
         facets = [facet(text, LINK_URL, { $type: 'app.bsky.richtext.facet#link', uri: LINK_URL })];
-        embed = {
-          type: 'external',
-          uri: LINK_URL,
-          title: 'Field day notes',
-          description: 'Schedule and what to bring.',
-          thumbKey: 'field-day-card',
-        };
+        embed = LINK_CARD;
         world.linkCards.set(LINK_URL, {
           title: embed.title,
           description: embed.description,
@@ -129,6 +186,10 @@ export function worldBuilder() {
           type: 'images',
           images: [{ alt: 'A photo', ...plan.images.get(i) }],
         };
+      }
+      if (plan.videos.has(i)) {
+        if (embed) throw new Error(`withVideo: feed post ${i} already has an embed`);
+        embed = { ...VIDEO_EMBED, ...plan.videos.get(i) };
       }
       refs.feed.push(
         world.addPost({
@@ -147,6 +208,7 @@ export function worldBuilder() {
     const authorIndexOf = (index) => index % handles.length;
 
     for (const index of plan.images.keys()) feedPost(index, 'withImage');
+    for (const index of plan.videos.keys()) feedPost(index, 'withVideo');
     for (const index of plan.texts.keys()) feedPost(index, 'withText');
     if (plan.selfThread) {
       const {
@@ -201,17 +263,21 @@ export function worldBuilder() {
 
     refs.replies = {};
     refs.topLevelReplies = {};
-    for (const [index, { n, nested }] of plan.replies) {
+    for (const [index, { n, nested, embeds, quoteOf }] of plan.replies) {
       const uri = feedPost(index, 'withReplies');
+      const quoted = feedPost(quoteOf ?? index, 'withReplies quoteOf');
       const replies = [];
       const topLevel = [];
       let after = 0;
       for (let i = 0; i < n; i++) {
         after += 1;
+        const embed = replyEmbed(embeds[i], quoted);
         replies.push([
           nameOf(others(authorIndexOf(index) + 1 + i)),
           after,
           `${REPLY_TEXTS[i % REPLY_TEXTS.length]} (reply ${i + 1})`,
+          undefined,
+          embed,
         ]);
         const parentOrdinal = replies.length;
         topLevel.push(parentOrdinal - 1);
@@ -242,14 +308,17 @@ export function worldBuilder() {
     }
 
     refs.quotes = [];
-    for (const index of plan.quotes) {
+    for (const { index, media, state } of plan.quotes) {
       const quoted = feedPost(index, 'withQuote');
+      const mediaEmbed = media && replyEmbed(media === 'images' ? 'image' : media);
       refs.quotes.push(
         world.addPost({
           author: others(authorIndexOf(index) + 1),
           minutesAgo: minutesAgoOf(index) - offset,
           text: `Quoting this because it is worth another look (post ${index + 1}).`,
-          embed: { type: 'quote', uri: quoted },
+          embed: mediaEmbed
+            ? { type: 'recordWithMedia', uri: quoted, media: mediaEmbed, ...(state && { state }) }
+            : { type: 'quote', uri: quoted, ...(state && { state }) },
         })
       );
     }
@@ -327,13 +396,33 @@ export function worldBuilder() {
       dirty = true;
       return builder;
     },
-    /** `n` replies under feed post `postIndex`, out of the home timeline (n plus all nested replies is under about 59: each is a minute after the post). `opts.nested` gives each of the `n` replies that many child replies. */
+    /**
+     * `n` replies under feed post `postIndex`, out of the home timeline (n plus all nested
+     * replies is under about 59: each is a minute after the post). `opts.nested` gives each of
+     * the `n` replies that many child replies. `opts.embeds` gives top-level reply `i` the embed
+     * `embeds[i]`: `'image'`, `'images'` (four), `'video'`, `'link'` (a link card), `'quote'`,
+     * `'quoteWithImage'` (a quote with a photo, recordWithMedia), `'quoteBlocked'`,
+     * `'quoteNotFound'`, `'quoteDetached'`, or `null` for none. Quotes quote feed post
+     * `opts.quoteOf` (default `postIndex`).
+     */
     withReplies(postIndex, n, opts = {}) {
       requireInteger(postIndex, 'withReplies postIndex', 0);
       requireInteger(n, 'withReplies n', 1);
       const nested = opts.nested ?? 0;
       requireInteger(nested, 'withReplies nested', 0);
-      plan.replies.set(postIndex, { n, nested });
+      const embeds = opts.embeds ?? [];
+      if (!Array.isArray(embeds) || embeds.length > n) {
+        throw new Error('withReplies embeds must be an array of at most n kinds');
+      }
+      for (const kind of embeds) {
+        if (kind !== null && !REPLY_EMBEDS.includes(kind)) {
+          throw new Error(
+            `withReplies: unknown embed "${kind}" (one of ${REPLY_EMBEDS.join(', ')})`
+          );
+        }
+      }
+      if (opts.quoteOf !== undefined) requireInteger(opts.quoteOf, 'withReplies quoteOf', 0);
+      plan.replies.set(postIndex, { n, nested, embeds, quoteOf: opts.quoteOf });
       dirty = true;
       return builder;
     },
@@ -344,10 +433,20 @@ export function worldBuilder() {
       dirty = true;
       return builder;
     },
-    /** A new post, in the timeline, quoting feed post `postIndex`. */
-    withQuote(postIndex) {
+    /**
+     * A new post, in the timeline, quoting feed post `postIndex`. `opts.media` (`'images'`,
+     * `'video'` or `'link'`) adds media beside the quote (recordWithMedia); `opts.state`
+     * (`'blocked'`, `'notFound'` or `'detached'`) shows the quoted post as unavailable.
+     */
+    withQuote(postIndex, opts = {}) {
       requireInteger(postIndex, 'withQuote postIndex', 0);
-      plan.quotes.push(postIndex);
+      if (opts.media !== undefined && !['images', 'video', 'link'].includes(opts.media)) {
+        throw new Error(`withQuote media must be images, video or link, got ${opts.media}`);
+      }
+      if (opts.state !== undefined && !['blocked', 'notFound', 'detached'].includes(opts.state)) {
+        throw new Error(`withQuote state must be blocked, notFound or detached, got ${opts.state}`);
+      }
+      plan.quotes.push({ index: postIndex, media: opts.media, state: opts.state });
       dirty = true;
       return builder;
     },
@@ -369,6 +468,17 @@ export function worldBuilder() {
       requireInteger(width, 'withImage width', 1);
       requireInteger(height, 'withImage height', 1);
       plan.images.set(postIndex, { key, width, height });
+      dirty = true;
+      return builder;
+    },
+    /**
+     * Feed post `postIndex` gets a video embed whose poster is the photo vendored as `key`
+     * (default 'ridge-sunrise'). The fake has no video stream: bsky.app's player requests are
+     * dropped (browser/route.mjs).
+     */
+    withVideo(postIndex, key = 'ridge-sunrise') {
+      requireInteger(postIndex, 'withVideo postIndex', 0);
+      plan.videos.set(postIndex, { key });
       dirty = true;
       return builder;
     },

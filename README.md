@@ -157,7 +157,9 @@ Password (AT Protocol settings); filters and rules don't.
 ### Replying and reposting
 
 `p` opens the repost menu (Repost or Quote post) and `P` reposts at once. `r` opens bsky.app's
-composer to reply to the selected post. After sending, bsky.app confirms it; after a reload, your
+composer to reply to the selected post. On a focused sidecar reply, `r` opens its post and replies
+to it, `p` opens its repost menu (Repost or Undo repost, and Quote post, which opens its post and
+quotes it), and `P` reposts it; its reply, repost and like buttons do the same with the mouse. After sending, bsky.app confirms it; after a reload, your
 reply shows in the feed and the post counts one more reply. Needs no setting changes.
 
 [▶ Watch the clip](https://tonycpsu.github.io/bluesky-navigator/#reply-repost)
@@ -284,8 +286,8 @@ post, or profile).
  | -            | remove post author from filter rules               |
  | !            | timeout author (temporarily hide their posts)      |
  | l            | like/unlike post                                   |
- | p            | open repost menu                                   |
- | P            | repost immediately                                 |
+ | p            | repost menu (or the focused sidecar reply's)       |
+ | P            | repost immediately (or the focused sidecar reply)  |
  | s            | save/unsave post                                   |
  | S            | open share menu                                    |
  | c            | capture selected post screenshot to clipboard      |

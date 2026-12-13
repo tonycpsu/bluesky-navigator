@@ -16,6 +16,18 @@ import {
   isInVisibleArea,
 } from '../fitPosts.js';
 import { formatPost, urlForPost } from './postFormatting.js';
+import {
+  actionOn,
+  actionsDisabledReason,
+  clearSidecarActionsHost,
+  closeSidecarRepostMenu,
+  NATIVE_LIKE_SELECTOR,
+  openSidecarRepostMenu,
+  postIdOfUri,
+  quoteNativePost,
+  setSidecarActionsHost,
+  toggleSidecarAction,
+} from '../sidecarActions.js';
 import { planUnrolledPostScroll } from './unrollScroll.js';
 import { chooseCaptureColumns, chooseCapturePixelRatio } from './captureLayout.js';
 import {
@@ -81,7 +93,16 @@ const { waitForElement, announceToScreenReader, getAnimationDuration } = utils;
 
 // Reply the user asked for on another post's page (`r` on a sidecar reply), until it opens
 export const PENDING_REPLY_KEY = 'bsky-nav-pending-reply';
+// The same for a quote (Quote post in a footer's repost menu, which `p` on a sidecar reply opens)
+export const PENDING_QUOTE_KEY = 'bsky-nav-pending-quote';
 export const PENDING_REPLY_TTL_MS = 10000;
+
+/**
+ * The script's own renderings of posts inside a bsky.app item (unrolled thread posts and their
+ * badges): their post links aren't the item's post.
+ */
+const RENDERED_IN_ITEM_SELECTOR =
+  '.proactive-unroll-root, .unrolled-replies, .unrolled-post-number, .sidecar-post';
 
 /**
  * Extract post ID from a URL path segment.
@@ -249,6 +270,7 @@ export class ItemHandler extends Handler {
 
   activate() {
     ItemHandler.currentHandler = this;
+    setSidecarActionsHost(this.sidecarActionsHost());
     this.keyState = [];
     this.watchUnprocessedItems();
     this.popupObserver = waitForElement(
@@ -367,6 +389,8 @@ export class ItemHandler extends Handler {
   }
 
   deactivate() {
+    clearSidecarActionsHost(this._sidecarActionsHost);
+    closeSidecarRepostMenu();
     if (this.unprocessedObserver) {
       this.unprocessedObserver.disconnect();
       this.unprocessedObserver = null;
@@ -1285,6 +1309,7 @@ export class ItemHandler extends Handler {
       ['footerTemplate', '#sidecar-footer-template', 'footerTemplate'],
       ['postCountsTemplate', '#sidecar-post-counts-template', 'postCountsTemplate'],
       ['imageTemplate', '#sidecar-embed-image-template', 'imageTemplate'],
+      ['videoTemplate', '#sidecar-embed-video-template', 'videoTemplate'],
       ['quoteTemplate', '#sidecar-embed-quote-template', 'quoteTemplate'],
       ['externalTemplate', '#sidecar-embed-external-template', 'externalTemplate'],
       ['skeletonTemplate', '#sidecar-skeleton-template'],
@@ -1771,9 +1796,9 @@ export class ItemHandler extends Handler {
       this.applySidecarAuthorHighlight(post);
     });
 
-    // Clicking a reply's count or › marker drills into it
+    // Clicking a reply's › marker drills into it (its reply count replies to it)
     container
-      .find('.sidecar-post[data-has-replies="true"] .sidecar-count-replies')
+      .find('.sidecar-post[data-has-replies="true"] .sidecar-drill-marker')
       .on('click', (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -2447,6 +2472,12 @@ export class ItemHandler extends Handler {
         const reply = this.postViewModal?.getSidecarItems()[index];
         return !!reply && this.openReplyForSidecarReply(reply, onLeave);
       },
+      // `p` on a reply opens its footer's repost menu (Repost / Quote post), as on a feed item;
+      // Quote post closes the post view first (composeForRenderedPost)
+      repostMenuFor: (index) => {
+        const reply = this.postViewModal?.getSidecarItems()[index];
+        return !!reply && this.openRepostMenuForRenderedPost(reply);
+      },
     };
   }
 
@@ -2694,13 +2725,29 @@ export class ItemHandler extends Handler {
         this.handleLikeAction(item);
         break;
 
-      case 'p':
-        this.openRepostMenu(item);
+      case 'p': {
+        // A focused sidecar reply or unrolled post (as for `l`): its footer's repost menu
+        // (Repost / Quote post), as `p` opens bsky.app's on a feed item
+        const rendered = this.renderedPostTarget();
+        if (!(rendered && this.openRepostMenuForRenderedPost(rendered))) {
+          this.openRepostMenu(item);
+        }
         break;
+      }
 
-      case 'P':
-        this.repostImmediately(item);
+      case 'P': {
+        const rendered = this.renderedPostTarget();
+        const repostButton = rendered?.find('button.sidecar-action[data-action="repost"]')[0];
+        if (!repostButton) {
+          this.repostImmediately(item);
+        } else if (actionOn(repostButton)) {
+          // As on a feed item, P only reposts; the footer's repost menu undoes it
+          announceToScreenReader('Already reposted');
+        } else {
+          toggleSidecarAction(repostButton);
+        }
         break;
+      }
 
       case '.':
         this.markItemRead(this.index, null);
@@ -3115,7 +3162,20 @@ export class ItemHandler extends Handler {
    * @returns {boolean}
    */
   openReplyForSidecarReply(reply, onLeave) {
-    const link = $(reply).find('.sidecar-post-timestamp a')[0];
+    return this.openComposerForRenderedPost(reply, 'reply', onLeave);
+  }
+
+  /**
+   * Reply to or quote a post the script rendered (a sidecar reply, an unrolled post), as
+   * openReplyForSidecarReply does for a reply: the post's page opens bsky.app's reply dialog, or
+   * its repost menu's Quote post, once the post has loaded.
+   * @param {jQuery|HTMLElement} post - The rendered post (with its footer's timestamp link)
+   * @param {'reply'|'quote'} kind
+   * @param {Function} [onLeave]
+   * @returns {boolean} False, doing nothing, when the post has no post link
+   */
+  openComposerForRenderedPost(post, kind, onLeave) {
+    const link = $(post).find('.sidecar-post-timestamp a')[0];
     if (!link) return false;
     const linkPath = new URL(link.href, window.location.href).pathname;
     const postId = linkPath.split('/')[4];
@@ -3127,19 +3187,27 @@ export class ItemHandler extends Handler {
         .find((item) => this.postIdForItem(item) === postId);
       if (pagePost) {
         onLeave?.();
-        this.openReplyDialog(pagePost);
+        if (kind === 'quote') {
+          this.openQuoteDialog(pagePost);
+        } else {
+          this.openReplyDialog(pagePost);
+        }
         return true;
       }
     }
     if (postId) {
       try {
         window.sessionStorage.setItem(
-          PENDING_REPLY_KEY,
+          kind === 'quote' ? PENDING_QUOTE_KEY : PENDING_REPLY_KEY,
           JSON.stringify({ postId, expiresAt: Date.now() + PENDING_REPLY_TTL_MS })
         );
       } catch {
-        // Storage unavailable: still navigate, the reply dialog just won't open itself
+        // Storage unavailable: still navigate, the dialog just won't open itself
       }
+    }
+    // An unrolled post is inside a bsky.app item, which would open its own post on the click
+    if (this.items && $(link).closest(this.items).length) {
+      link.addEventListener('click', (event) => event.stopPropagation(), { once: true });
     }
     link.click();
     onLeave?.();
@@ -3156,6 +3224,129 @@ export class ItemHandler extends Handler {
         this.showActionFeedback(button[0]);
       }
     }
+  }
+
+  /**
+   * Quote a bsky.app post: its repost menu's Quote post item.
+   * @param {jQuery|HTMLElement} item
+   * @returns {Promise<boolean>} Whether the quote dialog was asked for
+   */
+  openQuoteDialog(item) {
+    return quoteNativePost($(item)[0]);
+  }
+
+  /**
+   * The focused post the script rendered, for keys that act on it rather than the item: the
+   * focused sidecar reply while the sidecar shows it, else the focused unrolled post (same
+   * order as handleLikeAction). Null when the item's own post is the target.
+   * @returns {jQuery|null}
+   */
+  renderedPostTarget() {
+    if (
+      this.config.get('showReplySidecar') &&
+      this.replyIndex != null &&
+      this.selectedReply.is(':visible')
+    ) {
+      return this.selectedReply;
+    }
+    if (this.isRenderedThreadPostSelected()) return this.selectedPost;
+    return null;
+  }
+
+  /**
+   * Open the repost menu (Repost / Undo repost, Quote post) of a rendered post's footer, for `p`
+   * on a focused sidecar reply or unrolled post. Escape hands the keyboard back to where it is.
+   * @param {jQuery|HTMLElement} post - The rendered post
+   * @returns {boolean} False, doing nothing, when the post has no repost button
+   */
+  openRepostMenuForRenderedPost(post) {
+    const button = $(post).find('button.sidecar-action[data-action="repost"]')[0];
+    if (!button) return false;
+    button.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    return openSidecarRepostMenu(button, { returnFocus: document.activeElement });
+  }
+
+  /**
+   * What the footer buttons (src/sidecarActions.js) need from the page: bsky.app's own copy of
+   * a post, and the reply and quote dialogs. The same object for as long as the handler lives.
+   */
+  sidecarActionsHost() {
+    if (!this._sidecarActionsHost) {
+      this._sidecarActionsHost = {
+        nativePostFor: (uri) => this.nativePostForUri(uri),
+        postIdForNative: (element) => this.postIdForNativeElement(element),
+        compose: (kind, post) => this.composeForRenderedPost(kind, post),
+      };
+    }
+    return this._sidecarActionsHost;
+  }
+
+  /**
+   * A footer's reply button or its repost menu's Quote post: as `r` on the post (for a quote,
+   * bsky.app's Quote post on the post's page), closing the post view first when the footer is
+   * in it.
+   * @param {'reply'|'quote'} kind
+   * @param {HTMLElement} post - The rendered post the footer belongs to
+   * @returns {boolean}
+   */
+  composeForRenderedPost(kind, post) {
+    const modal = this.postViewModal;
+    const onLeave =
+      modal?.visible && modal.modalEl?.contains(post) ? () => modal.leaveForComposer() : undefined;
+    return this.openComposerForRenderedPost(post, kind, onLeave);
+  }
+
+  /**
+   * The post id of the item's own bsky.app post: as postIdForItem, but skipping the script's
+   * renderings inside it (an unrolled thread's root and posts link to other posts, while
+   * bsky.app's buttons in the item belong to its own post).
+   * @param {jQuery|HTMLElement} item
+   * @returns {string|null}
+   */
+  nativePostIdForItem(item) {
+    const el = $(item)[0];
+    if (!el) return null;
+    const link = [...el.querySelectorAll("a[href*='/post/']")].find(
+      (a) => !a.closest(RENDERED_IN_ITEM_SELECTOR)
+    );
+    // A thread page's own post may have no link to itself (no likes or reposts to list)
+    return link ? extractPostIdFromUrl(link.getAttribute('href')) : this.postIdFromUrl() || null;
+  }
+
+  /**
+   * bsky.app's own element for a post, if this page shows it: the item whose own post it is,
+   * with bsky.app's buttons.
+   * @param {string} uri - The post's AT URI
+   * @returns {HTMLElement|null}
+   */
+  nativePostForUri(uri) {
+    const postId = postIdOfUri(uri);
+    if (!postId || !this.items) return null;
+    return (
+      $(this.items)
+        .get()
+        .find(
+          (item) =>
+            item.isConnected &&
+            item.querySelector(NATIVE_LIKE_SELECTOR) &&
+            this.nativePostIdForItem(item) === postId
+        ) || null
+    );
+  }
+
+  /**
+   * The post id of the item a bsky.app element (one of its buttons) is in, or null outside
+   * this page's items (e.g. a copy in the post view).
+   * @param {HTMLElement} element
+   * @returns {string|null}
+   */
+  postIdForNativeElement(element) {
+    const item = this.items
+      ? $(this.items)
+          .get()
+          .find((el) => el.contains(element))
+      : null;
+    return item ? this.nativePostIdForItem(item) : null;
   }
 
   handleLikeAction(item) {
@@ -3654,6 +3845,13 @@ export class ItemHandler extends Handler {
   // ===========================================================================
 
   async likePost(post) {
+    // A post the script rendered has a like button that likes through the API and keeps every
+    // copy of the post in step
+    const likeButton = $(post).find('button.sidecar-action[data-action="like"]')[0];
+    if (likeButton) {
+      await toggleSidecarAction(likeButton);
+      return;
+    }
     try {
       const postUrl = this.urlForItem(post);
       if (!postUrl) {
@@ -3717,6 +3915,8 @@ export class ItemHandler extends Handler {
 
   async captureScreenshot(item, options = {}) {
     const { clean = false, pixelRatio = constants.CAPTURE_PIXEL_RATIO, hide = [] } = options;
+    // No open footer menu in the image
+    closeSidecarRepostMenu();
     // Lift the fit-to-screen caps so the whole post is captured
     item.classList.add(FIT_CAPTURE_CLASS);
     // Leave out the parts the caller doesn't want in the image (e.g. an unrolled thread's posts)
@@ -4100,6 +4300,7 @@ export class ItemHandler extends Handler {
    */
   async captureThreadScreenshot(item, { clean = false } = {}) {
     if (!item || this._threadCaptureBusy) return;
+    closeSidecarRepostMenu();
     if (!this.api) {
       this.showThreadCaptureError(THREAD_CAPTURE_NEEDS_API);
       return;
@@ -4297,6 +4498,7 @@ export class ItemHandler extends Handler {
     const content = this.postViewModal?.modalEl?.querySelector('.post-view-modal-reader-content');
     const threadEl = content?.querySelector('.reader-mode-thread');
     if (!threadEl || this._threadCaptureBusy) return;
+    closeSidecarRepostMenu();
     if (!this.api) {
       this.showThreadCaptureError(THREAD_CAPTURE_NEEDS_API);
       return;
@@ -8129,6 +8331,8 @@ export class ItemHandler extends Handler {
       timestampFormat: this.config.get(
         this.state.mobileView ? 'postTimestampFormatMobile' : 'postTimestampFormat'
       ),
+      // Like and repost buttons need the API login; without it they are display-only
+      actionsDisabledReason: actionsDisabledReason(this.api),
     });
   }
 

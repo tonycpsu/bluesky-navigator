@@ -143,6 +143,40 @@ test('like then read shows viewer.like and likeCount+1, delete reverts', () => {
   assert.equal(reverted.likeCount, before.likeCount);
 });
 
+test('likes and reposts show in later thread fetches, and deleting them reverts', () => {
+  const { world, call, post } = setup();
+  const uri = [...world.posts.keys()][0];
+  const thread = () => call('app.bsky.feed.getPostThread', { uri }).json.thread.post;
+  const before = thread();
+  const liked = post('com.atproto.repo.createRecord', likeBody(world, uri)).json.uri;
+  const reposted = post('com.atproto.repo.createRecord', {
+    repo: world.me,
+    collection: 'app.bsky.feed.repost',
+    record: { subject: { uri, cid: world.posts.get(uri).cid } },
+  }).json.uri;
+  const after = thread();
+  assert.equal(after.viewer.like, liked);
+  assert.equal(after.viewer.repost, reposted);
+  assert.equal(after.likeCount, before.likeCount + 1);
+  assert.equal(after.repostCount, before.repostCount + 1);
+  const v2 = call('app.bsky.unspecced.getPostThreadV2', { anchor: uri }).json.thread.find(
+    (item) => item.depth === 0
+  );
+  assert.equal(v2.value.post.viewer.like, liked);
+
+  for (const [collection, recordUri] of [
+    ['app.bsky.feed.like', liked],
+    ['app.bsky.feed.repost', reposted],
+  ]) {
+    post('com.atproto.repo.deleteRecord', { collection, rkey: recordUri.split('/').pop() });
+  }
+  const reverted = thread();
+  assert.equal(reverted.viewer.like, undefined);
+  assert.equal(reverted.viewer.repost, undefined);
+  assert.equal(reverted.likeCount, before.likeCount);
+  assert.equal(reverted.repostCount, before.repostCount);
+});
+
 test('repost shows in the timeline and delete removes it', () => {
   const { world, call, post } = setup();
   const uri = [...world.posts.keys()][0];

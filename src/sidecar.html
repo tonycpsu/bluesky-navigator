@@ -112,21 +112,23 @@
 <script id="sidecar-post-counts-template" type="text/x-handlebars-template">
 
   <div class="sidecar-post-counts">
-  <div class="sidecar-count sidecar-count-replies">
-  <div class="sidecar-count-icon sidecar-reply-button">{{{replySvg}}}</div>
-  <div class="sidecar-count-label sidecar-count-label-replies">{{replyCount}}</div>
-  {{#if hasReplies}}<span class="sidecar-drill-marker" aria-hidden="true">›</span>{{/if}}
+  <div class="sidecar-count-group sidecar-count-group-replies">
+  <button type="button" class="sidecar-count sidecar-count-replies sidecar-compose" data-compose="reply" aria-label="{{replyLabel}}">
+  <span class="sidecar-count-icon sidecar-reply-button">{{{replySvg}}}</span>
+  <span class="sidecar-count-label sidecar-count-label-replies">{{replyCount}}</span>
+  </button>
+  {{#if hasReplies}}<button type="button" class="sidecar-drill-marker" aria-label="Show this post's replies" title="Show this post's replies">›</button>{{/if}}
   </div>
 
-  <div class="sidecar-count sidecar-count-reposts">
-  <div class="sidecar-count-icon sidecar-repost-button">{{{repostSvg}}}</div>
-  <div class="sidecar-count-label sidecar-count-label-reposts">{{repostCount}}</div>
-  </div>
+  <button type="button" class="sidecar-count sidecar-count-reposts sidecar-action" data-action="repost" data-uri="{{uri}}" data-cid="{{cid}}" data-record-uri="{{repostUri}}" data-count="{{repostCountRaw}}" data-on="{{#if reposted}}true{{else}}false{{/if}}" aria-haspopup="menu" aria-expanded="false" aria-label="{{repostLabel}}">
+  <span class="sidecar-count-icon sidecar-repost-button">{{{repostSvg}}}</span>
+  <span class="sidecar-count-label sidecar-count-label-reposts">{{repostCount}}</span>
+  </button>
 
-  <div class="sidecar-count sidecar-count-likes">
-  <div class="sidecar-count-icon sidecar-like-button">{{{likeSvg}}}</div>
-  <div class="sidecar-count-label sidecar-count-label-likes">{{likeCount}}</div>
-  </div>
+  <button type="button" class="sidecar-count sidecar-count-likes sidecar-action" data-action="like" data-uri="{{uri}}" data-cid="{{cid}}" data-record-uri="{{likeUri}}" data-count="{{likeCountRaw}}" aria-pressed="{{#if liked}}true{{else}}false{{/if}}" aria-label="{{likeLabel}}"{{#if actionsDisabled}} aria-disabled="true" title="{{actionsDisabledReason}}"{{/if}}>
+  <span class="sidecar-count-icon sidecar-like-button">{{{likeSvg}}}</span>
+  <span class="sidecar-count-label sidecar-count-label-likes">{{likeCount}}</span>
+  </button>
 
   </div>
 </script>
@@ -135,65 +137,84 @@
 <script id="sidecar-body-template" type="text/x-handlebars-template">
 <div class="sidecar-post-body">
 <div class="sidecar-post-content">{{{content}}}</div>
-  {{#if embed}}
-  {{#each embed.images}}
-  {{> imageTemplate this}}
-  {{/each}}
-  {{#if embed.media.images}}
-  {{#each embed.media.images}}
-  {{> imageTemplate this}}
-  {{/each}}
+  {{#if images}}
+  {{> imageTemplate images}}
   {{/if}}
-  {{/if}}
-  {{#if quotedPost}}
-  {{> quoteTemplate quotedPost}}
+  {{#if video}}
+  {{> videoTemplate video postUrl=postUrl}}
   {{/if}}
   {{#if externalLink}}
   {{> externalTemplate externalLink}}
+  {{/if}}
+  {{#if quotedPost}}
+  {{> quoteTemplate quotedPost}}
   {{/if}}
 </div>
 </script>
 
 <script id="sidecar-embed-image-template" type="text/x-handlebars-template">
-<button aria-label="{{#if alt}}{{alt}}{{else}}Image{{/if}}" tabindex="0" class="sidecar-embed-image" type="button"><img alt="{{#if alt}}{{alt}}{{else}}Image{{/if}}" src="{{thumb}}" loading="lazy" title="{{alt}}" style="width: 100%; object-fit: cover;"><span class="sidecar-embed-image-border"></span></button>
+<div class="sidecar-embed-images" data-count="{{layout}}">
+{{#each images}}
+<a class="sidecar-embed-image" href="{{fullsize}}" target="_blank" rel="noopener noreferrer" title="{{alt}}" aria-label="{{#if alt}}Open image: {{alt}}{{else}}Open image{{/if}}"><img alt="{{alt}}" src="{{thumb}}" loading="lazy"{{#if width}} width="{{width}}" height="{{height}}"{{/if}}><span class="sidecar-embed-image-border" aria-hidden="true"></span>{{#if @last}}{{#if ../more}}<span class="sidecar-embed-image-more" aria-hidden="true">+{{../more}}</span>{{/if}}{{/if}}</a>
+{{/each}}
+</div>
+</script>
+
+<script id="sidecar-embed-video-template" type="text/x-handlebars-template">
+<a class="sidecar-embed-video" href="{{postUrl}}" aria-label="{{#if alt}}Video: {{alt}}{{else}}Video{{/if}}. Opens the post to play it"{{#if alt}} title="{{alt}}"{{/if}}>
+{{#if thumbnail}}<img alt="{{alt}}" src="{{thumbnail}}" loading="lazy"{{#if width}} width="{{width}}" height="{{height}}"{{/if}}>{{else}}<span class="sidecar-embed-video-blank"></span>{{/if}}
+<span class="sidecar-embed-video-play" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M8 5.14v13.72a1 1 0 0 0 1.5.86l11-6.86a1 1 0 0 0 0-1.72l-11-6.86A1 1 0 0 0 8 5.14Z"/></svg></span>
+<span class="sidecar-embed-image-border" aria-hidden="true"></span>
+</a>
 </script>
 
 <script id="sidecar-embed-quote-template" type="text/x-handlebars-template">
-<div class="sidecar-embed-quote">
-  <div class="sidecar-quote-author">
+{{#if unavailable}}
+<div class="sidecar-embed-quote sidecar-embed-quote-unavailable">{{unavailable}}</div>
+{{else}}
+<a class="sidecar-embed-quote" href="{{postUrl}}">
+  <span class="sidecar-quote-author">
     {{#if avatar}}
-    <img class="sidecar-quote-avatar" src="{{avatar}}" alt="User Avatar" loading="lazy">
+    <img class="sidecar-quote-avatar" src="{{avatar}}" alt="" loading="lazy">
     {{/if}}
-    <a href="https://bsky.app/profile/{{handle}}">
-      <span class="sidecar-quote-displayname">{{displayName}}</span>
-      <span class="sidecar-quote-handle">@{{handle}}</span>
-    </a>
-  </div>
-  <div class="sidecar-quote-content">{{text}}</div>
+    <span class="sidecar-quote-displayname">{{displayName}}</span>
+    <span class="sidecar-quote-handle">@{{handle}}</span>
+  </span>
+  {{#if text}}<span class="sidecar-quote-content">{{text}}</span>{{/if}}
   {{#if images}}
-  <div class="sidecar-quote-images">
-    {{#each images}}
-    <img src="{{this.thumb}}" alt="Embedded image" loading="lazy" style="max-width: 100%; object-fit: cover;">
+  <span class="sidecar-quote-media sidecar-quote-images">
+    {{#each images.images}}
+    <img src="{{thumb}}" alt="{{alt}}" loading="lazy">
     {{/each}}
-  </div>
+  </span>
   {{/if}}
-</div>
+  {{#if video}}
+  <span class="sidecar-quote-media sidecar-quote-video">
+    {{#if video.thumbnail}}<img src="{{video.thumbnail}}" alt="{{video.alt}}" loading="lazy">{{/if}}
+    <span class="sidecar-embed-video-play" aria-hidden="true"><svg viewBox="0 0 24 24" width="14" height="14"><path fill="currentColor" d="M8 5.14v13.72a1 1 0 0 0 1.5.86l11-6.86a1 1 0 0 0 0-1.72l-11-6.86A1 1 0 0 0 8 5.14Z"/></svg></span>
+  </span>
+  {{/if}}
+  {{#if external}}
+  <span class="sidecar-quote-external"><span class="sidecar-quote-external-domain">{{external.domain}}</span> {{external.title}}</span>
+  {{/if}}
+</a>
+{{/if}}
 </script>
 
 <script id="sidecar-embed-external-template" type="text/x-handlebars-template">
 <a class="sidecar-embed-external" href="{{uri}}" target="_blank" rel="noopener noreferrer">
   {{#if thumb}}
-  <div class="sidecar-external-thumb">
-    <img src="{{thumb}}" alt="{{title}}" loading="lazy" style="width: 100%; object-fit: cover;">
-  </div>
+  <span class="sidecar-external-thumb">
+    <img src="{{thumb}}" alt="" loading="lazy">
+  </span>
   {{/if}}
-  <div class="sidecar-external-info">
-    <div class="sidecar-external-domain">{{domain}}</div>
-    <div class="sidecar-external-title">{{title}}</div>
+  <span class="sidecar-external-info">
+    <span class="sidecar-external-title">{{title}}</span>
     {{#if description}}
-    <div class="sidecar-external-description">{{description}}</div>
+    <span class="sidecar-external-description">{{description}}</span>
     {{/if}}
-  </div>
+    <span class="sidecar-external-domain">{{domain}}</span>
+  </span>
 </a>
 </script>
 

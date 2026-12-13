@@ -1,6 +1,7 @@
 import { blobCidFor, cidFor, rkeyFor } from '../world/ids.mjs';
 
 const CDN = 'https://cdn.bsky.app/img';
+const VIDEO = 'https://video.bsky.app/watch';
 
 function imageUrl(kind, did, key) {
   return `${CDN}/${kind}/plain/${did}/${key}@jpeg`;
@@ -101,7 +102,23 @@ function recordEmbed(world, embed) {
     if (embed.thumbKey) external.thumb = blobRef(embed.thumbKey);
     return { $type: 'app.bsky.embed.external', external };
   }
-  return { $type: 'app.bsky.embed.record', record: strongRef(world, embed.uri) };
+  if (embed.type === 'video') {
+    return {
+      $type: 'app.bsky.embed.video',
+      ...(embed.alt && { alt: embed.alt }),
+      aspectRatio: { width: embed.width, height: embed.height },
+      video: { ...blobRef(`video:${embed.key}`), mimeType: 'video/mp4' },
+    };
+  }
+  const record = { $type: 'app.bsky.embed.record', record: strongRef(world, embed.uri) };
+  if (embed.type === 'recordWithMedia') {
+    return {
+      $type: 'app.bsky.embed.recordWithMedia',
+      record,
+      media: recordEmbed(world, embed.media),
+    };
+  }
+  return record;
 }
 
 function recordFor(world, post) {
@@ -126,15 +143,18 @@ function indexedAt(post) {
   return new Date(Date.parse(post.createdAt) + 1000).toISOString();
 }
 
-function embedView(world, post) {
-  const embed = post.embed;
-  if (!embed) return undefined;
+/**
+ * The view of a media embed (images, external or video) of a post by `authorDid`. A video's
+ * thumbnail is `video.bsky.app/watch/<did>/<key>/thumbnail.jpg`: the real one has the video's
+ * CID where the fake puts the photo key, so the route can answer it with the vendored photo.
+ */
+function mediaView(authorDid, embed) {
   if (embed.type === 'images') {
     return {
       $type: 'app.bsky.embed.images#view',
       images: embed.images.map((image) => ({
-        thumb: imageUrl('feed_thumbnail', post.authorDid, image.key),
-        fullsize: imageUrl('feed_fullsize', post.authorDid, image.key),
+        thumb: imageUrl('feed_thumbnail', authorDid, image.key),
+        fullsize: imageUrl('feed_fullsize', authorDid, image.key),
         alt: image.alt ?? '',
         aspectRatio: { width: image.width, height: image.height },
       })),
@@ -142,20 +162,51 @@ function embedView(world, post) {
   }
   if (embed.type === 'external') {
     const external = { uri: embed.uri, title: embed.title, description: embed.description };
-    if (embed.thumbKey) external.thumb = imageUrl('feed_thumbnail', post.authorDid, embed.thumbKey);
+    if (embed.thumbKey) external.thumb = imageUrl('feed_thumbnail', authorDid, embed.thumbKey);
     return { $type: 'app.bsky.embed.external#view', external };
   }
-  const quoted = world.posts.get(embed.uri);
-  if (!quoted) {
+  if (embed.type === 'video') {
+    const cid = blobCidFor(`video:${embed.key}`);
     return {
-      $type: 'app.bsky.embed.record#view',
-      record: { $type: 'app.bsky.embed.record#viewNotFound', uri: embed.uri, notFound: true },
+      $type: 'app.bsky.embed.video#view',
+      cid,
+      playlist: `${VIDEO}/${authorDid}/${cid}/playlist.m3u8`,
+      thumbnail: `${VIDEO}/${authorDid}/${embed.key}/thumbnail.jpg`,
+      ...(embed.alt && { alt: embed.alt }),
+      aspectRatio: { width: embed.width, height: embed.height },
     };
   }
-  const nested = embedView(world, quoted);
-  return {
-    $type: 'app.bsky.embed.record#view',
-    record: {
+  return undefined;
+}
+
+/**
+ * The `app.bsky.embed.record#view` of a quote of `uri`. `state` makes it one of the views a
+ * quote can't show: `'blocked'` (viewBlocked), `'notFound'` (viewNotFound) or `'detached'`
+ * (viewDetached: the quoted author removed the quote).
+ */
+function quoteView(world, uri, state) {
+  const quoted = world.posts.get(uri);
+  let record;
+  if (!quoted || state === 'notFound') {
+    record = { $type: 'app.bsky.embed.record#viewNotFound', uri, notFound: true };
+  } else if (state === 'blocked') {
+    record = {
+      $type: 'app.bsky.embed.record#viewBlocked',
+      uri,
+      blocked: true,
+      author: {
+        did: quoted.authorDid,
+        viewer: {
+          blockedBy: false,
+          blocking: `at://${world.me}/app.bsky.graph.block/${rkeyFor(`block:${quoted.authorDid}`)}`,
+        },
+      },
+    };
+  } else if (state === 'detached') {
+    record = { $type: 'app.bsky.embed.record#viewDetached', uri, detached: true };
+  } else {
+    const nested = embedView(world, quoted);
+    record = {
       $type: 'app.bsky.embed.record#viewRecord',
       uri: quoted.uri,
       cid: quoted.cid,
@@ -168,8 +219,24 @@ function embedView(world, post) {
       quoteCount: quoted.quoteCount,
       indexedAt: indexedAt(quoted),
       ...(nested && { embeds: [nested] }),
-    },
-  };
+    };
+  }
+  return { $type: 'app.bsky.embed.record#view', record };
+}
+
+function embedView(world, post) {
+  const embed = post.embed;
+  if (!embed) return undefined;
+  if (embed.type === 'quote') return quoteView(world, embed.uri, embed.state);
+  if (embed.type === 'recordWithMedia') {
+    const { record } = quoteView(world, embed.uri, embed.state);
+    return {
+      $type: 'app.bsky.embed.recordWithMedia#view',
+      record: { record },
+      media: mediaView(post.authorDid, embed.media),
+    };
+  }
+  return mediaView(post.authorDid, embed);
 }
 
 function interactionUri(world, flag, collection, uri) {

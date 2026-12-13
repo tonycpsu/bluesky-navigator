@@ -1,6 +1,6 @@
 // PostItemHandler.js - Handler for individual post/thread pages
 
-import { ItemHandler, PENDING_REPLY_KEY } from './ItemHandler.js';
+import { ItemHandler, PENDING_QUOTE_KEY, PENDING_REPLY_KEY } from './ItemHandler.js';
 import { isUserTyping, isModalOpen } from '../utils.js';
 
 const THREAD_SCREEN_SELECTOR = 'div[data-testid="postThreadScreen"]';
@@ -78,7 +78,7 @@ export class PostItemHandler extends ItemHandler {
       // Back/Forward to the screen Bluesky kept for this thread: its selection still stands.
       // Restore its style, in case the previous page's handler restyled these posts.
       this.historyNavUrl = null;
-      this.takePendingReply();
+      this.takePendingComposer();
       $(this.items)
         .not(this.selectedItem)
         .filter('.item-selection-active')
@@ -143,22 +143,32 @@ export class PostItemHandler extends ItemHandler {
       this.historyRestorePostId = null;
       if (this.postId === this.threadPostId) {
         this.pinUrlPost(this.selectedItem[0]);
-        this.consumePendingReply();
+        this.consumePendingComposer();
       }
     }
   }
 
-  /** Read and remove the pending reply (see openReplyForSidecarReply) if it hasn't expired. */
-  takePendingReply() {
-    try {
-      const raw = window.sessionStorage.getItem(PENDING_REPLY_KEY);
-      if (raw == null) return null;
-      window.sessionStorage.removeItem(PENDING_REPLY_KEY);
-      const entry = JSON.parse(raw);
-      return entry?.expiresAt > Date.now() ? entry : null;
-    } catch {
-      return null;
+  /**
+   * Read and remove the pending reply and quote (see openComposerForRenderedPost); returns the
+   * one that hasn't expired, with its kind ('reply' or 'quote'), or null.
+   */
+  takePendingComposer() {
+    let found = null;
+    for (const [kind, key] of [
+      ['reply', PENDING_REPLY_KEY],
+      ['quote', PENDING_QUOTE_KEY],
+    ]) {
+      try {
+        const raw = window.sessionStorage.getItem(key);
+        if (raw == null) continue;
+        window.sessionStorage.removeItem(key);
+        const entry = JSON.parse(raw);
+        if (!found && entry?.expiresAt > Date.now()) found = { ...entry, kind };
+      } catch {
+        // Unreadable: dropped
+      }
     }
+    return found;
   }
 
   cancelPendingReplyWait() {
@@ -167,14 +177,19 @@ export class PostItemHandler extends ItemHandler {
   }
 
   /**
-   * After the URL post is selected on a fresh visit: if `r` on a sidecar reply sent us
-   * here, open the reply dialog on that post once its reply button renders. Any other
-   * page or an expired entry just drops the entry.
+   * After the URL post is selected on a fresh visit: if `r` (or a footer's reply button, or its
+   * repost menu's Quote post) on a sidecar reply sent us here, open the reply dialog (the quote dialog) on
+   * that post once its reply (repost) button renders. Any other page or an expired entry just
+   * drops the entry.
    */
-  consumePendingReply() {
+  consumePendingComposer() {
     this.cancelPendingReplyWait();
-    const entry = this.takePendingReply();
+    const entry = this.takePendingComposer();
     if (!entry || entry.postId !== this.postIdFromUrl()) return;
+    const quote = entry.kind === 'quote';
+    const buttonSelector = quote
+      ? "button[data-testid='repostBtn']"
+      : "button[aria-label^='Reply']";
     const post = this.selectedItem[0];
     const deadline = Date.now() + REPLY_BUTTON_WAIT_MS;
     const tryOpen = () => {
@@ -187,8 +202,12 @@ export class PostItemHandler extends ItemHandler {
       ) {
         return;
       }
-      if ($(post).find("button[aria-label^='Reply']").length) {
-        this.openReplyDialog(post);
+      if ($(post).find(buttonSelector).length) {
+        if (quote) {
+          this.openQuoteDialog(post);
+        } else {
+          this.openReplyDialog(post);
+        }
       } else if (Date.now() < deadline) {
         this.pendingReplyTimeout = setTimeout(tryOpen, 100);
       }
@@ -292,9 +311,9 @@ export class PostItemHandler extends ItemHandler {
     // dropped) is scrolled to its URL post, as on a new visit, so select that.
     const fromHistory = this.historyNavUrl === window.location.href;
     this.historyNavUrl = null;
-    // A Back/Forward visit isn't the one `r` asked for
+    // A Back/Forward visit isn't the one `r` (or `p`) asked for
     this.cancelPendingReplyWait();
-    if (fromHistory) this.takePendingReply();
+    if (fromHistory) this.takePendingComposer();
     const saved = fromHistory
       ? this.threadSelections.get(urlPostId)?.find((entry) => isShown(entry.element.deref()))
       : null;

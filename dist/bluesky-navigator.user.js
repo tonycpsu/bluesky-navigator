@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        bluesky-navigator
 // @description Adds Vim-like navigation, read/unread post-tracking, and other features to Bluesky
-// @version     1.0.60+697.977c6708
+// @version     1.0.61+700.276b42ff
 // @author      https://bsky.app/profile/tonyc.org
 // @namespace   https://tonyc.org/
 // @match       https://bsky.app/*
@@ -216,6 +216,8 @@
       `<svg fill="none" width="18" viewBox="0 0 24 24" height="18"><path fill="currentColor" fill-rule="evenodd" clip-rule="evenodd" d="M17.957 2.293a1 1 0 1 0-1.414 1.414L17.836 5H6a3 3 0 0 0-3 3v3a1 1 0 1 0 2 0V8a1 1 0 0 1 1-1h11.836l-1.293 1.293a1 1 0 0 0 1.414 1.414l2.47-2.47a1.75 1.75 0 0 0 0-2.474l-2.47-2.47ZM20 12a1 1 0 0 1 1 1v3a3 3 0 0 1-3 3H6.164l1.293 1.293a1 1 0 1 1-1.414 1.414l-2.47-2.47a1.75 1.75 0 0 1 0-2.474l2.47-2.47a1 1 0 0 1 1.414 1.414L6.164 17H18a1 1 0 0 0 1-1v-3a1 1 0 0 1 1-1Z"></path></svg>`,
       `<svg class="bsky-nav-icon-reposted" fill="none" width="18" viewBox="0 0 24 24" height="18"><path fill="currentColor" fill-rule="evenodd" clip-rule="evenodd" d="M17.957 2.293a1 1 0 1 0-1.414 1.414L17.836 5H6a3 3 0 0 0-3 3v3a1 1 0 1 0 2 0V8a1 1 0 0 1 1-1h11.836l-1.293 1.293a1 1 0 0 0 1.414 1.414l2.47-2.47a1.75 1.75 0 0 0 0-2.474l-2.47-2.47ZM20 12a1 1 0 0 1 1 1v3a3 3 0 0 1-3 3H6.164l1.293 1.293a1 1 0 1 1-1.414 1.414l-2.47-2.47a1.75 1.75 0 0 1 0-2.474l2.47-2.47a1 1 0 0 1 1.414 1.414L6.164 17H18a1 1 0 0 0 1-1v-3a1 1 0 0 1 1-1Z"></path></svg>`
     ],
+    // A quotation mark: the Quote post item of the footers' repost menu
+    SIDECAR_SVG_QUOTE: `<svg fill="none" width="18" viewBox="0 0 24 24" height="18"><path fill="currentColor" d="M4 7a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v4.5A6.5 6.5 0 0 1 4.5 18a1 1 0 1 1 0-2a4.5 4.5 0 0 0 4.4-3.5H5a1 1 0 0 1-1-1V7Zm9 0a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v4.5a6.5 6.5 0 0 1-6.5 6.5a1 1 0 1 1 0-2a4.5 4.5 0 0 0 4.4-3.5H14a1 1 0 0 1-1-1V7Z"></path></svg>`,
     SIDECAR_SVG_LIKE: [
       `<svg fill="none" width="18" viewBox="0 0 24 24" height="18"><path fill="currentColor" fill-rule="evenodd" clip-rule="evenodd" d="M16.734 5.091c-1.238-.276-2.708.047-4.022 1.38a1 1 0 0 1-1.424 0C9.974 5.137 8.504 4.814 7.266 5.09c-1.263.282-2.379 1.206-2.92 2.556C3.33 10.18 4.252 14.84 12 19.348c7.747-4.508 8.67-9.168 7.654-11.7-.541-1.351-1.657-2.275-2.92-2.557Zm4.777 1.812c1.604 4-.494 9.69-9.022 14.47a1 1 0 0 1-.978 0C2.983 16.592.885 10.902 2.49 6.902c.779-1.942 2.414-3.334 4.342-3.764 1.697-.378 3.552.003 5.169 1.286 1.617-1.283 3.472-1.664 5.17-1.286 1.927.43 3.562 1.822 4.34 3.764Z"></path></svg>`,
       `<svg class="bsky-nav-icon-liked" fill="none" width="18" viewBox="0 0 24 24" height="18"><path fill="currentColor" fill-rule="evenodd" clip-rule="evenodd" d="M12.489 21.372c8.528-4.78 10.626-10.47 9.022-14.47-.779-1.941-2.414-3.333-4.342-3.763-1.697-.378-3.552.003-5.169 1.287-1.617-1.284-3.472-1.665-5.17-1.287-1.927.43-3.562 1.822-4.34 3.764-1.605 4 .493 9.69 9.021 14.47a1 1 0 0 0 .978 0Z"></path></svg>`
@@ -6954,9 +6956,9 @@
      * authority.
      */
     get did() {
-      const { host } = this;
-      if (isDidIdentifier(host))
-        return host;
+      const { host: host2 } = this;
+      if (isDidIdentifier(host2))
+        return host2;
       throw new InvalidDidError$7(`AtUri "${this}" does not have a DID hostname`);
     }
     get authorDid() {
@@ -7053,18 +7055,18 @@
       return `${this.origin}${pathname}${qs}${fragment}`;
     }
   }
-  function ensureValidHost(host, isSpace) {
+  function ensureValidHost(host2, isSpace) {
     if (isSpace) {
-      ensureValidDid(host);
+      ensureValidDid(host2);
     } else {
-      assertAtIdentifierString(host);
+      assertAtIdentifierString(host2);
     }
   }
-  function parsePath(isSpace, host, pathname) {
+  function parsePath(isSpace, host2, pathname) {
     const segments = pathname.split("/").filter(Boolean);
     if (!isSpace) {
       return {
-        authorDid: parsePathPart(host, isValidDid),
+        authorDid: parsePathPart(host2, isValidDid),
         // @NOTE Historically, we allowed creation of AT URIs with invalid
         // collection/rkey values, so we don't validate them here.
         collection: parsePathPart(segments[0]),
@@ -7072,7 +7074,7 @@
       };
     }
     return {
-      spaceDid: parsePathPart(host, isValidDid),
+      spaceDid: parsePathPart(host2, isValidDid),
       spaceType: parsePathPart(segments[0], isValidNsid),
       skey: parsePathPart(segments[1], isValidRecordKey),
       authorDid: parsePathPart(segments[2], isValidDid),
@@ -50711,6 +50713,64 @@
       }
     }
     /**
+     * Like a post
+     * @param {string} uri - The post's AT URI
+     * @param {string} cid - The post's CID
+     * @returns {Promise<{uri: string, cid: string}>} The like record
+     */
+    async createLike(uri2, cid2) {
+      this.checkRateLimit();
+      this.requireSession();
+      try {
+        const { uri: likeUri, cid: likeCid } = await this.agent.like(uri2, cid2);
+        return { uri: likeUri, cid: likeCid };
+      } catch (error) {
+        this.handleApiError(error);
+      }
+    }
+    /**
+     * Remove a like
+     * @param {string} likeUri - The like record's URI (a post's viewer.like)
+     */
+    async deleteLike(likeUri) {
+      this.checkRateLimit();
+      this.requireSession();
+      try {
+        await this.agent.deleteLike(likeUri);
+      } catch (error) {
+        this.handleApiError(error);
+      }
+    }
+    /**
+     * Repost a post
+     * @param {string} uri - The post's AT URI
+     * @param {string} cid - The post's CID
+     * @returns {Promise<{uri: string, cid: string}>} The repost record
+     */
+    async createRepost(uri2, cid2) {
+      this.checkRateLimit();
+      this.requireSession();
+      try {
+        const { uri: repostUri, cid: repostCid } = await this.agent.repost(uri2, cid2);
+        return { uri: repostUri, cid: repostCid };
+      } catch (error) {
+        this.handleApiError(error);
+      }
+    }
+    /**
+     * Undo a repost
+     * @param {string} repostUri - The repost record's URI (a post's viewer.repost)
+     */
+    async deleteRepost(repostUri) {
+      this.checkRateLimit();
+      this.requireSession();
+      try {
+        await this.agent.deleteRepost(repostUri);
+      } catch (error) {
+        this.handleApiError(error);
+      }
+    }
+    /**
      * Follow a user by DID
      * @param {string} did - The DID of the user to follow
      * @returns {Promise<{uri: string, cid: string}>} The follow record info
@@ -55661,7 +55721,10 @@ div:has(> .proactive-unroll-root) > :not(.proactive-unroll-root, .unrolled-repli
     text-decoration: underline;
 }
 
-.sidecar-post a.sidecar-embed-external:hover {
+.sidecar-post-body a.sidecar-embed-external:hover,
+.sidecar-post-body a.sidecar-embed-quote:hover,
+.sidecar-post-body a.sidecar-embed-image:hover,
+.sidecar-post-body a.sidecar-embed-video:hover {
     text-decoration: none;
 }
 
@@ -55822,6 +55885,23 @@ div:has(> .proactive-unroll-root) > :not(.proactive-unroll-root, .unrolled-repli
     margin-left: -6px;
 }
 
+/* A column holding a count button and its companion: the reply button and the drill marker */
+.sidecar-count-group {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+}
+
+.sidecar-count-group > .sidecar-count {
+    flex: 0 0 auto;
+}
+
+.sidecar-count-group:not(:first-child) > .sidecar-count:first-child {
+    margin-left: 0;
+}
+
 .sidecar-count-icon {
     display: flex;
     color: inherit;
@@ -55843,22 +55923,187 @@ div:has(> .proactive-unroll-root) > :not(.proactive-unroll-root, .unrolled-repli
     color: var(--bsky-nav-positive);
 }
 
-/* Embeds */
-.sidecar-embed-image {
-    display: block;
-    position: relative;
-    width: 100%;
-    margin-top: 8px;
-    padding: 0;
+/* Reply, repost and like: real buttons (src/sidecarActions.js) that look like counts */
+button.sidecar-action,
+button.sidecar-compose {
+    margin: 0;
     border: 0;
+    background: none;
+    font: inherit;
+    font-size: var(--bsky-nav-font-sm);
+    text-align: left;
+    cursor: pointer;
+    -webkit-appearance: none;
+    appearance: none;
+}
+
+button.sidecar-action:hover,
+button.sidecar-compose:hover {
+    background: var(--bsky-nav-bg-muted);
+}
+
+button.sidecar-compose:hover {
+    color: var(--bsky-nav-accent);
+}
+
+button.sidecar-count-likes:hover {
+    color: var(--bsky-nav-like);
+}
+
+button.sidecar-count-reposts:hover {
+    color: var(--bsky-nav-positive);
+}
+
+button.sidecar-action:focus-visible,
+button.sidecar-compose:focus-visible {
+    outline: var(--bsky-nav-ring-width, 2px) solid var(--bsky-nav-accent);
+    outline-offset: -2px;
+}
+
+button.sidecar-action[aria-disabled='true'] {
+    cursor: default;
+    opacity: 0.6;
+}
+
+button.sidecar-action[aria-disabled='true']:hover {
+    background: none;
+    color: var(--bsky-nav-icon);
+}
+
+button.sidecar-count-likes[aria-pressed='true'] {
+    color: var(--bsky-nav-like);
+}
+
+button.sidecar-count-reposts[data-on='true'] {
+    color: var(--bsky-nav-positive);
+}
+
+/* The repost button's menu (src/sidecarActions.js): placed by script below the button, with the
+   look of .bsky-nav-menu-feedback-menu */
+.bsky-nav-sidecar-repost-menu {
+    position: fixed;
+    z-index: var(--z-tooltip);
+    max-width: min(320px, calc(100vw - 16px));
+    font-size: var(--bsky-nav-font-md);
+}
+
+.bsky-nav-sidecar-repost-menu [role='menuitem'] {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 2px 16px;
+    outline: none;
+}
+
+.bsky-nav-sidecar-repost-menu [role='menuitem']:focus-visible {
+    box-shadow: inset 0 0 0 var(--bsky-nav-ring-width, 2px) var(--bsky-nav-accent);
+}
+
+.bsky-nav-sidecar-repost-menu [role='menuitem'][aria-disabled='true'] {
+    cursor: default;
+}
+
+.bsky-nav-sidecar-repost-menu [aria-disabled='true'] > .bsky-nav-sidecar-repost-menu-label,
+.bsky-nav-sidecar-repost-menu [aria-disabled='true'] > .bsky-nav-sidecar-repost-menu-icon {
+    opacity: 0.5;
+}
+
+.bsky-nav-sidecar-repost-menu-icon {
+    display: flex;
+    color: var(--bsky-nav-icon);
+}
+
+.bsky-nav-sidecar-repost-menu-icon > svg {
+    width: 18px;
+    height: 18px;
+}
+
+/* Why Repost can't be used (no API login), under the item's label */
+.bsky-nav-sidecar-repost-menu-reason {
+    order: 3;
+    flex-basis: 100%;
+    color: var(--bsky-nav-text-medium);
+    font-size: var(--bsky-nav-font-sm);
+}
+
+button.sidecar-action.sidecar-action-pending {
+    cursor: progress;
+}
+
+/* Embeds: kept compact for the narrow sidecar; reader view and captures allow taller media */
+.sidecar-post-body {
+    --bsky-nav-embed-media-max: 280px;
+}
+
+.reader-mode-post-content .sidecar-post-body {
+    --bsky-nav-embed-media-max: 480px;
+}
+
+.sidecar-embed-images {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px;
+    margin-top: 8px;
+    max-height: var(--bsky-nav-embed-media-max);
     border-radius: var(--bsky-nav-embed-radius);
     overflow: hidden;
-    background: var(--bsky-nav-border);
-    cursor: pointer;
+}
+
+.sidecar-embed-images[data-count='1'] {
+    display: block;
+    width: fit-content;
+    max-width: 100%;
+}
+
+.sidecar-embed-images[data-count='2'] {
+    aspect-ratio: 2 / 1;
+}
+
+.sidecar-embed-images[data-count='3'],
+.sidecar-embed-images[data-count='4'] {
+    aspect-ratio: 3 / 2;
+    grid-template-rows: 1fr 1fr;
+}
+
+.sidecar-embed-images[data-count='3'] .sidecar-embed-image:first-child {
+    grid-row: span 2;
+}
+
+.sidecar-embed-image,
+.sidecar-embed-video {
+    display: block;
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    background: var(--bsky-nav-bg-muted);
+    cursor: zoom-in;
+}
+
+.sidecar-embed-images[data-count='1'] .sidecar-embed-image {
+    border-radius: inherit;
 }
 
 .sidecar-embed-image img {
     display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+/* One image keeps its own shape, as large as the column and the height cap allow */
+.sidecar-embed-images[data-count='1'] img,
+.sidecar-embed-video img {
+    width: auto;
+    height: auto;
+    max-width: 100%;
+    max-height: var(--bsky-nav-embed-media-max);
+    object-fit: contain;
+}
+
+.sidecar-embed-images[data-count='1'] img:not([width]) {
+    width: 100%;
 }
 
 .sidecar-embed-image-border {
@@ -55870,6 +56115,61 @@ div:has(> .proactive-unroll-root) > :not(.proactive-unroll-root, .unrolled-repli
     pointer-events: none;
 }
 
+.sidecar-embed-image-more {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--bsky-nav-scrim);
+    color: var(--bsky-nav-on-accent);
+    font-size: var(--bsky-nav-font-lg);
+    font-weight: 600;
+}
+
+.sidecar-embed-video {
+    width: fit-content;
+    max-width: 100%;
+    margin-top: 8px;
+    border-radius: var(--bsky-nav-embed-radius);
+    cursor: pointer;
+}
+
+.sidecar-embed-video img {
+    display: block;
+}
+
+.sidecar-embed-video-blank {
+    display: block;
+    width: 240px;
+    max-width: 100%;
+    aspect-ratio: 16 / 9;
+}
+
+.sidecar-embed-video-play {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    margin: -20px 0 0 -20px;
+    border-radius: 50%;
+    background: var(--bsky-nav-scrim);
+    color: var(--bsky-nav-on-accent);
+    pointer-events: none;
+}
+
+.sidecar-embed-image:focus-visible,
+.sidecar-embed-video:focus-visible,
+.sidecar-embed-quote:focus-visible,
+.sidecar-embed-external:focus-visible {
+    outline: var(--bsky-nav-ring-width, 2px) solid var(--bsky-nav-accent);
+    outline-offset: 2px;
+}
+
 .sidecar-embed-quote,
 .sidecar-embed-external {
     display: block;
@@ -55878,19 +56178,41 @@ div:has(> .proactive-unroll-root) > :not(.proactive-unroll-root, .unrolled-repli
     border: 1px solid var(--bsky-nav-border);
     border-radius: var(--bsky-nav-embed-radius);
     overflow: hidden;
+    text-decoration: none;
+    color: inherit;
 }
 
 .sidecar-embed-quote {
-    padding: 12px;
+    padding: 8px 10px;
+}
+
+.sidecar-post-body a.sidecar-embed-quote:hover,
+.sidecar-post-body a.sidecar-embed-external:hover {
+    background: var(--bsky-nav-bg-subtle);
+}
+
+.sidecar-post-body a.sidecar-embed-image,
+.sidecar-post-body a.sidecar-embed-video,
+.sidecar-post-body a.sidecar-embed-quote,
+.sidecar-post-body a.sidecar-embed-external {
+    color: inherit;
+    text-decoration: none;
+}
+
+.sidecar-embed-quote-unavailable {
+    color: var(--bsky-nav-text-medium);
+    font-size: var(--bsky-nav-font-sm);
+    background: var(--bsky-nav-bg-subtle);
 }
 
 .sidecar-quote-author {
     display: flex;
     align-items: center;
     gap: 4px;
-    margin-bottom: 4px;
+    margin-bottom: 2px;
     white-space: nowrap;
     overflow: hidden;
+    font-size: var(--bsky-nav-font-sm);
 }
 
 .sidecar-quote-avatar {
@@ -55903,40 +56225,92 @@ div:has(> .proactive-unroll-root) > :not(.proactive-unroll-root, .unrolled-repli
 .sidecar-quote-displayname {
     font-weight: 600;
     color: var(--bsky-nav-text);
+    flex-shrink: 0;
+    max-width: 60%;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .sidecar-quote-handle {
     color: var(--bsky-nav-text-medium);
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .sidecar-quote-content {
-    font-size: var(--bsky-nav-font-md);
-    line-height: 20px;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 6;
+    overflow: hidden;
+    font-size: var(--bsky-nav-font-sm);
+    line-height: 18px;
     color: var(--bsky-nav-text);
     overflow-wrap: anywhere;
+    white-space: pre-line;
 }
 
-.sidecar-quote-images {
-    margin-top: 8px;
+/* A quoted post's own media: a row of small thumbnails */
+.sidecar-quote-media {
+    display: flex;
+    gap: 4px;
+    margin-top: 6px;
 }
 
-.sidecar-quote-images img {
-    border-radius: 8px;
+.sidecar-quote-media img {
+    display: block;
+    width: 64px;
+    height: 64px;
+    object-fit: cover;
+    border-radius: 6px;
+    background: var(--bsky-nav-bg-muted);
 }
 
-.sidecar-embed-external,
-.sidecar-embed-external:hover {
-    text-decoration: none;
+.sidecar-quote-video {
+    position: relative;
+    width: fit-content;
+}
+
+.sidecar-quote-video .sidecar-embed-video-play {
+    width: 24px;
+    height: 24px;
+    margin: -12px 0 0 -12px;
+}
+
+.sidecar-quote-external {
+    display: block;
+    margin-top: 4px;
+    font-size: var(--bsky-nav-font-xs);
+    color: var(--bsky-nav-text-medium);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.sidecar-quote-external-domain {
+    font-weight: 600;
 }
 
 .sidecar-external-thumb {
+    display: block;
     width: 100%;
-    max-height: 200px;
+    aspect-ratio: 1.91 / 1;
+    max-height: 160px;
     overflow: hidden;
+    background: var(--bsky-nav-bg-muted);
+}
+
+.sidecar-external-thumb img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
 }
 
 .sidecar-external-info {
-    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 8px 10px;
 }
 
 .sidecar-external-domain {
@@ -55946,16 +56320,24 @@ div:has(> .proactive-unroll-root) > :not(.proactive-unroll-root, .unrolled-repli
 }
 
 .sidecar-external-title {
-    font-size: var(--bsky-nav-font-md);
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    font-size: var(--bsky-nav-font-sm);
     font-weight: 600;
-    line-height: 20px;
+    line-height: 18px;
     color: var(--bsky-nav-text);
 }
 
 .sidecar-external-description {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
     font-size: var(--bsky-nav-font-sm);
     line-height: 17px;
-    color: var(--bsky-nav-text);
+    color: var(--bsky-nav-text-medium);
 }
 
 /* ==========================================================================
@@ -58676,15 +59058,27 @@ body.bsky-nav-fit-posts .item:not(.item .item):not(.bsky-nav-fit-capture) [data-
   color: var(--bsky-nav-text);
 }
 
+/* Clicking it drills into the post's replies (the reply count beside it replies) */
 .sidecar-drill-marker {
-  margin-left: 4px;
+  margin: 0;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
   color: var(--bsky-nav-accent);
+  font: inherit;
   font-weight: 600;
+  line-height: 1;
   cursor: pointer;
 }
 
-.sidecar-post[data-has-replies='true'] .sidecar-count-replies {
-  cursor: pointer;
+.sidecar-drill-marker:hover {
+  background: var(--bsky-nav-bg-muted);
+}
+
+.sidecar-drill-marker:focus-visible {
+  outline: var(--bsky-nav-ring-width) solid var(--bsky-nav-accent);
+  outline-offset: -2px;
 }
 
 .sidecar-replies-none,
@@ -62190,21 +62584,23 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
 <script id="sidecar-post-counts-template" type="text/x-handlebars-template">
 
   <div class="sidecar-post-counts">
-  <div class="sidecar-count sidecar-count-replies">
-  <div class="sidecar-count-icon sidecar-reply-button">{{{replySvg}}}</div>
-  <div class="sidecar-count-label sidecar-count-label-replies">{{replyCount}}</div>
-  {{#if hasReplies}}<span class="sidecar-drill-marker" aria-hidden="true">\u203A</span>{{/if}}
+  <div class="sidecar-count-group sidecar-count-group-replies">
+  <button type="button" class="sidecar-count sidecar-count-replies sidecar-compose" data-compose="reply" aria-label="{{replyLabel}}">
+  <span class="sidecar-count-icon sidecar-reply-button">{{{replySvg}}}</span>
+  <span class="sidecar-count-label sidecar-count-label-replies">{{replyCount}}</span>
+  </button>
+  {{#if hasReplies}}<button type="button" class="sidecar-drill-marker" aria-label="Show this post's replies" title="Show this post's replies">\u203A</button>{{/if}}
   </div>
 
-  <div class="sidecar-count sidecar-count-reposts">
-  <div class="sidecar-count-icon sidecar-repost-button">{{{repostSvg}}}</div>
-  <div class="sidecar-count-label sidecar-count-label-reposts">{{repostCount}}</div>
-  </div>
+  <button type="button" class="sidecar-count sidecar-count-reposts sidecar-action" data-action="repost" data-uri="{{uri}}" data-cid="{{cid}}" data-record-uri="{{repostUri}}" data-count="{{repostCountRaw}}" data-on="{{#if reposted}}true{{else}}false{{/if}}" aria-haspopup="menu" aria-expanded="false" aria-label="{{repostLabel}}">
+  <span class="sidecar-count-icon sidecar-repost-button">{{{repostSvg}}}</span>
+  <span class="sidecar-count-label sidecar-count-label-reposts">{{repostCount}}</span>
+  </button>
 
-  <div class="sidecar-count sidecar-count-likes">
-  <div class="sidecar-count-icon sidecar-like-button">{{{likeSvg}}}</div>
-  <div class="sidecar-count-label sidecar-count-label-likes">{{likeCount}}</div>
-  </div>
+  <button type="button" class="sidecar-count sidecar-count-likes sidecar-action" data-action="like" data-uri="{{uri}}" data-cid="{{cid}}" data-record-uri="{{likeUri}}" data-count="{{likeCountRaw}}" aria-pressed="{{#if liked}}true{{else}}false{{/if}}" aria-label="{{likeLabel}}"{{#if actionsDisabled}} aria-disabled="true" title="{{actionsDisabledReason}}"{{/if}}>
+  <span class="sidecar-count-icon sidecar-like-button">{{{likeSvg}}}</span>
+  <span class="sidecar-count-label sidecar-count-label-likes">{{likeCount}}</span>
+  </button>
 
   </div>
 <\/script>
@@ -62213,65 +62609,84 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
 <script id="sidecar-body-template" type="text/x-handlebars-template">
 <div class="sidecar-post-body">
 <div class="sidecar-post-content">{{{content}}}</div>
-  {{#if embed}}
-  {{#each embed.images}}
-  {{> imageTemplate this}}
-  {{/each}}
-  {{#if embed.media.images}}
-  {{#each embed.media.images}}
-  {{> imageTemplate this}}
-  {{/each}}
+  {{#if images}}
+  {{> imageTemplate images}}
   {{/if}}
-  {{/if}}
-  {{#if quotedPost}}
-  {{> quoteTemplate quotedPost}}
+  {{#if video}}
+  {{> videoTemplate video postUrl=postUrl}}
   {{/if}}
   {{#if externalLink}}
   {{> externalTemplate externalLink}}
+  {{/if}}
+  {{#if quotedPost}}
+  {{> quoteTemplate quotedPost}}
   {{/if}}
 </div>
 <\/script>
 
 <script id="sidecar-embed-image-template" type="text/x-handlebars-template">
-<button aria-label="{{#if alt}}{{alt}}{{else}}Image{{/if}}" tabindex="0" class="sidecar-embed-image" type="button"><img alt="{{#if alt}}{{alt}}{{else}}Image{{/if}}" src="{{thumb}}" loading="lazy" title="{{alt}}" style="width: 100%; object-fit: cover;"><span class="sidecar-embed-image-border"></span></button>
+<div class="sidecar-embed-images" data-count="{{layout}}">
+{{#each images}}
+<a class="sidecar-embed-image" href="{{fullsize}}" target="_blank" rel="noopener noreferrer" title="{{alt}}" aria-label="{{#if alt}}Open image: {{alt}}{{else}}Open image{{/if}}"><img alt="{{alt}}" src="{{thumb}}" loading="lazy"{{#if width}} width="{{width}}" height="{{height}}"{{/if}}><span class="sidecar-embed-image-border" aria-hidden="true"></span>{{#if @last}}{{#if ../more}}<span class="sidecar-embed-image-more" aria-hidden="true">+{{../more}}</span>{{/if}}{{/if}}</a>
+{{/each}}
+</div>
+<\/script>
+
+<script id="sidecar-embed-video-template" type="text/x-handlebars-template">
+<a class="sidecar-embed-video" href="{{postUrl}}" aria-label="{{#if alt}}Video: {{alt}}{{else}}Video{{/if}}. Opens the post to play it"{{#if alt}} title="{{alt}}"{{/if}}>
+{{#if thumbnail}}<img alt="{{alt}}" src="{{thumbnail}}" loading="lazy"{{#if width}} width="{{width}}" height="{{height}}"{{/if}}>{{else}}<span class="sidecar-embed-video-blank"></span>{{/if}}
+<span class="sidecar-embed-video-play" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M8 5.14v13.72a1 1 0 0 0 1.5.86l11-6.86a1 1 0 0 0 0-1.72l-11-6.86A1 1 0 0 0 8 5.14Z"/></svg></span>
+<span class="sidecar-embed-image-border" aria-hidden="true"></span>
+</a>
 <\/script>
 
 <script id="sidecar-embed-quote-template" type="text/x-handlebars-template">
-<div class="sidecar-embed-quote">
-  <div class="sidecar-quote-author">
+{{#if unavailable}}
+<div class="sidecar-embed-quote sidecar-embed-quote-unavailable">{{unavailable}}</div>
+{{else}}
+<a class="sidecar-embed-quote" href="{{postUrl}}">
+  <span class="sidecar-quote-author">
     {{#if avatar}}
-    <img class="sidecar-quote-avatar" src="{{avatar}}" alt="User Avatar" loading="lazy">
+    <img class="sidecar-quote-avatar" src="{{avatar}}" alt="" loading="lazy">
     {{/if}}
-    <a href="https://bsky.app/profile/{{handle}}">
-      <span class="sidecar-quote-displayname">{{displayName}}</span>
-      <span class="sidecar-quote-handle">@{{handle}}</span>
-    </a>
-  </div>
-  <div class="sidecar-quote-content">{{text}}</div>
+    <span class="sidecar-quote-displayname">{{displayName}}</span>
+    <span class="sidecar-quote-handle">@{{handle}}</span>
+  </span>
+  {{#if text}}<span class="sidecar-quote-content">{{text}}</span>{{/if}}
   {{#if images}}
-  <div class="sidecar-quote-images">
-    {{#each images}}
-    <img src="{{this.thumb}}" alt="Embedded image" loading="lazy" style="max-width: 100%; object-fit: cover;">
+  <span class="sidecar-quote-media sidecar-quote-images">
+    {{#each images.images}}
+    <img src="{{thumb}}" alt="{{alt}}" loading="lazy">
     {{/each}}
-  </div>
+  </span>
   {{/if}}
-</div>
+  {{#if video}}
+  <span class="sidecar-quote-media sidecar-quote-video">
+    {{#if video.thumbnail}}<img src="{{video.thumbnail}}" alt="{{video.alt}}" loading="lazy">{{/if}}
+    <span class="sidecar-embed-video-play" aria-hidden="true"><svg viewBox="0 0 24 24" width="14" height="14"><path fill="currentColor" d="M8 5.14v13.72a1 1 0 0 0 1.5.86l11-6.86a1 1 0 0 0 0-1.72l-11-6.86A1 1 0 0 0 8 5.14Z"/></svg></span>
+  </span>
+  {{/if}}
+  {{#if external}}
+  <span class="sidecar-quote-external"><span class="sidecar-quote-external-domain">{{external.domain}}</span> {{external.title}}</span>
+  {{/if}}
+</a>
+{{/if}}
 <\/script>
 
 <script id="sidecar-embed-external-template" type="text/x-handlebars-template">
 <a class="sidecar-embed-external" href="{{uri}}" target="_blank" rel="noopener noreferrer">
   {{#if thumb}}
-  <div class="sidecar-external-thumb">
-    <img src="{{thumb}}" alt="{{title}}" loading="lazy" style="width: 100%; object-fit: cover;">
-  </div>
+  <span class="sidecar-external-thumb">
+    <img src="{{thumb}}" alt="" loading="lazy">
+  </span>
   {{/if}}
-  <div class="sidecar-external-info">
-    <div class="sidecar-external-domain">{{domain}}</div>
-    <div class="sidecar-external-title">{{title}}</div>
+  <span class="sidecar-external-info">
+    <span class="sidecar-external-title">{{title}}</span>
     {{#if description}}
-    <div class="sidecar-external-description">{{description}}</div>
+    <span class="sidecar-external-description">{{description}}</span>
     {{/if}}
-  </div>
+    <span class="sidecar-external-domain">{{domain}}</span>
+  </span>
 </a>
 <\/script>
 
@@ -62355,8 +62770,8 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
         { keys: ["o", "Enter"], description: "Open post" },
         { keys: ["O"], description: "Open inner post" },
         { keys: ["l"], description: "Like/Unlike" },
-        { keys: ["p"], description: "Repost menu" },
-        { keys: ["P"], description: "Repost immediately" },
+        { keys: ["p"], description: "Repost menu (or focused sidecar reply's)" },
+        { keys: ["P"], description: "Repost immediately (or focused sidecar reply)" },
         { keys: ["r"], description: "Reply (or to focused sidecar reply)" },
         { keys: ["f"], description: "Follow author" },
         { keys: ["F"], description: "Unfollow author" },
@@ -63586,7 +64001,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       intervalMs,
       showToasts,
       selfDid,
-      notify,
+      notify: notify2,
       createPoller,
       now,
       timers,
@@ -63598,7 +64013,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       if (intervalMs) this.intervalMs = intervalMs;
       if (showToasts) this.showToasts = showToasts;
       if (selfDid) this.selfDid = selfDid;
-      if (notify) this.notify = notify;
+      if (notify2) this.notify = notify2;
       if (createPoller) this.createPoller = createPoller;
       if (now) this.now = now;
       this.timers = timers;
@@ -72264,8 +72679,8 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     const safeUrl = safeHttpUrl(url);
     if (!safeUrl) return label;
     const href = escapeHtml(safeUrl);
-    const host = new URL(safeUrl).hostname.toLowerCase();
-    const isHost = (...domains) => domains.some((d) => host === d || host.endsWith(`.${d}`));
+    const host2 = new URL(safeUrl).hostname.toLowerCase();
+    const isHost = (...domains) => domains.some((d) => host2 === d || host2.endsWith(`.${d}`));
     try {
       let embedHtml = "";
       if (isHost("youtube.com", "youtu.be")) {
@@ -72340,40 +72755,113 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
   function urlForPost(post) {
     return `https://bsky.app/profile/${post.author.handle}/post/${post.uri.split("/").slice(-1)[0]}`;
   }
-  function extractQuotedPost(embed2) {
+  const EMBED = {
+    gallery: "app.bsky.embed.gallery#view",
+    video: "app.bsky.embed.video#view",
+    record: "app.bsky.embed.record#view",
+    recordWithMedia: "app.bsky.embed.recordWithMedia#view"
+  };
+  const MAX_IMAGES = 4;
+  function mediaOf(embed2) {
     if (!embed2) return null;
-    if (embed2.record && embed2.record.author) {
-      const record = embed2.record;
-      return {
-        avatar: record.author?.avatar,
-        displayName: record.author?.displayName || record.author?.handle,
-        handle: record.author?.handle,
-        text: record.value?.text || "",
-        images: record.embeds?.[0]?.images || null
-      };
+    if (embed2.$type === EMBED.recordWithMedia || embed2.media && embed2.record?.record) {
+      return embed2.media || null;
     }
-    if (embed2.record?.record?.author) {
-      const record = embed2.record.record;
-      return {
-        avatar: record.author?.avatar,
-        displayName: record.author?.displayName || record.author?.handle,
-        handle: record.author?.handle,
-        text: record.value?.text || "",
-        images: record.embeds?.[0]?.images || null
-      };
+    return embed2;
+  }
+  function sizeOf(aspectRatio) {
+    const width = Math.round(Number(aspectRatio?.width));
+    const height = Math.round(Number(aspectRatio?.height));
+    const ok = (n) => Number.isFinite(n) && n > 0;
+    return ok(width) && ok(height) ? { width, height } : { width: null, height: null };
+  }
+  function extractImages(embed2) {
+    const media = mediaOf(embed2);
+    let items = null;
+    if (Array.isArray(media?.images)) {
+      items = media.images;
+    } else if (media?.$type === EMBED.gallery && Array.isArray(media.items)) {
+      items = media.items.map((img) => ({ ...img, thumb: img.thumbnail, fullsize: img.fullsize }));
     }
+    if (!items) return null;
+    const images = items.map((img) => {
+      const thumb = safeHttpUrl(img.thumb);
+      if (!thumb) return null;
+      return {
+        thumb,
+        fullsize: safeHttpUrl(img.fullsize) || thumb,
+        alt: typeof img.alt === "string" ? img.alt : "",
+        ...sizeOf(img.aspectRatio)
+      };
+    }).filter(Boolean);
+    if (images.length === 0) return null;
+    const shown = images.slice(0, MAX_IMAGES);
+    if (shown.length > 1) for (const image of shown) Object.assign(image, sizeOf(null));
+    return { images: shown, layout: shown.length, more: images.length - shown.length };
+  }
+  function extractVideo(embed2) {
+    const media = mediaOf(embed2);
+    if (!media || media.$type !== EMBED.video && !media.playlist) return null;
+    const thumbnail = safeHttpUrl(media.thumbnail);
+    return {
+      thumbnail,
+      alt: typeof media.alt === "string" ? media.alt : "",
+      ...sizeOf(media.aspectRatio)
+    };
+  }
+  function postUrlFor(uri2, actor) {
+    const rkey = typeof uri2 === "string" ? uri2.split("/").pop() : "";
+    if (!rkey || !actor) return null;
+    return `https://bsky.app/profile/${encodeURIComponent(actor)}/post/${encodeURIComponent(rkey)}`;
+  }
+  function quotedRecordOf(embed2) {
+    if (!embed2) return null;
+    if (embed2.$type === EMBED.recordWithMedia || embed2.media && embed2.record?.record) {
+      return embed2.record?.record || null;
+    }
+    if (embed2.$type === EMBED.record || embed2.record) return embed2.record || null;
     return null;
   }
+  function extractQuotedPost(embed2) {
+    const record = quotedRecordOf(embed2);
+    if (!record) return null;
+    if (record.blocked || record.$type === "app.bsky.embed.record#viewBlocked") {
+      return { unavailable: "Blocked post" };
+    }
+    if (record.notFound || record.$type === "app.bsky.embed.record#viewNotFound") {
+      return { unavailable: "Deleted post" };
+    }
+    if (record.detached || record.$type === "app.bsky.embed.record#viewDetached") {
+      return { unavailable: "Removed by author" };
+    }
+    if (record.author && record.value) {
+      const postUrl = postUrlFor(record.uri, record.author.handle || record.author.did);
+      if (!postUrl) return { unavailable: "Quoted post" };
+      const quotedEmbed = record.embeds?.[0] || null;
+      const external = extractExternalLink(quotedEmbed);
+      return {
+        avatar: safeHttpUrl(record.author.avatar),
+        displayName: record.author.displayName || record.author.handle,
+        handle: record.author.handle,
+        text: typeof record.value.text === "string" ? record.value.text : "",
+        postUrl,
+        images: extractImages(quotedEmbed),
+        video: extractVideo(quotedEmbed),
+        external: external && external.uri ? { title: external.title, domain: external.domain } : null
+      };
+    }
+    const type = record.$type || "";
+    const name = record.displayName || record.name || record.record?.name;
+    let kind = "Quoted record";
+    if (type.includes("feed.defs#generatorView")) kind = "Feed";
+    else if (type.includes("graph.defs#listView")) kind = "List";
+    else if (type.includes("graph.defs#starterPackView")) kind = "Starter pack";
+    else if (type.includes("labeler.defs#labelerView")) kind = "Labeler";
+    return { unavailable: name ? `${kind}: ${name}` : kind };
+  }
   function extractExternalLink(embed2) {
-    if (!embed2) return null;
-    if (embed2.external) {
-      const ext = embed2.external;
-      return externalLinkData(ext);
-    }
-    if (embed2.media?.external) {
-      const ext = embed2.media.external;
-      return externalLinkData(ext);
-    }
+    const media = mediaOf(embed2);
+    if (media?.external) return externalLinkData(media.external);
     return null;
   }
   function externalLinkData(ext) {
@@ -72382,8 +72870,8 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       uri: uri2 || "",
       title: ext.title || "",
       description: ext.description || "",
-      thumb: ext.thumb || null,
-      domain: uri2 ? new URL(uri2).hostname : ""
+      thumb: safeHttpUrl(ext.thumb),
+      domain: uri2 ? new URL(uri2).hostname.replace(/^www\./, "") : ""
     };
   }
   function shortAge(date, now = /* @__PURE__ */ new Date()) {
@@ -72409,28 +72897,617 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     }
     return date.toLocaleString();
   }
+  const countFormatter = Intl.NumberFormat("en", { notation: "compact" });
   function formatPost(post, options = {}) {
     const postedMs = Date.parse(post.record.createdAt);
-    const formatter = Intl.NumberFormat("en", { notation: "compact" });
+    const viewer = post.viewer || {};
+    const likeUri = typeof viewer.like === "string" ? viewer.like : "";
+    const repostUri = typeof viewer.repost === "string" ? viewer.repost : "";
+    const likeCount = post.likeCount || 0;
+    const repostCount = post.repostCount || 0;
+    const { actionsDisabledReason: actionsDisabledReason2 = null } = options;
     return {
       postId: post.cid,
+      uri: post.uri,
+      cid: post.cid,
       postUrl: urlForPost(post),
       avatar: post.author.avatar,
       displayName: post.author.displayName || post.author.handle,
       handle: post.author.handle,
       content: formatPostText(post.record),
-      embed: post.embed,
+      images: extractImages(post.embed),
+      video: extractVideo(post.embed),
       quotedPost: extractQuotedPost(post.embed),
       externalLink: extractExternalLink(post.embed),
       timestamp: formatPostTimestamp(post.record.createdAt, options.timestampFormat),
       postedMs: Number.isNaN(postedMs) ? null : postedMs,
       replySvg: constants.SIDECAR_SVG_REPLY,
-      replyCount: formatter.format(post.replyCount),
-      repostSvg: constants.SIDECAR_SVG_REPOST[post.viewer.repost ? 1 : 0],
-      repostCount: formatter.format(post.repostCount),
-      likeSvg: constants.SIDECAR_SVG_LIKE[post.viewer.like ? 1 : 0],
-      likeCount: formatter.format(post.likeCount)
+      replyCount: formatCount(post.replyCount || 0),
+      replyLabel: replyLabel(post.replyCount || 0),
+      repostSvg: constants.SIDECAR_SVG_REPOST[repostUri ? 1 : 0],
+      repostCount: formatCount(repostCount),
+      repostCountRaw: repostCount,
+      reposted: Boolean(repostUri),
+      repostUri,
+      repostLabel: actionLabel("repost", Boolean(repostUri), repostCount),
+      likeSvg: constants.SIDECAR_SVG_LIKE[likeUri ? 1 : 0],
+      likeCount: formatCount(likeCount),
+      likeCountRaw: likeCount,
+      liked: Boolean(likeUri),
+      likeUri,
+      likeLabel: actionLabel("like", Boolean(likeUri), likeCount),
+      actionsDisabled: Boolean(actionsDisabledReason2),
+      actionsDisabledReason: actionsDisabledReason2
     };
+  }
+  function actionLabel(action, on, count) {
+    const noun = action === "like" ? "like" : "repost";
+    const verb = action === "like" ? on ? "Unlike" : "Like" : `${on ? "Undo repost" : "Repost"} or quote post`;
+    return `${verb} (${count} ${noun}${count === 1 ? "" : "s"})`;
+  }
+  function replyLabel(count) {
+    return `Reply (${count} ${count === 1 ? "reply" : "replies"})`;
+  }
+  function formatCount(count) {
+    return countFormatter.format(Math.max(0, count || 0));
+  }
+  const ACTION_SELECTOR = "button.sidecar-action[data-action]";
+  const COMPOSE_SELECTOR$1 = "button.sidecar-compose[data-compose]";
+  const DRILL_SELECTOR = "button.sidecar-drill-marker";
+  const REPOST_MENU_CLASS = "bsky-nav-sidecar-repost-menu";
+  const MENU_ITEM_SELECTOR = `.${REPOST_MENU_CLASS} [role="menuitem"]`;
+  const RENDERED_POST_SELECTOR = ".sidecar-post, .unrolled-reply, .proactive-unroll-root";
+  const EMBED_LINK_SELECTOR = "a.sidecar-embed-image, a.sidecar-embed-video, a.sidecar-embed-quote, a.sidecar-embed-external";
+  const NATIVE_LIKE_SELECTOR = 'button[data-testid="likeBtn"]';
+  const NATIVE_REPOST_SELECTOR = 'button[data-testid="repostBtn"]';
+  const NATIVE_REPOST_ITEM_SELECTOR = '[role="menuitem"][data-testid="repostDropdownRepostBtn"]';
+  const NATIVE_QUOTE_ITEM_SELECTOR = '[role="menuitem"][data-testid="repostDropdownQuoteBtn"], [role="menuitem"][aria-label^="Quote"]';
+  const NATIVE_WAIT_MS = 2e3;
+  const NO_LOGIN_REASON = "Liking and reposting here needs the Bluesky API login (an App Password in Settings)";
+  const LOGIN_FAILED_REASON = "The Bluesky API login failed: check the App Password in Settings to like and repost here";
+  const ACTIONS = {
+    like: {
+      svg: constants.SIDECAR_SVG_LIKE,
+      nouns: ["like", "likes"],
+      create: "createLike",
+      remove: "deleteLike",
+      done: ["Like removed", "Post liked"],
+      failed: ["Couldn't remove the like", "Couldn't like the post"],
+      animation: ["like-animation-unlike", "like-animation-like"]
+    },
+    repost: {
+      svg: constants.SIDECAR_SVG_REPOST,
+      nouns: ["repost", "reposts"],
+      create: "createRepost",
+      remove: "deleteRepost",
+      done: ["Repost removed", "Post reposted"],
+      failed: ["Couldn't undo the repost", "Couldn't repost the post"],
+      animation: ["", ""]
+    }
+  };
+  let getApi = () => null;
+  let installed = false;
+  const pending = /* @__PURE__ */ new Set();
+  let host = null;
+  let nativeClicking = false;
+  let lastNativeRepostPostId = null;
+  function setSidecarActionsHost(next) {
+    host = next;
+  }
+  function clearSidecarActionsHost(previous) {
+    if (host === previous) host = null;
+  }
+  function actionsDisabledReason(api) {
+    if (!api) return NO_LOGIN_REASON;
+    if (api.loginFailedAt && !api.agent?.session) return LOGIN_FAILED_REASON;
+    return null;
+  }
+  function nativeLikeOn(label) {
+    if (/^unlike\b/i.test(label || "")) return true;
+    if (/^like\b/i.test(label || "")) return false;
+    return null;
+  }
+  function nativeRepostOn(label) {
+    if (/^undo repost\b/i.test(label || "")) return true;
+    if (/^repost\b/i.test(label || "")) return false;
+    return null;
+  }
+  function planToggle(wasOn, nativeOn, serverOn) {
+    if (nativeOn == null) return "api";
+    if (nativeOn === wasOn) return "native";
+    if (serverOn === void 0) return "check";
+    return serverOn === wasOn ? "api" : "none";
+  }
+  function postIdOfUri(uri2) {
+    return String(uri2 || "").split("/").pop();
+  }
+  function actionOn(button) {
+    return button.dataset.action === "repost" ? button.dataset.on === "true" : button.getAttribute("aria-pressed") === "true";
+  }
+  function buttonsFor(action, uri2) {
+    return document.querySelectorAll(
+      `${ACTION_SELECTOR}[data-action="${action}"][data-uri="${CSS.escape(uri2)}"]`
+    );
+  }
+  function showState(action, uri2, state2, { pending: busy = false, animate = false } = {}) {
+    const spec = ACTIONS[action];
+    for (const button of buttonsFor(action, uri2)) {
+      if (action === "repost") {
+        button.dataset.on = String(state2.on);
+      } else {
+        button.setAttribute("aria-pressed", String(state2.on));
+      }
+      button.setAttribute("aria-label", actionLabel(action, state2.on, state2.count));
+      button.dataset.recordUri = state2.recordUri;
+      button.dataset.count = String(state2.count);
+      button.classList.toggle("sidecar-action-pending", busy);
+      const icon = button.querySelector(".sidecar-count-icon");
+      if (icon) {
+        icon.innerHTML = spec.svg[state2.on ? 1 : 0];
+        const animation = spec.animation[state2.on ? 1 : 0];
+        if (animate && animation) {
+          icon.classList.add(animation);
+          setTimeout(() => icon.classList.remove(animation), 300);
+        }
+      }
+      const label = button.querySelector(".sidecar-count-label");
+      if (label) label.textContent = formatCount(state2.count);
+    }
+  }
+  function notify(message2, variant = "error") {
+    const toast = document.createElement("div");
+    toast.className = `bsky-nav-status-toast bsky-nav-status-toast-${variant}`;
+    toast.setAttribute("role", variant === "error" ? "alert" : "status");
+    toast.textContent = message2;
+    document.body.appendChild(toast);
+    setTimeout(() => toast.remove(), 3e3);
+  }
+  function disableSidecarActions(reason) {
+    for (const button of document.querySelectorAll(`${ACTION_SELECTOR}[data-action="like"]`)) {
+      button.setAttribute("aria-disabled", "true");
+      button.title = reason;
+    }
+  }
+  async function waitFor$1(find, timeout = NATIVE_WAIT_MS) {
+    const deadline = Date.now() + timeout;
+    for (; ; ) {
+      const found = find();
+      if (found) return found;
+      if (Date.now() >= deadline) return null;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+  }
+  function nativeClick(element) {
+    nativeClicking = true;
+    try {
+      element.click();
+    } finally {
+      nativeClicking = false;
+    }
+  }
+  function closeNativeMenu(menuItem2) {
+    if (!menuItem2?.isConnected) return;
+    menuItem2.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true })
+    );
+  }
+  async function openNativeRepostMenu(button) {
+    nativeClick(button);
+    const opened = await waitFor$1(
+      () => document.querySelector(NATIVE_REPOST_ITEM_SELECTOR) || document.querySelector(NATIVE_QUOTE_ITEM_SELECTOR)
+    );
+    if (!opened) return null;
+    return {
+      repost: document.querySelector(NATIVE_REPOST_ITEM_SELECTOR),
+      quote: document.querySelector(NATIVE_QUOTE_ITEM_SELECTOR)
+    };
+  }
+  async function quoteNativePost(post) {
+    const button = post?.querySelector(NATIVE_REPOST_SELECTOR);
+    if (!button) return false;
+    const menu = await openNativeRepostMenu(button);
+    if (!menu?.quote) {
+      closeNativeMenu(menu?.repost);
+      return false;
+    }
+    nativeClick(menu.quote);
+    return true;
+  }
+  async function nativeControl(action, post) {
+    if (action === "like") {
+      const button2 = post.querySelector(NATIVE_LIKE_SELECTOR);
+      const on2 = nativeLikeOn(button2?.getAttribute("aria-label"));
+      if (on2 == null) return null;
+      return {
+        on: on2,
+        // Done when bsky.app shows the new state
+        toggle: async () => {
+          nativeClick(button2);
+          return !!await waitFor$1(
+            () => nativeLikeOn(post.querySelector(NATIVE_LIKE_SELECTOR)?.getAttribute("aria-label")) === !on2
+          );
+        },
+        cancel: () => {
+        }
+      };
+    }
+    const button = post.querySelector(NATIVE_REPOST_SELECTOR);
+    if (!button) return null;
+    const menu = await openNativeRepostMenu(button);
+    const on = nativeRepostOn(menu?.repost?.getAttribute("aria-label"));
+    if (on == null) {
+      closeNativeMenu(menu?.repost || menu?.quote);
+      return null;
+    }
+    let open = true;
+    return {
+      on,
+      toggle: async () => {
+        open = false;
+        nativeClick(menu.repost);
+        return true;
+      },
+      cancel: () => {
+        if (open) closeNativeMenu(menu.repost);
+        open = false;
+      }
+    };
+  }
+  async function fetchViewer(api, uri2) {
+    const thread = await api.getThread(uri2, { depth: 0, parentHeight: 0 });
+    return thread?.post?.viewer || {};
+  }
+  function restoreFocus(before) {
+    setTimeout(() => {
+      const now = document.activeElement;
+      if (now === before) return;
+      if (before && before !== document.body && before.isConnected) {
+        before.focus({ preventScroll: true });
+      } else if (now && now !== document.body && typeof now.blur === "function") {
+        now.blur();
+      }
+    }, 0);
+  }
+  async function toggleSidecarAction(button) {
+    const { action, uri: uri2, cid: cid2 } = button.dataset;
+    const spec = ACTIONS[action];
+    if (!spec || !uri2) return false;
+    const api = getApi();
+    const reason = actionsDisabledReason(api);
+    if (reason) {
+      notify(reason, "warning");
+      return false;
+    }
+    const key = `${action} ${uri2}`;
+    if (pending.has(key)) return false;
+    const wasOn = actionOn(button);
+    const count = Number(button.dataset.count) || 0;
+    const before = { on: wasOn, recordUri: button.dataset.recordUri || "", count };
+    const after = { on: !wasOn, recordUri: "", count: Math.max(0, count + (wasOn ? -1 : 1)) };
+    pending.add(key);
+    showState(action, uri2, after, { pending: true, animate: true });
+    const focusBefore = document.activeElement;
+    let control = null;
+    try {
+      const nativePost = host?.nativePostFor(uri2) || null;
+      control = nativePost ? await nativeControl(action, nativePost) : null;
+      let plan = planToggle(wasOn, control ? control.on : null);
+      let viewer = null;
+      if (plan === "check") {
+        control.cancel();
+        await api.login();
+        viewer = await fetchViewer(api, uri2);
+        plan = planToggle(wasOn, control.on, Boolean(viewer[action]));
+      }
+      if (plan === "native") {
+        if (!await control.toggle()) throw new Error(`bsky.app's ${action} button didn't change`);
+      } else if (plan === "none") {
+        after.recordUri = viewer[action] || "";
+      } else {
+        control?.cancel();
+        await api.login();
+        if (wasOn) {
+          const recordUri = before.recordUri || (viewer || await fetchViewer(api, uri2))[action];
+          if (recordUri) await api[spec.remove](recordUri);
+        } else {
+          const record = await api[spec.create](uri2, cid2);
+          after.recordUri = record?.uri || "";
+        }
+      }
+      showState(action, uri2, after);
+      announceToScreenReader$2(
+        `${spec.done[after.on ? 1 : 0]}. ${after.count} ${spec.nouns[after.count === 1 ? 0 : 1]}.`
+      );
+      return true;
+    } catch (error) {
+      console.error(`Failed to ${wasOn ? "undo" : "send"} ${action}:`, error);
+      control?.cancel();
+      showState(action, uri2, before);
+      notify(spec.failed[wasOn ? 0 : 1]);
+      const nowReason = actionsDisabledReason(api);
+      if (nowReason) disableSidecarActions(nowReason);
+      return false;
+    } finally {
+      pending.delete(key);
+      if (control && action === "repost") restoreFocus(focusBefore);
+    }
+  }
+  function mirrorNativeAction(action, postId, on) {
+    const uris = new Set(
+      [...document.querySelectorAll(`${ACTION_SELECTOR}[data-action="${action}"]`)].map((button) => button.dataset.uri).filter((uri2) => uri2 && postIdOfUri(uri2) === postId)
+    );
+    for (const uri2 of uris) {
+      if (pending.has(`${action} ${uri2}`)) continue;
+      const button = buttonsFor(action, uri2)[0];
+      if (!button || actionOn(button) === on) continue;
+      const count = Number(button.dataset.count) || 0;
+      showState(action, uri2, {
+        on,
+        // bsky.app knows the record; the footer asks the server for it if it needs it
+        recordUri: "",
+        count: Math.max(0, count + (on ? 1 : -1))
+      });
+    }
+  }
+  function watchNativeClick(target2) {
+    if (!host) return;
+    const like = target2.closest(NATIVE_LIKE_SELECTOR);
+    if (like) {
+      const postId = host.postIdForNative(like);
+      const on = nativeLikeOn(like.getAttribute("aria-label"));
+      if (postId && on != null) mirrorNativeAction("like", postId, !on);
+      return;
+    }
+    const repost = target2.closest(NATIVE_REPOST_SELECTOR);
+    if (repost) {
+      lastNativeRepostPostId = host.postIdForNative(repost);
+      return;
+    }
+    const item = target2.closest(NATIVE_REPOST_ITEM_SELECTOR);
+    if (item && lastNativeRepostPostId) {
+      const on = nativeRepostOn(item.getAttribute("aria-label"));
+      if (on != null) mirrorNativeAction("repost", lastNativeRepostPostId, !on);
+      lastNativeRepostPostId = null;
+    }
+  }
+  let repostMenu = null;
+  let repostMenuSeq = 0;
+  function closeSidecarRepostMenu({ focus = false } = {}) {
+    const menu = repostMenu;
+    if (!menu) return;
+    repostMenu = null;
+    window.removeEventListener("pointerdown", menu.onOutside, true);
+    window.removeEventListener("scroll", menu.onScroll, true);
+    window.removeEventListener("resize", menu.onScroll);
+    menu.button.setAttribute("aria-expanded", "false");
+    menu.button.removeAttribute("aria-controls");
+    menu.el.remove();
+    const target2 = menu.returnFocus;
+    if (focus && target2 && target2 !== document.body && target2.isConnected) {
+      target2.focus({ preventScroll: true });
+    }
+  }
+  function focusMenuItem(index2) {
+    const menu = repostMenu;
+    if (!menu) return;
+    const count = menu.items.length;
+    menu.index = (index2 % count + count) % count;
+    menu.items.forEach(
+      (item, i) => item.classList.toggle("bsky-nav-menu-item-selected", i === menu.index)
+    );
+    menu.items[menu.index].focus({ preventScroll: true });
+  }
+  function positionMenu(el, button) {
+    const rect = button.getBoundingClientRect();
+    const width = el.offsetWidth;
+    const height = el.offsetHeight;
+    const margin = 8;
+    let top = rect.bottom + 4;
+    if (top + height > window.innerHeight - margin && rect.top - height - 4 >= margin) {
+      top = rect.top - height - 4;
+    }
+    const left = Math.min(Math.max(margin, rect.left), window.innerWidth - width - margin);
+    el.style.top = `${Math.max(margin, top)}px`;
+    el.style.left = `${Math.max(margin, left)}px`;
+  }
+  function menuItem(kind, label, svg) {
+    const item = document.createElement("div");
+    item.setAttribute("role", "menuitem");
+    item.tabIndex = -1;
+    item.dataset.item = kind;
+    item.className = "bsky-nav-sidecar-repost-menu-item";
+    const text = document.createElement("span");
+    text.className = "bsky-nav-sidecar-repost-menu-label";
+    text.textContent = label;
+    const icon = document.createElement("span");
+    icon.className = "bsky-nav-sidecar-repost-menu-icon";
+    icon.setAttribute("aria-hidden", "true");
+    icon.innerHTML = svg;
+    item.append(text, icon);
+    return item;
+  }
+  function openSidecarRepostMenu(button, { returnFocus = button } = {}) {
+    if (!button?.isConnected || button.dataset.action !== "repost") return false;
+    closeSidecarRepostMenu();
+    const on = actionOn(button);
+    const reason = actionsDisabledReason(getApi());
+    const id2 = `bsky-nav-sidecar-repost-menu-${++repostMenuSeq}`;
+    const el = document.createElement("div");
+    el.id = id2;
+    el.className = `bsky-nav-menu-feedback-menu ${REPOST_MENU_CLASS}`;
+    el.setAttribute("role", "menu");
+    el.setAttribute("aria-label", "Repost or quote post");
+    const repostItem = menuItem(
+      "repost",
+      on ? "Undo repost" : "Repost",
+      constants.SIDECAR_SVG_REPOST[on ? 1 : 0]
+    );
+    if (reason) {
+      repostItem.setAttribute("aria-disabled", "true");
+      repostItem.title = reason;
+      const note = document.createElement("span");
+      note.className = "bsky-nav-sidecar-repost-menu-reason";
+      note.id = `${id2}-reason`;
+      note.textContent = reason;
+      repostItem.append(note);
+      repostItem.setAttribute("aria-label", on ? "Undo repost" : "Repost");
+      repostItem.setAttribute("aria-describedby", note.id);
+    }
+    const quoteItem = menuItem("quote", "Quote post", constants.SIDECAR_SVG_QUOTE);
+    el.append(repostItem, quoteItem);
+    document.body.appendChild(el);
+    positionMenu(el, button);
+    button.setAttribute("aria-controls", id2);
+    button.setAttribute("aria-expanded", "true");
+    const onOutside = (event) => {
+      const target2 = event.target;
+      if (el.contains(target2) || button.contains(target2)) return;
+      closeSidecarRepostMenu();
+    };
+    const onScroll = () => {
+      const rect = button.getBoundingClientRect();
+      const gone = !button.isConnected || rect.bottom <= 0 || rect.top >= window.innerHeight || rect.width === 0 && rect.height === 0;
+      if (gone) {
+        closeSidecarRepostMenu();
+      } else {
+        positionMenu(el, button);
+      }
+    };
+    el.addEventListener("pointermove", (event) => {
+      const index2 = repostMenu?.items.indexOf(event.target.closest?.('[role="menuitem"]'));
+      if (index2 >= 0 && index2 !== repostMenu.index) focusMenuItem(index2);
+    });
+    window.addEventListener("pointerdown", onOutside, true);
+    window.addEventListener("scroll", onScroll, true);
+    window.addEventListener("resize", onScroll);
+    repostMenu = {
+      el,
+      button,
+      items: [repostItem, quoteItem],
+      index: 0,
+      returnFocus,
+      onOutside,
+      onScroll
+    };
+    focusMenuItem(0);
+    return true;
+  }
+  function activateMenuItem(item, { keyboard }) {
+    const menu = repostMenu;
+    if (!menu || item.getAttribute("aria-disabled") === "true") return;
+    let { button } = menu;
+    if (!button.isConnected) button = buttonsFor("repost", button.dataset.uri)[0] || button;
+    closeSidecarRepostMenu({ focus: keyboard });
+    if (item.dataset.item === "repost") {
+      toggleSidecarAction(button);
+      return;
+    }
+    const post = button.closest(RENDERED_POST_SELECTOR);
+    if (!post || !host?.compose("quote", post)) notify("Couldn't open the quote dialog");
+  }
+  function onMenuKeydown(event) {
+    const menu = repostMenu;
+    if (!menu) return false;
+    event.stopPropagation();
+    event.stopImmediatePropagation();
+    if (event.ctrlKey || event.metaKey || event.altKey) return true;
+    const handled = () => event.preventDefault();
+    switch (event.key) {
+      case "ArrowDown":
+      case "j":
+        handled();
+        focusMenuItem(menu.index + 1);
+        break;
+      case "ArrowUp":
+      case "k":
+        handled();
+        focusMenuItem(menu.index - 1);
+        break;
+      case "Home":
+        handled();
+        focusMenuItem(0);
+        break;
+      case "End":
+        handled();
+        focusMenuItem(menu.items.length - 1);
+        break;
+      case "Enter":
+      case " ":
+        handled();
+        if (!event.repeat) activateMenuItem(menu.items[menu.index], { keyboard: true });
+        break;
+      case "Escape":
+      case "Tab":
+        handled();
+        closeSidecarRepostMenu({ focus: true });
+        break;
+    }
+    return true;
+  }
+  function onClick(event) {
+    const target2 = event.target;
+    if (typeof target2?.closest !== "function") return;
+    const menuItemEl = target2.closest(MENU_ITEM_SELECTOR);
+    if (menuItemEl) {
+      event.preventDefault();
+      event.stopPropagation();
+      activateMenuItem(menuItemEl, { keyboard: event.detail === 0 });
+      return;
+    }
+    if (target2.closest(`.${REPOST_MENU_CLASS}`)) {
+      event.stopPropagation();
+      return;
+    }
+    const button = target2.closest(ACTION_SELECTOR);
+    const compose = button ? null : target2.closest(COMPOSE_SELECTOR$1);
+    if (button || compose) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.detail > 0) (button || compose).blur();
+      if (button?.dataset.action === "repost") {
+        const open = repostMenu?.button === button;
+        closeSidecarRepostMenu();
+        if (!open) openSidecarRepostMenu(button);
+      } else if (button) {
+        toggleSidecarAction(button);
+      } else {
+        const post = compose.closest(RENDERED_POST_SELECTOR);
+        if (!post || !host?.compose(compose.dataset.compose, post)) {
+          notify(`Couldn't open the ${compose.dataset.compose} dialog`);
+        }
+      }
+      return;
+    }
+    if (target2.closest(EMBED_LINK_SELECTOR)) {
+      event.stopPropagation();
+      return;
+    }
+    if (!nativeClicking) watchNativeClick(target2);
+  }
+  function onKeydown(event) {
+    if (onMenuKeydown(event)) return;
+    if (event.key !== "Enter" && event.key !== " ") return;
+    const target2 = event.target;
+    if (typeof target2?.closest !== "function") return;
+    if (target2.closest(ACTION_SELECTOR) || target2.closest(COMPOSE_SELECTOR$1) || target2.closest(DRILL_SELECTOR) || target2.closest(EMBED_LINK_SELECTOR)) {
+      event.stopPropagation();
+    }
+  }
+  function installSidecarActions({ api }) {
+    getApi = () => api;
+    if (installed) return;
+    installed = true;
+    window.addEventListener("click", onClick, true);
+    window.addEventListener("keydown", onKeydown, true);
+    for (const type of ["keypress", "keyup"]) {
+      window.addEventListener(
+        type,
+        (event) => {
+          if (repostMenu) event.stopImmediatePropagation();
+        },
+        true
+      );
+    }
   }
   const TOLERANCE = 2;
   function planUnrolledPostScroll(m) {
@@ -73224,7 +74301,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
      * @param {string} sidecarHtml - HTML content for the sidecar
      * @param {boolean} isUnrolledThread - Whether this is an unrolled thread (navigate posts, not replies)
      * @param {object|null} drillHooks - Reply drill callbacks: canDrillIn(index), drillIn(index),
-     *   drillUp(toDepth), isDrilled(), replyTo(index, onLeave)
+     *   drillUp(toDepth), isDrilled(), replyTo(index, onLeave), repostMenuFor(index)
      */
     show(postElement, sidecarHtml, isUnrolledThread = false, drillHooks = null) {
       if (this.isVisible) return;
@@ -73267,6 +74344,14 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       this.keyHandler = (e) => this.handleKeydown(e);
       document.addEventListener("keydown", this.keyHandler, true);
       document.body.style.overflow = "hidden";
+    }
+    /**
+     * Close for bsky.app's reply or quote dialog, without handing focus back to the page: that
+     * would pull it from the dialog.
+     */
+    leaveForComposer() {
+      this.previousActiveElement = null;
+      this.hide();
     }
     /**
      * Hide the modal
@@ -73349,14 +74434,14 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       return modal;
     }
     /**
-     * Drill with the mouse: a breadcrumb goes up to its level, a reply's count or marker
-     * drills into that reply
+     * Drill with the mouse: a breadcrumb goes up to its level, a reply's › marker drills into
+     * that reply
      * @param {MouseEvent} e - The click event
      */
     handleSidecarClick(e) {
       if (!this.drillHooks || typeof e.target.closest !== "function") return;
       const crumb = e.target.closest(".sidecar-crumb");
-      const count = e.target.closest('.sidecar-post[data-has-replies="true"] .sidecar-count-replies');
+      const count = e.target.closest('.sidecar-post[data-has-replies="true"] .sidecar-drill-marker');
       if (crumb) {
         e.preventDefault();
         e.stopPropagation();
@@ -73550,14 +74635,16 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
           return;
         }
       }
-      if (this.drillHooks && this.focusedPane === "sidecar" && e.key === "r" && !e.altKey && !e.ctrlKey && !e.metaKey) {
+      if (this.drillHooks && this.focusedPane === "sidecar" && (e.key === "r" || e.key === "p") && !e.altKey && !e.ctrlKey && !e.metaKey) {
         e.preventDefault();
         e.stopPropagation();
         e.stopImmediatePropagation();
-        this.drillHooks.replyTo(this.navList?.getSelectedIndex(), () => {
-          this.previousActiveElement = null;
-          this.hide();
-        });
+        const index2 = this.navList?.getSelectedIndex();
+        if (e.key === "r") {
+          this.drillHooks.replyTo?.(index2, () => this.leaveForComposer());
+        } else {
+          this.drillHooks.repostMenuFor?.(index2);
+        }
         return;
       }
       if (this.isUnrolledThread && (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "h" || e.key === "l")) {
@@ -74042,8 +75129,8 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       const cached = this.cached(did2, kind);
       if (cached !== void 0) return Promise.resolve(cached);
       const key = `${kind} ${did2}`;
-      const pending = this.pending.get(key);
-      if (pending) return pending;
+      const pending2 = this.pending.get(key);
+      if (pending2) return pending2;
       if (this.backingOff()) return Promise.resolve(null);
       const promise = new Promise((resolve) => {
         this.queue.push({ did: did2, kind, resolve });
@@ -74306,8 +75393,8 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       if (!did2 || !api) return Promise.resolve(null);
       const cached = this.get(did2);
       if (cached !== void 0) return Promise.resolve(cached);
-      const pending = this.pending.get(did2);
-      if (pending) return pending.promise;
+      const pending2 = this.pending.get(did2);
+      if (pending2) return pending2.promise;
       this.api = api;
       let resolve;
       const promise = new Promise((r) => {
@@ -74350,9 +75437,9 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
         const count = counts?.get(did2);
         const known = Number.isFinite(count) && count >= 0;
         this.store(did2, known ? count : null, known ? this.options.ttlMs : this.options.failureTtlMs);
-        const pending = this.pending.get(did2);
+        const pending2 = this.pending.get(did2);
         this.pending.delete(did2);
-        pending?.resolve(known ? count : null);
+        pending2?.resolve(known ? count : null);
       }
     }
     store(did2, count, ttlMs) {
@@ -74508,7 +75595,9 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
   const BLOCK_MARK_ATTR = "data-bsky-nav-block-mark";
   const { waitForElement: waitForElement$2, announceToScreenReader: announceToScreenReader$1, getAnimationDuration } = utils$1;
   const PENDING_REPLY_KEY = "bsky-nav-pending-reply";
+  const PENDING_QUOTE_KEY = "bsky-nav-pending-quote";
   const PENDING_REPLY_TTL_MS = 1e4;
+  const RENDERED_IN_ITEM_SELECTOR = ".proactive-unroll-root, .unrolled-replies, .unrolled-post-number, .sidecar-post";
   function extractPostIdFromUrl(url) {
     const match2 = url.match(/post\/([^/]+)/);
     return match2 ? match2[1] : null;
@@ -74630,6 +75719,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     }
     activate() {
       ItemHandler.currentHandler = this;
+      setSidecarActionsHost(this.sidecarActionsHost());
       this.keyState = [];
       this.watchUnprocessedItems();
       this.popupObserver = waitForElement$2(
@@ -74718,6 +75808,8 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       this.unprocessedObserver.observe(document.body, { childList: true, subtree: true });
     }
     deactivate() {
+      clearSidecarActionsHost(this._sidecarActionsHost);
+      closeSidecarRepostMenu();
       if (this.unprocessedObserver) {
         this.unprocessedObserver.disconnect();
         this.unprocessedObserver = null;
@@ -75438,6 +76530,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
         ["footerTemplate", "#sidecar-footer-template", "footerTemplate"],
         ["postCountsTemplate", "#sidecar-post-counts-template", "postCountsTemplate"],
         ["imageTemplate", "#sidecar-embed-image-template", "imageTemplate"],
+        ["videoTemplate", "#sidecar-embed-video-template", "videoTemplate"],
         ["quoteTemplate", "#sidecar-embed-quote-template", "quoteTemplate"],
         ["externalTemplate", "#sidecar-embed-external-template", "externalTemplate"],
         ["skeletonTemplate", "#sidecar-skeleton-template"]
@@ -75799,7 +76892,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
         }
         this.applySidecarAuthorHighlight(post);
       });
-      container.find('.sidecar-post[data-has-replies="true"] .sidecar-count-replies').on("click", (e) => {
+      container.find('.sidecar-post[data-has-replies="true"] .sidecar-drill-marker').on("click", (e) => {
         e.preventDefault();
         e.stopPropagation();
         const index2 = this.getSidecarReplies().index($(e.currentTarget).closest(".sidecar-post"));
@@ -76346,6 +77439,12 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
         replyTo: (index2, onLeave) => {
           const reply = this.postViewModal?.getSidecarItems()[index2];
           return !!reply && this.openReplyForSidecarReply(reply, onLeave);
+        },
+        // `p` on a reply opens its footer's repost menu (Repost / Quote post), as on a feed item;
+        // Quote post closes the post view first (composeForRenderedPost)
+        repostMenuFor: (index2) => {
+          const reply = this.postViewModal?.getSidecarItems()[index2];
+          return !!reply && this.openRepostMenuForRenderedPost(reply);
         }
       };
     }
@@ -76509,12 +77608,25 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
         case "l":
           this.handleLikeAction(item);
           break;
-        case "p":
-          this.openRepostMenu(item);
+        case "p": {
+          const rendered = this.renderedPostTarget();
+          if (!(rendered && this.openRepostMenuForRenderedPost(rendered))) {
+            this.openRepostMenu(item);
+          }
           break;
-        case "P":
-          this.repostImmediately(item);
+        }
+        case "P": {
+          const rendered = this.renderedPostTarget();
+          const repostButton = rendered?.find('button.sidecar-action[data-action="repost"]')[0];
+          if (!repostButton) {
+            this.repostImmediately(item);
+          } else if (actionOn(repostButton)) {
+            announceToScreenReader$1("Already reposted");
+          } else {
+            toggleSidecarAction(repostButton);
+          }
           break;
+        }
         case ".":
           this.markItemRead(this.index, null);
           break;
@@ -76848,7 +77960,19 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
      * @returns {boolean}
      */
     openReplyForSidecarReply(reply, onLeave) {
-      const link = $(reply).find(".sidecar-post-timestamp a")[0];
+      return this.openComposerForRenderedPost(reply, "reply", onLeave);
+    }
+    /**
+     * Reply to or quote a post the script rendered (a sidecar reply, an unrolled post), as
+     * openReplyForSidecarReply does for a reply: the post's page opens bsky.app's reply dialog, or
+     * its repost menu's Quote post, once the post has loaded.
+     * @param {jQuery|HTMLElement} post - The rendered post (with its footer's timestamp link)
+     * @param {'reply'|'quote'} kind
+     * @param {Function} [onLeave]
+     * @returns {boolean} False, doing nothing, when the post has no post link
+     */
+    openComposerForRenderedPost(post, kind, onLeave) {
+      const link = $(post).find(".sidecar-post-timestamp a")[0];
       if (!link) return false;
       const linkPath = new URL(link.href, window.location.href).pathname;
       const postId = linkPath.split("/")[4];
@@ -76857,18 +77981,25 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
         const pagePost = $(this.items).get().find((item) => this.postIdForItem(item) === postId);
         if (pagePost) {
           onLeave?.();
-          this.openReplyDialog(pagePost);
+          if (kind === "quote") {
+            this.openQuoteDialog(pagePost);
+          } else {
+            this.openReplyDialog(pagePost);
+          }
           return true;
         }
       }
       if (postId) {
         try {
           window.sessionStorage.setItem(
-            PENDING_REPLY_KEY,
+            kind === "quote" ? PENDING_QUOTE_KEY : PENDING_REPLY_KEY,
             JSON.stringify({ postId, expiresAt: Date.now() + PENDING_REPLY_TTL_MS })
           );
         } catch {
         }
+      }
+      if (this.items && $(link).closest(this.items).length) {
+        link.addEventListener("click", (event) => event.stopPropagation(), { once: true });
       }
       link.click();
       onLeave?.();
@@ -76884,6 +78015,104 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
           this.showActionFeedback(button[0]);
         }
       }
+    }
+    /**
+     * Quote a bsky.app post: its repost menu's Quote post item.
+     * @param {jQuery|HTMLElement} item
+     * @returns {Promise<boolean>} Whether the quote dialog was asked for
+     */
+    openQuoteDialog(item) {
+      return quoteNativePost($(item)[0]);
+    }
+    /**
+     * The focused post the script rendered, for keys that act on it rather than the item: the
+     * focused sidecar reply while the sidecar shows it, else the focused unrolled post (same
+     * order as handleLikeAction). Null when the item's own post is the target.
+     * @returns {jQuery|null}
+     */
+    renderedPostTarget() {
+      if (this.config.get("showReplySidecar") && this.replyIndex != null && this.selectedReply.is(":visible")) {
+        return this.selectedReply;
+      }
+      if (this.isRenderedThreadPostSelected()) return this.selectedPost;
+      return null;
+    }
+    /**
+     * Open the repost menu (Repost / Undo repost, Quote post) of a rendered post's footer, for `p`
+     * on a focused sidecar reply or unrolled post. Escape hands the keyboard back to where it is.
+     * @param {jQuery|HTMLElement} post - The rendered post
+     * @returns {boolean} False, doing nothing, when the post has no repost button
+     */
+    openRepostMenuForRenderedPost(post) {
+      const button = $(post).find('button.sidecar-action[data-action="repost"]')[0];
+      if (!button) return false;
+      button.scrollIntoView({ block: "nearest", inline: "nearest" });
+      return openSidecarRepostMenu(button, { returnFocus: document.activeElement });
+    }
+    /**
+     * What the footer buttons (src/sidecarActions.js) need from the page: bsky.app's own copy of
+     * a post, and the reply and quote dialogs. The same object for as long as the handler lives.
+     */
+    sidecarActionsHost() {
+      if (!this._sidecarActionsHost) {
+        this._sidecarActionsHost = {
+          nativePostFor: (uri2) => this.nativePostForUri(uri2),
+          postIdForNative: (element) => this.postIdForNativeElement(element),
+          compose: (kind, post) => this.composeForRenderedPost(kind, post)
+        };
+      }
+      return this._sidecarActionsHost;
+    }
+    /**
+     * A footer's reply button or its repost menu's Quote post: as `r` on the post (for a quote,
+     * bsky.app's Quote post on the post's page), closing the post view first when the footer is
+     * in it.
+     * @param {'reply'|'quote'} kind
+     * @param {HTMLElement} post - The rendered post the footer belongs to
+     * @returns {boolean}
+     */
+    composeForRenderedPost(kind, post) {
+      const modal = this.postViewModal;
+      const onLeave = modal?.visible && modal.modalEl?.contains(post) ? () => modal.leaveForComposer() : void 0;
+      return this.openComposerForRenderedPost(post, kind, onLeave);
+    }
+    /**
+     * The post id of the item's own bsky.app post: as postIdForItem, but skipping the script's
+     * renderings inside it (an unrolled thread's root and posts link to other posts, while
+     * bsky.app's buttons in the item belong to its own post).
+     * @param {jQuery|HTMLElement} item
+     * @returns {string|null}
+     */
+    nativePostIdForItem(item) {
+      const el = $(item)[0];
+      if (!el) return null;
+      const link = [...el.querySelectorAll("a[href*='/post/']")].find(
+        (a) => !a.closest(RENDERED_IN_ITEM_SELECTOR)
+      );
+      return link ? extractPostIdFromUrl(link.getAttribute("href")) : this.postIdFromUrl() || null;
+    }
+    /**
+     * bsky.app's own element for a post, if this page shows it: the item whose own post it is,
+     * with bsky.app's buttons.
+     * @param {string} uri - The post's AT URI
+     * @returns {HTMLElement|null}
+     */
+    nativePostForUri(uri2) {
+      const postId = postIdOfUri(uri2);
+      if (!postId || !this.items) return null;
+      return $(this.items).get().find(
+        (item) => item.isConnected && item.querySelector(NATIVE_LIKE_SELECTOR) && this.nativePostIdForItem(item) === postId
+      ) || null;
+    }
+    /**
+     * The post id of the item a bsky.app element (one of its buttons) is in, or null outside
+     * this page's items (e.g. a copy in the post view).
+     * @param {HTMLElement} element
+     * @returns {string|null}
+     */
+    postIdForNativeElement(element) {
+      const item = this.items ? $(this.items).get().find((el) => el.contains(element)) : null;
+      return item ? this.nativePostIdForItem(item) : null;
     }
     handleLikeAction(item) {
       if (this.config.get("showReplySidecar") && this.replyIndex != null) {
@@ -77283,6 +78512,11 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     // Item Actions (like, screenshot, mark read, video)
     // ===========================================================================
     async likePost(post) {
+      const likeButton = $(post).find('button.sidecar-action[data-action="like"]')[0];
+      if (likeButton) {
+        await toggleSidecarAction(likeButton);
+        return;
+      }
       try {
         const postUrl = this.urlForItem(post);
         if (!postUrl) {
@@ -77336,6 +78570,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     }
     async captureScreenshot(item, options = {}) {
       const { clean: clean2 = false, pixelRatio = constants.CAPTURE_PIXEL_RATIO, hide = [] } = options;
+      closeSidecarRepostMenu();
       item.classList.add(FIT_CAPTURE_CLASS);
       const hidden2 = hide.map((el) => ({
         el,
@@ -77643,6 +78878,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
      */
     async captureThreadScreenshot(item, { clean: clean2 = false } = {}) {
       if (!item || this._threadCaptureBusy) return;
+      closeSidecarRepostMenu();
       if (!this.api) {
         this.showThreadCaptureError(THREAD_CAPTURE_NEEDS_API);
         return;
@@ -77794,6 +79030,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       const content = this.postViewModal?.modalEl?.querySelector(".post-view-modal-reader-content");
       const threadEl = content?.querySelector(".reader-mode-thread");
       if (!threadEl || this._threadCaptureBusy) return;
+      closeSidecarRepostMenu();
       if (!this.api) {
         this.showThreadCaptureError(THREAD_CAPTURE_NEEDS_API);
         return;
@@ -78723,7 +79960,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
           throw new Error("API not available");
         }
         const profile = await this.api.getProfile(handle2);
-        const formatCount = (n) => {
+        const formatCount2 = (n) => {
           if (n >= 1e6) return (n / 1e6).toFixed(1) + "M";
           if (n >= 1e3) return (n / 1e3).toFixed(1) + "K";
           return n.toString();
@@ -78739,15 +79976,15 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
           ${profile.description ? `<div class="bsky-nav-profile-card-bio">${this.escapeHtml(profile.description)}</div>` : ""}
           <div class="bsky-nav-profile-card-stats">
             <div class="bsky-nav-profile-card-stat">
-              <span class="bsky-nav-profile-card-stat-value">${formatCount(profile.followersCount || 0)}</span>
+              <span class="bsky-nav-profile-card-stat-value">${formatCount2(profile.followersCount || 0)}</span>
               <span class="bsky-nav-profile-card-stat-label">followers</span>
             </div>
             <div class="bsky-nav-profile-card-stat">
-              <span class="bsky-nav-profile-card-stat-value">${formatCount(profile.followsCount || 0)}</span>
+              <span class="bsky-nav-profile-card-stat-value">${formatCount2(profile.followsCount || 0)}</span>
               <span class="bsky-nav-profile-card-stat-label">following</span>
             </div>
             <div class="bsky-nav-profile-card-stat">
-              <span class="bsky-nav-profile-card-stat-value">${formatCount(profile.postsCount || 0)}</span>
+              <span class="bsky-nav-profile-card-stat-value">${formatCount2(profile.postsCount || 0)}</span>
               <span class="bsky-nav-profile-card-stat-label">posts</span>
             </div>
           </div>
@@ -80760,7 +81997,9 @@ ${rule}`;
       return formatPost(post, {
         timestampFormat: this.config.get(
           this.state.mobileView ? "postTimestampFormatMobile" : "postTimestampFormat"
-        )
+        ),
+        // Like and repost buttons need the API login; without it they are display-only
+        actionsDisabledReason: actionsDisabledReason(this.api)
       });
     }
     /**
@@ -85296,7 +86535,7 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       const fromHistory = this.historyNavUrl === window.location.href;
       if (fromHistory && this.postIdFromUrl() === this.threadPostId && isShown(this.selectedItem?.[0])) {
         this.historyNavUrl = null;
-        this.takePendingReply();
+        this.takePendingComposer();
         $(this.items).not(this.selectedItem).filter(".item-selection-active").each((i, item) => this.applyItemStyle(item, false));
         this.applyItemStyle(this.selectedItem, true);
         return;
@@ -85349,35 +86588,47 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
         this.historyRestorePostId = null;
         if (this.postId === this.threadPostId) {
           this.pinUrlPost(this.selectedItem[0]);
-          this.consumePendingReply();
+          this.consumePendingComposer();
         }
       }
     }
-    /** Read and remove the pending reply (see openReplyForSidecarReply) if it hasn't expired. */
-    takePendingReply() {
-      try {
-        const raw = window.sessionStorage.getItem(PENDING_REPLY_KEY);
-        if (raw == null) return null;
-        window.sessionStorage.removeItem(PENDING_REPLY_KEY);
-        const entry = JSON.parse(raw);
-        return entry?.expiresAt > Date.now() ? entry : null;
-      } catch {
-        return null;
+    /**
+     * Read and remove the pending reply and quote (see openComposerForRenderedPost); returns the
+     * one that hasn't expired, with its kind ('reply' or 'quote'), or null.
+     */
+    takePendingComposer() {
+      let found = null;
+      for (const [kind, key] of [
+        ["reply", PENDING_REPLY_KEY],
+        ["quote", PENDING_QUOTE_KEY]
+      ]) {
+        try {
+          const raw = window.sessionStorage.getItem(key);
+          if (raw == null) continue;
+          window.sessionStorage.removeItem(key);
+          const entry = JSON.parse(raw);
+          if (!found && entry?.expiresAt > Date.now()) found = { ...entry, kind };
+        } catch {
+        }
       }
+      return found;
     }
     cancelPendingReplyWait() {
       clearTimeout(this.pendingReplyTimeout);
       this.pendingReplyTimeout = null;
     }
     /**
-     * After the URL post is selected on a fresh visit: if `r` on a sidecar reply sent us
-     * here, open the reply dialog on that post once its reply button renders. Any other
-     * page or an expired entry just drops the entry.
+     * After the URL post is selected on a fresh visit: if `r` (or a footer's reply button, or its
+     * repost menu's Quote post) on a sidecar reply sent us here, open the reply dialog (the quote dialog) on
+     * that post once its reply (repost) button renders. Any other page or an expired entry just
+     * drops the entry.
      */
-    consumePendingReply() {
+    consumePendingComposer() {
       this.cancelPendingReplyWait();
-      const entry = this.takePendingReply();
+      const entry = this.takePendingComposer();
       if (!entry || entry.postId !== this.postIdFromUrl()) return;
+      const quote = entry.kind === "quote";
+      const buttonSelector = quote ? "button[data-testid='repostBtn']" : "button[aria-label^='Reply']";
       const post = this.selectedItem[0];
       const deadline = Date.now() + REPLY_BUTTON_WAIT_MS;
       const tryOpen = () => {
@@ -85385,8 +86636,12 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
         if (!post.isConnected || this.selectedItem[0] !== post || this.postIdFromUrl() !== entry.postId) {
           return;
         }
-        if ($(post).find("button[aria-label^='Reply']").length) {
-          this.openReplyDialog(post);
+        if ($(post).find(buttonSelector).length) {
+          if (quote) {
+            this.openQuoteDialog(post);
+          } else {
+            this.openReplyDialog(post);
+          }
         } else if (Date.now() < deadline) {
           this.pendingReplyTimeout = setTimeout(tryOpen, 100);
         }
@@ -85479,7 +86734,7 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       const fromHistory = this.historyNavUrl === window.location.href;
       this.historyNavUrl = null;
       this.cancelPendingReplyWait();
-      if (fromHistory) this.takePendingReply();
+      if (fromHistory) this.takePendingComposer();
       const saved = fromHistory ? this.threadSelections.get(urlPostId)?.find((entry) => isShown(entry.element.deref())) : null;
       const kept = !!saved;
       this.historyRestorePostId = kept ? saved.postId : null;
@@ -87462,7 +88717,7 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
     doc.documentElement.dataset.bskyNavMdHook = "pending";
     let active = false;
     const originalFetch = win.fetch;
-    const pending = {};
+    const pending2 = {};
     let seq = 0;
     doc.addEventListener(RESPONSE_EVENT, function(event) {
       let msg;
@@ -87471,13 +88726,13 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       } catch {
         return;
       }
-      if (!msg || !Object.prototype.hasOwnProperty.call(pending, msg.id)) return;
-      const entry = pending[msg.id];
+      if (!msg || !Object.prototype.hasOwnProperty.call(pending2, msg.id)) return;
+      const entry = pending2[msg.id];
       if (typeof msg.extendMs === "number" && typeof msg.body !== "string" && typeof msg.error !== "string") {
         entry.restart(msg.extendMs);
         return;
       }
-      delete pending[msg.id];
+      delete pending2[msg.id];
       entry.settle(msg);
     });
     function answerUpload(uploadId, result) {
@@ -87532,7 +88787,7 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
         return;
       }
       if (!msg || msg.uploadId === void 0) return;
-      const entry = Object.prototype.hasOwnProperty.call(pending, msg.id) ? pending[msg.id] : null;
+      const entry = Object.prototype.hasOwnProperty.call(pending2, msg.id) ? pending2[msg.id] : null;
       if (!entry || !entry.auth || !entry.base) {
         answerUpload(msg.uploadId, { error: "no authorization", status: 401 });
         return;
@@ -87571,12 +88826,12 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
         function startTimer(ms) {
           if (timer !== null) clearTimeout(timer);
           timer = setTimeout(function() {
-            delete pending[id2];
+            delete pending2[id2];
             resolve({ timeout: true });
           }, ms);
         }
         startTimer(timeoutMs);
-        pending[id2] = {
+        pending2[id2] = {
           settle: function(msg) {
             clearTimeout(timer);
             resolve(msg);
@@ -89922,9 +91177,9 @@ if (cid) {
       return { error: CARD_MESSAGES.media };
     }
     const oldCids = /* @__PURE__ */ new Map();
-    const pending = /* @__PURE__ */ new Map();
+    const pending2 = /* @__PURE__ */ new Map();
     for (const [k, write] of posts.entries()) {
-      const refs = updateRefs(write.value, pending);
+      const refs = updateRefs(write.value, pending2);
       if (refs.error) return { error: refs.error };
       const result = rewritePostRecord(write.value, typedFor(k));
       if (result.error) return { error: result.error };
@@ -89932,7 +91187,7 @@ if (cid) {
       if (changes && typeof write.rkey === "string") {
         const oldCid = await recordCid(write.value);
         oldCids.set(write.rkey, oldCid);
-        pending.set(write.rkey, { oldCid, newCid: PENDING_CID });
+        pending2.set(write.rkey, { oldCid, newCid: PENDING_CID });
       }
     }
     const cards = /* @__PURE__ */ new Map();
@@ -90632,7 +91887,7 @@ ${piece.url}`;
   }
   function createTargetTracker({ now = Date.now, maxAgeMs = INTENT_MAX_AGE_MS } = {}) {
     let intent = null;
-    let repostMenu = null;
+    let repostMenu2 = null;
     const bound = /* @__PURE__ */ new WeakMap();
     const recent = (x) => Boolean(x) && now() - x.at <= maxAgeMs;
     return {
@@ -90640,11 +91895,11 @@ ${piece.url}`;
         intent = { kind: "reply", ref: ref || null, at: now() };
       },
       noteRepostMenu(ref) {
-        repostMenu = { ref: ref || null, at: now() };
+        repostMenu2 = { ref: ref || null, at: now() };
       },
       noteQuote() {
-        if (recent(repostMenu)) intent = { kind: "quote", ref: repostMenu.ref, at: now() };
-        repostMenu = null;
+        if (recent(repostMenu2)) intent = { kind: "quote", ref: repostMenu2.ref, at: now() };
+        repostMenu2 = null;
       },
       composerSeen(composer) {
         if (!composer || bound.has(composer)) return;
@@ -90756,7 +92011,7 @@ ${piece.url}`;
     buildCard: makeCard,
     detectFacets: detectFacets2,
     createPost,
-    notify,
+    notify: notify2,
     onSending
   }) {
     let external;
@@ -90764,7 +92019,7 @@ ${piece.url}`;
     if (cardLink) {
       const card = await makeCard(cardLink.url);
       if (card.error) {
-        notify(card.error, { error: true });
+        notify2(card.error, { error: true });
         return false;
       }
       external = card.external;
@@ -90776,12 +92031,12 @@ ${piece.url}`;
     await createPost(finalRecord);
     return true;
   }
-  function startBackupPoster({ getApi, toast } = {}) {
+  function startBackupPoster({ getApi: getApi2, toast } = {}) {
     const doc = document;
     const win = window;
     const tracker = createTargetTracker();
     const posted = /* @__PURE__ */ new WeakSet();
-    const notify = toast || ((message2, options) => showMessageToast(doc, message2, options));
+    const notify2 = toast || ((message2, options) => showMessageToast(doc, message2, options));
     let busy = false;
     win.addEventListener(
       "click",
@@ -90866,7 +92121,7 @@ ${piece.url}`;
         const composer = currentComposer();
         if (!composer) return false;
         tracker.composerSeen(composer);
-        const api = getApi && getApi();
+        const api = getApi2 && getApi2();
         const accountState = api ? account(api, false) : "unknown";
         const kind = composerKind(composer);
         const ok = backupAvailable({
@@ -90900,10 +92155,10 @@ ${piece.url}`;
       async post({ composer, editors }) {
         if (busy || !composer || !editors || editors.length !== 1) return false;
         if (posted.has(composer)) {
-          notify(BACKUP_MESSAGES.alreadyPosted, { error: true });
+          notify2(BACKUP_MESSAGES.alreadyPosted, { error: true });
           return false;
         }
-        const api = getApi && getApi();
+        const api = getApi2 && getApi2();
         if (!api) return false;
         busy = true;
         let sent = false;
@@ -90911,7 +92166,7 @@ ${piece.url}`;
           if (!api.agent.session) await api.login();
           const accountState = account(api, true);
           if (accountState !== "ok") {
-            notify(
+            notify2(
               accountState === "mismatch" ? BACKUP_MESSAGES.wrongAccount : BACKUP_MESSAGES.unknownAccount,
               { error: true }
             );
@@ -90950,14 +92205,14 @@ ${piece.url}`;
               return rt.facets;
             },
             createPost: (record) => api.createPost(record),
-            notify,
+            notify: notify2,
             onSending: () => {
               sent = true;
             }
           });
           if (!created) return false;
           posted.add(composer);
-          notify(BACKUP_MESSAGES.posted);
+          notify2(BACKUP_MESSAGES.posted);
           try {
             await closeComposer(composer);
           } catch (error) {
@@ -90965,7 +92220,7 @@ ${piece.url}`;
           }
           return true;
         } catch (error) {
-          notify(failureMessage({ error, sent }), { error: true });
+          notify2(failureMessage({ error, sent }), { error: true });
           return false;
         } finally {
           busy = false;
@@ -91767,6 +93022,8 @@ ${piece.url}`;
         );
         api.login().catch((error) => {
           console.warn("Bluesky API login failed:", error);
+          const reason = actionsDisabledReason(api);
+          if (reason) disableSidecarActions(reason);
         });
         markdownBackupApi = api;
         async function loadSidecarTemplate(selector, html) {
@@ -91781,6 +93038,7 @@ ${piece.url}`;
         }
         loadSidecarTemplate("body", sidecarTemplatesHtml);
       }
+      installSidecarActions({ api });
       let listCache = null;
       if (api) {
         listCache = new ListCache(api);

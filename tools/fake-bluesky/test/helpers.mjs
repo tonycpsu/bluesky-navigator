@@ -18,19 +18,25 @@ export function jpegSize(bytes) {
   throw new Error('no SOF segment');
 }
 
-/** Every image key a world shows: avatars, post images, link-card thumbnails, cardyb images. */
+/**
+ * Every image key a world shows: avatars, post images, link-card thumbnails, video posters,
+ * cardyb images.
+ */
 export function imageKeys(world) {
   const keys = new Map();
   const add = (key, where) => keys.set(key, where);
   for (const account of world.accounts.values())
     add(account.avatarKey, `avatar of ${account.handle}`);
   for (const post of world.posts.values()) {
-    if (post.embed?.type === 'images') {
-      for (const image of post.embed.images) add(image.key, `image in ${post.uri}`);
+    // A quote with media (recordWithMedia) shows its media like a post's own embed
+    const embed = post.embed?.type === 'recordWithMedia' ? post.embed.media : post.embed;
+    if (embed?.type === 'images') {
+      for (const image of embed.images) add(image.key, `image in ${post.uri}`);
     }
-    if (post.embed?.type === 'external' && post.embed.thumbKey) {
-      add(post.embed.thumbKey, `card thumbnail in ${post.uri}`);
+    if (embed?.type === 'external' && embed.thumbKey) {
+      add(embed.thumbKey, `card thumbnail in ${post.uri}`);
     }
+    if (embed?.type === 'video') add(embed.key, `video poster in ${post.uri}`);
   }
   for (const [url, card] of world.linkCards) if (card.imageKey) add(card.imageKey, `card ${url}`);
   return keys;
@@ -54,7 +60,7 @@ export function assertWorldInvariants(world, label = 'world') {
       assert.ok(world.posts.has(post.reply.root), `${where}: root is missing`);
       assert.ok(Date.parse(post.createdAt) < now, `${where}: reply is not older than NOW`);
     }
-    if (post.embed?.type === 'quote') {
+    if (post.embed?.type === 'quote' || post.embed?.type === 'recordWithMedia') {
       assert.ok(world.posts.has(post.embed.uri), `${where}: quoted post is missing`);
     }
     const bytes = Buffer.from(post.text);

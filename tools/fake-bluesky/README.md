@@ -70,9 +70,12 @@ walkthrough answers it through this hook (`tools/walkthrough/card-route.mjs`).
   the repository: public domain or CC0 only, so nothing needs attribution, and no people, logos,
   brands or text in them. `assets/README.md` has the rule and the list, and `assets/manifest.json`
   records each file's source page, author, license, retrieval date and sha256. The fake answers
-  every image URL (`cdn.bsky.app/img/...` and cardyb's thumbnail proxy) with the JPEG for its key
+  every image URL (`cdn.bsky.app/img/...`, cardyb's thumbnail proxy and video posters,
+  `video.bsky.app/watch/<did>/<key>/thumbnail.jpg`) with the JPEG for its key
   (`world/images.mjs`); a key with no vendored file fails the run instead of showing a stand-in.
-  Nothing is fetched at run time. Profiles have no banner.
+  Nothing is fetched at run time. Profiles have no banner. Videos (`withVideo`, and the `'video'`
+  reply embed) have a poster but no stream: bsky.app's player requests to `video.bsky.app` are
+  dropped without failing the run.
 - **A fixed clock**: `FAKE_NOW` is Monday 2026-06-01 12:00:30 in New York, so relative timestamps
   look the same on every run. A caller installs it on the page's clock.
 - **Routing rules** (`browser/route.mjs`): bsky.app's own page and bundles load from the internet,

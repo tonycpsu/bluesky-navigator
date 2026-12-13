@@ -148,3 +148,109 @@ test('threadViewV2 honors above, below and branchingFactor', () => {
   assert.equal(narrow.thread.filter((t) => t.depth === 1).length, 2);
   assert.equal(threadViewV2(world, 'at://nope/app.bsky.feed.post/x'), undefined);
 });
+
+/** A world with one post to quote and a post with each kind of embed the fake can show. */
+function embedWorld() {
+  const world = createWorld();
+  const did = world.addAccount({ handle: 'embedder.test', displayName: 'Em Bedder' });
+  const quoted = world.addPost({
+    author: did,
+    text: 'The quoted post',
+    minutesAgo: 40,
+    embed: {
+      type: 'images',
+      images: [{ key: 'garden-tomatoes', alt: 'Tomatoes', width: 1200, height: 800 }],
+    },
+  });
+  const add = (text, embed) => world.addPost({ author: did, text, minutesAgo: 30, embed });
+  return { world, did, quoted, add };
+}
+
+test('video embeds become video views with a poster on video.bsky.app', () => {
+  const { world, did, add } = embedWorld();
+  const uri = add('A video', {
+    type: 'video',
+    key: 'ridge-sunrise',
+    alt: 'The ridge',
+    width: 1280,
+    height: 720,
+  });
+  const view = postView(world, uri);
+  assert.equal(view.record.embed.$type, 'app.bsky.embed.video');
+  assert.equal(view.record.embed.video.mimeType, 'video/mp4');
+  assert.equal(view.embed.$type, 'app.bsky.embed.video#view');
+  assert.equal(
+    view.embed.thumbnail,
+    `https://video.bsky.app/watch/${did}/ridge-sunrise/thumbnail.jpg`
+  );
+  assert.match(view.embed.playlist, /^https:\/\/video\.bsky\.app\/watch\/.+\/playlist\.m3u8$/);
+  assert.match(view.embed.cid, /^bafkrei/);
+  assert.equal(view.embed.alt, 'The ridge');
+  assert.deepEqual(view.embed.aspectRatio, { width: 1280, height: 720 });
+});
+
+test('a quote view carries the quoted post, with its own media in embeds', () => {
+  const { world, quoted, add } = embedWorld();
+  const view = postView(world, add('Quoting', { type: 'quote', uri: quoted }));
+  assert.equal(view.embed.$type, 'app.bsky.embed.record#view');
+  const record = view.embed.record;
+  assert.equal(record.$type, 'app.bsky.embed.record#viewRecord');
+  assert.equal(record.uri, quoted);
+  assert.equal(record.value.text, 'The quoted post');
+  assert.equal(record.embeds[0].$type, 'app.bsky.embed.images#view');
+});
+
+test('recordWithMedia embeds have the quote under record.record and the media beside it', () => {
+  const { world, quoted, add } = embedWorld();
+  const media = { type: 'images', images: [{ key: 'sourdough-crumb', width: 10, height: 10 }] };
+  const uri = add('Quote and photo', { type: 'recordWithMedia', uri: quoted, media });
+  const view = postView(world, uri);
+  assert.equal(view.record.embed.$type, 'app.bsky.embed.recordWithMedia');
+  assert.equal(view.record.embed.record.record.uri, quoted);
+  assert.equal(view.record.embed.media.$type, 'app.bsky.embed.images');
+  assert.equal(view.embed.$type, 'app.bsky.embed.recordWithMedia#view');
+  assert.equal(view.embed.record.record.$type, 'app.bsky.embed.record#viewRecord');
+  assert.equal(view.embed.record.record.uri, quoted);
+  assert.equal(view.embed.media.$type, 'app.bsky.embed.images#view');
+  assert.match(view.embed.media.images[0].thumb, /feed_thumbnail\/.+\/sourdough-crumb@jpeg$/);
+  assert.equal(world.posts.get(quoted).quoteCount > 0, true);
+});
+
+test('quotes of blocked, missing and detached posts get the matching record views', () => {
+  const { world, quoted, add } = embedWorld();
+  const record = (state, type = 'quote') =>
+    postView(world, add(`Quote ${state}`, { type, uri: quoted, state })).embed;
+
+  const blocked = record('blocked').record;
+  assert.equal(blocked.$type, 'app.bsky.embed.record#viewBlocked');
+  assert.equal(blocked.blocked, true);
+  assert.equal(blocked.uri, quoted);
+  assert.equal(blocked.author.did, world.posts.get(quoted).authorDid);
+  assert.match(blocked.author.viewer.blocking, /app\.bsky\.graph\.block/);
+
+  const missing = record('notFound').record;
+  assert.deepEqual(missing, {
+    $type: 'app.bsky.embed.record#viewNotFound',
+    uri: quoted,
+    notFound: true,
+  });
+
+  const detached = record('detached').record;
+  assert.deepEqual(detached, {
+    $type: 'app.bsky.embed.record#viewDetached',
+    uri: quoted,
+    detached: true,
+  });
+
+  const withMedia = postView(
+    world,
+    add('Quote blocked with a link', {
+      type: 'recordWithMedia',
+      uri: quoted,
+      state: 'blocked',
+      media: { type: 'external', uri: 'https://example.test/', title: 'T', description: 'D' },
+    })
+  ).embed;
+  assert.equal(withMedia.record.record.$type, 'app.bsky.embed.record#viewBlocked');
+  assert.equal(withMedia.media.$type, 'app.bsky.embed.external#view');
+});

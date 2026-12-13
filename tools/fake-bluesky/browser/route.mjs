@@ -38,7 +38,12 @@ const HARMLESS_HOSTS = new Set([
  * Each entry says what it is. Nothing here is answered or let through.
  */
 const SILENT_DROP_HOSTS = new Map([
-  // (none needed yet; add `['host', 'why it is safe to drop']` entries as they turn up)
+  // Add `['host', 'why it is safe to drop']` entries as they turn up.
+  [
+    'video.bsky.app',
+    "video embeds' HLS playlists and subtitles (the fake has no video; posters are answered)",
+  ],
+  ['video.cdn.bsky.app', 'video segments behind video.bsky.app (the fake has no video)'],
 ]);
 
 const CARD_IMAGE_HOST = 'https://img.walkthrough.test/';
@@ -65,6 +70,10 @@ export function classifyRequest(url) {
   if (hostname === 'cdn.bsky.app' && pathname.startsWith('/img/')) return 'fake-image';
   if (hostname === 'cardyb.bsky.app' && pathname === '/v1/extract') return 'fake-card';
   if (hostname === 'cardyb.bsky.app' && pathname === '/v1/image') return 'fake-image';
+  // A video embed's poster is a photo; the rest of video.bsky.app is in SILENT_DROP_HOSTS.
+  if (hostname === 'video.bsky.app' && /^\/watch\/.+\/thumbnail\.jpg$/.test(pathname)) {
+    return 'fake-image';
+  }
   if (hostname === SKYLENS_HOST) return 'fake-skylens';
   if (hostname === CONSTELLATION_HOST) return 'fake-constellation';
   if (HARMLESS_HOSTS.has(hostname)) return 'harmless';
@@ -99,16 +108,22 @@ export function xrpcRequest({ url, method, headers, body }) {
 
 /**
  * The photo for a CDN image URL, `cdn.bsky.app/img/<kind>/plain/<did>/<key>@jpeg` (any kind:
- * avatar, feed_thumbnail, feed_fullsize), or for a cardyb thumbnail proxy URL, as the JPEG
+ * avatar, feed_thumbnail, feed_fullsize), a video poster URL
+ * (`video.bsky.app/watch/<did>/<key>/thumbnail.jpg`) or a cardyb thumbnail proxy URL, as the JPEG
  * vendored for its key (world/images.mjs). A key with no vendored file throws, which the route
  * reports as a crash in the fake and fails the run.
  */
 export function imageResponse(url) {
   const parsed = new URL(url);
-  const key =
-    parsed.hostname === 'cardyb.bsky.app'
-      ? decodeURIComponent((parsed.searchParams.get('url') ?? '').split('/').pop() ?? '')
-      : decodeURIComponent(parsed.pathname.split('/').at(-1)).replace(/@[a-z]+$/, '');
+  let key;
+  if (parsed.hostname === 'cardyb.bsky.app') {
+    key = decodeURIComponent((parsed.searchParams.get('url') ?? '').split('/').pop() ?? '');
+  } else if (parsed.hostname === 'video.bsky.app') {
+    // `/watch/<did>/<key>/thumbnail.jpg` (fake/views.mjs, mediaView)
+    key = decodeURIComponent(parsed.pathname.split('/').at(-2));
+  } else {
+    key = decodeURIComponent(parsed.pathname.split('/').at(-1)).replace(/@[a-z]+$/, '');
+  }
   return { status: 200, contentType: 'image/jpeg', body: imageJpeg(key) };
 }
 
@@ -190,8 +205,14 @@ function fulfillJson(route, request, { status, json }) {
 }
 
 /**
+ * The identifier that makes the script's API login fail without failing the run (see
+ * EXPECTED_ERRORS): `scriptSettings({ overrides: { atprotoIdentifier: NO_LOGIN_IDENTIFIER } })`.
+ */
+export const NO_LOGIN_IDENTIFIER = 'no-login.test';
+
+/**
  * Error answers (status >= 400) from the fake that a normal run triggers on purpose, as
- * `{nsid, status, why}`. Every other 4xx/5xx answer, and any crash inside the fake, is reported
+ * `{nsid, params?, body?, status, why}`. Every other 4xx/5xx answer, and any crash inside the fake, is reported
  * through `onFakeError` and fails the scene, so a clip can't silently show something broken.
  * (A 501 for an unknown NSID is not listed: the fake records those itself, in `fake.unknown`.)
  */
@@ -206,15 +227,24 @@ export const EXPECTED_ERRORS = [
     // (index-*.js, 2026-12-01).
     why: 'bsky.app looks up a test-only moderation authority on each load and ignores the failure',
   },
+  {
+    nsid: 'com.atproto.server.createSession',
+    body: { identifier: NO_LOGIN_IDENTIFIER },
+    status: 401,
+    // The script's own API client logs in with this identifier when a test sets it to check
+    // what the script does without a working login; the fake rejects it as bsky.social would.
+    why: "a test of the script's failed API login (scriptSettings identifier NO_LOGIN_IDENTIFIER)",
+  },
 ];
 
-/** Does `expected` cover this answer? Its `params` must all match the request's. */
+/** Does `expected` cover this answer? Its `params` and `body` must all match the request's. */
 const isExpectedError = (request, status) =>
   EXPECTED_ERRORS.some(
     (e) =>
       e.nsid === request?.nsid &&
       e.status === status &&
-      Object.entries(e.params ?? {}).every(([key, value]) => request.params?.[key] === value)
+      Object.entries(e.params ?? {}).every(([key, value]) => request.params?.[key] === value) &&
+      Object.entries(e.body ?? {}).every(([key, value]) => request.body?.[key] === value)
   );
 
 /**

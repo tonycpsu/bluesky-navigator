@@ -7,6 +7,7 @@ import {
   harmlessResponse,
   imageResponse,
   installRoutes,
+  NO_LOGIN_IDENTIFIER,
   xrpcRequest,
 } from '../browser/route.mjs';
 import { constellationResponse } from '../fake/constellation.mjs';
@@ -27,6 +28,9 @@ test('classifyRequest sorts URLs by who answers them', () => {
     'https://oyster.us-east.host.bsky.network/xrpc/x': 'fake-xrpc',
     'https://cdn.bsky.app/img/avatar/plain/did/x@jpeg': 'fake-image',
     'https://cardyb.bsky.app/v1/extract?url=x': 'fake-card',
+    'https://video.bsky.app/watch/did%3Aplc%3Ax/ridge-sunrise/thumbnail.jpg': 'fake-image',
+    'https://video.bsky.app/watch/did%3Aplc%3Ax/bafkrei/playlist.m3u8': 'drop',
+    'https://video.cdn.bsky.app/hls/x/video0.ts': 'drop',
     'https://redflag.ps/x': 'blocked',
     'https://api.clearsky.app/api/v1/anon/lists/fun-facts': 'blocked',
     'https://skylens.redflag.ps/stats.json': 'fake-skylens',
@@ -53,7 +57,9 @@ test('classifyRequest: static assets pass, telemetry is harmless, non-XRPC on AP
   assert.equal(classifyRequest('https://cardyb.bsky.app/v1/image?url=x'), 'fake-image');
   assert.equal(classifyRequest('https://bsky.social/'), 'blocked');
   assert.equal(classifyRequest('https://bsky.app/xrpc/x'), 'blocked');
-  assert.equal(classifyRequest('https://video.bsky.app/watch/x/playlist.m3u8'), 'blocked');
+  // Video embeds (withVideo): the poster is answered, bsky.app's HLS player is dropped
+  assert.equal(classifyRequest('https://video.bsky.app/watch/x/playlist.m3u8'), 'drop');
+  assert.equal(classifyRequest('https://video.bsky.app/watch/x/y/thumbnail.jpg'), 'fake-image');
 });
 
 test('xrpcRequest parses the NSID and turns repeated query keys into arrays', () => {
@@ -99,6 +105,14 @@ test('imageResponse serves the vendored JPEG for every kind of image URL', () =>
     assert.deepEqual([...answer.body.subarray(0, 3)], JPEG_START);
     assert.ok(answer.body.equals(imageJpeg(key)), `${kind} ${key}`);
   }
+});
+
+test('imageResponse serves a video poster from the key in its path', () => {
+  const answer = imageResponse(
+    'https://video.bsky.app/watch/did%3Aplc%3Ax/ridge-sunrise/thumbnail.jpg'
+  );
+  assert.equal(answer.status, 200);
+  assert.ok(answer.body.equals(imageJpeg('ridge-sunrise')));
 });
 
 test('imageResponse throws for a key with no vendored file, never drawing a stand-in', () => {
@@ -214,14 +228,14 @@ async function routeWith(fake, world = createWorld()) {
     onBlocked: () => {},
     onFakeError: (message) => errors.push(message),
   });
-  const send = async (url) => {
+  const send = async (url, body) => {
     let fulfilled;
     await handler({
       request: () => ({
         url: () => url,
-        method: () => 'GET',
-        headers: () => ({}),
-        postDataBuffer: () => null,
+        method: () => (body ? 'POST' : 'GET'),
+        headers: () => (body ? { 'content-type': 'application/json' } : {}),
+        postDataBuffer: () => (body ? Buffer.from(JSON.stringify(body)) : null),
       }),
       fulfill: async (response) => (fulfilled = response),
     });
@@ -271,6 +285,16 @@ test('installRoutes does not report an expected error, but reports the same endp
   await send(`${resolve}someone-else.test`);
   assert.equal(errors.length, 1);
   assert.match(errors[0], /someone-else/);
+});
+
+test('installRoutes expects the failed login of NO_LOGIN_IDENTIFIER, and only that one', async () => {
+  const { send, errors } = await routeWith({ handle: () => ({ status: 401, json: {} }) });
+  const login = 'https://pds.walkthrough.test/xrpc/com.atproto.server.createSession';
+  await send(login, { identifier: NO_LOGIN_IDENTIFIER, password: 'x' });
+  assert.deepEqual(errors, []);
+  await send(login, { identifier: 'demo.test', password: 'x' });
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /createSession/);
 });
 
 test('installRoutes answers 500 and reports a throw in the image and card handlers', async () => {

@@ -2,7 +2,12 @@
 // (request routing, a fake login, the userscript's stand-ins) that put it behind bsky.app.
 // See README.md.
 export { createFakeBluesky } from './fake/xrpc.mjs';
-export { installRoutes, classifyRequest, EXPECTED_ERRORS } from './browser/route.mjs';
+export {
+  installRoutes,
+  classifyRequest,
+  EXPECTED_ERRORS,
+  NO_LOGIN_IDENTIFIER,
+} from './browser/route.mjs';
 export { sessionInitScript, FAKE_PDS } from './browser/session.mjs';
 export { userscriptInitScript, parseHeader } from './browser/userscript.mjs';
 export { scriptSettings } from './browser/settings.mjs';

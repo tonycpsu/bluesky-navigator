@@ -188,41 +188,165 @@ export function urlForPost(post) {
   return `https://bsky.app/profile/${post.author.handle}/post/${post.uri.split('/').slice(-1)[0]}`;
 }
 
+const EMBED = {
+  images: 'app.bsky.embed.images#view',
+  gallery: 'app.bsky.embed.gallery#view',
+  video: 'app.bsky.embed.video#view',
+  external: 'app.bsky.embed.external#view',
+  record: 'app.bsky.embed.record#view',
+  recordWithMedia: 'app.bsky.embed.recordWithMedia#view',
+};
+
+/** Most images a post shows (images#view allows four; a gallery may hold more). */
+const MAX_IMAGES = 4;
+
 /**
- * Extracts quoted post data from an embed.
+ * The media part of an embed view: the embed itself, or a recordWithMedia's `media`.
+ * @private
+ */
+function mediaOf(embed) {
+  if (!embed) return null;
+  if (embed.$type === EMBED.recordWithMedia || (embed.media && embed.record?.record)) {
+    return embed.media || null;
+  }
+  return embed;
+}
+
+/**
+ * `{width, height}` (positive integers) from a view's aspectRatio, for an img's width and height
+ * attributes, or `{width: null, height: null}`. @private
+ */
+function sizeOf(aspectRatio) {
+  const width = Math.round(Number(aspectRatio?.width));
+  const height = Math.round(Number(aspectRatio?.height));
+  const ok = (n) => Number.isFinite(n) && n > 0;
+  return ok(width) && ok(height) ? { width, height } : { width: null, height: null };
+}
+
+/**
+ * Image data for the templates from an images#view or gallery#view (or a recordWithMedia's
+ * media): `{images: [{thumb, fullsize, alt, width, height}], layout, more}` for one to four
+ * images, `more` counting any beyond four. A single image keeps its aspect ratio (width and
+ * height); a grid crops. Non-http(s) URLs are dropped. Returns null without images.
+ * @param {Object} embed - The post embed view
+ * @returns {Object|null}
+ */
+export function extractImages(embed) {
+  const media = mediaOf(embed);
+  let items = null;
+  if (Array.isArray(media?.images)) {
+    items = media.images;
+  } else if (media?.$type === EMBED.gallery && Array.isArray(media.items)) {
+    items = media.items.map((img) => ({ ...img, thumb: img.thumbnail, fullsize: img.fullsize }));
+  }
+  if (!items) return null;
+  const images = items
+    .map((img) => {
+      const thumb = safeHttpUrl(img.thumb);
+      if (!thumb) return null;
+      return {
+        thumb,
+        fullsize: safeHttpUrl(img.fullsize) || thumb,
+        alt: typeof img.alt === 'string' ? img.alt : '',
+        ...sizeOf(img.aspectRatio),
+      };
+    })
+    .filter(Boolean);
+  if (images.length === 0) return null;
+  const shown = images.slice(0, MAX_IMAGES);
+  if (shown.length > 1) for (const image of shown) Object.assign(image, sizeOf(null));
+  return { images: shown, layout: shown.length, more: images.length - shown.length };
+}
+
+/**
+ * Video data for the templates from a video#view (or a recordWithMedia's media): the poster
+ * (null if it isn't an http(s) URL), its alt text and size. Returns null without a video.
+ * @param {Object} embed - The post embed view
+ * @returns {{thumbnail: string|null, alt: string, width: number|null, height: number|null}|null}
+ */
+export function extractVideo(embed) {
+  const media = mediaOf(embed);
+  if (!media || (media.$type !== EMBED.video && !media.playlist)) return null;
+  const thumbnail = safeHttpUrl(media.thumbnail);
+  return {
+    thumbnail,
+    alt: typeof media.alt === 'string' ? media.alt : '',
+    ...sizeOf(media.aspectRatio),
+  };
+}
+
+/** The post URL for an at:// post URI and its author's handle (or DID). @private */
+function postUrlFor(uri, actor) {
+  const rkey = typeof uri === 'string' ? uri.split('/').pop() : '';
+  if (!rkey || !actor) return null;
+  return `https://bsky.app/profile/${encodeURIComponent(actor)}/post/${encodeURIComponent(rkey)}`;
+}
+
+/**
+ * The quoted record of an embed view: a record#view's `record`, or a recordWithMedia's
+ * `record.record`. @private
+ */
+function quotedRecordOf(embed) {
+  if (!embed) return null;
+  if (embed.$type === EMBED.recordWithMedia || (embed.media && embed.record?.record)) {
+    return embed.record?.record || null;
+  }
+  if (embed.$type === EMBED.record || embed.record) return embed.record || null;
+  return null;
+}
+
+/**
+ * Extracts quoted post data from an embed (record#view or recordWithMedia#view).
+ *
+ * A quoted post gives `{avatar, displayName, handle, text, postUrl, images, video, external}`,
+ * its own media one level deep (images, a video poster, a link card's title and domain; a quote
+ * inside it is not shown). A quote that can't be shown gives `{unavailable: label}`: blocked,
+ * not found, or detached (removed by its author). Quoted feeds, lists and other records give a
+ * short label too.
  * @param {Object} embed - The post embed object
  * @returns {Object|null} Quoted post data or null
  */
 export function extractQuotedPost(embed) {
-  if (!embed) return null;
+  const record = quotedRecordOf(embed);
+  if (!record) return null;
 
-  // Direct quote post: embed.record contains the quoted post
-  // Type is "app.bsky.embed.record#view"
-  if (embed.record && embed.record.author) {
-    const record = embed.record;
+  if (record.blocked || record.$type === 'app.bsky.embed.record#viewBlocked') {
+    return { unavailable: 'Blocked post' };
+  }
+  if (record.notFound || record.$type === 'app.bsky.embed.record#viewNotFound') {
+    return { unavailable: 'Deleted post' };
+  }
+  if (record.detached || record.$type === 'app.bsky.embed.record#viewDetached') {
+    return { unavailable: 'Removed by author' };
+  }
+
+  if (record.author && record.value) {
+    const postUrl = postUrlFor(record.uri, record.author.handle || record.author.did);
+    if (!postUrl) return { unavailable: 'Quoted post' };
+    const quotedEmbed = record.embeds?.[0] || null;
+    const external = extractExternalLink(quotedEmbed);
     return {
-      avatar: record.author?.avatar,
-      displayName: record.author?.displayName || record.author?.handle,
-      handle: record.author?.handle,
-      text: record.value?.text || '',
-      images: record.embeds?.[0]?.images || null,
+      avatar: safeHttpUrl(record.author.avatar),
+      displayName: record.author.displayName || record.author.handle,
+      handle: record.author.handle,
+      text: typeof record.value.text === 'string' ? record.value.text : '',
+      postUrl,
+      images: extractImages(quotedEmbed),
+      video: extractVideo(quotedEmbed),
+      external:
+        external && external.uri ? { title: external.title, domain: external.domain } : null,
     };
   }
 
-  // Quote post with media: embed.record.record contains the quoted post
-  // Type is "app.bsky.embed.recordWithMedia#view"
-  if (embed.record?.record?.author) {
-    const record = embed.record.record;
-    return {
-      avatar: record.author?.avatar,
-      displayName: record.author?.displayName || record.author?.handle,
-      handle: record.author?.handle,
-      text: record.value?.text || '',
-      images: record.embeds?.[0]?.images || null,
-    };
-  }
-
-  return null;
+  // A quoted feed, list, starter pack or labeler: name it, no more
+  const type = record.$type || '';
+  const name = record.displayName || record.name || record.record?.name;
+  let kind = 'Quoted record';
+  if (type.includes('feed.defs#generatorView')) kind = 'Feed';
+  else if (type.includes('graph.defs#listView')) kind = 'List';
+  else if (type.includes('graph.defs#starterPackView')) kind = 'Starter pack';
+  else if (type.includes('labeler.defs#labelerView')) kind = 'Labeler';
+  return { unavailable: name ? `${kind}: ${name}` : kind };
 }
 
 /**
@@ -231,22 +355,8 @@ export function extractQuotedPost(embed) {
  * @returns {Object|null} External link data or null
  */
 export function extractExternalLink(embed) {
-  if (!embed) return null;
-
-  // Direct external link: embed.external
-  // Type is "app.bsky.embed.external#view"
-  if (embed.external) {
-    const ext = embed.external;
-    return externalLinkData(ext);
-  }
-
-  // External link with media: embed.media.external
-  // Type is "app.bsky.embed.recordWithMedia#view"
-  if (embed.media?.external) {
-    const ext = embed.media.external;
-    return externalLinkData(ext);
-  }
-
+  const media = mediaOf(embed);
+  if (media?.external) return externalLinkData(media.external);
   return null;
 }
 
@@ -261,8 +371,8 @@ function externalLinkData(ext) {
     uri: uri || '',
     title: ext.title || '',
     description: ext.description || '',
-    thumb: ext.thumb || null,
-    domain: uri ? new URL(uri).hostname : '',
+    thumb: safeHttpUrl(ext.thumb),
+    domain: uri ? new URL(uri).hostname.replace(/^www\./, '') : '',
   };
 }
 
@@ -306,34 +416,93 @@ export function formatPostTimestamp(createdAt, userFormat) {
   return date.toLocaleString();
 }
 
+const countFormatter = Intl.NumberFormat('en', { notation: 'compact' });
+
 /**
  * Formats a post object for display in sidecars/templates.
  * @param {Object} post - The raw post object from AT Protocol
  * @param {Object} [options]
  * @param {string} [options.timestampFormat] - date-fns format for the timestamp
+ * @param {string|null} [options.actionsDisabledReason] - Why like can't be clicked (no API
+ *   login); it is a button when this is not given. (Repost opens a menu either way; its Repost
+ *   item says why, see src/sidecarActions.js)
  * @returns {Object} Formatted post data for templates (postedMs is epoch ms, or null)
  */
 export function formatPost(post, options = {}) {
   const postedMs = Date.parse(post.record.createdAt);
-  const formatter = Intl.NumberFormat('en', { notation: 'compact' });
+  const viewer = post.viewer || {};
+  const likeUri = typeof viewer.like === 'string' ? viewer.like : '';
+  const repostUri = typeof viewer.repost === 'string' ? viewer.repost : '';
+  const likeCount = post.likeCount || 0;
+  const repostCount = post.repostCount || 0;
+  // Like is a button when the script's API login can make it work
+  const { actionsDisabledReason = null } = options;
 
   return {
     postId: post.cid,
+    uri: post.uri,
+    cid: post.cid,
     postUrl: urlForPost(post),
     avatar: post.author.avatar,
     displayName: post.author.displayName || post.author.handle,
     handle: post.author.handle,
     content: formatPostText(post.record),
-    embed: post.embed,
+    images: extractImages(post.embed),
+    video: extractVideo(post.embed),
     quotedPost: extractQuotedPost(post.embed),
     externalLink: extractExternalLink(post.embed),
     timestamp: formatPostTimestamp(post.record.createdAt, options.timestampFormat),
     postedMs: Number.isNaN(postedMs) ? null : postedMs,
     replySvg: constants.SIDECAR_SVG_REPLY,
-    replyCount: formatter.format(post.replyCount),
-    repostSvg: constants.SIDECAR_SVG_REPOST[post.viewer.repost ? 1 : 0],
-    repostCount: formatter.format(post.repostCount),
-    likeSvg: constants.SIDECAR_SVG_LIKE[post.viewer.like ? 1 : 0],
-    likeCount: formatter.format(post.likeCount),
+    replyCount: formatCount(post.replyCount || 0),
+    replyLabel: replyLabel(post.replyCount || 0),
+    repostSvg: constants.SIDECAR_SVG_REPOST[repostUri ? 1 : 0],
+    repostCount: formatCount(repostCount),
+    repostCountRaw: repostCount,
+    reposted: Boolean(repostUri),
+    repostUri,
+    repostLabel: actionLabel('repost', Boolean(repostUri), repostCount),
+    likeSvg: constants.SIDECAR_SVG_LIKE[likeUri ? 1 : 0],
+    likeCount: formatCount(likeCount),
+    likeCountRaw: likeCount,
+    liked: Boolean(likeUri),
+    likeUri,
+    likeLabel: actionLabel('like', Boolean(likeUri), likeCount),
+    actionsDisabled: Boolean(actionsDisabledReason),
+    actionsDisabledReason,
   };
+}
+
+/**
+ * The accessible name of a footer's like or repost button: what pressing it does, and the count
+ * ("Like (3 likes)"). The repost button opens a menu: "Repost or quote post (3 reposts)", or
+ * "Undo repost or quote post (1 repost)" when the post is reposted.
+ * @param {'like'|'repost'} action
+ * @param {boolean} on - Whether the post is liked (reposted) now
+ * @param {number} count
+ * @returns {string}
+ */
+export function actionLabel(action, on, count) {
+  const noun = action === 'like' ? 'like' : 'repost';
+  const verb =
+    action === 'like' ? (on ? 'Unlike' : 'Like') : `${on ? 'Undo repost' : 'Repost'} or quote post`;
+  return `${verb} (${count} ${noun}${count === 1 ? '' : 's'})`;
+}
+
+/**
+ * The accessible name of a footer's reply button ("Reply (3 replies)").
+ * @param {number} count
+ * @returns {string}
+ */
+export function replyLabel(count) {
+  return `Reply (${count} ${count === 1 ? 'reply' : 'replies'})`;
+}
+
+/**
+ * A like, repost or reply count as the footers show it ("12", "1.2K").
+ * @param {number} count
+ * @returns {string}
+ */
+export function formatCount(count) {
+  return countFormatter.format(Math.max(0, count || 0));
 }

@@ -1256,7 +1256,10 @@ div:has(> .proactive-unroll-root) > :not(.proactive-unroll-root, .unrolled-repli
     text-decoration: underline;
 }
 
-.sidecar-post a.sidecar-embed-external:hover {
+.sidecar-post-body a.sidecar-embed-external:hover,
+.sidecar-post-body a.sidecar-embed-quote:hover,
+.sidecar-post-body a.sidecar-embed-image:hover,
+.sidecar-post-body a.sidecar-embed-video:hover {
     text-decoration: none;
 }
 
@@ -1417,6 +1420,23 @@ div:has(> .proactive-unroll-root) > :not(.proactive-unroll-root, .unrolled-repli
     margin-left: -6px;
 }
 
+/* A column holding a count button and its companion: the reply button and the drill marker */
+.sidecar-count-group {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+}
+
+.sidecar-count-group > .sidecar-count {
+    flex: 0 0 auto;
+}
+
+.sidecar-count-group:not(:first-child) > .sidecar-count:first-child {
+    margin-left: 0;
+}
+
 .sidecar-count-icon {
     display: flex;
     color: inherit;
@@ -1438,22 +1458,187 @@ div:has(> .proactive-unroll-root) > :not(.proactive-unroll-root, .unrolled-repli
     color: var(--bsky-nav-positive);
 }
 
-/* Embeds */
-.sidecar-embed-image {
-    display: block;
-    position: relative;
-    width: 100%;
-    margin-top: 8px;
-    padding: 0;
+/* Reply, repost and like: real buttons (src/sidecarActions.js) that look like counts */
+button.sidecar-action,
+button.sidecar-compose {
+    margin: 0;
     border: 0;
+    background: none;
+    font: inherit;
+    font-size: var(--bsky-nav-font-sm);
+    text-align: left;
+    cursor: pointer;
+    -webkit-appearance: none;
+    appearance: none;
+}
+
+button.sidecar-action:hover,
+button.sidecar-compose:hover {
+    background: var(--bsky-nav-bg-muted);
+}
+
+button.sidecar-compose:hover {
+    color: var(--bsky-nav-accent);
+}
+
+button.sidecar-count-likes:hover {
+    color: var(--bsky-nav-like);
+}
+
+button.sidecar-count-reposts:hover {
+    color: var(--bsky-nav-positive);
+}
+
+button.sidecar-action:focus-visible,
+button.sidecar-compose:focus-visible {
+    outline: var(--bsky-nav-ring-width, 2px) solid var(--bsky-nav-accent);
+    outline-offset: -2px;
+}
+
+button.sidecar-action[aria-disabled='true'] {
+    cursor: default;
+    opacity: 0.6;
+}
+
+button.sidecar-action[aria-disabled='true']:hover {
+    background: none;
+    color: var(--bsky-nav-icon);
+}
+
+button.sidecar-count-likes[aria-pressed='true'] {
+    color: var(--bsky-nav-like);
+}
+
+button.sidecar-count-reposts[data-on='true'] {
+    color: var(--bsky-nav-positive);
+}
+
+/* The repost button's menu (src/sidecarActions.js): placed by script below the button, with the
+   look of .bsky-nav-menu-feedback-menu */
+.bsky-nav-sidecar-repost-menu {
+    position: fixed;
+    z-index: var(--z-tooltip);
+    max-width: min(320px, calc(100vw - 16px));
+    font-size: var(--bsky-nav-font-md);
+}
+
+.bsky-nav-sidecar-repost-menu [role='menuitem'] {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 2px 16px;
+    outline: none;
+}
+
+.bsky-nav-sidecar-repost-menu [role='menuitem']:focus-visible {
+    box-shadow: inset 0 0 0 var(--bsky-nav-ring-width, 2px) var(--bsky-nav-accent);
+}
+
+.bsky-nav-sidecar-repost-menu [role='menuitem'][aria-disabled='true'] {
+    cursor: default;
+}
+
+.bsky-nav-sidecar-repost-menu [aria-disabled='true'] > .bsky-nav-sidecar-repost-menu-label,
+.bsky-nav-sidecar-repost-menu [aria-disabled='true'] > .bsky-nav-sidecar-repost-menu-icon {
+    opacity: 0.5;
+}
+
+.bsky-nav-sidecar-repost-menu-icon {
+    display: flex;
+    color: var(--bsky-nav-icon);
+}
+
+.bsky-nav-sidecar-repost-menu-icon > svg {
+    width: 18px;
+    height: 18px;
+}
+
+/* Why Repost can't be used (no API login), under the item's label */
+.bsky-nav-sidecar-repost-menu-reason {
+    order: 3;
+    flex-basis: 100%;
+    color: var(--bsky-nav-text-medium);
+    font-size: var(--bsky-nav-font-sm);
+}
+
+button.sidecar-action.sidecar-action-pending {
+    cursor: progress;
+}
+
+/* Embeds: kept compact for the narrow sidecar; reader view and captures allow taller media */
+.sidecar-post-body {
+    --bsky-nav-embed-media-max: 280px;
+}
+
+.reader-mode-post-content .sidecar-post-body {
+    --bsky-nav-embed-media-max: 480px;
+}
+
+.sidecar-embed-images {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px;
+    margin-top: 8px;
+    max-height: var(--bsky-nav-embed-media-max);
     border-radius: var(--bsky-nav-embed-radius);
     overflow: hidden;
-    background: var(--bsky-nav-border);
-    cursor: pointer;
+}
+
+.sidecar-embed-images[data-count='1'] {
+    display: block;
+    width: fit-content;
+    max-width: 100%;
+}
+
+.sidecar-embed-images[data-count='2'] {
+    aspect-ratio: 2 / 1;
+}
+
+.sidecar-embed-images[data-count='3'],
+.sidecar-embed-images[data-count='4'] {
+    aspect-ratio: 3 / 2;
+    grid-template-rows: 1fr 1fr;
+}
+
+.sidecar-embed-images[data-count='3'] .sidecar-embed-image:first-child {
+    grid-row: span 2;
+}
+
+.sidecar-embed-image,
+.sidecar-embed-video {
+    display: block;
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    background: var(--bsky-nav-bg-muted);
+    cursor: zoom-in;
+}
+
+.sidecar-embed-images[data-count='1'] .sidecar-embed-image {
+    border-radius: inherit;
 }
 
 .sidecar-embed-image img {
     display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+/* One image keeps its own shape, as large as the column and the height cap allow */
+.sidecar-embed-images[data-count='1'] img,
+.sidecar-embed-video img {
+    width: auto;
+    height: auto;
+    max-width: 100%;
+    max-height: var(--bsky-nav-embed-media-max);
+    object-fit: contain;
+}
+
+.sidecar-embed-images[data-count='1'] img:not([width]) {
+    width: 100%;
 }
 
 .sidecar-embed-image-border {
@@ -1465,6 +1650,61 @@ div:has(> .proactive-unroll-root) > :not(.proactive-unroll-root, .unrolled-repli
     pointer-events: none;
 }
 
+.sidecar-embed-image-more {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--bsky-nav-scrim);
+    color: var(--bsky-nav-on-accent);
+    font-size: var(--bsky-nav-font-lg);
+    font-weight: 600;
+}
+
+.sidecar-embed-video {
+    width: fit-content;
+    max-width: 100%;
+    margin-top: 8px;
+    border-radius: var(--bsky-nav-embed-radius);
+    cursor: pointer;
+}
+
+.sidecar-embed-video img {
+    display: block;
+}
+
+.sidecar-embed-video-blank {
+    display: block;
+    width: 240px;
+    max-width: 100%;
+    aspect-ratio: 16 / 9;
+}
+
+.sidecar-embed-video-play {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    margin: -20px 0 0 -20px;
+    border-radius: 50%;
+    background: var(--bsky-nav-scrim);
+    color: var(--bsky-nav-on-accent);
+    pointer-events: none;
+}
+
+.sidecar-embed-image:focus-visible,
+.sidecar-embed-video:focus-visible,
+.sidecar-embed-quote:focus-visible,
+.sidecar-embed-external:focus-visible {
+    outline: var(--bsky-nav-ring-width, 2px) solid var(--bsky-nav-accent);
+    outline-offset: 2px;
+}
+
 .sidecar-embed-quote,
 .sidecar-embed-external {
     display: block;
@@ -1473,19 +1713,41 @@ div:has(> .proactive-unroll-root) > :not(.proactive-unroll-root, .unrolled-repli
     border: 1px solid var(--bsky-nav-border);
     border-radius: var(--bsky-nav-embed-radius);
     overflow: hidden;
+    text-decoration: none;
+    color: inherit;
 }
 
 .sidecar-embed-quote {
-    padding: 12px;
+    padding: 8px 10px;
+}
+
+.sidecar-post-body a.sidecar-embed-quote:hover,
+.sidecar-post-body a.sidecar-embed-external:hover {
+    background: var(--bsky-nav-bg-subtle);
+}
+
+.sidecar-post-body a.sidecar-embed-image,
+.sidecar-post-body a.sidecar-embed-video,
+.sidecar-post-body a.sidecar-embed-quote,
+.sidecar-post-body a.sidecar-embed-external {
+    color: inherit;
+    text-decoration: none;
+}
+
+.sidecar-embed-quote-unavailable {
+    color: var(--bsky-nav-text-medium);
+    font-size: var(--bsky-nav-font-sm);
+    background: var(--bsky-nav-bg-subtle);
 }
 
 .sidecar-quote-author {
     display: flex;
     align-items: center;
     gap: 4px;
-    margin-bottom: 4px;
+    margin-bottom: 2px;
     white-space: nowrap;
     overflow: hidden;
+    font-size: var(--bsky-nav-font-sm);
 }
 
 .sidecar-quote-avatar {
@@ -1498,40 +1760,92 @@ div:has(> .proactive-unroll-root) > :not(.proactive-unroll-root, .unrolled-repli
 .sidecar-quote-displayname {
     font-weight: 600;
     color: var(--bsky-nav-text);
+    flex-shrink: 0;
+    max-width: 60%;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .sidecar-quote-handle {
     color: var(--bsky-nav-text-medium);
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .sidecar-quote-content {
-    font-size: var(--bsky-nav-font-md);
-    line-height: 20px;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 6;
+    overflow: hidden;
+    font-size: var(--bsky-nav-font-sm);
+    line-height: 18px;
     color: var(--bsky-nav-text);
     overflow-wrap: anywhere;
+    white-space: pre-line;
 }
 
-.sidecar-quote-images {
-    margin-top: 8px;
+/* A quoted post's own media: a row of small thumbnails */
+.sidecar-quote-media {
+    display: flex;
+    gap: 4px;
+    margin-top: 6px;
 }
 
-.sidecar-quote-images img {
-    border-radius: 8px;
+.sidecar-quote-media img {
+    display: block;
+    width: 64px;
+    height: 64px;
+    object-fit: cover;
+    border-radius: 6px;
+    background: var(--bsky-nav-bg-muted);
 }
 
-.sidecar-embed-external,
-.sidecar-embed-external:hover {
-    text-decoration: none;
+.sidecar-quote-video {
+    position: relative;
+    width: fit-content;
+}
+
+.sidecar-quote-video .sidecar-embed-video-play {
+    width: 24px;
+    height: 24px;
+    margin: -12px 0 0 -12px;
+}
+
+.sidecar-quote-external {
+    display: block;
+    margin-top: 4px;
+    font-size: var(--bsky-nav-font-xs);
+    color: var(--bsky-nav-text-medium);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.sidecar-quote-external-domain {
+    font-weight: 600;
 }
 
 .sidecar-external-thumb {
+    display: block;
     width: 100%;
-    max-height: 200px;
+    aspect-ratio: 1.91 / 1;
+    max-height: 160px;
     overflow: hidden;
+    background: var(--bsky-nav-bg-muted);
+}
+
+.sidecar-external-thumb img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
 }
 
 .sidecar-external-info {
-    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 8px 10px;
 }
 
 .sidecar-external-domain {
@@ -1541,16 +1855,24 @@ div:has(> .proactive-unroll-root) > :not(.proactive-unroll-root, .unrolled-repli
 }
 
 .sidecar-external-title {
-    font-size: var(--bsky-nav-font-md);
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    font-size: var(--bsky-nav-font-sm);
     font-weight: 600;
-    line-height: 20px;
+    line-height: 18px;
     color: var(--bsky-nav-text);
 }
 
 .sidecar-external-description {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
     font-size: var(--bsky-nav-font-sm);
     line-height: 17px;
-    color: var(--bsky-nav-text);
+    color: var(--bsky-nav-text-medium);
 }
 
 /* ==========================================================================
@@ -4271,15 +4593,27 @@ body.bsky-nav-fit-posts .item:not(.item .item):not(.bsky-nav-fit-capture) [data-
   color: var(--bsky-nav-text);
 }
 
+/* Clicking it drills into the post's replies (the reply count beside it replies) */
 .sidecar-drill-marker {
-  margin-left: 4px;
+  margin: 0;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
   color: var(--bsky-nav-accent);
+  font: inherit;
   font-weight: 600;
+  line-height: 1;
   cursor: pointer;
 }
 
-.sidecar-post[data-has-replies='true'] .sidecar-count-replies {
-  cursor: pointer;
+.sidecar-drill-marker:hover {
+  background: var(--bsky-nav-bg-muted);
+}
+
+.sidecar-drill-marker:focus-visible {
+  outline: var(--bsky-nav-ring-width) solid var(--bsky-nav-accent);
+  outline-offset: -2px;
 }
 
 .sidecar-replies-none,

@@ -427,3 +427,78 @@ test('withProfileFollowerCounts sets the followersCount getProfiles answers', ()
     /count must be an integer/
   );
 });
+
+test('withVideo gives a feed post a video embed with a vendored poster', () => {
+  const builder = worldBuilder().withFeed(3).withVideo(1, 'teapot-sketch');
+  const world = builder.build();
+  const view = timeline(world).find((item) => item.post.uri === builder.refs().feed[1]).post;
+  assert.equal(view.embed.$type, 'app.bsky.embed.video#view');
+  assert.match(view.embed.thumbnail, /\/teapot-sketch\/thumbnail\.jpg$/);
+  assert.ok(imageKeys(world).has('teapot-sketch'));
+  assertWorldInvariants(world, 'video');
+  assert.throws(() => worldBuilder().withFeed(2).withLink(0).withVideo(0).build(), /embed/);
+});
+
+test('withQuote takes media beside the quote and an unavailable state', () => {
+  const builder = worldBuilder()
+    .withFeed(3)
+    .withQuote(0, { media: 'images' })
+    .withQuote(1, { state: 'blocked' })
+    .withQuote(2, { media: 'video', state: 'detached' });
+  const world = builder.build();
+  const [withImage, blocked, detached] = builder
+    .refs()
+    .quotes.map((uri) => timeline(world).find((item) => item.post.uri === uri).post.embed);
+  assert.equal(withImage.$type, 'app.bsky.embed.recordWithMedia#view');
+  assert.equal(withImage.record.record.uri, builder.refs().feed[0]);
+  assert.equal(withImage.media.$type, 'app.bsky.embed.images#view');
+  assert.equal(blocked.record.$type, 'app.bsky.embed.record#viewBlocked');
+  assert.equal(detached.record.record.$type, 'app.bsky.embed.record#viewDetached');
+  assert.equal(detached.media.$type, 'app.bsky.embed.video#view');
+  assertWorldInvariants(world, 'quote media');
+  assert.throws(() => worldBuilder().withQuote(0, { media: 'gif' }), /media/);
+  assert.throws(() => worldBuilder().withQuote(0, { state: 'gone' }), /state/);
+});
+
+test('withReplies embeds gives top-level replies the named embeds', () => {
+  const kinds = [
+    'image',
+    'images',
+    'video',
+    'link',
+    'quote',
+    'quoteWithImage',
+    'quoteBlocked',
+    'quoteNotFound',
+    'quoteDetached',
+    null,
+  ];
+  const builder = worldBuilder()
+    .withFeed(2)
+    .withReplies(0, kinds.length, { embeds: kinds, quoteOf: 1 });
+  const world = builder.build();
+  const fake = createFakeBluesky(world);
+  const { json } = fake.handle({
+    method: 'GET',
+    nsid: 'app.bsky.feed.getPostThread',
+    params: { uri: builder.refs().feed[0] },
+  });
+  const embeds = json.thread.replies.map((reply) => reply.post.embed);
+  assert.equal(embeds.length, kinds.length);
+  const quotedUri = builder.refs().feed[1];
+  assert.equal(embeds[0].images.length, 1);
+  assert.equal(embeds[1].images.length, 4);
+  assert.ok(embeds[1].images.every((image) => image.alt && image.thumb && image.fullsize));
+  assert.equal(embeds[2].$type, 'app.bsky.embed.video#view');
+  assert.equal(embeds[3].$type, 'app.bsky.embed.external#view');
+  assert.equal(embeds[4].record.uri, quotedUri);
+  assert.equal(embeds[5].$type, 'app.bsky.embed.recordWithMedia#view');
+  assert.equal(embeds[5].record.record.uri, quotedUri);
+  assert.equal(embeds[6].record.blocked, true);
+  assert.equal(embeds[7].record.notFound, true);
+  assert.equal(embeds[8].record.detached, true);
+  assert.equal(embeds[9], undefined);
+  assertWorldInvariants(world, 'reply embeds');
+  assert.throws(() => worldBuilder().withReplies(0, 1, { embeds: ['gif'] }), /unknown embed/);
+  assert.throws(() => worldBuilder().withReplies(0, 1, { embeds: ['image', 'video'] }), /at most/);
+});

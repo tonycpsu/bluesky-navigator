@@ -502,6 +502,68 @@ export class BlueskyAPI {
   }
 
   /**
+   * Like a post
+   * @param {string} uri - The post's AT URI
+   * @param {string} cid - The post's CID
+   * @returns {Promise<{uri: string, cid: string}>} The like record
+   */
+  async createLike(uri, cid) {
+    this.checkRateLimit();
+    this.requireSession();
+    try {
+      const { uri: likeUri, cid: likeCid } = await this.agent.like(uri, cid);
+      return { uri: likeUri, cid: likeCid };
+    } catch (error) {
+      this.handleApiError(error);
+    }
+  }
+
+  /**
+   * Remove a like
+   * @param {string} likeUri - The like record's URI (a post's viewer.like)
+   */
+  async deleteLike(likeUri) {
+    this.checkRateLimit();
+    this.requireSession();
+    try {
+      await this.agent.deleteLike(likeUri);
+    } catch (error) {
+      this.handleApiError(error);
+    }
+  }
+
+  /**
+   * Repost a post
+   * @param {string} uri - The post's AT URI
+   * @param {string} cid - The post's CID
+   * @returns {Promise<{uri: string, cid: string}>} The repost record
+   */
+  async createRepost(uri, cid) {
+    this.checkRateLimit();
+    this.requireSession();
+    try {
+      const { uri: repostUri, cid: repostCid } = await this.agent.repost(uri, cid);
+      return { uri: repostUri, cid: repostCid };
+    } catch (error) {
+      this.handleApiError(error);
+    }
+  }
+
+  /**
+   * Undo a repost
+   * @param {string} repostUri - The repost record's URI (a post's viewer.repost)
+   */
+  async deleteRepost(repostUri) {
+    this.checkRateLimit();
+    this.requireSession();
+    try {
+      await this.agent.deleteRepost(repostUri);
+    } catch (error) {
+      this.handleApiError(error);
+    }
+  }
+
+  /**
    * Follow a user by DID
    * @param {string} did - The DID of the user to follow
    * @returns {Promise<{uri: string, cid: string}>} The follow record info

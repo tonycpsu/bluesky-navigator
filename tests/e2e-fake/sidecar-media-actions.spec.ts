@@ -34,7 +34,16 @@ const world = () =>
     .withImage(QUOTED, 'teapot-sketch')
     .withReplies(0, EMBEDS.length, { embeds: EMBEDS, quoteOf: QUOTED });
 
-test.use({ world: world(), settings: { showReplySidecar: true } });
+/**
+ * These tests click, and a click moves Playwright's mouse over the post. With hover-to-focus on
+ * (the default), that hover focuses the reply (or the feed post) 100 ms later, which moves the
+ * selection and can swap the sidecar's content, so the tests passed only when their next steps
+ * ran inside that window (100 ms, or 500 ms after the page's first scroll). They are about clicks,
+ * not hover, so they turn it off.
+ */
+const NO_HOVER = { hoverToFocus: false };
+
+test.use({ world: world(), settings: { showReplySidecar: true, ...NO_HOVER } });
 
 const rkey = (uri: string) => uri.split('/').pop()!;
 
@@ -256,7 +265,7 @@ test.describe('sidecar like and repost', () => {
 test.describe('sidecar like and repost without an API login', () => {
   test.use({
     world: world(),
-    settings: { showReplySidecar: true, atprotoIdentifier: NO_LOGIN_IDENTIFIER },
+    settings: { showReplySidecar: true, atprotoIdentifier: NO_LOGIN_IDENTIFIER, ...NO_HOVER },
   });
 
   test('like is display-only and says why', async ({ page, fake }) => {
@@ -304,7 +313,7 @@ test.describe('unrolled thread posts', () => {
     .withAccounts()
     .withFeed(3)
     .withSelfThread({ length: 3, imageAt: 1 });
-  test.use({ world: threadWorld, settings: { unrollThreads: true } });
+  test.use({ world: threadWorld, settings: { unrollThreads: true, ...NO_HOVER } });
 
   test('show the image and like without opening the post', async ({ page, fake }) => {
     const thread = new ThreadPage(page);

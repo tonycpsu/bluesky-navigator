@@ -1054,7 +1054,7 @@ export class ItemHandler extends Handler {
       }
       this._threadIndex = null;
       // Navigate to previous main post
-      this.setIndex(this.index - 1, false, false);
+      this.setIndex(this.indexOnPageFrom(this.index, -1), false, false);
       this.markThreadEntry(-1);
       if (!this.isElementFullyVisible(this.selectedItem)) {
         this.scrollElementIntoView(this.selectedItem[0], -1);
@@ -1071,7 +1071,7 @@ export class ItemHandler extends Handler {
       }
       this._threadIndex = null;
       // Navigate to next main post
-      this.setIndex(this.index + 1, false, false);
+      this.setIndex(this.indexOnPageFrom(this.index, 1), false, false);
       this.markThreadEntry(1);
       if (!this.isElementFullyVisible(this.selectedItem)) {
         this.scrollElementIntoView(this.selectedItem[0], 1);
@@ -3675,9 +3675,36 @@ export class ItemHandler extends Handler {
     this._threadEntry = item ? { item, direction } : null;
   }
 
+  /**
+   * Whether a post of this.items is on the page: still in the document, not hidden by the
+   * script (.filtered) and laid out. this.items can hold posts that aren't until the next load
+   * rebuilds it: ones hidden after it was built (text-filter enforcement, a proactive unroll's
+   * duplicates) or removed by bsky.app. Such a post has an all-zero box, so moving to it scrolls
+   * the page up to "show" it, and every press after that scrolls up again.
+   */
+  isItemOnPage(item) {
+    return (
+      !!item &&
+      item.isConnected &&
+      !item.classList.contains('filtered') &&
+      item.getClientRects().length > 0
+    );
+  }
+
+  /**
+   * The index of the nearest post on the page after (direction 1) or before (-1) index `from`,
+   * or -1 if there is none.
+   */
+  indexOnPageFrom(from, direction) {
+    for (let i = from + direction; i >= 0 && i < this.items.length; i += direction) {
+      if (this.isItemOnPage(this.items[i])) return i;
+    }
+    return -1;
+  }
+
   jumpToPrev(mark) {
     const before = this.index;
-    this.setIndex(this.index - 1, mark, true);
+    this.setIndex(this.indexOnPageFrom(this.index, -1), mark, true);
     if (this.index !== before) {
       this.resetItemInnerScroll(this.selectedItem?.[0], -1);
       this.markThreadEntry(-1);
@@ -3687,14 +3714,15 @@ export class ItemHandler extends Handler {
 
   jumpToNext(mark) {
     if (this.index < this.items.length) {
-      if (this.index === this.items.length - 1) {
-        // At the last item - just mark as read if requested (can't advance)
+      const next = this.indexOnPageFrom(this.index, 1);
+      if (next < 0) {
+        // At the last post on the page - just mark as read if requested (can't advance)
         if (mark) {
           this.markItemRead(this.index, true);
         }
       } else {
         const before = this.index;
-        this.setIndex(this.index + 1, mark, true);
+        this.setIndex(next, mark, true);
         if (this.index !== before) {
           this.resetItemInnerScroll(this.selectedItem?.[0], 1);
           this.markThreadEntry(1);
@@ -5111,6 +5139,9 @@ export class ItemHandler extends Handler {
     if (!element) return false;
 
     const el = element[0] || element;
+    // Nothing to show of a post that isn't laid out (its box is all zero, which reads as
+    // "above the viewport"): let the caller move on instead of scrolling up for it
+    if (!el.isConnected || el.getClientRects().length === 0) return false;
     const rect = el.getBoundingClientRect();
     const toolbarHeight = this.getToolbarHeight();
     const statusBarHeight = this.getStatusBarHeight();

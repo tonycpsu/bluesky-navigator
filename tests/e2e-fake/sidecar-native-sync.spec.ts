@@ -17,7 +17,12 @@ const REPLIES = 2;
 
 test.use({
   world: worldBuilder().withAccounts().withFeed(3).withReplies(0, REPLIES),
-  settings: { showReplySidecar: true },
+  // These tests click bsky.app's buttons and the sidecar's, and a click moves Playwright's mouse
+  // over the post. With hover-to-focus on (the default), hovering bsky.app's copy of a reply
+  // selects it 100 ms later, and the sidecar then shows that reply's context instead of the
+  // replies, so the tests passed only when their next steps ran inside that window. They are about
+  // clicks, not hover, so they turn it off.
+  settings: { showReplySidecar: true, hoverToFocus: false },
 });
 
 /** Open the first feed post's page and wait for its replies, in bsky.app and the sidecar. */

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        bluesky-navigator
 // @description Adds Vim-like navigation, read/unread post-tracking, and other features to Bluesky
-// @version     1.0.61+700.276b42ff
+// @version     1.0.62+701.50d91151
 // @author      https://bsky.app/profile/tonyc.org
 // @namespace   https://tonyc.org/
 // @match       https://bsky.app/*
@@ -76338,7 +76338,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
           $(this.selectedItem).removeClass("item-selection-child-focused");
         }
         this._threadIndex = null;
-        this.setIndex(this.index - 1, false, false);
+        this.setIndex(this.indexOnPageFrom(this.index, -1), false, false);
         this.markThreadEntry(-1);
         if (!this.isElementFullyVisible(this.selectedItem)) {
           this.scrollElementIntoView(this.selectedItem[0], -1);
@@ -76352,7 +76352,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
           $(this.selectedItem).removeClass("item-selection-child-focused");
         }
         this._threadIndex = null;
-        this.setIndex(this.index + 1, false, false);
+        this.setIndex(this.indexOnPageFrom(this.index, 1), false, false);
         this.markThreadEntry(1);
         if (!this.isElementFullyVisible(this.selectedItem)) {
           this.scrollElementIntoView(this.selectedItem[0], 1);
@@ -78378,9 +78378,29 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       const item = this.selectedItem?.[0];
       this._threadEntry = item ? { item, direction } : null;
     }
+    /**
+     * Whether a post of this.items is on the page: still in the document, not hidden by the
+     * script (.filtered) and laid out. this.items can hold posts that aren't until the next load
+     * rebuilds it: ones hidden after it was built (text-filter enforcement, a proactive unroll's
+     * duplicates) or removed by bsky.app. Such a post has an all-zero box, so moving to it scrolls
+     * the page up to "show" it, and every press after that scrolls up again.
+     */
+    isItemOnPage(item) {
+      return !!item && item.isConnected && !item.classList.contains("filtered") && item.getClientRects().length > 0;
+    }
+    /**
+     * The index of the nearest post on the page after (direction 1) or before (-1) index `from`,
+     * or -1 if there is none.
+     */
+    indexOnPageFrom(from2, direction) {
+      for (let i = from2 + direction; i >= 0 && i < this.items.length; i += direction) {
+        if (this.isItemOnPage(this.items[i])) return i;
+      }
+      return -1;
+    }
     jumpToPrev(mark) {
       const before = this.index;
-      this.setIndex(this.index - 1, mark, true);
+      this.setIndex(this.indexOnPageFrom(this.index, -1), mark, true);
       if (this.index !== before) {
         this.resetItemInnerScroll(this.selectedItem?.[0], -1);
         this.markThreadEntry(-1);
@@ -78389,13 +78409,14 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     }
     jumpToNext(mark) {
       if (this.index < this.items.length) {
-        if (this.index === this.items.length - 1) {
+        const next = this.indexOnPageFrom(this.index, 1);
+        if (next < 0) {
           if (mark) {
             this.markItemRead(this.index, true);
           }
         } else {
           const before = this.index;
-          this.setIndex(this.index + 1, mark, true);
+          this.setIndex(next, mark, true);
           if (this.index !== before) {
             this.resetItemInnerScroll(this.selectedItem?.[0], 1);
             this.markThreadEntry(1);
@@ -79521,6 +79542,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     scrollElementIntoView(element, direction = 1) {
       if (!element) return false;
       const el = element[0] || element;
+      if (!el.isConnected || el.getClientRects().length === 0) return false;
       const rect = el.getBoundingClientRect();
       const toolbarHeight = this.getToolbarHeight();
       const statusBarHeight = this.getStatusBarHeight();

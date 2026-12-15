@@ -69,6 +69,11 @@ Features
     - optionally disable built-in behavior of loading more items when scrolling
       (can still load more using toolbar button or keyboard shortcut)
     - configurable scroll-to-focus and hover-to-focus behavior
+    - works with Bluesky's beta channel (Bluesky's Settings > Beta features): the script turns
+      off just one of its beta features, the virtualized feed, which renders only the posts
+      near the screen and so gets in the way of the script's navigation; the other beta
+      features stay on. **Allow Bluesky's virtualized feed (beta)** (Advanced settings,
+      off by default) leaves it on; the change applies after reloading the page
 - Mobile/Touch:
     - swipe gestures for navigation (configurable)
 - Accessibility:

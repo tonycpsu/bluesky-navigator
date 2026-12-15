@@ -571,3 +571,12 @@ test('a reply and a repost show in the next reads of the post and the feed', () 
   assert.equal(entry.post.record.reply.parent.uri, uri);
   assert.equal(entry.reply.parent.uri, uri);
 });
+
+test('getPreferences says isBetaUser only for a beta user', () => {
+  const appState = (fake) =>
+    fake
+      .handle({ method: 'GET', nsid: 'app.bsky.actor.getPreferences', params: {} })
+      .json.preferences.find((p) => p.$type === 'app.bsky.actor.defs#bskyAppStatePref');
+  assert.equal(appState(createFakeBluesky(createWorld())).isBetaUser, undefined);
+  assert.equal(appState(createFakeBluesky(createWorld(), { betaUser: true })).isBetaUser, true);
+});

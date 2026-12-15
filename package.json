@@ -1,7 +1,7 @@
 {
   "name": "bluesky-navigator",
   "private": true,
-  "version": "1.0.62+701.50d91151",
+  "version": "1.0.63+702.03e5ddbd",
   "type": "module",
   "scripts": {
     "dev": "vite build --watch --mode development",
@@ -9,6 +9,7 @@
     "test": "playwright test --config=tests/playwright.config.ts --project=fake",
     "test:fake": "playwright test --config=tests/playwright.config.ts --project=fake",
     "test:fake-firefox": "playwright test --config=tests/playwright.config.ts --project=fake-firefox",
+    "test:fake-beta": "FAKE_BETA_CHANNEL=1 playwright test --config=tests/playwright.config.ts --project=fake",
     "test:real": "BSKY_REAL=1 playwright test --config=tests/playwright.config.ts --project=real --workers=1 --retries=0",
     "test:headed": "playwright test --config=tests/playwright.config.ts --headed",
     "test:ui": "playwright test --config=tests/playwright.config.ts --ui",

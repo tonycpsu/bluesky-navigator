@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        bluesky-navigator
 // @description Adds Vim-like navigation, read/unread post-tracking, and other features to Bluesky
-// @version     1.0.62+701.50d91151
+// @version     1.0.63+702.03e5ddbd
 // @author      https://bsky.app/profile/tonyc.org
 // @namespace   https://tonyc.org/
 // @match       https://bsky.app/*
@@ -50441,7 +50441,7 @@
       };
     }
     async getAtprotoUri(postUrl) {
-      const match2 = postUrl.match(/bsky\.app\/profile\/([^/]+)\/post\/([^/]+)/);
+      const match2 = postUrl.match(/bsky\.app\/profile\/([^/?#]+)\/post\/([^/?#]+)/);
       if (!match2) {
         console.error("Invalid Bluesky post URL format.");
         return null;
@@ -50449,7 +50449,7 @@
       const handle2 = match2[1];
       const postId = match2[2];
       if (handle2.startsWith("did:")) {
-        return null;
+        return `at://${handle2}/app.bsky.feed.post/${postId}`;
       }
       try {
         const { data } = await this.agent.resolveHandle({ handle: handle2 });
@@ -50870,8 +50870,11 @@
         if (threadNode.post.author.did === originalAuthor && parentAuthorDid === originalAuthor) {
           posts.push(threadNode.post);
         }
+        if (threadNode.post.author.did !== originalAuthor) {
+          return posts;
+        }
         if (threadNode.post.replyCount && !threadNode.replies) {
-          threadNode.replies = (await this.getThread(threadNode.post.uri)).replies;
+          threadNode.replies = (await this.getThread(threadNode.post.uri))?.replies;
         }
         if (threadNode.replies) {
           for (const reply of threadNode.replies) {

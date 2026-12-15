@@ -193,7 +193,7 @@ export class BlueskyAPI {
   async getAtprotoUri(postUrl) {
     // debugger;
     // Parse the URL to extract the handle and post ID
-    const match = postUrl.match(/bsky\.app\/profile\/([^/]+)\/post\/([^/]+)/);
+    const match = postUrl.match(/bsky\.app\/profile\/([^/?#]+)\/post\/([^/?#]+)/);
     if (!match) {
       console.error('Invalid Bluesky post URL format.');
       return null;
@@ -202,8 +202,9 @@ export class BlueskyAPI {
     const handle = match[1]; // The user's handle (e.g., "alice.bsky.social")
     const postId = match[2]; // The post ID (e.g., "xyz123")
 
+    // A DID-form URL (bsky.app links accounts with an invalid handle by DID) needs no lookup
     if (handle.startsWith('did:')) {
-      return null;
+      return `at://${handle}/app.bsky.feed.post/${postId}`;
     }
     try {
       // Resolve the handle to a DID
@@ -681,8 +682,14 @@ export class BlueskyAPI {
       if (threadNode.post.author.did === originalAuthor && parentAuthorDid === originalAuthor) {
         posts.push(threadNode.post);
       }
+      // Only the author's own posts can continue the thread: other accounts' replies (and
+      // what's under them) are neither walked nor fetched. A popular thread has hundreds of
+      // them, and fetching each cut-off one took dozens of requests one after another.
+      if (threadNode.post.author.did !== originalAuthor) {
+        return posts;
+      }
       if (threadNode.post.replyCount && !threadNode.replies) {
-        threadNode.replies = (await this.getThread(threadNode.post.uri)).replies;
+        threadNode.replies = (await this.getThread(threadNode.post.uri))?.replies;
       }
       if (threadNode.replies) {
         for (const reply of threadNode.replies) {

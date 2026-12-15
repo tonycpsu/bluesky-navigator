@@ -42,6 +42,7 @@ import { postIdFromPath } from './watch/watchCopy.js';
 import { WatchedTab } from './watch/WatchedTab.js';
 import { startWatchBadge } from './watch/watchBadge.js';
 import { safeAppPath } from './watch/watchedList.js';
+import { injectFeatureOverride, VIRTUALIZATION_FEATURE } from './bskyFeatureOverride.js';
 import { injectPageHook } from './markdownLinks/pageHook.js';
 import { startBridge } from './markdownLinks/bridge.js';
 import { rewriteApplyWrites } from './markdownLinks/rewrite.js';
@@ -72,8 +73,26 @@ function typedLinksPerPost() {
   return markdownComposer ? markdownComposer.typedLinksPerPost() : [];
 }
 
+/** The stored config as saved (no defaults), read synchronously at document-start. */
+function readStoredConfig() {
+  try {
+    const stored = GM_getValue('bluesky_navigator_config', '{}');
+    const parsed = typeof stored === 'string' ? JSON.parse(stored) : stored;
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+// Turn off bsky.app's virtualized feed list (its beta channel) unless the user allowed it. It
+// must rewrite bsky.app's feature config before bsky.app reads it, so it runs at document-start,
+// before anything else. Changing the setting applies after a reload.
+if (readStoredConfig().allowBskyListVirtualization !== true) {
+  injectFeatureOverride(document, [VIRTUALIZATION_FEATURE]);
+}
+
 // The fetch hook must be in place before bsky.app's own code captures fetch, so it is
-// installed first, at document-start.
+// installed at document-start.
 injectPageHook(document);
 startBridge(
   document,

@@ -136,7 +136,8 @@ export class World {
    * `{type: 'quote', uri, state?}` or `{type: 'recordWithMedia', uri, state?, media}` (`media`
    * is an images, external or video embed). A quote's `state` makes the quoted post show as
    * `'blocked'`, `'notFound'` or `'detached'` instead.
-   * `facets` are record-form facets (see `facet`). Counts default to stable made-up numbers.
+   * `facets` are record-form facets (see `facet`). Counts default to stable made-up numbers;
+   * `viewCount` and `editedAt` (an ISO string) are left out unless given.
    * The time is `minutesAgo`, or `createdAt` (an ISO string) for a post a scene adds as if
    * written after NOW, once it has moved the page's clock past it.
    */
@@ -169,6 +170,8 @@ export class World {
       viewer: { ...spec.viewer },
     };
     if (spec.facets) post.facets = spec.facets;
+    if (spec.viewCount !== undefined) post.viewCount = spec.viewCount;
+    if (spec.editedAt) post.editedAt = spec.editedAt;
     if (reply) post.reply = reply;
     if (spec.embed) post.embed = spec.embed;
     this.posts.set(uri, post);

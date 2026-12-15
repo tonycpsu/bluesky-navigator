@@ -254,3 +254,21 @@ test('quotes of blocked, missing and detached posts get the matching record view
   assert.equal(withMedia.record.record.$type, 'app.bsky.embed.record#viewBlocked');
   assert.equal(withMedia.media.$type, 'app.bsky.embed.external#view');
 });
+
+test('postView has viewCount and editedAt only when the post has them', () => {
+  const world = createWorld();
+  const plain = world.addPost({ author: 'orla.test', text: 'Plain', minutesAgo: 30 });
+  const edited = world.addPost({
+    author: 'orla.test',
+    text: 'Edited',
+    minutesAgo: 20,
+    viewCount: 1234,
+    editedAt: '2026-01-01T00:00:00.000Z',
+  });
+  const plainView = postView(world, plain);
+  assert.equal('viewCount' in plainView, false);
+  assert.equal('editedAt' in plainView, false);
+  const editedView = postView(world, edited);
+  assert.equal(editedView.viewCount, 1234);
+  assert.equal(editedView.editedAt, '2026-01-01T00:00:00.000Z');
+});

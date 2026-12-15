@@ -88,3 +88,42 @@ jobs:
             tests/test-results/
             tests/playwright-report/
           retention-days: 7
+
+  # Advisory: the Chromium specs with bsky.app's beta channel on (FAKE_BETA_CHANNEL=1: demo.test
+  # is a beta user and GrowthBook answers with the beta features). Catches bsky.app beta features
+  # that break the script before they reach everyone. Advisory like fake-firefox, and for the
+  # same reason: continue-on-error on the test step, so the job's check succeeds either way.
+  test-beta:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright browser
+        run: npx playwright install --with-deps chromium
+
+      - name: Run fake-backed tests (Chromium, bsky.app beta channel)
+        id: beta
+        continue-on-error: true
+        run: npm run test:fake-beta
+        env:
+          CI: true
+
+      - name: Upload test results
+        uses: actions/upload-artifact@v7
+        if: steps.beta.outcome == 'failure'
+        with:
+          name: playwright-results-fake-beta
+          path: |
+            tests/test-results/
+            tests/playwright-report/
+          retention-days: 7

@@ -86,16 +86,39 @@ test.describe('post navigation past a post no longer on the page', () => {
   let feed: FeedPage;
   let selected: () => Promise<number | null>;
   const scrollY = () => feed.page.evaluate(() => window.scrollY);
+  /** Resolves once the page has stopped scrolling (scrollY unchanged for a few frames). */
+  const scrollSettled = () =>
+    feed.page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          let last = window.scrollY;
+          let still = 0;
+          const tick = () => {
+            still = window.scrollY === last ? still + 1 : 0;
+            last = window.scrollY;
+            if (still >= 5) resolve();
+            else requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        })
+    );
+  /**
+   * Press `key`, wait for post `n` to be selected and for any scroll the move started (or a
+   * reload the change set off) to finish. A press while the selected post is still sliding
+   * into view is spent bringing it fully into view instead of moving on, by design.
+   */
+  const step = async (key: string, n: number) => {
+    await feed.pressKey(key);
+    await expect.poll(selected).toBe(n);
+    await scrollSettled();
+  };
 
   test.beforeEach(async ({ page }) => {
     feed = new FeedPage(page);
     selected = selectedNumber(feed);
     await expect(feed.feedItems).toHaveCount(POSTS);
     await expect.poll(selected).toBe(1);
-    for (let n = 2; n <= 5; n++) {
-      await feed.pressKey('ArrowDown');
-      await expect.poll(selected).toBe(n);
-    }
+    for (let n = 2; n <= 5; n++) await step('ArrowDown', n);
   });
 
   const gone = {
@@ -113,15 +136,15 @@ test.describe('post navigation past a post no longer on the page', () => {
           el.textContent.includes('(post 6)'))
       )`);
       const before = await scrollY();
-      await feed.pressKey('ArrowDown');
-      await expect.poll(selected).toBe(7);
-      expect(await scrollY()).toBeGreaterThan(before);
-      await feed.pressKey('ArrowDown');
-      await expect.poll(selected).toBe(8);
-      await feed.pressKey('ArrowUp');
-      await expect.poll(selected).toBe(7);
-      await feed.pressKey('ArrowUp');
-      await expect.poll(selected).toBe(5);
+      await step('ArrowDown', 7);
+      // The bug scrolled the page up. Post 7 is usually already in view here, so ArrowDown
+      // needn't scroll at all (a reload the change sets off sometimes aligns it to the top):
+      // assert only that the page didn't move up and post 7 is on screen.
+      expect(await scrollY()).toBeGreaterThanOrEqual(before);
+      await expect(feed.page.locator('.item-selection-active')).toBeInViewport();
+      await step('ArrowDown', 8);
+      await step('ArrowUp', 7);
+      await step('ArrowUp', 5);
     });
   }
 });

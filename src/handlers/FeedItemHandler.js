@@ -9,6 +9,7 @@ import icons from '../icons.js';
 import { LAYOUT_CHANGED_EVENT } from '../components/LeftSidebar.js';
 import { watchService, WATCH_CHANGED_EVENT } from '../watch/WatchService.js';
 import { hiddenAsRead } from '../watch/watchRecords.js';
+import { virtualizedListActive } from '../bskyFeatureOverride.js';
 import {
   VFT_HIDDEN_CLASS,
   orderFeedRows,
@@ -27,6 +28,15 @@ import {
   HEAT_CLASSES,
   HEAT_LEVELS,
 } from './feedMapUtils.js';
+
+/** sessionStorage key: the virtualized-list warning toast was shown this session. */
+const VIRTUALIZED_WARNING_KEY = 'bsky-nav-virtualized-list-warned';
+/** Class of the virtualized-list warning toast. */
+const VIRTUALIZED_WARNING_CLASS = 'bsky-nav-virtualized-warning';
+/** How long the virtualized-list warning toast stays. */
+const VIRTUALIZED_WARNING_MS = 10000;
+/** The virtualized-list warning was given in this page load. */
+let virtualizedListWarned = false;
 
 /** GM storage key for the per-feed "newest post you had seen" anchors. */
 const FEED_ANCHORS_KEY = 'bluesky_navigator_feed_anchors';
@@ -2092,7 +2102,40 @@ export class FeedItemHandler extends ItemHandler {
         this.jumpToNextUnseenItem();
       }
     }
+    this.warnIfVirtualizedList();
     perfEnd();
+  }
+
+  /**
+   * Say once when bsky.app's virtualized feed list (its beta channel) is rendering anyway: the
+   * user allowed it, or bsky.app changed so the override in bskyFeatureOverride.js no longer
+   * turns it off. A console warning once per page load, a toast once per browser session.
+   */
+  warnIfVirtualizedList() {
+    if (virtualizedListWarned || !virtualizedListActive(document)) return;
+    virtualizedListWarned = true;
+    const allowed = this.config.get('allowBskyListVirtualization') === true;
+    console.warn(
+      '[BskyNav] bsky.app is rendering its virtualized feed list (its beta channel)' +
+        (allowed
+          ? ', which "Allow Bluesky\'s virtualized feed" leaves on.'
+          : ' although the script turns it off; bsky.app may have changed how it is enabled.') +
+        ' Some navigation features may not work.'
+    );
+    try {
+      if (window.sessionStorage.getItem(VIRTUALIZED_WARNING_KEY)) return;
+      window.sessionStorage.setItem(VIRTUALIZED_WARNING_KEY, '1');
+    } catch {
+      // no sessionStorage: show it once per page load
+    }
+    const toast = document.createElement('div');
+    toast.className = `bsky-nav-status-toast bsky-nav-status-toast-warning ${VIRTUALIZED_WARNING_CLASS}`;
+    toast.setAttribute('role', 'status');
+    toast.textContent =
+      "Bluesky's virtualized feed (a beta feature) is on: it renders only the posts near the " +
+      'screen, so some navigation features may not work.';
+    document.body.appendChild(toast);
+    setTimeout(() => toast.remove(), VIRTUALIZED_WARNING_MS);
   }
 
   sortItems() {

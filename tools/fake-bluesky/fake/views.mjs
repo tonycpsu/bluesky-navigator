@@ -268,6 +268,8 @@ export function postView(world, uri) {
     labels: [],
     viewer,
   };
+  if (post.viewCount !== undefined) view.viewCount = post.viewCount;
+  if (post.editedAt) view.editedAt = post.editedAt;
   const embed = embedView(world, post);
   if (embed) view.embed = embed;
   return view;

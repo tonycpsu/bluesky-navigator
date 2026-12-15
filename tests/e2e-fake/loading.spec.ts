@@ -172,6 +172,54 @@ test.describe('loading older posts', () => {
   });
 });
 
+for (const { betaChannel, virtualized, name } of [
+  { betaChannel: false, virtualized: false, name: 'stable channel' },
+  { betaChannel: true, virtualized: false, name: 'beta channel' },
+  // The script turns bsky.app's virtualized list off; this runs U with it on all the same
+  { betaChannel: true, virtualized: true, name: 'beta channel, virtualized list allowed' },
+]) {
+  test.describe(`U past a page of read posts, ${name}`, () => {
+    // bsky.app's first timeline page (30) all read and hidden; U loads the next page.
+    const PAGES = worldBuilder().withAccounts().withFeed(45);
+    const FIRST_PAGE = [...Array(30).keys()].map((i) => i + 1);
+    const NEXT_PAGE = [...Array(15).keys()].map((i) => i + 31);
+    test.use({
+      world: PAGES,
+      betaChannel,
+      // Only U loads more: bsky.app's own infinite scroll would fetch the page by itself
+      settings: { disableLoadMoreOnScroll: true, allowBskyListVirtualization: virtualized },
+      gmValues: {
+        bluesky_state: JSON.stringify({
+          feedHideRead: true,
+          seen: Object.fromEntries(
+            FIRST_PAGE.map((n) => [rkey(PAGES.refs().feed[n - 1]), '2026-06-01T15:00:00.000Z'])
+          ),
+          lastUpdated: '2026-06-01T15:00:00.000Z',
+        }),
+      },
+    });
+
+    // With its virtualized list (beta channel) bsky.app renders only the rows near the viewport,
+    // measuring each to know which; a row the script hid with display:none couldn't be measured
+    // and kept its estimated height, so the next page landed below the rendered rows and never
+    // showed. The script now turns that list off, and hides rows so they can be measured.
+    test('the next page shows', async ({ page }) => {
+      const feed = new FeedPage(page);
+      await expect(page.locator('#messageContainer')).toContainText('No more unread posts');
+      await expect
+        .poll(() =>
+          page.evaluate(() => {
+            const w = window as unknown as Record<string, (() => unknown) | undefined>;
+            return !!(w.__bskyNavGetLoadMoreCallback?.() && w.__bskyNavGetLoadMoreSentinel?.());
+          })
+        )
+        .toBe(true);
+      await feed.pressKey('Shift+U');
+      await expect.poll(visiblePosts(feed)).toEqual(NEXT_PAGE);
+    });
+  });
+}
+
 /** Fire bsky.app's own load-more observer callback, as its infinite scroll does. */
 const bskyLoadMore = (page: Page) =>
   page.evaluate(() => {

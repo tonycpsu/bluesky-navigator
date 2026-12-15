@@ -18,6 +18,12 @@
  *   gmValues  extra GM values (read marks, state) seeded per test
  *   startPath the path opened first (default "/")
  *   mobile    a phone-size touch context (390x844); default false
+ *   betaChannel  bsky.app's beta channel (its Settings > Beta features) on: demo.test's
+ *             preferences say isBetaUser (also cached in the page's localStorage, as bsky.app
+ *             does), and GrowthBook answers with the features bsky.app turns on for beta users,
+ *             among them its virtualized web list (which the script turns off unless its
+ *             allowBskyListVirtualization setting is on). Default: on when FAKE_BETA_CHANNEL=1,
+ *             so the whole suite can be run on it (npm run test:fake-beta)
  *   expectHarnessFailure  for testing the harness itself: the test passes only if the
  *             collected problems include this text (instead of failing because there are any)
  *
@@ -52,6 +58,7 @@ export type FakeOptions = {
   gmValues: Record<string, unknown>;
   startPath: string;
   mobile: boolean;
+  betaChannel: boolean;
   expectHarnessFailure: string | undefined;
 };
 
@@ -84,6 +91,59 @@ function readSources(): Sources {
   };
 }
 
+/**
+ * The features bsky.app's GrowthBook config turns on for beta users, from the live page's
+ * `bsky-app-config` bootstrap (2026-12): each has a rule forcing it on for the `isBetaUser`
+ * attribute, which bsky.app sets from the account's `bskyAppStatePref.isBetaUser` preference.
+ */
+export const BETA_CHANNEL_FEATURES = [
+  'web_list:virtualization:enable',
+  'canonical_post_numbering:enable',
+  'native_menus:enable',
+  'post_view_counts:enable',
+  'post_editing:enable',
+];
+
+/**
+ * GrowthBook's answer (events.bsky.app/gb/...) for the beta channel: the features above shaped
+ * like the real payload (off by default, a rule forcing each on for beta users).
+ */
+export function betaChannelRoute(url: string) {
+  const { hostname, pathname } = new URL(url);
+  if (hostname !== 'events.bsky.app' || !pathname.startsWith('/gb/')) return undefined;
+  const features = Object.fromEntries(
+    BETA_CHANNEL_FEATURES.map((key) => [
+      key,
+      {
+        defaultValue: false,
+        rules: [{ id: `fr_fake_${key}`, condition: { isBetaUser: true }, force: true }],
+      },
+    ])
+  );
+  return {
+    status: 200,
+    contentType: 'application/json',
+    headers: { 'access-control-allow-origin': '*' },
+    // GrowthBook keeps whichever payload is newer: this one must be newer than the page's own
+    // bootstrap (real time, not the fake clock's FAKE_NOW)
+    body: JSON.stringify({ status: 200, features, dateUpdated: new Date().toISOString() }),
+  };
+}
+
+/**
+ * bsky.app caches the account's `isBetaUser` preference in localStorage (its `account` storage,
+ * key `bsky_account\<did>:isBetaUser`) and sets the GrowthBook attribute from it at startup,
+ * before the preferences load: seed it as a returning beta user's browser has it.
+ */
+function betaUserStorageScript(did: string) {
+  const key = JSON.stringify(`bsky_account\\${did}:isBetaUser`);
+  return (
+    `if (location.hostname === 'bsky.app') { try {` +
+    ` if (localStorage.getItem(${key}) === null) localStorage.setItem(${key}, '{"data":true}');` +
+    ` } catch (e) {} }`
+  );
+}
+
 const errorText = (error: unknown) => (error as Error)?.stack || String(error);
 
 type Harness = { page: Page; fake: Fake };
@@ -97,6 +157,7 @@ export const test = base.extend<
   gmValues: [{}, { option: true }],
   startPath: ['/', { option: true }],
   mobile: [false, { option: true }],
+  betaChannel: [process.env.FAKE_BETA_CHANNEL === '1', { option: true }],
   expectHarnessFailure: [undefined, { option: true }],
 
   sources: [async ({}, use) => use(readSources()), { scope: 'worker' }],
@@ -112,6 +173,7 @@ export const test = base.extend<
       gmValues,
       startPath,
       mobile,
+      betaChannel,
       expectHarnessFailure,
     },
     use,
@@ -126,7 +188,7 @@ export const test = base.extend<
     // A fresh world per test: build() constructs a new one every call.
     const world: World = option.build();
     const refs: Refs = option.refs();
-    const fake = createFakeBluesky(world, { pdsOrigin: FAKE_PDS });
+    const fake = createFakeBluesky(world, { pdsOrigin: FAKE_PDS, betaUser: betaChannel });
     const blocked: string[] = [];
     const fakeErrors: string[] = [];
     const pageErrors: string[] = [];
@@ -157,9 +219,10 @@ export const test = base.extend<
       world,
       onBlocked: (url: string) => blocked.push(url),
       onFakeError: (message: string) => fakeErrors.push(message),
-      extraRoutes: undefined,
+      extraRoutes: betaChannel ? betaChannelRoute : undefined,
     });
     await context.addInitScript({ content: sessionInitScript(world) });
+    if (betaChannel) await context.addInitScript({ content: betaUserStorageScript(world.me) });
     await context.addInitScript({
       content: userscriptInitScript({
         ...sources,

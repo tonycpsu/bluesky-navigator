@@ -780,6 +780,15 @@ const CONFIG_SCHEMA = {
         default: false,
         help: 'Prevent loading more posts on scroll',
       },
+      allowBskyListVirtualization: {
+        label: "Allow Bluesky's virtualized feed (beta)",
+        type: 'checkbox',
+        default: false,
+        help:
+          "Bluesky's beta channel can render only the posts near the screen, which some " +
+          'navigation features do not work with. Off: the script turns that one beta feature ' +
+          'off and leaves the others on. Applies after reloading the page',
+      },
       savePostState: {
         label: 'Save post state',
         type: 'checkbox',

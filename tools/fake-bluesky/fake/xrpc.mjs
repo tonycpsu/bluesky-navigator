@@ -99,6 +99,8 @@ function paginate(items, params, { keyOf, timeOf, fallback }) {
  * Time for records created here: `options.now()` if given (return an ISO string), else
  * WALKTHROUGH_NOW plus one second per call, so every rebuild gets the same times.
  * `options.pdsOrigin` puts a `didDoc` pointing at the fake PDS in session responses.
+ * `options.betaUser` makes demo.test a beta-channel user (bsky.app's Settings > Beta features):
+ * its preferences say `bskyAppStatePref.isBetaUser: true`.
  */
 export function createFakeBluesky(world, options = {}) {
   const unknown = [];
@@ -204,6 +206,7 @@ export function createFakeBluesky(world, options = {}) {
         {
           $type: 'app.bsky.actor.defs#bskyAppStatePref',
           nuxs: SEEN_NUXS.map((id) => ({ id, completed: true })),
+          ...(options.betaUser && { isBetaUser: true }),
         },
       ],
     });

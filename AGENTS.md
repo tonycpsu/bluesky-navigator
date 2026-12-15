@@ -37,6 +37,7 @@ npm run test:fake-firefox  # Same specs in Firefox
 - `src/sidecar.html` + `src/handlers/postFormatting.js` - The script's own post templates (sidecar panel, post-view modal replies, unrolled thread posts, reader view, thread captures) and the data they get from API post views, embeds included (images, video posters, link cards, quotes)
 - `src/sidecarActions.js` - The reply/repost/like buttons in those templates' footers, handled by one window capture listener. The repost button (`aria-haspopup="menu"`, state in `data-on`) opens a small menu anchored to it (`openSidecarRepostMenu`; `p` on a focused sidecar reply or unrolled post opens it too): Repost / Undo repost (the toggle) and Quote post; while it is open it takes every key (arrows or j/k, Enter/Space, Escape/Tab) before the script and bsky.app see them. Like and repost toggle optimistically, reverting with a toast on failure; without a working API login the like button is display-only (`aria-disabled`) and the menu's Repost item is disabled with the reason (Quote post still works). When bsky.app shows the same post on the page (an item of the active handler, matched by post id via `ItemHandler.nativePostForUri`), they press bsky.app's own like button or repost menu item so its copy stays right; otherwise (or when the two copies disagree and the server says bsky.app's is stale) they go through the API (`createLike`/`deleteLike`/`createRepost`/`deleteRepost` in `src/api.js`). Clicks on bsky.app's like button and repost menu item are mirrored onto footers of the same post. Reply and Quote post call `ItemHandler.openComposerForRenderedPost` (as `r` on a focused sidecar reply): open the post's page with a `PENDING_REPLY_KEY` / `PENDING_QUOTE_KEY` sessionStorage entry that `PostItemHandler.consumePendingComposer` turns into bsky.app's reply or quote dialog. The handler hands itself to the module with `setSidecarActionsHost` on activate
 - `doc/remote_state.md` - Remote state sync setup
+- `src/bskyFeatureOverride.js` - Turns off bsky.app's virtualized feed list (GrowthBook feature `web_list:virtualization:enable`, on for its beta channel, Settings > Beta features), which renders only the rows near the viewport (the rest are `hidden="until-found"` placeholders or spacers) and so breaks hiding, moving to and loading posts. A page function injected at document-start from `main.js` (before `injectPageHook`) rewrites the page's `<script id="bsky-app-config">` bootstrap, GrowthBook's localStorage cache and `events.bsky.app/gb/` responses: the feature's `defaultValue` and every rule's `force` become false (the rules stay, so bsky.app's Beta features screen still lists it); the other beta features are untouched. `disableFeaturesInJson` is the pure rewrite (unit-tested); a missing or renamed feature is a no-op. Skipped when `allowBskyListVirtualization` (Advanced settings) is on, read with `GM_getValue` at document-start, so the setting applies after a reload. If placeholders show up anyway, `FeedItemHandler.warnIfVirtualizedList` warns in the console once per page load and with a toast once per session. bsky.app's source map is public (the `sourceMappingURL` at the end of its `/static/_expo/static/js/web/index-<hash>.js` bundle; its `sourcesContent` has the TypeScript sources), which is the place to read how it loads features (`src/analytics/features`) and how its list virtualizes (`src/view/com/util/List.web.tsx`, `useListVirtualizer.web.ts`)
 
 ## Critical Patterns
 
@@ -147,6 +148,7 @@ userscript injected directly: no account, no network login, no Tampermonkey.
 ```bash
 npm run test:fake                      # Chromium, tests/e2e-fake (the required CI check, job `test`)
 npm run test:fake-firefox              # Same specs in Firefox (advisory in CI)
+npm run test:fake-beta                 # Chromium with bsky.app's beta channel on (advisory in CI)
 npm run test:fake -- --grep "name"     # Single test
 npm run test:real                      # Real-account smoke tests, CI only (see below)
 ```
@@ -160,8 +162,15 @@ the test account in `tests/.env` (`BSKY_IDENTIFIER`, `BSKY_APP_PASSWORD`). They 
 Do not run them locally. Never upload their Playwright output (traces can contain login values) and
 never turn `--trace` on for them.
 
-**CI:** `.github/workflows/test.yml` ("Playwright Tests") runs job `test` (required; Chromium) and
-`fake-firefox` (advisory; its test step is `continue-on-error`) on PRs and pushes to main.
+**CI:** `.github/workflows/test.yml` ("Playwright Tests") runs job `test` (required; Chromium),
+`fake-firefox` and `test-beta` (both advisory; their test steps are `continue-on-error`) on PRs and
+pushes to main.
+
+**bsky.app's beta channel:** the `betaChannel` fixture option (default on when
+`FAKE_BETA_CHANNEL=1`, which `test:fake-beta` sets) makes demo.test a beta user: its preferences say
+`isBetaUser`, the page's localStorage has bsky.app's cached copy, and GrowthBook (`/gb/`) answers
+with the beta features (`BETA_CHANNEL_FEATURES` in `tests/fixtures/fake.ts`) shaped like the real
+payload. `tests/e2e-fake/beta-channel.spec.ts` covers the override and the warning.
 
 ### Writing a builder-based test
 

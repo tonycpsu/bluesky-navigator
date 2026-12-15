@@ -51928,6 +51928,12 @@
           default: false,
           help: "Prevent loading more posts on scroll"
         },
+        allowBskyListVirtualization: {
+          label: "Allow Bluesky's virtualized feed (beta)",
+          type: "checkbox",
+          default: false,
+          help: "Bluesky's beta channel can render only the posts near the screen, which some navigation features do not work with. Off: the script turns that one beta feature off and leaves the others on. Applies after reloading the page"
+        },
         savePostState: {
           label: "Save post state",
           type: "checkbox",
@@ -55161,6 +55167,21 @@ div:has(> div > .item.filtered) {
 /* Use direct child selector to avoid matching nested quote posts */
 .thread:has(> div > .item:not(.filtered)) {
     display: block !important;
+}
+
+/* A list row (bsky.app's [data-list-row]) the rules above hide stays an empty 0-height box
+   instead. bsky.app's virtualized list (its beta channel) renders only the rows near the
+   viewport, from each row's measured height; it can't measure a display:none row, so a hidden
+   row kept an estimated ~200px and the rows after it (e.g. a page U loaded) were never rendered. */
+div[data-list-row]:is(
+    .filtered,
+    .bsky-navigator-vft-hidden,
+    :has(> .item.filtered),
+    :has(> div > .item.filtered)
+  ):not(.thread:has(> div > .item:not(.filtered))) {
+  display: block !important;
+  height: 0 !important;
+  overflow: hidden !important;
 }
 
 /* Enable hover cards on embedded/quote post profile links */
@@ -83245,6 +83266,166 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
     comment: svgToDataUrl(`<svg fill="#000000" width="800px" height="800px" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M20 2H4c-1.103 0-2 .897-2 2v18l5.333-4H20c1.103 0 2-.897 2-2V4c0-1.103-.897-2-2-2zm0 14H6.667L4 18V4h16v12z"/></svg>`),
     spoolOfThread: svgToDataUrl(`<svg fill="#000000" height="800px" width="800px" version="1.1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 436.979 436.979"><path d="m369.299,85.997c5.523,0 10-4.477 10-10 0-10.2 8.298-18.499 18.499-18.499h7.262c5.523,0 10-4.477 10-10v-37.498c0-5.523-4.477-10-10-10h-316.485c-5.523,0-10,4.477-10,10v37.498c0,5.523 4.477,10 10,10h7.262c10.2,0 18.499,8.298 18.499,18.499 0,5.523 4.477,10 10,10h7.487v134.873c0,28.153-22.904,51.057-51.058,51.057-21.419,0-38.846-17.426-38.846-38.846 0-16.033 13.044-29.077 29.077-29.077 11.724,0 21.261,9.538 21.261,21.261 0,5.523 4.477,10 10,10s10-4.477 10-10c0-22.751-18.51-41.261-41.261-41.261-27.061,0-49.077,22.016-49.077,49.077 0,32.448 26.398,58.846 58.846,58.846 20.025,0 38.129-8.34 51.058-21.712v80.767h-7.487c-5.523,0-10,4.477-10,10 0,10.2-8.298,18.499-18.499,18.499h-7.262c-5.523,0-10,4.477-10,10v37.498c0,5.523 4.477,10 10,10h316.485c5.523,0 10-4.477 10-10v-37.498c0-5.523-4.477-10-10-10h-7.262c-10.2,0-18.499-8.298-18.499-18.499 0-5.523-4.477-10-10-10h-7.487v-264.985h7.487zm-187.681,264.985l160.194-73.232v23.783l-108.176,49.449h-52.018zm65.469-264.985l82.86,37.879-26.001,11.886-108.863-49.765h52.004zm32.806,60.76l-26.013,11.892-102.057-46.657v-23.78l128.07,58.545zm-76.073,34.776l-51.997-23.771v-23.779l78.005,35.661-26.008,11.889zm-51.997-1.78l27.945,12.776-27.945,12.775v-25.551zm0,47.541l189.989-86.852v23.779l-189.989,86.852v-23.779zm0,45.77l189.989-86.852v23.779l-189.989,86.852v-23.779zm0,45.769l189.989-86.852v23.779l-189.989,86.852v-23.779zm143.369-232.836h46.62v21.312l-46.62-21.312zm99.868-65.997v17.498h-296.485v-17.498h296.485zm-31.014,37.498c-1.463,2.659-2.625,5.506-3.43,8.499h-227.597c-0.806-2.992-1.967-5.84-3.43-8.499h234.457zm-265.471,359.481v-17.498h296.485v17.498h-296.485zm31.014-37.498c1.463-2.659 2.625-5.506 3.43-8.499h227.597c0.806,2.992 1.967,5.84 3.43,8.499h-234.457zm152.154-28.499l60.069-27.458v27.458h-60.069z"/></svg>`)
   };
+  const VIRTUALIZATION_FEATURE = "web_list:virtualization:enable";
+  function disableFeaturesInJson(text, keys) {
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      return null;
+    }
+    let changed = false;
+    function disableFeature(feature) {
+      if (!feature || typeof feature !== "object" || Array.isArray(feature)) return;
+      if (feature.defaultValue !== false) {
+        feature.defaultValue = false;
+        changed = true;
+      }
+      if (!Array.isArray(feature.rules)) return;
+      for (const rule of feature.rules) {
+        if (!rule || typeof rule !== "object") continue;
+        if ("force" in rule && rule.force !== false) {
+          rule.force = false;
+          changed = true;
+        }
+        if (Array.isArray(rule.variations) && rule.variations.some((v) => v !== false)) {
+          rule.variations = rule.variations.map(() => false);
+          changed = true;
+        }
+      }
+    }
+    function visit(node, depth) {
+      if (!node || typeof node !== "object" || depth > 4) return;
+      if (Array.isArray(node)) {
+        for (const child of node) visit(child, depth + 1);
+        return;
+      }
+      const features = node.features;
+      if (features && typeof features === "object" && !Array.isArray(features)) {
+        for (const key of keys) {
+          if (Object.prototype.hasOwnProperty.call(features, key)) disableFeature(features[key]);
+        }
+      }
+      for (const name of ["payload", "data"]) {
+        if (node[name] && typeof node[name] === "object") visit(node[name], depth + 1);
+      }
+    }
+    visit(data, 0);
+    return changed ? JSON.stringify(data) : null;
+  }
+  function installFeatureOverride(win, opts, rewrite) {
+    const BOOTSTRAP_ID = "bsky-app-config";
+    const GB_HOST = "events.bsky.app";
+    const GB_PATH = "/gb/";
+    const CACHE_KEY = "gbFeaturesCache";
+    const keys = opts && opts.features || [];
+    const doc = win.document;
+    if (!keys.length || win.__bskyNavFeatureOverride) return;
+    win.__bskyNavFeatureOverride = true;
+    function warn(what, error) {
+      try {
+        win.console.warn("[BskyNav] feature override: " + what, error);
+      } catch {
+      }
+    }
+    let bootstrapDone = false;
+    function rewriteBootstrap() {
+      if (bootstrapDone) return;
+      try {
+        const el = doc.getElementById(BOOTSTRAP_ID);
+        if (!el) return;
+        const text = el.textContent;
+        if (!text) return;
+        try {
+          JSON.parse(text);
+        } catch {
+          return;
+        }
+        bootstrapDone = true;
+        const next = rewrite(text, keys);
+        if (next !== null) el.textContent = next;
+      } catch (error) {
+        bootstrapDone = true;
+        warn("bootstrap rewrite failed", error);
+      }
+    }
+    rewriteBootstrap();
+    if (!bootstrapDone && win.MutationObserver) {
+      const observer = new win.MutationObserver(() => {
+        rewriteBootstrap();
+        if (bootstrapDone) observer.disconnect();
+      });
+      observer.observe(doc, { childList: true, subtree: true, characterData: true });
+      const onReady = () => {
+        if (doc.readyState === "loading") return;
+        rewriteBootstrap();
+        observer.disconnect();
+        doc.removeEventListener("readystatechange", onReady);
+      };
+      doc.addEventListener("readystatechange", onReady);
+    }
+    try {
+      const storage = win.localStorage;
+      for (let i = 0; storage && i < storage.length; i += 1) {
+        const key = storage.key(i);
+        if (!key || key.slice(-CACHE_KEY.length) !== CACHE_KEY) continue;
+        const cached = storage.getItem(key);
+        const next = cached ? rewrite(cached, keys) : null;
+        if (next !== null) storage.setItem(key, next);
+      }
+    } catch (error) {
+      warn("cache rewrite failed", error);
+    }
+    const originalFetch = win.fetch;
+    if (typeof originalFetch !== "function") return;
+    function isGrowthBookUrl(input) {
+      try {
+        const href = typeof input === "string" ? input : input && (input.url || (input.href ? input.href : ""));
+        if (!href) return false;
+        const url = new win.URL(String(href), win.location.href);
+        return url.hostname === GB_HOST && url.pathname.indexOf(GB_PATH) === 0;
+      } catch {
+        return false;
+      }
+    }
+    async function rewriteResponse(response) {
+      try {
+        if (!response || !response.ok) return response;
+        const text = await response.clone().text();
+        const next = rewrite(text, keys);
+        if (next === null) return response;
+        const headers = new win.Headers(response.headers);
+        headers.delete("content-length");
+        headers.delete("content-encoding");
+        return new win.Response(next, {
+          status: response.status,
+          statusText: response.statusText,
+          headers
+        });
+      } catch (error) {
+        warn("response rewrite failed", error);
+        return response;
+      }
+    }
+    win.fetch = function(input) {
+      const result = originalFetch.apply(this, arguments);
+      if (!isGrowthBookUrl(input)) return result;
+      return result.then(rewriteResponse);
+    };
+  }
+  function injectFeatureOverride(doc, features = [VIRTUALIZATION_FEATURE]) {
+    const script = doc.createElement("script");
+    script.textContent = `(${installFeatureOverride.toString()})(window, ${JSON.stringify({ features })}, ${disableFeaturesInJson.toString()});`;
+    (doc.head || doc.documentElement).appendChild(script);
+    script.remove();
+  }
+  function virtualizedListActive(root) {
+    return Boolean(
+      root.querySelector(
+        '[data-list-row] ~ [hidden="until-found"], [hidden="until-found"] ~ [data-list-row]'
+      )
+    );
+  }
   const HEAT_LEVELS = 5;
   const HEAT_CLASSES = Array.from(
     { length: HEAT_LEVELS },
@@ -83559,6 +83740,10 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       );
     }
   }
+  const VIRTUALIZED_WARNING_KEY = "bsky-nav-virtualized-list-warned";
+  const VIRTUALIZED_WARNING_CLASS = "bsky-nav-virtualized-warning";
+  const VIRTUALIZED_WARNING_MS = 1e4;
+  let virtualizedListWarned = false;
   const FEED_ANCHORS_KEY = "bluesky_navigator_feed_anchors";
   const FEED_ANCHORS_MAX = 50;
   const { waitForElement: waitForElement$1, announceToScreenReader } = utils$1;
@@ -85105,7 +85290,32 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
           this.jumpToNextUnseenItem();
         }
       }
+      this.warnIfVirtualizedList();
       perfEnd();
+    }
+    /**
+     * Say once when bsky.app's virtualized feed list (its beta channel) is rendering anyway: the
+     * user allowed it, or bsky.app changed so the override in bskyFeatureOverride.js no longer
+     * turns it off. A console warning once per page load, a toast once per browser session.
+     */
+    warnIfVirtualizedList() {
+      if (virtualizedListWarned || !virtualizedListActive(document)) return;
+      virtualizedListWarned = true;
+      const allowed = this.config.get("allowBskyListVirtualization") === true;
+      console.warn(
+        "[BskyNav] bsky.app is rendering its virtualized feed list (its beta channel)" + (allowed ? `, which "Allow Bluesky's virtualized feed" leaves on.` : " although the script turns it off; bsky.app may have changed how it is enabled.") + " Some navigation features may not work."
+      );
+      try {
+        if (window.sessionStorage.getItem(VIRTUALIZED_WARNING_KEY)) return;
+        window.sessionStorage.setItem(VIRTUALIZED_WARNING_KEY, "1");
+      } catch {
+      }
+      const toast = document.createElement("div");
+      toast.className = `bsky-nav-status-toast bsky-nav-status-toast-warning ${VIRTUALIZED_WARNING_CLASS}`;
+      toast.setAttribute("role", "status");
+      toast.textContent = "Bluesky's virtualized feed (a beta feature) is on: it renders only the posts near the screen, so some navigation features may not work.";
+      document.body.appendChild(toast);
+      setTimeout(() => toast.remove(), VIRTUALIZED_WARNING_MS);
     }
     sortItems() {
       const perfEnd = this.perfStart("sortItems");
@@ -92265,6 +92475,18 @@ ${piece.url}`;
   let markdownBackupApi = null;
   function typedLinksPerPost() {
     return markdownComposer ? markdownComposer.typedLinksPerPost() : [];
+  }
+  function readStoredConfig() {
+    try {
+      const stored = GM_getValue("bluesky_navigator_config", "{}");
+      const parsed = typeof stored === "string" ? JSON.parse(stored) : stored;
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+  if (readStoredConfig().allowBskyListVirtualization !== true) {
+    injectFeatureOverride(document, [VIRTUALIZATION_FEATURE]);
   }
   injectPageHook(document);
   startBridge(

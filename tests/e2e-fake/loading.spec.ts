@@ -298,3 +298,78 @@ test.describe('posts bsky.app appends while the user types', () => {
       .toBe(36);
   });
 });
+
+for (const { betaChannel, virtualized, name } of [
+  { betaChannel: false, virtualized: false, name: 'stable channel' },
+  { betaChannel: true, virtualized: false, name: 'beta channel' },
+  { betaChannel: true, virtualized: true, name: 'beta channel, virtualized list allowed' },
+]) {
+  test.describe(`read posts hidden at the top of the feed, ${name}`, () => {
+    const TOP = worldBuilder().withAccounts().withFeed(15);
+    const READ = 10;
+    test.use({
+      world: TOP,
+      betaChannel,
+      settings: { allowBskyListVirtualization: virtualized },
+      gmValues: {
+        bluesky_state: JSON.stringify({
+          feedHideRead: true,
+          seen: Object.fromEntries(
+            TOP.refs()
+              .feed.slice(0, READ)
+              .map((uri: string) => [rkey(uri), '2026-06-01T15:00:00.000Z'])
+          ),
+          lastUpdated: '2026-06-01T15:00:00.000Z',
+        }),
+      },
+    });
+
+    // A hidden row stays a 0-height box (so bsky.app's virtualized list can measure it), but it
+    // kept the thread's border and margins (.thread-first / .thread-last): a stack of empty
+    // bordered bands above the first post shown.
+    test('the hidden rows take no space and the first post follows the feed header', async ({
+      page,
+    }) => {
+      const feed = new FeedPage(page);
+      await expect.poll(visiblePosts(feed)).toEqual([11, 12, 13, 14, 15]);
+      await expect(page.locator('body.bsky-nav-feed-ready')).toBeAttached();
+      const layout = await page.evaluate(() => {
+        const rows = [...document.querySelectorAll('[data-list-row]')];
+        const shown = (row: Element) =>
+          !!row.querySelector('[data-testid^="feedItem-by-"]:not(.filtered)') &&
+          !row.matches('.filtered') &&
+          getComputedStyle(row).height !== '0px';
+        const first = rows.findIndex(shown);
+        const hidden = rows.slice(0, first).filter((row) => row.querySelector('.item'));
+        const outer = (el: Element) => {
+          const cs = getComputedStyle(el);
+          return (
+            el.getBoundingClientRect().height +
+            parseFloat(cs.marginTop) +
+            parseFloat(cs.marginBottom)
+          );
+        };
+        // The nearest row above the hidden ones (bsky.app's composer / feed header row)
+        const header = rows
+          .slice(0, first)
+          .filter((row) => !row.querySelector('.item'))
+          .pop()!;
+        const firstRow = rows[first];
+        return {
+          hidden: hidden.length,
+          hiddenOuterHeights: hidden.map(outer),
+          hiddenRects: hidden.map((row) => row.getClientRects().length),
+          gap:
+            firstRow.getBoundingClientRect().top -
+            header.getBoundingClientRect().bottom -
+            parseFloat(getComputedStyle(firstRow).marginTop),
+        };
+      });
+      expect(layout.hidden).toBe(READ);
+      expect(layout.hiddenOuterHeights).toEqual(Array(READ).fill(0));
+      // Still a box, for bsky.app's virtualized list to measure
+      expect(layout.hiddenRects).toEqual(Array(READ).fill(1));
+      expect(layout.gap).toBe(0);
+    });
+  });
+}

@@ -7,8 +7,13 @@
 //
 // bsky.app gets its feature definitions two ways (src/analytics/features in its public source
 // map): a snapshot in the page's <script id="bsky-app-config" type="application/json">, read
-// once when its deferred bundle starts, and a refresh fetched from events.bsky.app/gb/... The
-// page function below rewrites both, so it must run at document-start, before either is read.
+// once when its deferred bundle starts, and a refresh fetched from events.bsky.app/gb/... that it
+// waits for (up to 2 s) before rendering. The page function below rewrites both, so it must run
+// at document-start, before either is read. A script manager may run the script later than that
+// (seen on Android): then the snapshot has been read already, and GrowthBook has kept its own
+// reference to the page's original fetch, so only the refresh can still be caught, by reading
+// /gb/ response bodies through Response.prototype. If that is too late as well, the feed handler
+// reloads the page once (FeedItemHandler.warnIfVirtualizedList).
 
 /** bsky.app's GrowthBook feature for its virtualized web list. */
 export const VIRTUALIZATION_FEATURE = 'web_list:virtualization:enable';
@@ -100,7 +105,14 @@ export function installFeatureOverride(win, opts, rewrite) {
   const keys = (opts && opts.features) || [];
   const doc = win.document;
   if (!keys.length || win.__bskyNavFeatureOverride) return;
-  win.__bskyNavFeatureOverride = true;
+  // What a console check can read: `inTime` is false when the script ran after the page was
+  // parsed, which may be after bsky.app read its feature config
+  win.__bskyNavFeatureOverride = {
+    features: keys.slice(),
+    readyState: doc.readyState,
+    inTime: doc.readyState === 'loading',
+    at: win.performance ? Math.round(win.performance.now()) : null,
+  };
 
   function warn(what, error) {
     try {
@@ -167,10 +179,6 @@ export function installFeatureOverride(win, opts, rewrite) {
     warn('cache rewrite failed', error);
   }
 
-  // /gb/ responses
-  const originalFetch = win.fetch;
-  if (typeof originalFetch !== 'function') return;
-
   function isGrowthBookUrl(input) {
     try {
       const href =
@@ -186,7 +194,9 @@ export function installFeatureOverride(win, opts, rewrite) {
   async function rewriteResponse(response) {
     try {
       if (!response || !response.ok) return response;
-      const text = await response.clone().text();
+      const copy = response.clone();
+      // The body as sent (Response.prototype.text, patched above, would rewrite it already)
+      const text = await (originalText ? originalText.call(copy) : copy.text());
       const next = rewrite(text, keys);
       if (next === null) return response;
       const headers = new win.Headers(response.headers);
@@ -202,6 +212,43 @@ export function installFeatureOverride(win, opts, rewrite) {
       return response;
     }
   }
+
+  // /gb/ response bodies, however they were fetched: GrowthBook calls the fetch it saw when
+  // bsky.app's bundle started (which, if the script ran late, is not the wrapper below) and reads
+  // the answer with json()
+  const proto = win.Response && win.Response.prototype;
+  const originalText = proto && typeof proto.text === 'function' ? proto.text : null;
+  if (originalText && typeof proto.json === 'function') {
+    const originalJson = proto.json;
+    const isGrowthBookResponse = (response) => {
+      try {
+        return Boolean(response && response.ok && response.url && isGrowthBookUrl(response.url));
+      } catch {
+        return false;
+      }
+    };
+    const rewriteText = (text) => {
+      try {
+        const next = rewrite(text, keys);
+        return next === null ? text : next;
+      } catch (error) {
+        warn('response rewrite failed', error);
+        return text;
+      }
+    };
+    proto.text = function () {
+      const result = originalText.apply(this, arguments);
+      return isGrowthBookResponse(this) ? result.then(rewriteText) : result;
+    };
+    proto.json = function () {
+      if (!isGrowthBookResponse(this)) return originalJson.apply(this, arguments);
+      return originalText.call(this).then((text) => JSON.parse(rewriteText(text)));
+    };
+  }
+
+  // /gb/ responses fetched through the page's fetch
+  const originalFetch = win.fetch;
+  if (typeof originalFetch !== 'function') return;
 
   win.fetch = function (input) {
     const result = originalFetch.apply(this, arguments);

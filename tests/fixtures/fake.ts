@@ -24,6 +24,9 @@
  *             among them its virtualized web list (which the script turns off unless its
  *             allowBskyListVirtualization setting is on). Default: on when FAKE_BETA_CHANNEL=1,
  *             so the whole suite can be run on it (npm run test:fake-beta)
+ *   lateInjection  run the script only once bsky.app has rendered a feed item, as a script
+ *             manager that injects late would: 'always', 'first-load' (the tab's first load
+ *             only) or 'none' (default: at document-start)
  *   expectHarnessFailure  for testing the harness itself: the test passes only if the
  *             collected problems include this text (instead of failing because there are any)
  *
@@ -59,6 +62,7 @@ export type FakeOptions = {
   startPath: string;
   mobile: boolean;
   betaChannel: boolean;
+  lateInjection: 'none' | 'first-load' | 'always';
   expectHarnessFailure: string | undefined;
 };
 
@@ -72,6 +76,8 @@ export type Fake = {
   problems: () => string[];
   /** A copy of the GM values the script has stored now (window.__fakeGm.dump()). */
   gm: () => Promise<Record<string, unknown>>;
+  /** How many times the page has loaded a document so far (the first goto included). */
+  pageLoads: () => number;
 };
 
 type Sources = { scriptSource: string; jquerySource: string; jqueryUiSource: string };
@@ -158,6 +164,7 @@ export const test = base.extend<
   startPath: ['/', { option: true }],
   mobile: [false, { option: true }],
   betaChannel: [process.env.FAKE_BETA_CHANNEL === '1', { option: true }],
+  lateInjection: ['none', { option: true }],
   expectHarnessFailure: [undefined, { option: true }],
 
   sources: [async ({}, use) => use(readSources()), { scope: 'worker' }],
@@ -174,6 +181,7 @@ export const test = base.extend<
       startPath,
       mobile,
       betaChannel,
+      lateInjection,
       expectHarnessFailure,
     },
     use,
@@ -227,11 +235,16 @@ export const test = base.extend<
       content: userscriptInitScript({
         ...sources,
         gmValues: { ...scriptSettings({ overrides: settings }), ...gmValues },
+        lateInjection,
       }),
     });
 
     const page = await context.newPage();
     page.on('pageerror', (error) => pageErrors.push(errorText(error)));
+    let pageLoads = 0;
+    page.on('request', (request) => {
+      if (request.isNavigationRequest() && request.frame() === page.mainFrame()) pageLoads += 1;
+    });
 
     const problems = () => {
       const found: string[] = [];
@@ -275,6 +288,7 @@ export const test = base.extend<
         refs,
         unknown: fake.unknown,
         problems,
+        pageLoads: () => pageLoads,
         gm: () =>
           page.evaluate(() =>
             (window as unknown as { __fakeGm: { dump(): Record<string, unknown> } }).__fakeGm.dump()

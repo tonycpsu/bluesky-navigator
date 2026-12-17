@@ -150,8 +150,21 @@ function part(source) {
   return `(function () {\n${source}\n}).call(window);\n`;
 }
 
-/** The init script for `context.addInitScript`. */
-export function userscriptInitScript({ scriptSource, jquerySource, jqueryUiSource, gmValues }) {
+/**
+ * The init script for `context.addInitScript`.
+ *
+ * `lateInjection` stands in for a script manager that runs the script after bsky.app has started
+ * (as one may on a cold start, e.g. on Android), not at document-start: the script waits until
+ * bsky.app has rendered a feed item. 'always' does that on every load, 'first-load' only on the
+ * tab's first load (a reload runs it at document-start again); the default, 'none', never.
+ */
+export function userscriptInitScript({
+  scriptSource,
+  jquerySource,
+  jqueryUiSource,
+  gmValues,
+  lateInjection = 'none',
+}) {
   const { name, version } = parseHeader(scriptSource);
   // Chromium runs init scripts before `<html>` exists, but jQuery needs a documentElement at
   // load (as it has under Tampermonkey's document-start), so the scripts wait for it.
@@ -163,7 +176,24 @@ export function userscriptInitScript({ scriptSource, jquerySource, jqueryUiSourc
     part(jqueryUiSource),
     part(scriptSource),
     `};`,
-    `if (document.documentElement) {`,
+    `const lateInjection = ${JSON.stringify(lateInjection)};`,
+    `let late = lateInjection === 'always';`,
+    `if (lateInjection === 'first-load') {`,
+    `  try {`,
+    `    late = !sessionStorage.getItem('__fakeLateInjected');`,
+    `    sessionStorage.setItem('__fakeLateInjected', '1');`,
+    `  } catch (e) {}`,
+    `}`,
+    `if (late) {`,
+    `  const runOnFeed = () => {`,
+    `    if (!document.querySelector('[data-testid^="feedItem-by-"]')) return false;`,
+    `    runScripts();`,
+    `    return true;`,
+    `  };`,
+    `  new MutationObserver((_, observer) => {`,
+    `    if (runOnFeed()) observer.disconnect();`,
+    `  }).observe(document, { childList: true, subtree: true });`,
+    `} else if (document.documentElement) {`,
     `  runScripts();`,
     `} else {`,
     `  new MutationObserver((_, observer) => {`,

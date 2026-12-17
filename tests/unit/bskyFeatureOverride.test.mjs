@@ -128,9 +128,19 @@ function makeStorage(entries = {}) {
   };
 }
 
-function makeWindow({ bootstrap, storage = {}, respond } = {}) {
+/** The page's own Response, so patching its prototype doesn't touch Node's. */
+const pageResponse = () => class PageResponse extends Response {};
+
+/** A response as fetch gives it, with its URL. */
+function fetched(ResponseClass, url, body, init) {
+  const response = new ResponseClass(body, init);
+  Object.defineProperty(response, 'url', { value: url });
+  return response;
+}
+
+function makeWindow({ bootstrap, storage = {}, respond, readyState = 'loading' } = {}) {
   const document = new EventTarget();
-  document.readyState = 'loading';
+  document.readyState = readyState;
   const el = bootstrap === undefined ? null : { textContent: bootstrap };
   document.getElementById = (id) => (id === 'bsky-app-config' ? el : null);
   const calls = [];
@@ -139,7 +149,7 @@ function makeWindow({ bootstrap, storage = {}, respond } = {}) {
     location: { href: 'https://bsky.app/' },
     URL,
     Headers,
-    Response,
+    Response: pageResponse(),
     console: { warn() {} },
     localStorage: makeStorage(storage),
     fetch(...args) {
@@ -207,6 +217,42 @@ test('a /gb/ response that is not JSON, or an error, comes back as it was', asyn
   assert.equal(await win.fetch('https://events.bsky.app/gb/api/features/x'), notJson);
   next = failed;
   assert.equal(await win.fetch('https://events.bsky.app/gb/api/features/x'), failed);
+});
+
+test('rewrites /gb/ bodies read with json() or text(), even through a fetch saved earlier', async () => {
+  // GrowthBook keeps the fetch it saw when bsky.app's bundle started: when the script runs
+  // later than that, the fetch wrapper never sees its request, but the body is still read
+  const { win } = makeWindow({ readyState: 'complete' });
+  install(win);
+  const gbUrl = 'https://events.bsky.app/gb/api/features/sdk-x';
+  const body = JSON.stringify(gbPayload());
+
+  const json = await fetched(win.Response, gbUrl, body).json();
+  assert.equal(json.features[VIRTUALIZATION_FEATURE].rules[1].force, false);
+  assert.equal(json.features['post_view_counts:enable'].rules[1].force, true);
+  const text = JSON.parse(await fetched(win.Response, gbUrl, body).text());
+  assert.equal(text.features[VIRTUALIZATION_FEATURE].rules[1].force, false);
+
+  // Other URLs, errors and bodies that are not feature JSON are read as they are
+  const other = await fetched(win.Response, 'https://bsky.social/xrpc/x', body).json();
+  assert.equal(other.features[VIRTUALIZATION_FEATURE].rules[1].force, true);
+  const failed = await fetched(win.Response, gbUrl, body, { status: 500 }).json();
+  assert.equal(failed.features[VIRTUALIZATION_FEATURE].rules[1].force, true);
+  assert.equal(await fetched(win.Response, gbUrl, 'plain').text(), 'plain');
+  await assert.rejects(fetched(win.Response, gbUrl, '{').json(), SyntaxError);
+
+  // Node's own Response is untouched
+  assert.equal(Response.prototype.json, pageResponse().prototype.json);
+});
+
+test('says whether it ran before the page was parsed', () => {
+  const early = makeWindow();
+  install(early.win);
+  assert.equal(early.win.__bskyNavFeatureOverride.inTime, true);
+  const late = makeWindow({ readyState: 'interactive' });
+  install(late.win);
+  assert.equal(late.win.__bskyNavFeatureOverride.inTime, false);
+  assert.equal(late.win.__bskyNavFeatureOverride.readyState, 'interactive');
 });
 
 test('installs once, and not at all without features', () => {

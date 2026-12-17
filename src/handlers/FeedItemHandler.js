@@ -35,8 +35,32 @@ const VIRTUALIZED_WARNING_KEY = 'bsky-nav-virtualized-list-warned';
 const VIRTUALIZED_WARNING_CLASS = 'bsky-nav-virtualized-warning';
 /** How long the virtualized-list warning toast stays. */
 const VIRTUALIZED_WARNING_MS = 10000;
+/**
+ * sessionStorage key: the page was reloaded this session because bsky.app virtualized the feed
+ * although the script turns that off (it ran too late on that load), so it isn't done again.
+ */
+const VIRTUALIZED_RELOAD_KEY = 'bsky-nav-virtualized-list-reloaded';
+/** Only so soon after the page loaded does that reload happen, before the user is busy in it. */
+const VIRTUALIZED_RELOAD_WITHIN_MS = 60000;
 /** The virtualized-list warning was given in this page load. */
 let virtualizedListWarned = false;
+
+/**
+ * Reload the page, unless it was reloaded for this already this session or has been open too
+ * long. Returns whether it is reloading.
+ */
+function reloadOnceForVirtualizedList() {
+  try {
+    if (window.performance.now() > VIRTUALIZED_RELOAD_WITHIN_MS) return false;
+    if (window.sessionStorage.getItem(VIRTUALIZED_RELOAD_KEY)) return false;
+    window.sessionStorage.setItem(VIRTUALIZED_RELOAD_KEY, '1');
+  } catch {
+    // no sessionStorage: no way to tell a reload loop from a first load, so don't reload
+    return false;
+  }
+  window.location.reload();
+  return true;
+}
 
 /** GM storage key for the per-feed "newest post you had seen" anchors. */
 const FEED_ANCHORS_KEY = 'bluesky_navigator_feed_anchors';
@@ -2110,17 +2134,35 @@ export class FeedItemHandler extends ItemHandler {
    * Say once when bsky.app's virtualized feed list (its beta channel) is rendering anyway: the
    * user allowed it, or bsky.app changed so the override in bskyFeatureOverride.js no longer
    * turns it off. A console warning once per page load, a toast once per browser session.
+   *
+   * When the script turned it off but ran too late for that to take effect (a script manager
+   * that injects after the page has started, seen on Android), the page is reloaded first, once
+   * per session and only soon after it loaded: the script usually runs in time on a reload.
    */
   warnIfVirtualizedList() {
     if (virtualizedListWarned || !virtualizedListActive(document)) return;
     virtualizedListWarned = true;
     const allowed = this.config.get('allowBskyListVirtualization') === true;
+    const pageWindow = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
+    const override = pageWindow.__bskyNavFeatureOverride;
+    // A reload helps only when the override ran late (or can't be seen from here)
+    const ranInTime = Boolean(override && override.inTime === true);
+    if (!allowed && !ranInTime && reloadOnceForVirtualizedList()) {
+      console.warn(
+        '[BskyNav] bsky.app is rendering its virtualized feed list although the script turns it' +
+          ' off: the script ran too late on this load. Reloading once.',
+        override
+      );
+      return;
+    }
     console.warn(
       '[BskyNav] bsky.app is rendering its virtualized feed list (its beta channel)' +
         (allowed
           ? ', which "Allow Bluesky\'s virtualized feed" leaves on.'
-          : ' although the script turns it off; bsky.app may have changed how it is enabled.') +
-        ' Some navigation features may not work.'
+          : ' although the script turns it off; the script may have run too late, or bsky.app' +
+            ' may have changed how it is enabled.') +
+        ' Some navigation features may not work.',
+      override
     );
     try {
       if (window.sessionStorage.getItem(VIRTUALIZED_WARNING_KEY)) return;

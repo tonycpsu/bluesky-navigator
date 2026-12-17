@@ -132,6 +132,47 @@ test.describe('beta channel, virtualized list allowed', () => {
   });
 });
 
+test.describe('beta channel, script injected late on the first load', () => {
+  // A script manager may run the script after bsky.app has read its feature config (seen on
+  // Android). The override then can't take effect on that load: the script reloads once.
+  test.use({
+    world: worldBuilder().withAccounts().withFeed(POSTS),
+    betaChannel: true,
+    lateInjection: 'first-load',
+    settings: { disableLoadMoreOnScroll: true },
+  });
+
+  test('reloads once, then every row renders and there is no warning', async ({ page, fake }) => {
+    const feed = new FeedPage(page);
+    await expect.poll(fake.pageLoads).toBe(2);
+    await page.locator('body.bsky-nav-feed-ready').waitFor({ state: 'attached' });
+    await expect(feed.feedItems).toHaveCount(FIRST_PAGE);
+    await expect(placeholders(page)).toHaveCount(0);
+    await expect(warningToast(page)).toHaveCount(0);
+    // No second reload
+    await page.waitForTimeout(1000);
+    expect(fake.pageLoads()).toBe(2);
+  });
+});
+
+test.describe('beta channel, script always injected late', () => {
+  test.use({
+    world: worldBuilder().withAccounts().withFeed(POSTS),
+    betaChannel: true,
+    lateInjection: 'always',
+    settings: { disableLoadMoreOnScroll: true },
+  });
+
+  test('reloads only once, then warns', async ({ page, fake }) => {
+    await expect.poll(fake.pageLoads).toBe(2);
+    await page.locator('body.bsky-nav-feed-ready').waitFor({ state: 'attached' });
+    await expect(placeholders(page).first()).toBeAttached();
+    await expect(warningToast(page)).toHaveCount(1);
+    await page.waitForTimeout(1000);
+    expect(fake.pageLoads()).toBe(2);
+  });
+});
+
 test.describe('stable channel', () => {
   test.use({ world: worldBuilder().withAccounts().withFeed(POSTS), betaChannel: false });
 

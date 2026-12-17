@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        bluesky-navigator
 // @description Adds Vim-like navigation, read/unread post-tracking, and other features to Bluesky
-// @version     1.0.64+703.8b8afbeb
+// @version     1.0.65+704.80ef7d7a
 // @author      https://bsky.app/profile/tonyc.org
 // @namespace   https://tonyc.org/
 // @match       https://bsky.app/*
@@ -83329,7 +83329,12 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
     const keys = opts && opts.features || [];
     const doc = win.document;
     if (!keys.length || win.__bskyNavFeatureOverride) return;
-    win.__bskyNavFeatureOverride = true;
+    win.__bskyNavFeatureOverride = {
+      features: keys.slice(),
+      readyState: doc.readyState,
+      inTime: doc.readyState === "loading",
+      at: win.performance ? Math.round(win.performance.now()) : null
+    };
     function warn(what, error) {
       try {
         win.console.warn("[BskyNav] feature override: " + what, error);
@@ -83384,8 +83389,6 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
     } catch (error) {
       warn("cache rewrite failed", error);
     }
-    const originalFetch = win.fetch;
-    if (typeof originalFetch !== "function") return;
     function isGrowthBookUrl(input) {
       try {
         const href = typeof input === "string" ? input : input && (input.url || (input.href ? input.href : ""));
@@ -83399,7 +83402,8 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
     async function rewriteResponse(response) {
       try {
         if (!response || !response.ok) return response;
-        const text = await response.clone().text();
+        const copy = response.clone();
+        const text = await (originalText ? originalText.call(copy) : copy.text());
         const next = rewrite(text, keys);
         if (next === null) return response;
         const headers = new win.Headers(response.headers);
@@ -83415,6 +83419,37 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
         return response;
       }
     }
+    const proto = win.Response && win.Response.prototype;
+    const originalText = proto && typeof proto.text === "function" ? proto.text : null;
+    if (originalText && typeof proto.json === "function") {
+      const originalJson = proto.json;
+      const isGrowthBookResponse = (response) => {
+        try {
+          return Boolean(response && response.ok && response.url && isGrowthBookUrl(response.url));
+        } catch {
+          return false;
+        }
+      };
+      const rewriteText = (text) => {
+        try {
+          const next = rewrite(text, keys);
+          return next === null ? text : next;
+        } catch (error) {
+          warn("response rewrite failed", error);
+          return text;
+        }
+      };
+      proto.text = function() {
+        const result = originalText.apply(this, arguments);
+        return isGrowthBookResponse(this) ? result.then(rewriteText) : result;
+      };
+      proto.json = function() {
+        if (!isGrowthBookResponse(this)) return originalJson.apply(this, arguments);
+        return originalText.call(this).then((text) => JSON.parse(rewriteText(text)));
+      };
+    }
+    const originalFetch = win.fetch;
+    if (typeof originalFetch !== "function") return;
     win.fetch = function(input) {
       const result = originalFetch.apply(this, arguments);
       if (!isGrowthBookUrl(input)) return result;
@@ -83751,7 +83786,20 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
   const VIRTUALIZED_WARNING_KEY = "bsky-nav-virtualized-list-warned";
   const VIRTUALIZED_WARNING_CLASS = "bsky-nav-virtualized-warning";
   const VIRTUALIZED_WARNING_MS = 1e4;
+  const VIRTUALIZED_RELOAD_KEY = "bsky-nav-virtualized-list-reloaded";
+  const VIRTUALIZED_RELOAD_WITHIN_MS = 6e4;
   let virtualizedListWarned = false;
+  function reloadOnceForVirtualizedList() {
+    try {
+      if (window.performance.now() > VIRTUALIZED_RELOAD_WITHIN_MS) return false;
+      if (window.sessionStorage.getItem(VIRTUALIZED_RELOAD_KEY)) return false;
+      window.sessionStorage.setItem(VIRTUALIZED_RELOAD_KEY, "1");
+    } catch {
+      return false;
+    }
+    window.location.reload();
+    return true;
+  }
   const FEED_ANCHORS_KEY = "bluesky_navigator_feed_anchors";
   const FEED_ANCHORS_MAX = 50;
   const { waitForElement: waitForElement$1, announceToScreenReader } = utils$1;
@@ -85305,13 +85353,28 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
      * Say once when bsky.app's virtualized feed list (its beta channel) is rendering anyway: the
      * user allowed it, or bsky.app changed so the override in bskyFeatureOverride.js no longer
      * turns it off. A console warning once per page load, a toast once per browser session.
+     *
+     * When the script turned it off but ran too late for that to take effect (a script manager
+     * that injects after the page has started, seen on Android), the page is reloaded first, once
+     * per session and only soon after it loaded: the script usually runs in time on a reload.
      */
     warnIfVirtualizedList() {
       if (virtualizedListWarned || !virtualizedListActive(document)) return;
       virtualizedListWarned = true;
       const allowed = this.config.get("allowBskyListVirtualization") === true;
+      const pageWindow = typeof unsafeWindow !== "undefined" ? unsafeWindow : window;
+      const override = pageWindow.__bskyNavFeatureOverride;
+      const ranInTime = Boolean(override && override.inTime === true);
+      if (!allowed && !ranInTime && reloadOnceForVirtualizedList()) {
+        console.warn(
+          "[BskyNav] bsky.app is rendering its virtualized feed list although the script turns it off: the script ran too late on this load. Reloading once.",
+          override
+        );
+        return;
+      }
       console.warn(
-        "[BskyNav] bsky.app is rendering its virtualized feed list (its beta channel)" + (allowed ? `, which "Allow Bluesky's virtualized feed" leaves on.` : " although the script turns it off; bsky.app may have changed how it is enabled.") + " Some navigation features may not work."
+        "[BskyNav] bsky.app is rendering its virtualized feed list (its beta channel)" + (allowed ? `, which "Allow Bluesky's virtualized feed" leaves on.` : " although the script turns it off; the script may have run too late, or bsky.app may have changed how it is enabled.") + " Some navigation features may not work.",
+        override
       );
       try {
         if (window.sessionStorage.getItem(VIRTUALIZED_WARNING_KEY)) return;

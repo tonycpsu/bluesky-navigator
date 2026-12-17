@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        bluesky-navigator
 // @description Adds Vim-like navigation, read/unread post-tracking, and other features to Bluesky
-// @version     1.0.63+702.03e5ddbd
+// @version     1.0.64+703.8b8afbeb
 // @author      https://bsky.app/profile/tonyc.org
 // @namespace   https://tonyc.org/
 // @match       https://bsky.app/*
@@ -55172,7 +55172,9 @@ div:has(> div > .item.filtered) {
 /* A list row (bsky.app's [data-list-row]) the rules above hide stays an empty 0-height box
    instead. bsky.app's virtualized list (its beta channel) renders only the rows near the
    viewport, from each row's measured height; it can't measure a display:none row, so a hidden
-   row kept an estimated ~200px and the rows after it (e.g. a page U loaded) were never rendered. */
+   row kept an estimated ~200px and the rows after it (e.g. a page U loaded) were never rendered.
+   Nothing else of the row may take space or draw either: the thread border and margins
+   (.thread-first / .thread-last, main.js) made each hidden row an empty bordered band. */
 div[data-list-row]:is(
     .filtered,
     .bsky-navigator-vft-hidden,
@@ -55181,6 +55183,12 @@ div[data-list-row]:is(
   ):not(.thread:has(> div > .item:not(.filtered))) {
   display: block !important;
   height: 0 !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
   overflow: hidden !important;
 }
 

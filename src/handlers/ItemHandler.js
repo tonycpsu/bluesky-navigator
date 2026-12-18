@@ -1216,17 +1216,27 @@ export class ItemHandler extends Handler {
    */
   scrollSidecarToReply(replyElement) {
     if (this.isFixedSidecar() && $('#fixed-sidecar-panel').hasClass('visible')) {
-      // For fixed sidecar, scroll within the panel container
+      // For fixed sidecar, scroll within the panel container (not scrollIntoView, which
+      // also scrolls the page and, for a reply taller than the panel, may show its bottom)
       const container = $('#fixed-sidecar-panel .fixed-sidecar-panel-content')[0];
       if (container && replyElement) {
         const containerRect = container.getBoundingClientRect();
         const replyRect = replyElement.getBoundingClientRect();
+        // The part of the container on screen
+        const visibleTop = Math.max(containerRect.top, 0);
+        const visibleBottom = Math.min(containerRect.bottom, window.innerHeight);
 
-        // Check if reply is outside visible area of container
-        if (replyRect.top < containerRect.top || replyRect.bottom > containerRect.bottom) {
-          replyElement.scrollIntoView({
+        let delta = 0;
+        if (replyRect.top < visibleTop || replyRect.height > visibleBottom - visibleTop) {
+          // Above, or too tall to fit: show its top
+          delta = replyRect.top - visibleTop;
+        } else if (replyRect.bottom > visibleBottom) {
+          delta = replyRect.bottom - visibleBottom;
+        }
+        if (Math.abs(delta) >= 1) {
+          container.scrollBy({
+            top: delta,
             behavior: this.config.get('enableSmoothScrolling') ? 'smooth' : 'instant',
-            block: 'nearest'
           });
         }
       }
@@ -1470,6 +1480,10 @@ export class ItemHandler extends Handler {
     const top = toolbarHeight + 8;
     const gap = 16; // Gap between feed and sidecar
     const edgeMargin = 16; // Gap between sidecar and window edge
+    // End the panel inside the window: the stylesheet's max-height assumes a short toolbar,
+    // so a taller one (e.g. the feed map in it) would push the panel's bottom, and the
+    // replies scrolled to it, below the window
+    panel.css('max-height', `${Math.max(120, window.innerHeight - top - edgeMargin)}px`);
 
     // The panel fills the space to the right of the feed, capped at
     // sidecarWidthPercent of the window width (but never below minPanelWidth).

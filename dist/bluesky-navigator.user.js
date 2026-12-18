@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        bluesky-navigator
 // @description Adds Vim-like navigation, read/unread post-tracking, and other features to Bluesky
-// @version     1.0.65+704.80ef7d7a
+// @version     1.0.66+706.8da9a238
 // @author      https://bsky.app/profile/tonyc.org
 // @namespace   https://tonyc.org/
 // @match       https://bsky.app/*
@@ -76495,10 +76495,18 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
         if (container && replyElement) {
           const containerRect = container.getBoundingClientRect();
           const replyRect = replyElement.getBoundingClientRect();
-          if (replyRect.top < containerRect.top || replyRect.bottom > containerRect.bottom) {
-            replyElement.scrollIntoView({
-              behavior: this.config.get("enableSmoothScrolling") ? "smooth" : "instant",
-              block: "nearest"
+          const visibleTop = Math.max(containerRect.top, 0);
+          const visibleBottom = Math.min(containerRect.bottom, window.innerHeight);
+          let delta = 0;
+          if (replyRect.top < visibleTop || replyRect.height > visibleBottom - visibleTop) {
+            delta = replyRect.top - visibleTop;
+          } else if (replyRect.bottom > visibleBottom) {
+            delta = replyRect.bottom - visibleBottom;
+          }
+          if (Math.abs(delta) >= 1) {
+            container.scrollBy({
+              top: delta,
+              behavior: this.config.get("enableSmoothScrolling") ? "smooth" : "instant"
             });
           }
         }
@@ -76687,6 +76695,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       const top = toolbarHeight + 8;
       const gap = 16;
       const edgeMargin = 16;
+      panel.css("max-height", `${Math.max(120, window.innerHeight - top - edgeMargin)}px`);
       const percent = Number(this.config.get("sidecarWidthPercent")) || 30;
       const maxPanelWidth = Math.max(minPanelWidth, Math.round(window.innerWidth * percent / 100));
       const fallbackWidth = Math.max(

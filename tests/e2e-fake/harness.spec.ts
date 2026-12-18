@@ -56,6 +56,37 @@ test.describe('fake harness', () => {
     });
   });
 
+  test('no bsky.app announcement dialog covers the page', async ({ page }) => {
+    // demo.test's preferences list every announcement ("NUX") as seen. A dialog here means
+    // bsky.app added a new one: see "When bsky.app shows a new announcement dialog" in
+    // tools/fake-bluesky/README.md.
+    await expect(page.locator('body.bsky-nav-feed-ready')).toBeAttached();
+    await page.waitForTimeout(1000);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+
+  test.describe('with the announcements unseen', () => {
+    test.use({ unseenNuxs: true });
+
+    test('bsky.app shows one and marks it seen through putPreferences', async ({ page, fake }) => {
+      // Needs bsky.app to have at least one announcement queued for an existing account.
+      await expect(page.getByRole('dialog')).toBeVisible();
+      await expect
+        .poll(async () => {
+          const res = await page.evaluate(async (pds) => {
+            const r = await fetch(`${pds}/xrpc/app.bsky.actor.getPreferences`);
+            return r.json();
+          }, FAKE_PDS);
+          const appState = res.preferences.find(
+            (p: { $type: string }) => p.$type === 'app.bsky.actor.defs#bskyAppStatePref'
+          );
+          return appState.nuxs.filter((n: { completed: boolean }) => n.completed).length;
+        })
+        .toBe(1);
+      expect(fake.problems()).toEqual([]);
+    });
+  });
+
   test.describe('each test gets a fresh world', () => {
     test.describe.configure({ mode: 'serial' });
     test.use({ world: worldBuilder().withAccounts().withFeed(2) });

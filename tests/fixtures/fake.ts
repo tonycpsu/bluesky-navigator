@@ -24,6 +24,8 @@
  *             among them its virtualized web list (which the script turns off unless its
  *             allowBskyListVirtualization setting is on). Default: on when FAKE_BETA_CHANNEL=1,
  *             so the whole suite can be run on it (npm run test:fake-beta)
+ *   unseenNuxs  bsky.app announcements ("NUXs", ids from KNOWN_NUXS in the fake) to leave unseen,
+ *             or true for all; by default demo.test has seen them all, so none covers the page
  *   lateInjection  run the script only once bsky.app has rendered a feed item, as a script
  *             manager that injects late would: 'always', 'first-load' (the tab's first load
  *             only) or 'none' (default: at document-start)
@@ -62,6 +64,7 @@ export type FakeOptions = {
   startPath: string;
   mobile: boolean;
   betaChannel: boolean;
+  unseenNuxs: string[] | true;
   lateInjection: 'none' | 'first-load' | 'always';
   expectHarnessFailure: string | undefined;
 };
@@ -164,6 +167,7 @@ export const test = base.extend<
   startPath: ['/', { option: true }],
   mobile: [false, { option: true }],
   betaChannel: [process.env.FAKE_BETA_CHANNEL === '1', { option: true }],
+  unseenNuxs: [[], { option: true }],
   lateInjection: ['none', { option: true }],
   expectHarnessFailure: [undefined, { option: true }],
 
@@ -181,6 +185,7 @@ export const test = base.extend<
       startPath,
       mobile,
       betaChannel,
+      unseenNuxs,
       lateInjection,
       expectHarnessFailure,
     },
@@ -196,7 +201,11 @@ export const test = base.extend<
     // A fresh world per test: build() constructs a new one every call.
     const world: World = option.build();
     const refs: Refs = option.refs();
-    const fake = createFakeBluesky(world, { pdsOrigin: FAKE_PDS, betaUser: betaChannel });
+    const fake = createFakeBluesky(world, {
+      pdsOrigin: FAKE_PDS,
+      betaUser: betaChannel,
+      unseenNuxs,
+    });
     const blocked: string[] = [];
     const fakeErrors: string[] = [];
     const pageErrors: string[] = [];

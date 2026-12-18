@@ -23,15 +23,18 @@ const LIST = 'app.bsky.graph.list';
 const LIST_ITEM = 'app.bsky.graph.listitem';
 const NOTIFICATION_NS = 'app.bsky.notification.getGroupedNotifications';
 /**
- * bsky.app's announcement dialogs and banners ("NUXs"), marked seen so none covers the feed.
- * From the `Nux` enum in bsky.app's bundle (2026-12-01); a new one needs adding here.
+ * bsky.app's announcement dialogs and banners ("NUXs"): every id of the `Nux` enum in its
+ * `src/state/queries/nuxs/definitions.ts` (2026-12-18). getPreferences lists them all as
+ * completed (`bskyAppStatePref.nuxs`), as for a returning user who has seen them, so none covers
+ * the page; `options.unseenNuxs` leaves some out. A new id needs adding here (see the README).
  */
-const SEEN_NUXS = [
+export const KNOWN_NUXS = [
   'NeueTypography',
   'ExploreInterestsCard',
   'InitialVerificationAnnouncement',
   'ActivitySubscriptions',
   'AtmosphereNux',
+  'AtmosphereFirstActionWelcomeDialog',
   'AgeAssuranceDismissibleNotice',
   'AgeAssuranceDismissibleFeedBanner',
   'BookmarksAnnouncement',
@@ -42,8 +45,11 @@ const SEEN_NUXS = [
   'GroupChatsAnnouncement',
   'InviteFriendsAnnouncement',
   'IPadBetaAnnouncement',
+  'EditPostsAnnouncement',
+  'PostViewCountHint',
   'PolicyUpdate202508',
 ];
+const APP_STATE_PREF = 'app.bsky.actor.defs#bskyAppStatePref';
 
 class XrpcError extends Error {
   constructor(status, error, message) {
@@ -101,6 +107,10 @@ function paginate(items, params, { keyOf, timeOf, fallback }) {
  * `options.pdsOrigin` puts a `didDoc` pointing at the fake PDS in session responses.
  * `options.betaUser` makes demo.test a beta-channel user (bsky.app's Settings > Beta features):
  * its preferences say `bskyAppStatePref.isBetaUser: true`.
+ * `options.unseenNuxs` (ids from KNOWN_NUXS, or `true` for all) leaves those announcements out
+ * of the completed `nuxs`, so bsky.app shows them as to a user who hasn't seen them yet.
+ * putPreferences keeps the app state preference bsky.app writes (it marks a NUX completed when
+ * it shows one), so the next getPreferences returns it; the other preferences stay fixed.
  */
 export function createFakeBluesky(world, options = {}) {
   const unknown = [];
@@ -110,6 +120,12 @@ export function createFakeBluesky(world, options = {}) {
   const blobs = new Map();
   let seenAt;
   let uploads = 0;
+  const unseen = options.unseenNuxs === true ? KNOWN_NUXS : (options.unseenNuxs ?? []);
+  let appStatePref = {
+    $type: APP_STATE_PREF,
+    nuxs: KNOWN_NUXS.filter((id) => !unseen.includes(id)).map((id) => ({ id, completed: true })),
+    ...(options.betaUser && { isBetaUser: true }),
+  };
 
   const me = () => world.accounts.get(world.me);
 
@@ -203,13 +219,15 @@ export function createFakeBluesky(world, options = {}) {
           isOverAge16: true,
           isOverAge18: true,
         },
-        {
-          $type: 'app.bsky.actor.defs#bskyAppStatePref',
-          nuxs: SEEN_NUXS.map((id) => ({ id, completed: true })),
-          ...(options.betaUser && { isBetaUser: true }),
-        },
+        JSON.parse(JSON.stringify(appStatePref)),
       ],
     });
+  }
+
+  function putPreferences(body) {
+    const written = body?.preferences?.find((p) => p?.$type === APP_STATE_PREF);
+    if (written) appStatePref = JSON.parse(JSON.stringify(written));
+    return ok({});
   }
 
   function accountDid(ref) {
@@ -774,6 +792,7 @@ export function createFakeBluesky(world, options = {}) {
     'com.atproto.repo.applyWrites': ({ body }) => applyWrites(body),
     'com.atproto.repo.uploadBlob': ({ body, contentType }) => uploadBlob(body, contentType),
     'app.bsky.actor.getPreferences': () => preferences(),
+    'app.bsky.actor.putPreferences': ({ body }) => putPreferences(body),
     'app.bsky.actor.getProfile': ({ params }) => getProfile(params),
     'app.bsky.actor.getProfiles': ({ params }) => getProfiles(params),
     'app.bsky.actor.searchActorsTypeahead': ({ params }) => searchActorsTypeahead(params),

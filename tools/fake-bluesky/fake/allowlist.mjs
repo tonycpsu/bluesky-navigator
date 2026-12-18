@@ -27,10 +27,9 @@ export const HARMLESS_BODIES = {
   'app.bsky.feed.getFeed': { feed: [] },
 };
 
-/** Answered `{}`: telemetry and preference writes nobody looks at. */
+/** Answered `{}`: telemetry and push registration nobody looks at. */
 const EMPTY = [
   'app.bsky.feed.sendInteractions',
-  'app.bsky.actor.putPreferences',
   'app.bsky.notification.registerPush',
   'app.bsky.notification.unregisterPush',
 ];

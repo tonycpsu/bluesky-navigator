@@ -87,10 +87,16 @@ walkthrough answers it through this hook (`tools/walkthrough/card-route.mjs`).
 ## When bsky.app shows a new announcement dialog
 
 A dialog over the feed means bsky.app added an announcement ("NUX") the fake's preferences don't
-list as seen. The seen list is `SEEN_NUXS` in `fake/xrpc.mjs` (returned by `getPreferences` in the
-`nuxs` list of the app state preference). Find the new id by looking at the dialog in a headed run,
-or by searching bsky.app's bundle (loaded from `web-cdn.bsky.app`) for the `Nux` enum, which holds
-every id; add the new one to `SEEN_NUXS`.
+list as seen. The seen list is `KNOWN_NUXS` in `fake/xrpc.mjs` (returned by `getPreferences` in the
+`nuxs` list of the app state preference, all marked completed). Find the new id in the `Nux` enum
+in bsky.app's `src/state/queries/nuxs/definitions.ts` (read it from the source map at the end of
+the `index-<hash>.js` bundle bsky.app loads from `web-cdn.bsky.app`), or by looking at the dialog
+in a headed run; add it to `KNOWN_NUXS`. The dialogs bsky.app may show are queued in
+`src/components/dialogs/nuxs/index.tsx`, each with its own `enabled` check.
+
+To test with announcements showing, pass `unseenNuxs` (ids, or `true` for all) to
+`createFakeBluesky` (the Playwright fixture option of the same name). putPreferences keeps the app
+state preference bsky.app writes when it marks one completed, so it shows once per test.
 
 ## Refreshing ENDPOINTS.md
 

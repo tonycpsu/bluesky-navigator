@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import { test } from 'node:test';
 import { HARMLESS } from '../fake/allowlist.mjs';
-import { createFakeBluesky } from '../fake/xrpc.mjs';
+import { KNOWN_NUXS, createFakeBluesky } from '../fake/xrpc.mjs';
 import { WALKTHROUGH_NOW, createWorld } from '../world/world.mjs';
 
 function setup(extraPosts = 0) {
@@ -579,4 +579,48 @@ test('getPreferences says isBetaUser only for a beta user', () => {
       .json.preferences.find((p) => p.$type === 'app.bsky.actor.defs#bskyAppStatePref');
   assert.equal(appState(createFakeBluesky(createWorld())).isBetaUser, undefined);
   assert.equal(appState(createFakeBluesky(createWorld(), { betaUser: true })).isBetaUser, true);
+});
+
+test('getPreferences lists every known announcement as completed', () => {
+  const nuxs = (fake) =>
+    fake
+      .handle({ method: 'GET', nsid: 'app.bsky.actor.getPreferences', params: {} })
+      .json.preferences.find((p) => p.$type === 'app.bsky.actor.defs#bskyAppStatePref').nuxs;
+  const all = nuxs(createFakeBluesky(createWorld()));
+  assert.ok(KNOWN_NUXS.includes('EditPostsAnnouncement'));
+  assert.deepEqual(
+    all,
+    KNOWN_NUXS.map((id) => ({ id, completed: true }))
+  );
+  const some = nuxs(createFakeBluesky(createWorld(), { unseenNuxs: ['EditPostsAnnouncement'] }));
+  assert.equal(some.length, KNOWN_NUXS.length - 1);
+  assert.ok(!some.some((n) => n.id === 'EditPostsAnnouncement'));
+  assert.deepEqual(nuxs(createFakeBluesky(createWorld(), { unseenNuxs: true })), []);
+});
+
+test('putPreferences keeps the app state preference bsky.app writes', () => {
+  const fake = createFakeBluesky(createWorld(), { unseenNuxs: true, betaUser: true });
+  const get = () =>
+    fake.handle({ method: 'GET', nsid: 'app.bsky.actor.getPreferences', params: {} }).json
+      .preferences;
+  const before = get();
+  const appState = before.find((p) => p.$type === 'app.bsky.actor.defs#bskyAppStatePref');
+  appState.nuxs.push({ id: 'EditPostsAnnouncement', completed: true });
+  const put = fake.handle({
+    method: 'POST',
+    nsid: 'app.bsky.actor.putPreferences',
+    params: {},
+    body: { preferences: before },
+  });
+  assert.equal(put.status, 200);
+  const after = get().find((p) => p.$type === 'app.bsky.actor.defs#bskyAppStatePref');
+  assert.deepEqual(after.nuxs, [{ id: 'EditPostsAnnouncement', completed: true }]);
+  assert.equal(after.isBetaUser, true);
+  // The other preferences stay as they were; a write without an app state preference keeps it.
+  assert.equal(get().length, before.length);
+  fake.handle({ method: 'POST', nsid: 'app.bsky.actor.putPreferences', body: { preferences: [] } });
+  assert.deepEqual(
+    get().find((p) => p.$type === 'app.bsky.actor.defs#bskyAppStatePref').nuxs,
+    after.nuxs
+  );
 });

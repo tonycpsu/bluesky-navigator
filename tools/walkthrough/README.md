@@ -201,10 +201,10 @@ export default {
 ## When bsky.app shows a new announcement dialog
 
 A dialog over the feed means bsky.app added an announcement ("NUX") the fake's preferences don't
-list as seen. The seen list is `SEEN_NUXS` in `fake-bluesky/fake/xrpc.mjs` (returned by `getPreferences` in the
+list as seen. The seen list is `KNOWN_NUXS` in `fake-bluesky/fake/xrpc.mjs` (returned by `getPreferences` in the
 `nuxs` list of the app state preference). Find the new id by recording with `--headed` and looking
 at the dialog, or by searching bsky.app's bundle (loaded from `web-cdn.bsky.app`) for the `Nux`
-enum, which holds every id; add the new one to `SEEN_NUXS`.
+enum, which holds every id; add the new one to `KNOWN_NUXS`.
 
 ## Refreshing ENDPOINTS.md
 

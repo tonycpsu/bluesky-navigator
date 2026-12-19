@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        bluesky-navigator
 // @description Adds Vim-like navigation, read/unread post-tracking, and other features to Bluesky
-// @version     1.0.67+708.937ba358
+// @version     1.0.68+710.1182d6c9
 // @author      https://bsky.app/profile/tonyc.org
 // @namespace   https://tonyc.org/
 // @match       https://bsky.app/*
@@ -83264,20 +83264,25 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
         this.setupLoadNewerObserver();
       }, 1e3);
     }
+    /** The item that comes last on the page (the feed's sort may differ from DOM order). */
+    lastItemInDocument() {
+      let last = null;
+      for (const item of this.items) {
+        const el = item?.jquery ? item[0] : item;
+        if (!el?.isConnected) continue;
+        if (!last || last.compareDocumentPosition(el) & last.DOCUMENT_POSITION_FOLLOWING) last = el;
+      }
+      return last;
+    }
     /**
      * Load the next page of older posts. Asked for explicitly (U, the toolbar), the
      * selection moves to the last post first; from the footer observer it stays put.
      */
     loadOlderItems({ moveSelection = true } = {}) {
       if (this.loading) return;
-      const loadMoreCallback = unsafeWindow.__bskyNavGetLoadMoreCallback?.();
-      const loadMoreSentinel = unsafeWindow.__bskyNavGetLoadMoreSentinel?.();
-      if (!loadMoreCallback) {
-        return;
-      }
-      if (!loadMoreSentinel) {
-        return;
-      }
+      const target2 = unsafeWindow.__bskyNavGetLoadMoreTarget?.(this.lastItemInDocument());
+      if (!target2) return;
+      const { callback: loadMoreCallback, sentinel: loadMoreSentinel } = target2;
       this.showFeedLoading();
       $("img#loadOlderIndicatorImage").removeClass("image-highlight");
       $("img#loadOlderIndicatorImage").addClass("toolbar-icon-pending");
@@ -87576,6 +87581,13 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       this.setIndex(0);
       super.activate();
       this._watchForProfileButtons();
+      document.removeEventListener("click", this._onProfileTabClick, true);
+      this._onProfileTabClick = (event) => {
+        if (event.target.closest?.('[data-testid="profilePager"] [role="tab"]')) {
+          setTimeout(() => this.onFeedChange(), 300);
+        }
+      };
+      document.addEventListener("click", this._onProfileTabClick, true);
     }
     /**
      * Watch for profile buttons container and insert our button when ready
@@ -87649,6 +87661,8 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
     deactivate() {
       clearTimeout(this._statusBarRetryTimeout);
       this._statusBarRetryTimeout = null;
+      document.removeEventListener("click", this._onProfileTabClick, true);
+      this._onProfileTabClick = null;
       if (this._toolbarObserver) {
         this._toolbarObserver.disconnect();
         this._toolbarObserver = null;
@@ -92849,6 +92863,51 @@ ${piece.url}`;
       }
     };
   }
+  class LoadMoreSentinelRegistry {
+    constructor() {
+      this.entries = /* @__PURE__ */ new Map();
+    }
+    add(sentinel, callback) {
+      this.entries.delete(sentinel);
+      this.entries.set(sentinel, callback);
+      this.prune();
+    }
+    remove(sentinel, callback) {
+      if (this.entries.get(sentinel) === callback) this.entries.delete(sentinel);
+    }
+    /** Drop sentinels React has removed from the page. */
+    prune() {
+      for (const sentinel of this.entries.keys()) {
+        if (!sentinel.isConnected) this.entries.delete(sentinel);
+      }
+    }
+    /** [{ sentinel, callback }], most recently observed first. */
+    candidates() {
+      this.prune();
+      return [...this.entries].reverse().map(([sentinel, callback]) => ({ sentinel, callback }));
+    }
+  }
+  function isRendered(el) {
+    if (typeof el.checkVisibility === "function") return el.checkVisibility();
+    return el.getClientRects().length > 0;
+  }
+  function follows(ref, el) {
+    const pos = ref.compareDocumentPosition(el);
+    return !!(pos & ref.DOCUMENT_POSITION_FOLLOWING) && !(pos & ref.DOCUMENT_POSITION_CONTAINED_BY);
+  }
+  function pickLoadMoreTarget(candidates, after = null, { isShown: isShown2 = isRendered, isAfter = follows } = {}) {
+    if (candidates.length === 0) return null;
+    const shown = candidates.filter((c) => isShown2(c.sentinel));
+    if (after) {
+      const following = shown.filter((c) => isAfter(after, c.sentinel));
+      if (following.length > 0) {
+        return following.find(
+          (c) => following.every((other) => other === c || !isAfter(other.sentinel, c.sentinel))
+        );
+      }
+    }
+    return shown[0] ?? candidates[0];
+  }
   const { waitForElement, observeVisibilityChange } = utils$1;
   function markdownLinksDisabled() {
     try {
@@ -92933,13 +92992,13 @@ ${piece.url}`;
   (function proxyIntersectionObserverEarly() {
     const OriginalIntersectionObserver = unsafeWindow.IntersectionObserver;
     let disableLoadMore = false;
-    let loadMoreCallback = null;
-    let loadMoreSentinel = null;
+    const loadMoreSentinels = new LoadMoreSentinelRegistry();
     unsafeWindow.__bskyNavSetDisableLoadMore = (value) => {
       disableLoadMore = value;
     };
-    unsafeWindow.__bskyNavGetLoadMoreCallback = () => loadMoreCallback;
-    unsafeWindow.__bskyNavGetLoadMoreSentinel = () => loadMoreSentinel;
+    unsafeWindow.__bskyNavGetLoadMoreTarget = (after = null) => pickLoadMoreTarget(loadMoreSentinels.candidates(), after);
+    unsafeWindow.__bskyNavGetLoadMoreCallback = () => unsafeWindow.__bskyNavGetLoadMoreTarget()?.callback ?? null;
+    unsafeWindow.__bskyNavGetLoadMoreSentinel = () => unsafeWindow.__bskyNavGetLoadMoreTarget()?.sentinel ?? null;
     class ProxyIntersectionObserver {
       constructor(callback, options) {
         this.callback = callback;
@@ -92970,19 +93029,23 @@ ${piece.url}`;
       }
       observe(target2) {
         if (target2 && target2.matches) {
-          const isFeedSentinel = target2.matches('[data-testid="feedLoadMore"]') || target2.matches('[data-testid*="loader"]') || target2.matches('[data-testid*="Loader"]') || // Empty divs near feed content are often sentinels
-          target2.tagName === "DIV" && target2.children.length === 0;
+          const isFeedSentinel = target2.matches('[data-testid="feedLoadMore"]') || target2.matches('[data-testid*="loader"]') || target2.matches('[data-testid*="Loader"]') || // Empty divs near feed content are often sentinels. Not a list row: bsky.app
+          // observes each row to mark it seen, and a row can render nothing
+          target2.tagName === "DIV" && target2.children.length === 0 && !target2.hasAttribute("data-list-row");
           if (isFeedSentinel) {
-            loadMoreSentinel = target2;
-            loadMoreCallback = this.callback;
+            loadMoreSentinels.add(target2, this.callback);
+            (this.sentinels ??= /* @__PURE__ */ new Set()).add(target2);
           }
         }
         this.realObserver.observe(target2);
       }
       unobserve(target2) {
+        if (this.sentinels?.delete(target2)) loadMoreSentinels.remove(target2, this.callback);
         this.realObserver.unobserve(target2);
       }
       disconnect() {
+        for (const target2 of this.sentinels ?? []) loadMoreSentinels.remove(target2, this.callback);
+        this.sentinels?.clear();
         this.realObserver.disconnect();
       }
       takeRecords() {

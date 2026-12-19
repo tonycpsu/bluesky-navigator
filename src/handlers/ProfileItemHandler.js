@@ -116,6 +116,18 @@ export class ProfileItemHandler extends FeedItemHandler {
 
     // Start watching for the profile buttons container
     this._watchForProfileButtons();
+
+    // bsky.app keeps the profile's other tabs (Replies, Media...) mounted but hidden, and
+    // showing one adds no posts, so nothing else reloads the items: they'd stay the hidden
+    // tab's, and moving or loading more would act on posts nobody can see
+    document.removeEventListener('click', this._onProfileTabClick, true);
+    this._onProfileTabClick = (event) => {
+      if (event.target.closest?.('[data-testid="profilePager"] [role="tab"]')) {
+        // Same delay as the home feed's tabs: let bsky.app show the tab first
+        setTimeout(() => this.onFeedChange(), 300);
+      }
+    };
+    document.addEventListener('click', this._onProfileTabClick, true);
   }
 
   /**
@@ -223,6 +235,8 @@ export class ProfileItemHandler extends FeedItemHandler {
   deactivate() {
     clearTimeout(this._statusBarRetryTimeout);
     this._statusBarRetryTimeout = null;
+    document.removeEventListener('click', this._onProfileTabClick, true);
+    this._onProfileTabClick = null;
 
     // Disconnect any pending toolbar observer
     if (this._toolbarObserver) {

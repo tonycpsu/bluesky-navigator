@@ -131,6 +131,12 @@ selected post appear in a sidecar you can enter with `→` and leave with `←`.
 threads**, **Unrolled post selection** and **Show replies sidecar** (Threads & Sidecar settings,
 all off by default). Needs an App Password (AT Protocol settings).
 
+With **Unroll threads** on, the author's own replies that a feed also shows as posts of their
+own are hidden as soon as the feed loads, when the thread's first post is in the feed, unread,
+and not yet passed (before them, or after them but still ahead of you, as with oldest first):
+they show in its unrolled thread instead, in order, and are marked read with it. If the thread's
+first post is already read, or you've already passed it, they stay.
+
 [▶ Watch the clip](https://tonycpsu.github.io/bluesky-navigator/#threads)
 
 ### Thread view and reader mode

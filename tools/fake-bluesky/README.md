@@ -47,7 +47,9 @@ walkthrough answers it through this hook (`tools/walkthrough/card-route.mjs`).
   accounts that only reply, about 150 replies under those posts (out of the feed; seen in reply
   panels and thread views), and a demo account (`demo.test`). `world/world.mjs` has the base feed,
   and `world/content.mjs` the conversations, the extra accounts and the quote, link, hashtag and
-  self-thread posts. The feed is longer than bsky.app's first page of 30 items, so the oldest posts
+  self-thread posts. A world can also have a custom feed (`withCustomFeed`), pinned before
+  Following: it serves the timeline's posts in an order the test gives, and bsky.app doesn't
+  group a custom feed's posts by thread. The feed is longer than bsky.app's first page of 30 items, so the oldest posts
   load only when scrolled to. Writes (likes, posts, follows) change the world. `ENDPOINTS.md` lists
   what bsky.app calls and what the fake answers.
 - **Skylens** (`fake/skylens.mjs`): the script's request for Skylens' public stats file

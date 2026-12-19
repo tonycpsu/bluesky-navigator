@@ -75639,6 +75639,8 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     }
     window.addEventListener("keydown", onBellKeydown, true);
   }
+  const MEDIA_LIGHTBOX_SELECTOR = '[role="dialog"][aria-modal="true"]';
+  const isMediaLightbox = (dialog) => dialog.getAttribute("aria-label") === "Image viewer" || !!dialog.querySelector('img[src*="/img/feed_fullsize/"]');
   const CAPTURE_FRAME_CLASS = "bsky-nav-capture-frame";
   const CAPTURE_COLUMNS_CLASS = "bsky-nav-capture-columns";
   const CAPTURE_COLUMNS_PROPERTY = "--bsky-nav-capture-columns";
@@ -75802,6 +75804,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       this.setupIntersectionObservers();
       this.setupItemObserver();
       this.setupLoadNewerObserver();
+      this.watchMediaLightbox();
       this.enableScrollMonitor = true;
       this.enableIntersectionObserver = true;
       $(document).on("scroll", this.onScroll);
@@ -75875,6 +75878,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       if (this.observer) this.observer.disconnect();
       if (this.popupObserver) this.popupObserver.disconnect();
       if (this.hoverCardObserver) this.hoverCardObserver.disconnect();
+      this.stopWatchingMediaLightbox();
       if (this.intersectionObserver) this.intersectionObserver.disconnect();
       this.disableFooterObserver();
       if (this.hoverDebounceTimeout) clearTimeout(this.hoverDebounceTimeout);
@@ -77932,9 +77936,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     toggleMedia(item, event) {
       const media = $(item).find("img[src*='feed_thumbnail']");
       if (media.length > 0) {
-        this.hideThreadContextForMedia();
         media[0].click();
-        this.watchForMediaClose();
         return;
       }
       const video = $(item).find("video")[0];
@@ -77958,8 +77960,8 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     hideThreadContextForMedia() {
       if (this.isFixedSidecar()) {
         const panel = $("#fixed-sidecar-panel");
-        if (panel.length) {
-          this._sidecarWasVisibleBeforeMedia = panel.hasClass("visible");
+        if (panel.length && panel.hasClass("visible")) {
+          this._sidecarWasVisibleBeforeMedia = true;
           panel[0].style.setProperty("display", "none", "important");
         }
       } else {
@@ -77988,27 +77990,38 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       }
     }
     /**
-     * Watch for Bluesky's media lightbox to close
+     * Hide the sidecar while bsky.app's media lightbox is open, and bring it back when it
+     * closes, however it was opened (`m`, a click on a post's image, Enter on a focused one) or
+     * closed (Escape, its close button, a click on the backdrop). Watching for the lightbox
+     * itself rather than the events that open and close it: a click inside the open lightbox
+     * (its image, its options menu) leaves it open.
      */
-    watchForMediaClose() {
-      if (this._mediaCloseHandler) {
-        document.removeEventListener("click", this._mediaCloseHandler, true);
-        document.removeEventListener("keydown", this._mediaCloseHandler, true);
+    watchMediaLightbox() {
+      this._mediaLightboxOpen = false;
+      this.mediaLightboxObserver = new MutationObserver(() => this.syncMediaLightbox());
+      this.mediaLightboxObserver.observe(document.body, { childList: true, subtree: true });
+    }
+    stopWatchingMediaLightbox() {
+      if (this.mediaLightboxObserver) {
+        this.mediaLightboxObserver.disconnect();
+        this.mediaLightboxObserver = null;
       }
-      setTimeout(() => {
-        this._mediaCloseHandler = (e) => {
-          if (e.key === "Escape" || e.type === "click") {
-            setTimeout(() => {
-              this.restoreThreadContextAfterMedia();
-              document.removeEventListener("click", this._mediaCloseHandler, true);
-              document.removeEventListener("keydown", this._mediaCloseHandler, true);
-              this._mediaCloseHandler = null;
-            }, 100);
-          }
-        };
-        document.addEventListener("click", this._mediaCloseHandler, true);
-        document.addEventListener("keydown", this._mediaCloseHandler, true);
-      }, 300);
+      if (this._mediaLightboxOpen) {
+        this._mediaLightboxOpen = false;
+        this.restoreThreadContextAfterMedia();
+      }
+    }
+    syncMediaLightbox() {
+      const open = Array.from(document.querySelectorAll(MEDIA_LIGHTBOX_SELECTOR)).some(
+        isMediaLightbox
+      );
+      if (open === this._mediaLightboxOpen) return;
+      this._mediaLightboxOpen = open;
+      if (open) {
+        this.hideThreadContextForMedia();
+      } else {
+        this.restoreThreadContextAfterMedia();
+      }
     }
     /**
      * Reply to a sidecar reply: remember it as pending, then open its post page (as `o`

@@ -10021,6 +10021,17 @@ ${
     }, 1000);
   }
 
+  /** The item that comes last on the page (the feed's sort may differ from DOM order). */
+  lastItemInDocument() {
+    let last = null;
+    for (const item of this.items) {
+      const el = item?.jquery ? item[0] : item;
+      if (!el?.isConnected) continue;
+      if (!last || last.compareDocumentPosition(el) & last.DOCUMENT_POSITION_FOLLOWING) last = el;
+    }
+    return last;
+  }
+
   /**
    * Load the next page of older posts. Asked for explicitly (U, the toolbar), the
    * selection moves to the last post first; from the footer observer it stays put.
@@ -10028,17 +10039,11 @@ ${
   loadOlderItems({ moveSelection = true } = {}) {
     if (this.loading) return;
 
-    // Get the stored callback and sentinel from the IntersectionObserver proxy
-    const loadMoreCallback = unsafeWindow.__bskyNavGetLoadMoreCallback?.();
-    const loadMoreSentinel = unsafeWindow.__bskyNavGetLoadMoreSentinel?.();
-
-    if (!loadMoreCallback) {
-      return;
-    }
-
-    if (!loadMoreSentinel) {
-      return;
-    }
+    // bsky.app's load-more sentinel for this feed (from the IntersectionObserver proxy):
+    // the one after its last post, not a hidden tab's or screen's (loadMoreSentinels.js)
+    const target = unsafeWindow.__bskyNavGetLoadMoreTarget?.(this.lastItemInDocument());
+    if (!target) return;
+    const { callback: loadMoreCallback, sentinel: loadMoreSentinel } = target;
 
     // Show loading indicator (CSS class hides items)
     this.showFeedLoading();

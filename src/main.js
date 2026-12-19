@@ -50,6 +50,7 @@ import { buildCard, CARD_WAIT_MS } from './markdownLinks/card.js';
 import { prepareThumb } from './markdownLinks/thumb.js';
 import { startMarkdownComposer } from './markdownLinks/composer.js';
 import { editorHasMedia, showMessageToast, startBackupPoster } from './markdownLinks/backupPost.js';
+import { LoadMoreSentinelRegistry, pickLoadMoreTarget } from './loadMoreSentinels.js';
 
 // Only an explicit `false` turns the feature off; before config loads it counts as enabled.
 function markdownLinksDisabled() {
@@ -173,20 +174,24 @@ let leftSidebar;
   // Store reference so we can check config later
   let disableLoadMore = false;
 
-  // Store the load-more callback and sentinel element so we can trigger it manually via the U key
-  let loadMoreCallback = null;
-  let loadMoreSentinel = null;
+  // Every load-more sentinel bsky.app observes, with its callback, so U and the footer
+  // observer can trigger the one of the feed on screen (see loadMoreSentinels.js)
+  const loadMoreSentinels = new LoadMoreSentinelRegistry();
 
   // Function to update the setting (called after config is loaded)
   unsafeWindow.__bskyNavSetDisableLoadMore = (value) => {
     disableLoadMore = value;
   };
 
-  // Function to get the stored callback for manual triggering
-  unsafeWindow.__bskyNavGetLoadMoreCallback = () => loadMoreCallback;
+  // The { sentinel, callback } of the feed on screen; `after` is its last post, if known
+  unsafeWindow.__bskyNavGetLoadMoreTarget = (after = null) =>
+    pickLoadMoreTarget(loadMoreSentinels.candidates(), after);
 
-  // Function to get the sentinel element
-  unsafeWindow.__bskyNavGetLoadMoreSentinel = () => loadMoreSentinel;
+  // The callback and sentinel of the rendered feed observed last (tests use these)
+  unsafeWindow.__bskyNavGetLoadMoreCallback = () =>
+    unsafeWindow.__bskyNavGetLoadMoreTarget()?.callback ?? null;
+  unsafeWindow.__bskyNavGetLoadMoreSentinel = () =>
+    unsafeWindow.__bskyNavGetLoadMoreTarget()?.sentinel ?? null;
 
   class ProxyIntersectionObserver {
     constructor(callback, options) {
@@ -246,23 +251,28 @@ let leftSidebar;
           target.matches('[data-testid="feedLoadMore"]') ||
           target.matches('[data-testid*="loader"]') ||
           target.matches('[data-testid*="Loader"]') ||
-          // Empty divs near feed content are often sentinels
-          (target.tagName === 'DIV' && target.children.length === 0);
+          // Empty divs near feed content are often sentinels. Not a list row: bsky.app
+          // observes each row to mark it seen, and a row can render nothing
+          (target.tagName === 'DIV' &&
+            target.children.length === 0 &&
+            !target.hasAttribute('data-list-row'));
 
         if (isFeedSentinel) {
-          // Always update - the most recent sentinel is likely the active one
-          loadMoreSentinel = target;
-          loadMoreCallback = this.callback;
+          loadMoreSentinels.add(target, this.callback);
+          (this.sentinels ??= new Set()).add(target);
         }
       }
       this.realObserver.observe(target);
     }
 
     unobserve(target) {
+      if (this.sentinels?.delete(target)) loadMoreSentinels.remove(target, this.callback);
       this.realObserver.unobserve(target);
     }
 
     disconnect() {
+      for (const target of this.sentinels ?? []) loadMoreSentinels.remove(target, this.callback);
+      this.sentinels?.clear();
       this.realObserver.disconnect();
     }
 

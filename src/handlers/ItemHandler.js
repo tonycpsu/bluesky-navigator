@@ -156,6 +156,9 @@ export class ItemHandler extends Handler {
     this.scrollDirection = 0;
     this.selfThreadCache = {}; // Cache for API-detected self-threads (postId -> true)
     this.unrolledPostIds = new Set(); // Track post IDs shown in unrolled threads
+    // Feed items hidden up front as self-replies an earlier item's unrolled thread will show
+    // (FeedItemHandler, selfReplyPrehide.js): post uri -> uri of the post whose item unrolls it
+    this._prehiddenSelfReplies = new Map();
     this.sidecarThread = null; // Thread the sidecar is rendering
     this.sidecarDrill = null; // { mainPostId, stack: [{ node, fromIndex, fromUri }], repaintPending }; empty stack is the top level
     this.modalDrill = null; // post view's own drill state: { element, thread, stack }
@@ -2027,6 +2030,7 @@ export class ItemHandler extends Handler {
         div.append(reply);
       });
       this._markUnrollContainer(item, parent);
+      this.onSelfThreadUnrolled(item, unrolledPosts);
       const threadIndex = $(item).closest('.thread').attr('data-bsky-navigator-thread-index');
 
       // Filter out feed items that are now shown as unrolled replies
@@ -3823,6 +3827,7 @@ export class ItemHandler extends Handler {
     const mainPostId = this.postIdForItem(mainItem);
     if (mainPostId) {
       this.markPostRead(mainPostId, true);
+      this.markPrehiddenRepliesRead(mainPostId);
       this.applyItemStyle(mainItem, false);
     }
 
@@ -4647,14 +4652,20 @@ export class ItemHandler extends Handler {
       return;
     }
     const markedRead = this.markPostRead(postId, isRead);
+    const mainPostId = this.postIdForItem(mainItem);
     if (unrolledReplies.length) {
       $(item).addClass(markedRead ? 'item-read' : 'item-unread');
       $(item).removeClass(markedRead ? 'item-unread' : 'item-read');
+      // Without unrolled-post selection the whole unrolled thread is read as one post
+      if (markedRead && postId === mainPostId && !this.config.get('unrolledPostSelection')) {
+        this.markPrehiddenRepliesRead(mainPostId);
+      }
     } else {
       this.applyItemStyle(mainItem, isSelected);
+      if (markedRead && postId === mainPostId) this.markPrehiddenRepliesRead(mainPostId);
     }
     if (unrolledReplies.length && unrolledReplies.get().every((r) => $(r).hasClass('item-read'))) {
-      this.markPostRead(this.postIdForItem(mainItem), isRead);
+      if (this.markPostRead(mainPostId, isRead)) this.markPrehiddenRepliesRead(mainPostId);
       this.applyItemStyle(this.items[index], index == this.index);
     }
     // When marking as unread, remove filtered class so item becomes visible again
@@ -4665,6 +4676,23 @@ export class ItemHandler extends Handler {
     }
     this.updateInfoIndicator();
   }
+
+  /**
+   * Mark read the feed items hidden up front as self-replies of the post `headPostId` (its
+   * thread was read), so they don't come back as unread.
+   */
+  markPrehiddenRepliesRead(headPostId) {
+    if (!headPostId || !this._prehiddenSelfReplies?.size) return;
+    for (const [uri, headUri] of this._prehiddenSelfReplies) {
+      if (headUri.split('/').pop() === headPostId) this.markPostRead(uri.split('/').pop(), true);
+    }
+  }
+
+  /** An item's thread was unrolled into it (FeedItemHandler reconciles its hidden replies). */
+  onSelfThreadUnrolled(_item, _unrolledPosts) {}
+
+  /** Look up the feed's self-replies to hide up front (FeedItemHandler). */
+  refreshSelfReplyPrehide() {}
 
   markPostRead(postId, isRead) {
     const currentTime = new Date().toISOString();
@@ -9664,6 +9692,9 @@ export class ItemHandler extends Handler {
       this.hideFeedLoading();
     }
 
+    // Look up self-replies to hide up front (async; re-filters when it learns something)
+    this.refreshSelfReplyPrehide();
+
     // Process any pending proactive unrolls (async, doesn't block loadItems)
     // These are self-thread continuation posts where the root post is missing/filtered
     if (this._pendingProactiveUnrolls?.length > 0) {
@@ -9685,8 +9716,9 @@ export class ItemHandler extends Handler {
   async _processProactiveUnrolls(items) {
     for (const item of items) {
       try {
-        // Skip if item is no longer in DOM
-        if (!document.contains(item)) {
+        // Skip if item is no longer in DOM, or hidden as a self-reply an earlier item's
+        // unrolled thread shows
+        if (!document.contains(item) || item.classList.contains('self-reply-prehidden')) {
           continue;
         }
 

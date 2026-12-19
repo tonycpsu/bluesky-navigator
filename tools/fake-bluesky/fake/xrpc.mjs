@@ -196,6 +196,16 @@ export function createFakeBluesky(world, options = {}) {
         {
           $type: 'app.bsky.actor.defs#savedFeedsPrefV2',
           items: [
+            ...(world.customFeed
+              ? [
+                  {
+                    id: rkeyFor('saved-feed:custom'),
+                    type: 'feed',
+                    value: world.customFeed.uri,
+                    pinned: true,
+                  },
+                ]
+              : []),
             {
               id: rkeyFor('saved-feed:following'),
               type: 'timeline',
@@ -280,6 +290,46 @@ export function createFakeBluesky(world, options = {}) {
 
   function getTimeline(params) {
     return ok(feedPage(world.timeline, params));
+  }
+
+  /** The custom feed's generator view (world.customFeed). */
+  function generatorView() {
+    const feed = world.customFeed;
+    return {
+      uri: feed.uri,
+      cid: cidFor(feed.uri),
+      did: 'did:web:feeds.fake.test',
+      creator: {
+        ...profileViewBasic(world, feed.creatorDid),
+        $type: 'app.bsky.actor.defs#profileView',
+      },
+      displayName: feed.displayName,
+      description: 'Every post from the accounts you follow.',
+      likeCount: 0,
+      viewer: {},
+      indexedAt: world.accounts.get(feed.creatorDid).createdAt,
+    };
+  }
+
+  function getFeedGenerators(params) {
+    const wanted = many(params.feeds);
+    const feeds =
+      world.customFeed && wanted.includes(world.customFeed.uri) ? [generatorView()] : [];
+    return ok({ feeds });
+  }
+
+  function getFeedGenerator(params) {
+    if (!world.customFeed || first(params.feed) !== world.customFeed.uri) {
+      throw bad(`Feed not found: ${first(params.feed)}`, 'UnknownFeed');
+    }
+    return ok({ view: generatorView(), isOnline: true, isValid: true });
+  }
+
+  function getFeed(params) {
+    const feed = world.customFeed;
+    if (!feed || first(params.feed) !== feed.uri) return ok(harmlessBody('app.bsky.feed.getFeed'));
+    const entries = feed.order ? feed.order([...world.timeline]) : world.timeline;
+    return ok(feedPage(entries, params));
   }
 
   function getAuthorFeed(params) {
@@ -799,6 +849,9 @@ export function createFakeBluesky(world, options = {}) {
     'app.bsky.feed.getTimeline': ({ params }) => getTimeline(params),
     'app.bsky.feed.getAuthorFeed': ({ params }) => getAuthorFeed(params),
     'app.bsky.feed.getPosts': ({ params }) => getPosts(params),
+    'app.bsky.feed.getFeedGenerators': ({ params }) => getFeedGenerators(params),
+    'app.bsky.feed.getFeedGenerator': ({ params }) => getFeedGenerator(params),
+    'app.bsky.feed.getFeed': ({ params }) => getFeed(params),
     'app.bsky.feed.getPostThread': ({ params }) => getPostThread(params),
     'app.bsky.unspecced.getPostThreadV2': ({ params }) => getPostThreadV2(params),
     'app.bsky.graph.getFollows': ({ params }) => getFollows(params),

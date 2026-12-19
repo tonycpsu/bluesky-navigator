@@ -10,6 +10,7 @@ import { LAYOUT_CHANGED_EVENT } from '../components/LeftSidebar.js';
 import { watchService, WATCH_CHANGED_EVENT } from '../watch/WatchService.js';
 import { hiddenAsRead } from '../watch/watchRecords.js';
 import { virtualizedListActive } from '../bskyFeatureOverride.js';
+import { didOfUri, selfRepliesToPrehide } from './selfReplyPrehide.js';
 import {
   VFT_HIDDEN_CLASS,
   orderFeedRows,
@@ -44,6 +45,11 @@ const VIRTUALIZED_RELOAD_KEY = 'bsky-nav-virtualized-list-reloaded';
 const VIRTUALIZED_RELOAD_WITHIN_MS = 60000;
 /** The virtualized-list warning was given in this page load. */
 let virtualizedListWarned = false;
+
+/** A feed item hidden up front because an earlier item's unrolled thread will show it. */
+const SELF_REPLY_PREHIDDEN_CLASS = 'self-reply-prehidden';
+/** Rounds of fetching a thread's posts between a self-reply and the post that starts it. */
+const SELF_REPLY_MAX_ANCESTOR_ROUNDS = 10;
 
 /**
  * Reload the page, unless it was reloaded for this already this session or has been open too
@@ -103,6 +109,13 @@ export class FeedItemHandler extends ItemHandler {
     // Cache for reposter profiles (postId -> { handle, displayName, avatar })
     this.reposterProfileCache = {};
     this.repostTimestampsFetched = false;
+    // Self-replies hidden up front (selfReplyPrehide.js): what the API said about the posts
+    // of feed items and of the threads between them (uri -> {authorDid, replyParentUri}),
+    // and the posts an unroll left out (never hidden again)
+    this._selfReplyPosts = new Map();
+    this._selfReplyExcluded = new Set();
+    this._selfReplyFetch = null;
+    this._selfReplyFetchAgain = false;
     // Track toolbar observer to prevent duplicates
     this._toolbarObserver = null;
     this.feedTabObserver = waitForElement(constants.FEED_TAB_SELECTOR, (tab) => {
@@ -2013,6 +2026,202 @@ export class FeedItemHandler extends ItemHandler {
     return items.length !== filteredItems.length;
   }
 
+  // ===========================================================================
+  // Self-replies hidden up front
+  // ===========================================================================
+
+  /**
+   * Whether this feed hides self-replies up front: the home feed handler with "Unroll
+   * threads" on and an API login (the unroll that shows them needs it too).
+   */
+  prehidesSelfReplies() {
+    return this.name === 'feed' && !!this.api && !!this.config.get('unrollThreads');
+  }
+
+  /** The DID-form at:// URI of an item's post, or null when its DID isn't known yet. */
+  postUriForItem(item) {
+    const url = this.urlForItem(item);
+    const match = url && url.match(/\/profile\/([^/?#]+)\/post\/([^/?#]+)/);
+    if (!match) return null;
+    const [, actor, rkey] = match;
+    const did = actor.startsWith('did:') ? actor : this.handleToDidCache.get(actor);
+    return did ? `at://${did}/app.bsky.feed.post/${rkey}` : null;
+  }
+
+  /** Top-level feed items (not quoted posts inside another item), in DOM order. */
+  topLevelFeedItems() {
+    return $(this.selector)
+      .filter((i, item) => $(item).parents(this.selector).length === 0)
+      .get();
+  }
+
+  /**
+   * Fetch what the hiding needs to know about the feed's posts (which post each replies to)
+   * and re-filter when something new came in. Only authors with more than one item matter: a
+   * self-reply is hidden only when the post that starts its thread is an item too. Runs one
+   * fetch at a time; a call during a fetch runs again after it.
+   */
+  refreshSelfReplyPrehide() {
+    if (!this.prehidesSelfReplies()) return;
+    if (this._selfReplyFetch) {
+      this._selfReplyFetchAgain = true;
+      return;
+    }
+    this._selfReplyFetch = this.fetchSelfReplyPosts()
+      .then((changed) => {
+        if (changed && this.isActive()) this.filterItems();
+      })
+      .catch((error) => console.warn('[bsky-nav] Failed to look up self-replies:', error))
+      .finally(() => {
+        this._selfReplyFetch = null;
+        if (this._selfReplyFetchAgain) {
+          this._selfReplyFetchAgain = false;
+          this.refreshSelfReplyPrehide();
+        }
+      });
+  }
+
+  /** @returns {Promise<boolean>} whether any post was learned */
+  async fetchSelfReplyPosts() {
+    const items = this.topLevelFeedItems();
+    const byActor = new Map();
+    for (const item of items) {
+      const match = (this.urlForItem(item) || '').match(/\/profile\/([^/?#]+)\/post\//);
+      if (!match) continue;
+      if (!byActor.has(match[1])) byActor.set(match[1], []);
+      byActor.get(match[1]).push(item);
+    }
+    const candidates = [...byActor.entries()].filter(([, list]) => list.length > 1);
+    if (!candidates.length) return false;
+
+    // Handles to DIDs (cached across loads)
+    for (const [actor] of candidates) {
+      if (actor.startsWith('did:') || this.handleToDidCache.has(actor)) continue;
+      try {
+        await this.api.login();
+        const { data } = await this.api.agent.resolveHandle({ handle: actor });
+        if (data?.did) this.handleToDidCache.set(actor, data.did);
+      } catch (error) {
+        console.warn(`[bsky-nav] Could not resolve ${actor}:`, error);
+      }
+    }
+
+    const known = this._selfReplyPosts;
+    const learn = async (uris) => {
+      const wanted = [...new Set(uris)].filter((uri) => uri && !known.has(uri));
+      if (!wanted.length) return false;
+      await this.api.login();
+      const posts = await this.api.getPosts(wanted);
+      for (const post of posts) {
+        known.set(post.uri, {
+          authorDid: post.author?.did ?? didOfUri(post.uri),
+          replyParentUri: post.record?.reply?.parent?.uri ?? null,
+        });
+      }
+      // Gone (deleted, blocked): known, with nothing to follow
+      for (const uri of wanted) {
+        if (!known.has(uri)) {
+          known.set(uri, { authorDid: didOfUri(uri), replyParentUri: undefined });
+        }
+      }
+      return true;
+    };
+
+    let changed = await learn(
+      candidates.flatMap(([, list]) => list.map((item) => this.postUriForItem(item)))
+    );
+    // The thread's own posts between a self-reply and the post that starts it, when they are
+    // not items: follow parents by the same author, a round of requests per step
+    for (let round = 0; round < SELF_REPLY_MAX_ANCESTOR_ROUNDS; round++) {
+      const missing = [];
+      for (const info of known.values()) {
+        const parent = info.replyParentUri;
+        if (parent && didOfUri(parent) === info.authorDid && !known.has(parent)) {
+          missing.push(parent);
+        }
+      }
+      if (!(await learn(missing))) break;
+      changed = true;
+    }
+    return changed;
+  }
+
+  /**
+   * The items to hide now as self-replies, from what fetchSelfReplyPosts() learned: the feed's
+   * items in reading order (DOM order, after the sort) handed to selfRepliesToPrehide(), with
+   * the selected item's place (thread starts before it have been passed). Never newly hides
+   * the selected item, items before it, the post the feed will restore the selection to, or
+   * items above the viewport (that would shift what's on screen).
+   * @param {Element[]} items - top-level items, DOM order
+   * @param {Map<Element, boolean>} passesByItem - whether each item passes the other filters
+   * @returns {Set<Element>}
+   */
+  selfRepliesToPrehideNow(items, passesByItem) {
+    const hide = new Set();
+    if (!this.prehidesSelfReplies()) {
+      this._prehiddenSelfReplies = new Map();
+      return hide;
+    }
+    const uris = items.map((item) => this.postUriForItem(item));
+    const entries = items.map((item, i) => {
+      const uri = uris[i];
+      const info = uri ? this._selfReplyPosts.get(uri) : undefined;
+      const postId = uri ? uri.split('/').pop() : null;
+      return {
+        uri,
+        authorDid: info?.authorDid ?? (uri ? didOfUri(uri) : null),
+        replyParentUri: info ? info.replyParentUri : undefined,
+        read: !!(postId && this.state.seen[postId]),
+        hidden:
+          !passesByItem.get(items[i]) ||
+          items[i].classList.contains('unrolled-duplicate') ||
+          !items[i].isConnected,
+      };
+    });
+    const selected = this._index != null ? this.selectedItem?.[0] : null;
+    const selectedIndex = selected ? items.indexOf(selected) : -1;
+    const restorePostId = this._index == null ? this.state.focusedPostId : null;
+    const keepVisible = {
+      has: (uri) => {
+        if (restorePostId && uri.split('/').pop() === restorePostId) return true;
+        const index = uris.indexOf(uri);
+        const el = items[index];
+        return !!el && el.getBoundingClientRect().bottom < 0;
+      },
+    };
+    const result = selfRepliesToPrehide(entries, {
+      unrollThreads: true,
+      posts: this._selfReplyPosts,
+      previous: this._prehiddenSelfReplies,
+      selectedIndex,
+      keepVisible,
+      exclude: this._selfReplyExcluded,
+    });
+    this._prehiddenSelfReplies = result;
+    items.forEach((item, i) => {
+      if (uris[i] && result.has(uris[i])) hide.add(item);
+    });
+    return hide;
+  }
+
+  /**
+   * An item's thread was unrolled: a reply hidden up front for it that the unroll doesn't
+   * include (a thread the API answers differently than the posts said) is shown again.
+   */
+  onSelfThreadUnrolled(item, unrolledPosts) {
+    if (!this._prehiddenSelfReplies?.size || !unrolledPosts?.length) return;
+    const head = unrolledPosts[0].uri;
+    const included = new Set(unrolledPosts.map((post) => post.uri));
+    let changed = false;
+    for (const [uri, headUri] of this._prehiddenSelfReplies) {
+      if (headUri === head && !included.has(uri)) {
+        this._selfReplyExcluded.add(uri);
+        changed = true;
+      }
+    }
+    if (changed) this.filterItems();
+  }
+
   filterItems() {
     const perfEnd = this.perfStart('filterItems');
     const hideRead = this.state.feedHideRead;
@@ -2031,10 +2240,16 @@ export class FeedItemHandler extends ItemHandler {
       // Skip items that are nested inside another .item (embedded/quoted posts)
       return $(item).parents('.item').length === 0;
     });
+    const passesByItem = new Map();
     allItems.each((i, item) => {
-      const thread = $(item).closest('.thread');
-      const passes = this.filterItem(item, thread);
-      if (passes) {
+      passesByItem.set(item, this.filterItem(item, $(item).closest('.thread')));
+    });
+    // Self-replies an earlier item's unrolled thread will show (selfReplyPrehide.js)
+    const prehide = this.selfRepliesToPrehideNow(allItems.get(), passesByItem);
+    allItems.each((i, item) => {
+      const prehidden = prehide.has(item);
+      item.classList.toggle(SELF_REPLY_PREHIDDEN_CLASS, prehidden);
+      if (passesByItem.get(item) && !prehidden) {
         $(item).removeClass('filtered');
         this.highlightFilterMatches(item);
       } else {
@@ -2070,7 +2285,7 @@ export class FeedItemHandler extends ItemHandler {
               const index = parseInt($(thread).attr('data-bsky-navigator-thread-index'));
               const prev = $(
                 `div[data-bsky-navigator-thread-index="${index}"] div[data-bsky-navigator-thread-offset="${offset - 1}"]`
-              );
+              ).not(`.${SELF_REPLY_PREHIDDEN_CLASS}`);
               $(prev).removeClass('filtered');
               $(prev).closest('.thread').removeClass('filtered');
             }

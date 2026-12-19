@@ -131,6 +131,7 @@ export function worldBuilder() {
     followerCounts: new Map(),
     profileFollowerCounts: new Map(),
     unfollowed: new Set(),
+    customFeed: undefined,
   };
   let built;
   let dirty = false;
@@ -218,6 +219,7 @@ export function worldBuilder() {
         imageAt,
         otherReplyAt,
         longText = false,
+        minutesAgo,
       } = plan.selfThread;
       if (![...handles, 'demo.test'].includes(author)) {
         throw new Error(`withSelfThread: unknown author "${author}"`);
@@ -233,13 +235,26 @@ export function worldBuilder() {
           throw new Error(`withSelfThread ${name} must be a thread post index, got ${at}`);
         }
       }
+      if (
+        minutesAgo !== undefined &&
+        (!Array.isArray(minutesAgo) ||
+          minutesAgo.length !== length ||
+          !minutesAgo.every(
+            (m, i) => Number.isInteger(m) && m >= 1 && (i === 0 || m < minutesAgo[i - 1])
+          ))
+      ) {
+        throw new Error(
+          'withSelfThread minutesAgo must list one time per post, each newer than the one before'
+        );
+      }
       refs.selfThread = [];
-      // The thread is newer than the feed: posts two minutes apart, the last 10 minutes ago.
+      // By default the thread is newer than the feed: posts two minutes apart, the last 10
+      // minutes ago. `minutesAgo` places each post itself (e.g. between feed posts).
       for (let i = 0; i < length; i++) {
         refs.selfThread.push(
           world.addPost({
             author,
-            minutesAgo: 10 + 2 * (length - 1 - i),
+            minutesAgo: minutesAgo ? minutesAgo[i] : 10 + 2 * (length - 1 - i),
             text: `${threadText(i, longText)} (${i + 1}/${length})`,
             ...(i > 0 && { replyTo: refs.selfThread[i - 1] }),
             ...(i === 0 && !firstInFeed && { timeline: false }),
@@ -357,6 +372,16 @@ export function worldBuilder() {
         throw new Error(`withProfileFollowerCounts: there is no account ${index}`);
       world.accounts.get(world.resolve(handles[index])).followersCount = count;
     }
+    if (plan.customFeed) {
+      const { name = 'Everything', order } = plan.customFeed;
+      const creatorDid = world.resolve(handles[0]);
+      world.customFeed = {
+        uri: `at://${creatorDid}/app.bsky.feed.generator/everything`,
+        displayName: name,
+        creatorDid,
+        order,
+      };
+    }
     // Unfollowed last, so the posts above are on the timeline all the same (as if reposted).
     for (const index of plan.unfollowed) {
       if (!handles[index]) throw new Error(`withUnfollowed: there is no account ${index}`);
@@ -388,7 +413,9 @@ export function worldBuilder() {
      * home timeline, as when the feed shows only the later posts of a thread. `imageAt` gives
      * thread post at that index a photo; `otherReplyAt` gives it one reply from another account
      * (in refs as `selfThreadReplies`), out of the timeline. `longText: true` fills each post
-     * close to the 300-character limit.
+     * close to the 300-character limit. `minutesAgo` (one per post, oldest first) places the
+     * posts in time instead, e.g. between feed posts (which start 60 minutes ago,
+     * `minutesApart` apart), so the timeline shows them as separate items.
      */
     withSelfThread(opts = {}) {
       if (opts.length !== undefined) requireInteger(opts.length, 'withSelfThread length', 1);
@@ -565,6 +592,21 @@ export function worldBuilder() {
     withUnfollowed(indices = []) {
       for (const index of indices) requireInteger(index, 'withUnfollowed index', 0);
       plan.unfollowed = new Set(indices);
+      dirty = true;
+      return builder;
+    },
+    /**
+     * A custom feed (a feed generator by the first account, named `name`, default
+     * 'Everything'), pinned before Following, so it is the home page's first tab. It serves the
+     * home timeline's posts, in `order(entries)` when given (entries are post URIs and
+     * `{repostOf, by, at}` reposts, newest first). Unlike Following, bsky.app doesn't group a
+     * custom feed's posts by thread, so a thread's replies can show as separate items.
+     */
+    withCustomFeed(opts = {}) {
+      if (opts.order !== undefined && typeof opts.order !== 'function') {
+        throw new Error('withCustomFeed order must be a function');
+      }
+      plan.customFeed = { ...opts };
       dirty = true;
       return builder;
     },

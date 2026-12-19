@@ -80,6 +80,10 @@ export class World {
     this.accounts = new Map();
     this.posts = new Map();
     this.timeline = [];
+    // A custom feed (feed generator) pinned before Following, or null (fake/xrpc.mjs):
+    // `{uri, displayName, creatorDid, order}`; its posts are the timeline's, put through
+    // `order(timeline)` when given. bsky.app doesn't group a custom feed's posts by thread.
+    this.customFeed = null;
     this.follows = new Set();
     this.lists = new Map();
     this.notifications = [];

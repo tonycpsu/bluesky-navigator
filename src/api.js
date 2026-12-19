@@ -241,6 +241,26 @@ export class BlueskyAPI {
   }
 
   /**
+   * Post views for at:// URIs (app.bsky.feed.getPosts, 25 per request). Posts the API doesn't
+   * return (deleted, blocked) are left out.
+   * @param {string[]} uris - DID-form at:// URIs
+   * @returns {Promise<Object[]>}
+   */
+  async getPosts(uris) {
+    const posts = [];
+    for (let i = 0; i < uris.length; i += 25) {
+      this.checkRateLimit();
+      try {
+        const { data } = await this.agent.getPosts({ uris: uris.slice(i, i + 25) });
+        posts.push(...(data.posts || []));
+      } catch (error) {
+        this.handleApiError(error);
+      }
+    }
+    return posts;
+  }
+
+  /**
    * Fetches a user's profile by handle or DID
    * @param {string} actor - Handle (e.g., "alice.bsky.social") or DID
    * @returns {Promise<Object>} Profile data including displayName, description, avatar, followersCount, etc.

@@ -357,6 +357,7 @@ must either return a `didDoc` that points at itself, or omit `didDoc`.
 | `getLists`                            | `GET app.bsky.graph.getLists` (`actor`, `limit=100`, `cursor`)                          | read  | yes (recon's own call)                         |
 | `getMyFollowDids`                     | `GET app.bsky.graph.getFollows` (`actor` self, `limit=100`, `cursor`)                   | read  | yes (bsky.app's, `limit=10`)                   |
 | `getFollowersCounts`                  | `GET app.bsky.actor.getProfiles` (`actors`, up to 25)                                   | read  | yes                                            |
+| `getPosts`                            | `GET app.bsky.feed.getPosts` (`uris`, up to 25)                                         | read  | no (bsky.app's own call)                       |
 | `getListMembers`                      | `GET app.bsky.graph.getList` (`list`, `limit=100`, `cursor`)                            | read  | yes (recon's own call)                         |
 | `getNotifications`                    | `GET app.bsky.notification.listNotifications`                                           | read  | yes                                            |
 | `markNotificationsSeen`               | `POST app.bsky.notification.updateSeen` (`{seenAt}`)                                    | write | no (blocked)                                   |
@@ -436,7 +437,10 @@ shows content in the scenes:
 - `app.bsky.labeler.getServices` → `{"views": []}` (or the default moderation labeler with no labels)
 - `app.bsky.graph.getSuggestedFollowsByActor` → `{"suggestions": [], "recIdStr": "0"}`
 - `app.bsky.draft.getDrafts` → `{"drafts": [], "cursor": ""}`
-- `app.bsky.feed.getFeedGenerators` → `{"feeds": []}` (unless the fixtures save feeds)
+- `app.bsky.feed.getFeedGenerators` → `{"feeds": []}`, and `app.bsky.feed.getFeed` → `{"feed": []}`,
+  unless the world has a custom feed (`withCustomFeed`): then the generator's view (its
+  `creator` a `profileView`: bsky.app rejects the whole answer otherwise), and the timeline's
+  posts, in the builder's `order` (`getFeedGenerator` answers for it too)
 - `com.atproto.repo.getRecord` for `chat.bsky.actor.declaration` → 400 `RecordNotFound` or `{uri, cid, value: {$type: "chat.bsky.actor.declaration", allowIncoming: "none"}}`
 - `app.bsky.notification.updateSeen` → `{}`
 - `_health` (`public.api.bsky.app`) → `{"version": "fake"}`

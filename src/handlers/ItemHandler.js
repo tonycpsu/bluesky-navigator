@@ -79,6 +79,13 @@ import {
 } from '../watch/watchButton.js';
 
 // Frames a captured whole thread (padding and theme background), in thread view and reader view
+// bsky.app's media lightbox (Lightbox.web.tsx): a modal dialog labeled "Image viewer" (in
+// English) showing the full-size image. Other modal dialogs (the composer, menus) aren't it.
+const MEDIA_LIGHTBOX_SELECTOR = '[role="dialog"][aria-modal="true"]';
+const isMediaLightbox = (dialog) =>
+  dialog.getAttribute('aria-label') === 'Image viewer' ||
+  !!dialog.querySelector('img[src*="/img/feed_fullsize/"]');
+
 const CAPTURE_FRAME_CLASS = 'bsky-nav-capture-frame';
 // Wraps a long captured thread into columns; the count is in CAPTURE_COLUMNS_PROPERTY
 const CAPTURE_COLUMNS_CLASS = 'bsky-nav-capture-columns';
@@ -310,6 +317,7 @@ export class ItemHandler extends Handler {
     this.setupIntersectionObservers();
     this.setupItemObserver();
     this.setupLoadNewerObserver();
+    this.watchMediaLightbox();
 
     this.enableScrollMonitor = true;
     this.enableIntersectionObserver = true;
@@ -404,6 +412,7 @@ export class ItemHandler extends Handler {
     if (this.observer) this.observer.disconnect();
     if (this.popupObserver) this.popupObserver.disconnect();
     if (this.hoverCardObserver) this.hoverCardObserver.disconnect();
+    this.stopWatchingMediaLightbox();
     if (this.intersectionObserver) this.intersectionObserver.disconnect();
     this.disableFooterObserver();
 
@@ -3068,11 +3077,8 @@ export class ItemHandler extends Handler {
   toggleMedia(item, event) {
     const media = $(item).find("img[src*='feed_thumbnail']");
     if (media.length > 0) {
-      // Hide fixed sidecar panel while viewing media
-      this.hideThreadContextForMedia();
+      // Opens bsky.app's lightbox; watchMediaLightbox hides the sidecar while it's open
       media[0].click();
-      // Watch for the lightbox to close
-      this.watchForMediaClose();
       return;
     }
 
@@ -3098,8 +3104,11 @@ export class ItemHandler extends Handler {
   hideThreadContextForMedia() {
     if (this.isFixedSidecar()) {
       const panel = $('#fixed-sidecar-panel');
-      if (panel.length) {
-        this._sidecarWasVisibleBeforeMedia = panel.hasClass('visible');
+      // A panel hidden with `t` is left alone: hiding it here too would leave the inline
+      // display: none behind (nothing restores a panel that wasn't showing), and `t` couldn't
+      // bring it back
+      if (panel.length && panel.hasClass('visible')) {
+        this._sidecarWasVisibleBeforeMedia = true;
         // Force hide with !important inline style
         panel[0].style.setProperty('display', 'none', 'important');
       }
@@ -3134,34 +3143,42 @@ export class ItemHandler extends Handler {
   }
 
   /**
-   * Watch for Bluesky's media lightbox to close
+   * Hide the sidecar while bsky.app's media lightbox is open, and bring it back when it
+   * closes, however it was opened (`m`, a click on a post's image, Enter on a focused one) or
+   * closed (Escape, its close button, a click on the backdrop). Watching for the lightbox
+   * itself rather than the events that open and close it: a click inside the open lightbox
+   * (its image, its options menu) leaves it open.
    */
-  watchForMediaClose() {
-    // Clean up any existing listener
-    if (this._mediaCloseHandler) {
-      document.removeEventListener('click', this._mediaCloseHandler, true);
-      document.removeEventListener('keydown', this._mediaCloseHandler, true);
+  watchMediaLightbox() {
+    this._mediaLightboxOpen = false;
+    this.mediaLightboxObserver = new MutationObserver(() => this.syncMediaLightbox());
+    this.mediaLightboxObserver.observe(document.body, { childList: true, subtree: true });
+  }
+
+  stopWatchingMediaLightbox() {
+    if (this.mediaLightboxObserver) {
+      this.mediaLightboxObserver.disconnect();
+      this.mediaLightboxObserver = null;
     }
+    // Don't leave the sidecar hidden for the next page
+    if (this._mediaLightboxOpen) {
+      this._mediaLightboxOpen = false;
+      this.restoreThreadContextAfterMedia();
+    }
+  }
 
-    // Wait a moment for the lightbox to fully appear
-    setTimeout(() => {
-      // Listen for click or Escape to close the lightbox
-      this._mediaCloseHandler = (e) => {
-        // Escape key or click (lightbox closes on click anywhere)
-        if (e.key === 'Escape' || e.type === 'click') {
-          // Small delay to let the lightbox close first
-          setTimeout(() => {
-            this.restoreThreadContextAfterMedia();
-            document.removeEventListener('click', this._mediaCloseHandler, true);
-            document.removeEventListener('keydown', this._mediaCloseHandler, true);
-            this._mediaCloseHandler = null;
-          }, 100);
-        }
-      };
-
-      document.addEventListener('click', this._mediaCloseHandler, true);
-      document.addEventListener('keydown', this._mediaCloseHandler, true);
-    }, 300);
+  syncMediaLightbox() {
+    // Cheap when no modal dialog is open, which is nearly always
+    const open = Array.from(document.querySelectorAll(MEDIA_LIGHTBOX_SELECTOR)).some(
+      isMediaLightbox
+    );
+    if (open === this._mediaLightboxOpen) return;
+    this._mediaLightboxOpen = open;
+    if (open) {
+      this.hideThreadContextForMedia();
+    } else {
+      this.restoreThreadContextAfterMedia();
+    }
   }
 
   /**

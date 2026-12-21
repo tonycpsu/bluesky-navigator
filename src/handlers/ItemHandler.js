@@ -78,15 +78,9 @@ import {
   watchInfoFromButton,
 } from '../watch/watchButton.js';
 import { closeWatchMenu, openWatchMenu } from '../watch/watchMenu.js';
+import { MODAL_DIALOG_SELECTOR, isMediaLightbox } from '../bskyDialog.js';
 
 // Frames a captured whole thread (padding and theme background), in thread view and reader view
-// bsky.app's media lightbox (Lightbox.web.tsx): a modal dialog labeled "Image viewer" (in
-// English) showing the full-size image. Other modal dialogs (the composer, menus) aren't it.
-const MEDIA_LIGHTBOX_SELECTOR = '[role="dialog"][aria-modal="true"]';
-const isMediaLightbox = (dialog) =>
-  dialog.getAttribute('aria-label') === 'Image viewer' ||
-  !!dialog.querySelector('img[src*="/img/feed_fullsize/"]');
-
 const CAPTURE_FRAME_CLASS = 'bsky-nav-capture-frame';
 // Wraps a long captured thread into columns; the count is in CAPTURE_COLUMNS_PROPERTY
 const CAPTURE_COLUMNS_CLASS = 'bsky-nav-capture-columns';
@@ -3185,9 +3179,7 @@ export class ItemHandler extends Handler {
 
   syncMediaLightbox() {
     // Cheap when no modal dialog is open, which is nearly always
-    const open = Array.from(document.querySelectorAll(MEDIA_LIGHTBOX_SELECTOR)).some(
-      isMediaLightbox
-    );
+    const open = Array.from(document.querySelectorAll(MODAL_DIALOG_SELECTOR)).some(isMediaLightbox);
     if (open === this._mediaLightboxOpen) return;
     this._mediaLightboxOpen = open;
     if (open) {

@@ -7811,6 +7811,20 @@ html[data-bsky-nav-theme="dark"] {
   color: var(--bsky-nav-text-low);
 }
 
+.bsky-nav-watched-kind {
+  flex-shrink: 0;
+  padding: 0 6px;
+  border-radius: var(--bsky-nav-radius-sm);
+  background-color: var(--bsky-nav-bg-muted);
+  color: var(--bsky-nav-text-medium);
+  font-size: var(--bsky-nav-font-xs);
+}
+
+.bsky-nav-watched-summary {
+  color: var(--bsky-nav-text-medium);
+  font-weight: 600;
+}
+
 .bsky-nav-watched-reply-text {
   display: block;
   margin-top: 2px;

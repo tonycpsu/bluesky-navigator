@@ -429,6 +429,11 @@ function startNavigator() {
     return Math.min(60, Math.max(1, minutes)) * 60000;
   }
 
+  /** Which kinds of activity besides replies watched posts report. */
+  function watchFollow(config) {
+    return { reposts: !!config.get('watchReposts'), quotes: !!config.get('watchQuotes') };
+  }
+
   // The Watched tab on /notifications; created in onStateInit
   let watchedTab = null;
   // Stops the unseen-replies badge on the Notifications nav link, or null when it is off
@@ -483,6 +488,7 @@ function startNavigator() {
     watchService.applyConfig({
       enabled: config.get('watchThreads'),
       intervalMs: watchIntervalMs(config),
+      follow: watchFollow(config),
     });
     // Bells and the hide-read exemption follow the "Watch threads" setting on loaded items
     document.dispatchEvent(new window.CustomEvent(WATCH_CHANGED_EVENT));
@@ -1286,6 +1292,7 @@ function startNavigator() {
       api,
       enabled: config.get('watchThreads'),
       intervalMs: watchIntervalMs(config),
+      follow: watchFollow(config),
       selfDid: () => api?.agent?.session?.did ?? null,
       // Clicking a watch toast marks that thread's replies seen; dismissing it doesn't
       showToasts: (toasts) => {
@@ -1702,7 +1709,7 @@ function startNavigator() {
       // Some screens (e.g. Messages) use a different nav width
       if (urlChanged) leftSidebar?.scheduleApply();
 
-      // Opening a watched post's page marks its new replies seen
+      // Opening a watched post's page marks its new replies, reposts and quotes seen
       if (urlChanged) {
         const watchedPostId = postIdFromPath(window.location.pathname);
         if (watchedPostId) watchService.markSeen(watchedPostId);

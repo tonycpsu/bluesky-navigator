@@ -1,9 +1,25 @@
-// Polls watched threads for new replies, one thread at a time, politely.
+// Polls watched threads for new replies (and, when followed, reposts and quotes), one thread
+// at a time, politely.
 import { THREAD_DEPTH, classifyThread, collectReplies, isNotFoundError } from './replyTree.js';
+import {
+  COUNT_FIELDS,
+  ENGAGEMENT_KINDS,
+  ENGAGEMENT_PAGE_SIZE,
+  MAX_ENGAGEMENT_PAGES,
+  isKnownListed,
+  needsListing,
+  stopPaging,
+} from './engagement.js';
 
 export const DEFAULT_INTERVAL_MS = 180000;
 export const CHECK_GAP_MS = 2000;
 export const MIN_ROUND_SPACING_MS = 60000;
+/** Gap before each extra request of a check (a repost or quote listing page). */
+export const LISTING_GAP_MS = 1000;
+
+const postIdOf = (uri) => uri.split('/').pop();
+
+const NO_OPTIONS = () => ({ reposts: false, quotes: false });
 
 /** A usable poll interval: a finite number of at least 60 s, else the default. */
 function validIntervalMs(ms) {
@@ -31,6 +47,7 @@ export class WatchPoller {
     resolveUri,
     onResult,
     onRoundDone,
+    getOptions = NO_OPTIONS,
     intervalMs = DEFAULT_INTERVAL_MS,
     timers = REAL_TIMERS,
     visibility = REAL_VISIBILITY,
@@ -40,6 +57,7 @@ export class WatchPoller {
     this.resolveUri = resolveUri;
     this.onResult = onResult;
     this.onRoundDone = onRoundDone;
+    this.getOptions = getOptions;
     this.intervalMs = validIntervalMs(intervalMs);
     this.timers = timers;
     this.visibility = visibility;
@@ -48,7 +66,8 @@ export class WatchPoller {
     this.timerId = null;
     this.unsubscribe = null;
     this.stopRequested = false;
-    this.sleeper = null;
+    // Pending sleeps (a round's gap, and a checkNow's listing gaps can overlap it)
+    this.sleepers = new Set();
     this.lastRoundStartedAt = -Infinity;
   }
 
@@ -64,10 +83,9 @@ export class WatchPoller {
     this.started = false;
     this.stopRequested = true;
     this._clearTimer();
-    if (this.sleeper) {
-      this.timers.clearTimeout(this.sleeper.id);
-      this.sleeper.resolve();
-      this.sleeper = null;
+    for (const sleeper of [...this.sleepers]) {
+      this.timers.clearTimeout(sleeper.id);
+      sleeper.resolve();
     }
     if (this.unsubscribe) {
       this.unsubscribe();
@@ -141,6 +159,7 @@ export class WatchPoller {
       const thread = await this.api.getThread(uri, { depth: THREAD_DEPTH, parentHeight: 0 });
       const status = classifyThread(thread);
       result = status === 'ok' ? { status, replies: collectReplies(thread) } : { status };
+      if (status === 'ok') Object.assign(result, await this._listEngagement(record, uri, thread));
     } catch (error) {
       if (error?.status === 429 || error?.isRateLimitCooldown) return 'stop';
       if (!isNotFoundError(error)) {
@@ -158,13 +177,73 @@ export class WatchPoller {
     return 'done';
   }
 
+  /**
+   * List the reposts and quotes the settings follow, but only for a kind whose count (from
+   * the thread's post view) grew since the last check, or that has no baseline yet. A kind
+   * whose listing fails is left out, so the next check tries again.
+   * @returns {Promise<{reposts?: object, quotes?: object}>}
+   */
+  async _listEngagement(record, uri, thread) {
+    let options;
+    try {
+      options = this.getOptions() || {};
+    } catch {
+      options = {};
+    }
+    const found = {};
+    for (const kind of ENGAGEMENT_KINDS) {
+      if (!options[kind]) continue;
+      const count = thread.post?.[COUNT_FIELDS[kind]];
+      if (!Number.isFinite(count)) continue;
+      if (!needsListing(record[kind], count)) {
+        found[kind] = { count, listed: null };
+        continue;
+      }
+      const listing = await this._list(kind, record[kind], uri, count);
+      if (listing) found[kind] = { count, ...listing };
+    }
+    return found;
+  }
+
+  /** Page through one kind's listing; null if it failed or the poller had to stop. */
+  async _list(kind, state, uri, count) {
+    const listed = [];
+    let cursor;
+    let newFound = 0;
+    for (let page = 0; page < MAX_ENGAGEMENT_PAGES; page++) {
+      await this._sleep(LISTING_GAP_MS);
+      if (this.stopRequested || this.api.isRateLimited()) return null;
+      let data;
+      try {
+        const opts = { limit: ENGAGEMENT_PAGE_SIZE, ...(cursor && { cursor }) };
+        data =
+          kind === 'reposts'
+            ? await this.api.getRepostedBy(uri, opts)
+            : await this.api.getQuotes(uri, opts);
+      } catch (error) {
+        if (!(error?.status === 429 || error?.isRateLimitCooldown)) {
+          console.warn(`Watch ${kind} check failed:`, postIdOf(uri), error);
+        }
+        return null;
+      }
+      const items = (kind === 'reposts' ? data?.repostedBy : data?.posts) || [];
+      listed.push(...items);
+      newFound += items.filter((item) => !isKnownListed(kind, state, item)).length;
+      cursor = data?.cursor;
+      if (stopPaging({ kind, state, page: items, cursor, found: newFound, count })) break;
+    }
+    return { listed, more: Boolean(cursor) };
+  }
+
   _sleep(ms) {
     return new Promise((resolve) => {
-      const done = () => {
-        this.sleeper = null;
+      const sleeper = { id: null, resolve: null };
+      sleeper.resolve = () => {
+        this.sleepers.delete(sleeper);
         resolve();
       };
-      this.sleeper = { id: this.timers.setTimeout(done, ms), resolve: done };
+      sleeper.id = this.timers.setTimeout(sleeper.resolve, ms);
+      this.sleepers.add(sleeper);
     });
   }
 

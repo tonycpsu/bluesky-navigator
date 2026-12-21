@@ -91,6 +91,9 @@ test('buildWatchedEntries keeps the given order and builds the view model', () =
         time: '10m',
       },
     ],
+    quotes: [],
+    reposts: [],
+    summary: '1 new reply',
   });
   // No handle: fall back to the DID; unavailable is carried through
   assert.equal(entries[1].author, 'did:plc:owner');
@@ -173,4 +176,44 @@ test('panel: escapes every piece of user text', () => {
   assert.ok(!html.includes('<script'));
   assert.ok(!html.includes('p"1'));
   assert.ok(html.includes('&lt;img src=x onerror=alert(1)&gt;&quot;&#39;&amp;'));
+});
+
+test('reposts and quotes get their own lists, a summary and Mark seen', () => {
+  const quote = reply('q1', 'carol', 4, 'look at this', 'Carol');
+  const watch = record('a', {
+    quotes: { count: 1, known: [quote.uri], knownBefore: null, unseen: [quote] },
+    reposts: {
+      count: 2,
+      known: ['did:plc:dave'],
+      unseen: [
+        { did: 'did:plc:dave', handle: 'dave.test', name: '<Dave>', avatar: '', foundAt: ago(MIN) },
+      ],
+    },
+  });
+  const [entry] = buildWatchedEntries([watch], NOW_MS);
+  assert.equal(entry.summary, '1 new repost, 1 quote');
+  assert.deepEqual(entry.reposts, [
+    { href: '/profile/dave.test', name: '<Dave>', handle: '@dave.test', time: '1m' },
+  ]);
+  assert.equal(entry.quotes[0].href, '/profile/carol.test/post/q1');
+
+  const html = watchedPanelHtml({ entries: [entry], hasApi: true });
+  assert.ok(html.includes('bsky-nav-watched-entry-unseen'));
+  assert.ok(html.includes('bsky-nav-watched-quotes'));
+  assert.ok(html.includes('bsky-nav-watched-reposts'));
+  assert.ok(html.includes('&lt;Dave&gt;'), 'names are escaped');
+  assert.ok(html.includes('Reposted'));
+  assert.ok(html.includes('Quoted'));
+  assert.ok(html.includes('data-watched-action="mark-seen"'));
+  assert.ok(html.includes('1 new repost, 1 quote'));
+});
+
+test('an older record without reposts or quotes builds empty lists', () => {
+  const [entry] = buildWatchedEntries([record('a')], NOW_MS);
+  assert.deepEqual(entry.reposts, []);
+  assert.deepEqual(entry.quotes, []);
+  assert.equal(entry.summary, '');
+  const html = watchedPanelHtml({ entries: [entry], hasApi: true });
+  assert.ok(!html.includes('bsky-nav-watched-entry-unseen'));
+  assert.ok(!html.includes('mark-seen'));
 });

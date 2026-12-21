@@ -98,6 +98,9 @@ export class World {
     // Constellation's follower counts (block share mode): DID -> how many accounts follow it.
     // An account not here has no followers there.
     this.followerCounts = new Map();
+    // Who reposted each post (getRepostedBy): post URI -> [{did, at}], in the order added.
+    // Seeded counts are made-up numbers, so this lists only the reposts the world added.
+    this.reposts = new Map();
     this.seq = 0;
   }
 
@@ -186,11 +189,65 @@ export class World {
     return uri;
   }
 
-  /** Put a repost of `uri` by `by` (DID or handle) in the home timeline. */
+  /**
+   * Put a repost of `uri` by `by` (DID or handle) in the home timeline. It is listed by
+   * getRepostedBy too; the post's (made-up) repostCount is left alone.
+   */
   addRepost({ uri, by, minutesAgo }) {
     if (!this.posts.has(uri)) throw new Error(`Unknown post: ${uri}`);
-    this.timeline.push({ repostOf: uri, by: this.resolve(by), at: timeAgo(minutesAgo) });
+    const did = this.resolve(by);
+    const at = timeAgo(minutesAgo);
+    this.timeline.push({ repostOf: uri, by: did, at });
     this.sortTimeline();
+    this.recordRepost(uri, did, at);
+  }
+
+  /**
+   * A repost of `uri` by `by` (DID or handle) that raises the post's repostCount by one and is
+   * listed by getRepostedBy, as when someone reposts a post while the page is open. The time
+   * is `minutesAgo` or `createdAt` (as for `addPost`). It goes in the home timeline only with
+   * `timeline: true`. Returns the reposter's DID.
+   * @param {{uri: string, by: string, minutesAgo?: number, createdAt?: string,
+   *   timeline?: boolean}} spec
+   * @returns {string}
+   */
+  addReposter({ uri, by, minutesAgo, createdAt, timeline = false }) {
+    const post = this.posts.get(uri);
+    if (!post) throw new Error(`Unknown post: ${uri}`);
+    const did = this.resolve(by);
+    const at = postTime({ minutesAgo, createdAt });
+    post.repostCount += 1;
+    this.recordRepost(uri, did, at);
+    if (timeline) {
+      this.timeline.push({ repostOf: uri, by: did, at });
+      this.sortTimeline();
+    }
+    return did;
+  }
+
+  /** Note a repost for getRepostedBy (one per account and post). */
+  recordRepost(uri, did, at) {
+    const list = (this.reposts.get(uri) ?? []).filter((r) => r.did !== did);
+    list.push({ did, at });
+    this.reposts.set(uri, list);
+  }
+
+  /** Forget `did`'s repost of `uri` (getRepostedBy stops listing it). */
+  forgetRepost(uri, did) {
+    const list = this.reposts.get(uri);
+    if (list)
+      this.reposts.set(
+        uri,
+        list.filter((r) => r.did !== did)
+      );
+  }
+
+  /**
+   * A quote post of `uri` by `author`: `addPost` with a quote embed (which raises the quoted
+   * post's quoteCount). Kept out of the home timeline unless `timeline` is given. Returns its URI.
+   */
+  addQuote({ uri, author, text, timeline = false, ...rest }) {
+    return this.addPost({ ...rest, author, text, timeline, embed: { type: 'quote', uri } });
   }
 
   /** The one post by `author` (handle without `.test`) whose text starts with `start`. */

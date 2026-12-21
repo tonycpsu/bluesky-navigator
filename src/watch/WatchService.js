@@ -14,8 +14,11 @@ import {
   sortForList,
   unseenTotal,
   unseenCountFor,
+  unseenBreakdownFor,
+  unseenBreakdownTotal,
   mergeWatchMaps,
 } from './watchRecords.js';
+import { applyEngagement, breakdownTotal, unseenBreakdown } from './engagement.js';
 import { planRoundToasts } from './watchCopy.js';
 import { WatchPoller, DEFAULT_INTERVAL_MS } from './WatchPoller.js';
 
@@ -49,6 +52,8 @@ export class WatchService {
     this.store = null;
     this.api = undefined;
     this.enabled = false;
+    // Also follow new reposts / quotes of watched posts (each its own setting, off by default)
+    this.follow = { reposts: false, quotes: false };
     this.intervalMs = DEFAULT_INTERVAL_MS;
     this.showToasts = () => {};
     this.selfDid = () => null;
@@ -70,6 +75,8 @@ export class WatchService {
    * @param {object} options.store WatchStore
    * @param {object} [options.api] BlueskyAPI, or undefined without the app-password login
    * @param {boolean} options.enabled
+   * @param {{reposts?: boolean, quotes?: boolean}} [options.follow] also report new reposts /
+   *   quotes of watched posts
    * @param {number} [options.intervalMs]
    * @param {(toasts: object[]) => void} [options.showToasts]
    * @param {() => string|null} [options.selfDid]
@@ -83,6 +90,7 @@ export class WatchService {
     store,
     api,
     enabled,
+    follow,
     intervalMs,
     showToasts,
     selfDid,
@@ -95,6 +103,7 @@ export class WatchService {
     this.store = store;
     this.api = api;
     this.enabled = Boolean(enabled);
+    this._setFollow(follow);
     if (intervalMs) this.intervalMs = intervalMs;
     if (showToasts) this.showToasts = showToasts;
     if (selfDid) this.selfDid = selfDid;
@@ -136,6 +145,16 @@ export class WatchService {
 
   unseenCountFor(postId) {
     return unseenCountFor(this.map, postId);
+  }
+
+  /** Unseen replies, reposts and quotes for one post. */
+  unseenBreakdownFor(postId) {
+    return unseenBreakdownFor(this.map, postId);
+  }
+
+  /** Unseen replies, reposts and quotes across live watches. */
+  unseenBreakdownTotal() {
+    return unseenBreakdownTotal(this.map);
   }
 
   // Actions
@@ -189,19 +208,20 @@ export class WatchService {
     return { ok, watched: ok, reason };
   }
 
-  /** Mark every unseen reply of a watch as seen. */
+  /** Mark every unseen reply, repost and quote of a watch as seen. */
   markSeen(postId) {
     // A stale copy may show nothing unseen while storage has replies another tab found
     this._refresh();
     const record = this.map[postId];
-    if (!isLive(record) || !(record.unseen || []).length) return;
+    if (!isLive(record) || breakdownTotal(unseenBreakdown(record)) === 0) return;
     this.map = { ...this.map, [postId]: markWatchSeen(record, this._nowIso()) };
     this._commit();
   }
 
   /** Apply settings: stop polling when disabled, else (re)start with the new interval. */
-  applyConfig({ enabled, intervalMs }) {
+  applyConfig({ enabled, intervalMs, follow }) {
     this.enabled = Boolean(enabled);
+    this._setFollow(follow);
     if (intervalMs) this.intervalMs = intervalMs;
     if (!this.enabled) {
       this.poller?.stop();
@@ -216,10 +236,11 @@ export class WatchService {
 
   /**
    * The poller's onResult: apply one check result and save it. New replies of an already
-   * baselined watch are toasted when the round ends. A result that changes nothing is not
-   * saved, so a quiet round doesn't rewrite storage or redraw the UI.
+   * baselined watch, and new reposts and quotes past their own baselines, are toasted when
+   * the round ends. A result that changes nothing is not saved, so a quiet round doesn't
+   * rewrite storage or redraw the UI.
    * @param {string} postId
-   * @param {{status: string, replies?: object[]}} result
+   * @param {{status: string, replies?: object[], reposts?: object, quotes?: object}} result
    */
   handleResult(postId, result) {
     // Judge against storage, not this tab's copy: another tab may have found (and the
@@ -236,19 +257,22 @@ export class WatchService {
     }
     if (result.status !== 'ok') return;
     const wasBaselined = record.baselined;
-    const checked = applyCheck(record, result.replies || [], {
-      nowIso,
-      selfDid: this.selfDid(),
-    });
+    const selfDid = this.selfDid();
+    const checked = applyCheck(record, result.replies || [], { nowIso, selfDid });
+    const engaged = applyEngagement(checked.record, result, { nowIso, selfDid });
+    const newReplies = wasBaselined ? checked.newReplies : [];
+    const { newReposts, newQuotes } = engaged;
     const unchanged =
       wasBaselined &&
       checked.newReplies.length === 0 &&
-      checked.record.updatedAt === record.updatedAt;
+      checked.record.updatedAt === record.updatedAt &&
+      !engaged.changed;
     if (unchanged) return;
-    this.map = { ...this.map, [postId]: checked.record };
+    this.map = { ...this.map, [postId]: engaged.record };
     this._commit();
-    if (wasBaselined && checked.newReplies.length > 0 && !this.checkingNow.has(postId)) {
-      this.roundResults.push(checked);
+    const found = newReplies.length + newReposts.length + newQuotes.length;
+    if (found > 0 && !this.checkingNow.has(postId)) {
+      this.roundResults.push({ record: engaged.record, newReplies, newReposts, newQuotes });
     }
   }
 
@@ -314,6 +338,11 @@ export class WatchService {
     this.notify();
   }
 
+  _setFollow(follow) {
+    if (!follow) return;
+    this.follow = { reposts: Boolean(follow.reposts), quotes: Boolean(follow.quotes) };
+  }
+
   /** Pick up what other tabs saved since this tab last read storage. */
   _refresh() {
     this.map = mergeWatchMaps(this.store.load(), this.map);
@@ -344,6 +373,7 @@ export class WatchService {
       resolveUri: (record) => this.resolveUri(record),
       onResult: (postId, result) => this.handleResult(postId, result),
       onRoundDone: () => this.handleRoundDone(),
+      getOptions: () => this.follow,
       intervalMs: this.intervalMs,
       timers: this.timers ?? defaultTimers(),
       visibility: this.visibility ?? defaultVisibility(),

@@ -78,8 +78,9 @@ export function buildWatchSelectQuery(postIds) {
 
 /**
  * Turn remote rows into a WatchMap. Drops the record `id`, skips rows without a valid
- * postId, fills missing `known`/`unseen` arrays and normalizes timestamps (so an unchanged
- * record compares equal to the local copy).
+ * postId, fills missing `known`/`unseen` arrays (the record's own and those of its optional
+ * `reposts`/`quotes` sub-records) and normalizes timestamps (so an unchanged record compares
+ * equal to the local copy).
  * @param {object[]} rows
  * @returns {object} WatchMap
  */
@@ -100,6 +101,30 @@ export function parseWatchRows(rows) {
     };
     for (const field of TIMESTAMP_FIELDS) {
       if (field in parsed) parsed[field] = normalizeTime(parsed[field]);
+    }
+    // Reposts and quotes (optional; records from older versions have neither)
+    for (const kind of ['reposts', 'quotes']) {
+      const sub = record[kind];
+      if (!sub || typeof sub !== 'object' || Array.isArray(sub)) {
+        delete parsed[kind];
+        continue;
+      }
+      parsed[kind] = {
+        ...sub,
+        known: Array.isArray(sub.known) ? sub.known : [],
+        unseen: Array.isArray(sub.unseen)
+          ? sub.unseen.map((r) =>
+              r && typeof r === 'object'
+                ? {
+                    ...r,
+                    ...('indexedAt' in r && { indexedAt: normalizeTime(r.indexedAt) }),
+                    ...('foundAt' in r && { foundAt: normalizeTime(r.foundAt) }),
+                  }
+                : r
+            )
+          : [],
+      };
+      if ('knownBefore' in sub) parsed[kind].knownBefore = normalizeTime(sub.knownBefore);
     }
     map[record.postId] = parsed;
   }

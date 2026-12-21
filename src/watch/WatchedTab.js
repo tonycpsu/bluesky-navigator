@@ -4,7 +4,7 @@
 
 import { waitForElement } from '../utils.js';
 import { WATCH_CHANGED_EVENT, OPEN_WATCHED_TAB_EVENT } from './WatchService.js';
-import { WATCHED_TAB_URL } from './watchCopy.js';
+import { WATCHED_TAB_URL, activitySummary } from './watchCopy.js';
 import { buildWatchedEntries, watchedPanelHtml } from './watchedList.js';
 
 /**
@@ -517,7 +517,7 @@ export class WatchedTab {
     pill.hidden = total === 0;
     this.tabEl.setAttribute(
       'aria-label',
-      total > 0 ? `Watched, ${total} new ${total === 1 ? 'reply' : 'replies'}` : 'Watched'
+      total > 0 ? `Watched, ${activitySummary(this.service.unseenBreakdownTotal())}` : 'Watched'
     );
   }
 

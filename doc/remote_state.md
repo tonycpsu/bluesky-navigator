@@ -84,6 +84,8 @@ the `seen` table). Each record holds:
 | `known` | Reply URIs already known, oldest first |
 | `unseen` | New replies not yet marked seen, oldest first (up to 200) |
 | `unavailable` | True once the post is not found or blocked; it is no longer checked |
+| `reposts` | Optional, with **Also report new reposts**: `{count, known, unseen}`, the repost count at the last check, reposter DIDs already known and new reposters not yet marked seen (`{did, handle, name, avatar, foundAt}`) |
+| `quotes` | Optional, with **Also report new quotes**: `{count, known, knownBefore, unseen}`, like the reply fields above but for quote posts |
 
 Stopping a watch leaves a tombstone (`removedAt` set) instead of deleting the
 record, so the removal reaches other devices. Tombstones older than 30 days are
@@ -92,7 +94,9 @@ deleted: locally whenever watches are saved, and remotely on page load.
 Records are merged per post, never overwritten: on page load the whole table is
 merged with the local copy, and each save reads the remote rows for the changed
 posts, merges them and writes the result back (debounced 5 seconds). A newer
-tombstone wins over an older watch, `known` replies are combined, and a reply
-marked seen on one device stays seen on the others. If the remote can't be
+tombstone wins over an older watch, `known` replies (and reposters and quotes)
+are combined, and a reply, repost or quote marked seen on one device stays seen
+on the others. Records written by older versions have no `reposts` or `quotes`
+and merge as before. If the remote can't be
 loaded at startup, watches work locally and nothing is pushed for the rest of
 the session.

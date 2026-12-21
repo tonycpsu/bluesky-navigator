@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        bluesky-navigator
 // @description Adds Vim-like navigation, read/unread post-tracking, and other features to Bluesky
-// @version     1.0.68+710.1182d6c9
+// @version     1.0.69+711.d110bdf4
 // @author      https://bsky.app/profile/tonyc.org
 // @namespace   https://tonyc.org/
 // @match       https://bsky.app/*
@@ -247,7 +247,7 @@
   function isValidTimestamp(timestamp) {
     return typeof timestamp === "string" && ISO_TIMESTAMP_RE.test(timestamp) && !isNaN(Date.parse(timestamp));
   }
-  function timeOf$1(timestamp) {
+  function timeOf$2(timestamp) {
     const t = timestamp ? Date.parse(timestamp) : NaN;
     return isNaN(t) ? 0 : t;
   }
@@ -289,7 +289,7 @@
         { local: true, read: false, ts: localRemoved[postId] },
         { local: false, read: false, ts: remoteRemoved[postId] }
       ].filter((c) => c.ts);
-      candidates.sort((a, b) => timeOf$1(b.ts) - timeOf$1(a.ts));
+      candidates.sort((a, b) => timeOf$2(b.ts) - timeOf$2(a.ts));
       const winner = candidates[0];
       if (winner.read) {
         seen[postId] = winner.ts;
@@ -888,7 +888,7 @@
       }
       if (this.state.seenRemoved) {
         const cutoff = Date.now() - SEEN_TOMBSTONE_TTL;
-        const live = Object.entries(this.state.seenRemoved).filter(([, ts]) => timeOf$1(ts) >= cutoff);
+        const live = Object.entries(this.state.seenRemoved).filter(([, ts]) => timeOf$2(ts) >= cutoff);
         this.state.seenRemoved = this.keepMostRecentValues(Object.fromEntries(live), this.maxEntries);
       }
     }
@@ -50480,6 +50480,43 @@
       }
     }
     /**
+     * One page of the accounts that reposted a post (app.bsky.feed.getRepostedBy). The answer
+     * lists profiles only (no repost times), newest repost first.
+     * @param {string} uri - The post's at:// URI
+     * @param {{cursor?: string, limit?: number}} [options] - `limit` is 1-100 (default 50)
+     * @returns {Promise<{uri: string, cid?: string, cursor?: string, repostedBy: Object[]}>}
+     */
+    async getRepostedBy(uri2, { cursor, limit } = {}) {
+      this.checkRateLimit();
+      try {
+        const params2 = { uri: uri2 };
+        if (cursor) params2.cursor = cursor;
+        if (limit !== void 0) params2.limit = limit;
+        const { data } = await this.agent.app.bsky.feed.getRepostedBy(params2);
+        return data;
+      } catch (error) {
+        this.handleApiError(error);
+      }
+    }
+    /**
+     * One page of the posts that quote a post (app.bsky.feed.getQuotes), newest first.
+     * @param {string} uri - The post's at:// URI
+     * @param {{cursor?: string, limit?: number}} [options] - `limit` is 1-100 (default 50)
+     * @returns {Promise<{uri: string, cid?: string, cursor?: string, posts: Object[]}>}
+     */
+    async getQuotes(uri2, { cursor, limit } = {}) {
+      this.checkRateLimit();
+      try {
+        const params2 = { uri: uri2 };
+        if (cursor) params2.cursor = cursor;
+        if (limit !== void 0) params2.limit = limit;
+        const { data } = await this.agent.app.bsky.feed.getQuotes(params2);
+        return data;
+      } catch (error) {
+        this.handleApiError(error);
+      }
+    }
+    /**
      * Post views for at:// URIs (app.bsky.feed.getPosts, 25 per request). Posts the API doesn't
      * return (deleted, blocked) are left out.
      * @param {string[]} uris - DID-form at:// URIs
@@ -51541,6 +51578,20 @@
           min: 1,
           max: 60,
           help: "How often to check watched threads for new replies (needs the app-password login)",
+          showWhen: { watchThreads: true }
+        },
+        watchReposts: {
+          label: "Also report new reposts",
+          type: "checkbox",
+          default: false,
+          help: "Tell you who reposts a watched post (one extra request when its repost count grows)",
+          showWhen: { watchThreads: true }
+        },
+        watchQuotes: {
+          label: "Also report new quotes",
+          type: "checkbox",
+          default: false,
+          help: "Tell you about new quote posts of a watched post (one extra request when its quote count grows)",
           showWhen: { watchThreads: true }
         }
       }
@@ -62304,6 +62355,20 @@ html[data-bsky-nav-theme="dark"] {
   color: var(--bsky-nav-text-low);
 }
 
+.bsky-nav-watched-kind {
+  flex-shrink: 0;
+  padding: 0 6px;
+  border-radius: var(--bsky-nav-radius-sm);
+  background-color: var(--bsky-nav-bg-muted);
+  color: var(--bsky-nav-text-medium);
+  font-size: var(--bsky-nav-font-xs);
+}
+
+.bsky-nav-watched-summary {
+  color: var(--bsky-nav-text-medium);
+  font-weight: 600;
+}
+
 .bsky-nav-watched-reply-text {
   display: block;
   margin-top: 2px;
@@ -63433,6 +63498,19 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     if (!error) return false;
     return error.error === "NotFound" || /not found/i.test(error.message || "");
   }
+  function postInfo(post) {
+    return {
+      uri: post.uri,
+      rkey: post.uri.split("/").pop(),
+      authorDid: post.author?.did,
+      authorHandle: post.author?.handle,
+      authorName: post.author?.displayName,
+      authorAvatar: post.author?.avatar,
+      // Cut by code points so an emoji's surrogate pair is never split
+      text: Array.from(post.record?.text || "").slice(0, TEXT_LIMIT).join(""),
+      indexedAt: post.indexedAt
+    };
+  }
   function collectReplies(thread) {
     const found = /* @__PURE__ */ new Map();
     const stack = [...thread?.replies || []];
@@ -63440,19 +63518,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       const node = stack.pop();
       const post = node?.post;
       if (!post) continue;
-      if (!found.has(post.uri)) {
-        found.set(post.uri, {
-          uri: post.uri,
-          rkey: post.uri.split("/").pop(),
-          authorDid: post.author?.did,
-          authorHandle: post.author?.handle,
-          authorName: post.author?.displayName,
-          authorAvatar: post.author?.avatar,
-          // Cut by code points so an emoji's surrogate pair is never split
-          text: Array.from(post.record?.text || "").slice(0, TEXT_LIMIT).join(""),
-          indexedAt: post.indexedAt
-        });
-      }
+      if (!found.has(post.uri)) found.set(post.uri, postInfo(post));
       if (node.replies) stack.push(...node.replies);
     }
     return [...found.values()].sort(
@@ -63474,6 +63540,154 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     if (record.uri) return record.uri;
     if (record.authorDid) return `at://${record.authorDid}/app.bsky.feed.post/${record.postId}`;
     return null;
+  }
+  const ENGAGEMENT_KINDS = ["reposts", "quotes"];
+  const ENGAGEMENT_PAGE_SIZE = 100;
+  const MAX_ENGAGEMENT_PAGES = 3;
+  const MAX_KNOWN_ENGAGEMENT = 1e3;
+  const COUNT_FIELDS = { reposts: "repostCount", quotes: "quoteCount" };
+  function timeOf$1(timestamp) {
+    const t = timestamp ? Date.parse(timestamp) : NaN;
+    return isNaN(t) ? 0 : t;
+  }
+  function laterOf$1(a, b) {
+    if (!a) return b || null;
+    if (!b) return a;
+    return timeOf$1(b) > timeOf$1(a) ? b : a;
+  }
+  function listedKey(kind, item) {
+    return kind === "reposts" ? item?.did : item?.uri;
+  }
+  function unseenKey(kind, entry) {
+    return kind === "reposts" ? entry?.did : entry?.uri;
+  }
+  function unseenTime(kind, entry) {
+    return kind === "reposts" ? entry?.foundAt : entry?.indexedAt;
+  }
+  function isKnownListed(kind, state2, item) {
+    if (!state2) return false;
+    if ((state2.known || []).includes(listedKey(kind, item))) return true;
+    return Boolean(
+      kind === "quotes" && state2.knownBefore && item?.indexedAt && item.indexedAt <= state2.knownBefore
+    );
+  }
+  function needsListing(state2, count) {
+    if (!Number.isFinite(count) || count <= 0) return false;
+    if (!state2) return true;
+    return count > (Number.isFinite(state2.count) ? state2.count : 0);
+  }
+  function stopPaging({ kind, state: state2, page, cursor, found, count }) {
+    if (!state2 || !cursor || page.length === 0) return true;
+    if (page.some((item) => isKnownListed(kind, state2, item))) return true;
+    return found >= count - (Number.isFinite(state2.count) ? state2.count : 0);
+  }
+  function repostInfo(profile, nowIso) {
+    return {
+      did: profile.did,
+      handle: profile.handle,
+      name: profile.displayName,
+      avatar: profile.avatar,
+      foundAt: nowIso
+    };
+  }
+  function capKnown(known) {
+    return known.length > MAX_KNOWN_ENGAGEMENT ? known.slice(-MAX_KNOWN_ENGAGEMENT) : known;
+  }
+  function applyListing(kind, state2, result, { nowIso, selfDid }) {
+    const count = Number.isFinite(result?.count) ? result.count : 0;
+    const listed = [...result?.listed || []].filter((item) => listedKey(kind, item)).reverse();
+    if (!state2) {
+      const known = capKnown([...new Set(listed.map((item) => listedKey(kind, item)))]);
+      const baseline = { count, known, unseen: [] };
+      if (kind === "quotes") {
+        baseline.knownBefore = result?.more && listed.length > 0 ? listed[0].indexedAt || null : null;
+      }
+      return { state: baseline, found: [], changed: true };
+    }
+    if (result?.listed == null) {
+      if (count === state2.count) return { state: state2, found: [], changed: false };
+      return { state: { ...state2, count }, found: [], changed: true };
+    }
+    const seenKeys = /* @__PURE__ */ new Set();
+    const found = [];
+    const added = [];
+    for (const item of listed) {
+      const key = listedKey(kind, item);
+      if (seenKeys.has(key) || isKnownListed(kind, state2, item)) continue;
+      seenKeys.add(key);
+      added.push(key);
+      const author = kind === "reposts" ? item.did : item.author?.did;
+      if (selfDid && author === selfDid) continue;
+      found.push(kind === "reposts" ? repostInfo(item, nowIso) : postInfo(item));
+    }
+    const changed = added.length > 0 || count !== state2.count;
+    if (!changed) return { state: state2, found, changed };
+    return {
+      state: {
+        ...state2,
+        count,
+        known: capKnown([...state2.known || [], ...added]),
+        unseen: [...state2.unseen || [], ...found].slice(-200)
+      },
+      found,
+      changed
+    };
+  }
+  function applyEngagement(record, result, options) {
+    let next = record;
+    let changed = false;
+    const fresh = { reposts: [], quotes: [] };
+    for (const kind of ENGAGEMENT_KINDS) {
+      if (!result?.[kind]) continue;
+      const applied = applyListing(kind, record[kind], result[kind], options);
+      if (!applied.changed) continue;
+      changed = true;
+      fresh[kind] = applied.found;
+      next = { ...next, [kind]: applied.state };
+    }
+    if (changed) {
+      next = { ...next, updatedAt: options.nowIso };
+      if (fresh.reposts.length > 0 || fresh.quotes.length > 0) {
+        next.lastActivityAt = options.nowIso;
+      }
+    }
+    return { record: next, newReposts: fresh.reposts, newQuotes: fresh.quotes, changed };
+  }
+  function mergeListing(kind, copies, newer) {
+    const states = copies.map((c) => c[kind]).filter(Boolean);
+    if (states.length === 0) return void 0;
+    if (states.length === 1) return states[0];
+    const known = [...new Set(states.flatMap((s) => s.known || []))];
+    const byKey = /* @__PURE__ */ new Map();
+    for (const entry of states.flatMap((s) => s.unseen || [])) {
+      const key = unseenKey(kind, entry);
+      if (!byKey.has(key)) byKey.set(key, entry);
+    }
+    const knows2 = (s, key) => (s.known || []).includes(key);
+    const unseen = [...byKey.entries()].filter(
+      ([key]) => !states.some(
+        (s) => knows2(s, key) && !(s.unseen || []).some((u) => unseenKey(kind, u) === key)
+      )
+    ).map(([, entry]) => entry).sort((x, y) => timeOf$1(unseenTime(kind, x)) - timeOf$1(unseenTime(kind, y))).slice(-200);
+    const merged = {
+      count: (newer[kind] ?? states[0]).count,
+      known,
+      unseen
+    };
+    if (kind === "quotes") {
+      merged.knownBefore = states.reduce((t, s) => laterOf$1(t, s.knownBefore), null);
+    }
+    return merged;
+  }
+  function unseenBreakdown(record) {
+    return {
+      replies: (record?.unseen || []).length,
+      reposts: (record?.reposts?.unseen || []).length,
+      quotes: (record?.quotes?.unseen || []).length
+    };
+  }
+  function breakdownTotal(b) {
+    return (b?.replies || 0) + (b?.reposts || 0) + (b?.quotes || 0);
   }
   const MAX_WATCHES = 50;
   const MAX_KNOWN_REPLIES = 2e3;
@@ -63528,12 +63742,21 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
   }
   function comparable(record) {
     if (!record || typeof record !== "object") return stableJson(record);
-    const byUri = (x, y) => x.uri < y.uri ? -1 : x.uri > y.uri ? 1 : 0;
-    return stableJson({
-      ...record,
-      known: record.known ? [...new Set(record.known)].sort() : record.known,
-      unseen: record.unseen ? [...record.unseen].sort(byUri) : record.unseen
+    const byKey = (x, y) => {
+      const a = x?.uri ?? x?.did ?? "";
+      const b = y?.uri ?? y?.did ?? "";
+      return a < b ? -1 : a > b ? 1 : 0;
+    };
+    const asSets = (r) => ({
+      ...r,
+      known: r.known ? [...new Set(r.known)].sort() : r.known,
+      unseen: r.unseen ? [...r.unseen].sort(byKey) : r.unseen
     });
+    const result = asSets(record);
+    for (const kind of ENGAGEMENT_KINDS) {
+      if (record[kind] && typeof record[kind] === "object") result[kind] = asSets(record[kind]);
+    }
+    return stableJson(result);
   }
   function createWatch(info, nowIso) {
     return {
@@ -63612,7 +63835,11 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     return { ...record, unavailable: true, updatedAt: nowIso };
   }
   function markWatchSeen(record, nowIso) {
-    return { ...record, unseen: [], updatedAt: nowIso };
+    const next = { ...record, unseen: [], updatedAt: nowIso };
+    for (const kind of ENGAGEMENT_KINDS) {
+      if (record[kind]) next[kind] = { ...record[kind], unseen: [] };
+    }
+    return next;
   }
   function removeWatch(record, nowIso) {
     return tombstone(record, nowIso);
@@ -63638,6 +63865,11 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     const unseen = [...byUri.values()].filter(
       (r) => !copies.some((c) => knows(c, r) && !(c.unseen || []).some((u) => u.uri === r.uri))
     ).sort(byIndexedAt).slice(-200);
+    const engagement = {};
+    for (const kind of ENGAGEMENT_KINDS) {
+      const merged = mergeListing(kind, copies, newer);
+      if (merged) engagement[kind] = merged;
+    }
     return {
       postId: newer.postId ?? older.postId,
       url: newer.url ?? older.url,
@@ -63653,7 +63885,8 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       knownBefore: laterOf(a.knownBefore, b.knownBefore),
       known,
       unseen,
-      unavailable: Boolean(a.unavailable || b.unavailable)
+      unavailable: Boolean(a.unavailable || b.unavailable),
+      ...engagement
     };
   }
   function mergeWatchMaps(a, b) {
@@ -63688,20 +63921,38 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     }
     return result;
   }
+  function unseenBreakdownTotal(map) {
+    const total = { replies: 0, reposts: 0, quotes: 0 };
+    for (const record of liveWatches(map)) {
+      const b = unseenBreakdown(record);
+      total.replies += b.replies;
+      total.reposts += b.reposts;
+      total.quotes += b.quotes;
+    }
+    return total;
+  }
   function unseenTotal(map) {
-    return liveWatches(map).reduce((sum, r) => sum + (r.unseen || []).length, 0);
+    return breakdownTotal(unseenBreakdownTotal(map));
+  }
+  function unseenBreakdownFor(map, postId) {
+    const record = map?.[postId];
+    return isLive(record) ? unseenBreakdown(record) : unseenBreakdown(void 0);
   }
   function unseenCountFor(map, postId) {
-    const record = map?.[postId];
-    return isLive(record) ? (record.unseen || []).length : 0;
+    return breakdownTotal(unseenBreakdownFor(map, postId));
   }
   function newestUnseenTime(record) {
-    return Math.max(...record.unseen.map((r) => timeOf(r.indexedAt)));
+    const times = (record.unseen || []).map((r) => timeOf(r.indexedAt));
+    for (const kind of ENGAGEMENT_KINDS) {
+      for (const entry of record[kind]?.unseen || []) times.push(timeOf(unseenTime(kind, entry)));
+    }
+    return Math.max(...times);
   }
   function sortForList(map) {
     const live = liveWatches(map);
-    const withUnseen = live.filter((r) => (r.unseen || []).length > 0).sort((x, y) => newestUnseenTime(y) - newestUnseenTime(x));
-    const rest = live.filter((r) => !(r.unseen || []).length).sort((x, y) => timeOf(y.lastActivityAt) - timeOf(x.lastActivityAt));
+    const hasUnseen = (r) => breakdownTotal(unseenBreakdown(r)) > 0;
+    const withUnseen = live.filter(hasUnseen).sort((x, y) => newestUnseenTime(y) - newestUnseenTime(x));
+    const rest = live.filter((r) => !hasUnseen(r)).sort((x, y) => timeOf(y.lastActivityAt) - timeOf(x.lastActivityAt));
     return [...withUnseen, ...rest];
   }
   function hiddenAsRead(isRead, watchEnabled, unseenCount) {
@@ -63733,10 +63984,44 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     const match2 = /^\/profile\/[^/]+\/post\/([^/?#]+)/.exec(pathname || "");
     return match2 ? match2[1] : null;
   }
+  function profileUrl(who) {
+    return `/profile/${profileSegment(who.handle, who.did)}`;
+  }
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  function activitySummary({ replies = 0, reposts = 0, quotes = 0 } = {}) {
+    const parts = [];
+    if (replies > 0) parts.push(plural(replies, "new reply", "new replies"));
+    if (reposts > 0) {
+      parts.push(
+        plural(
+          reposts,
+          parts.length ? "repost" : "new repost",
+          parts.length ? "reposts" : "new reposts"
+        )
+      );
+    }
+    if (quotes > 0) {
+      parts.push(
+        plural(quotes, parts.length ? "quote" : "new quote", parts.length ? "quotes" : "new quotes")
+      );
+    }
+    return parts.join(", ");
+  }
   function newestOf(replies) {
     return replies.reduce((best, r) => r.indexedAt > best.indexedAt ? r : best, replies[0]);
   }
-  function buildWatchToast(record, newReplies, nowMs) {
+  function newestTimeOf({ newReplies = [], newReposts = [], newQuotes = [] }) {
+    const times = [
+      ...newReplies.map((r) => r.indexedAt),
+      ...newQuotes.map((q) => q.indexedAt),
+      ...newReposts.map((r) => r.foundAt)
+    ].filter(Boolean);
+    return times.reduce((best, t) => t > best ? t : best, times[0] ?? "");
+  }
+  function buildWatchToast(record, newReplies, nowMs, { newReposts = [], newQuotes = [] } = {}) {
+    if (newReposts.length > 0 || newQuotes.length > 0) {
+      return buildActivityToast(record, { newReplies, newReposts, newQuotes }, nowMs);
+    }
     const newest = newestOf(newReplies);
     const base2 = {
       type: "watch",
@@ -63766,13 +64051,71 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       action: "in a thread you're watching"
     };
   }
-  function planRoundToasts(results, nowMs) {
-    const withReplies = results.filter((r) => r.newReplies.length > 0).map((r) => ({ ...r, newestAt: newestOf(r.newReplies).indexedAt })).sort((a, b) => a.newestAt < b.newestAt ? 1 : a.newestAt > b.newestAt ? -1 : 0);
-    if (withReplies.length <= MAX_ROUND_TOASTS) {
-      return withReplies.map((r) => buildWatchToast(r.record, r.newReplies, nowMs));
+  function buildActivityToast(record, { newReplies, newReposts, newQuotes }, nowMs) {
+    const newestAt = newestTimeOf({ newReplies, newReposts, newQuotes });
+    const base2 = {
+      type: "watch",
+      kind: "watch",
+      postId: record.postId,
+      replyUris: [...newReplies, ...newQuotes].map((r) => r.uri),
+      time: relativeTime(newestAt, nowMs),
+      indexedAt: newestAt
+    };
+    const total = newReplies.length + newReposts.length + newQuotes.length;
+    if (total === 1 && newReposts.length === 1) {
+      const reposter = newReposts[0];
+      return {
+        ...base2,
+        url: record.url,
+        author: reposter.name || reposter.handle,
+        handle: reposter.handle,
+        avatar: reposter.avatar,
+        action: "reposted a post you're watching",
+        preview: record.snippet || ""
+      };
     }
-    const shown = withReplies.slice(0, MAX_ROUND_TOASTS - 1);
-    const rest = withReplies.slice(MAX_ROUND_TOASTS - 1);
+    if (total === 1 && newQuotes.length === 1) {
+      const quote = newQuotes[0];
+      return {
+        ...base2,
+        url: replyUrl(quote),
+        author: quote.authorName || quote.authorHandle,
+        handle: quote.authorHandle,
+        avatar: quote.authorAvatar,
+        action: "quoted a post you're watching",
+        preview: quote.text
+      };
+    }
+    const newestText = [...newReplies, ...newQuotes].length ? newestOf([...newReplies, ...newQuotes]).text : record.snippet || "";
+    return {
+      ...base2,
+      url: record.url,
+      author: activitySummary({
+        replies: newReplies.length,
+        reposts: newReposts.length,
+        quotes: newQuotes.length
+      }),
+      handle: null,
+      avatar: "",
+      action: newReplies.length > 0 ? "in a thread you're watching" : "on a post you're watching",
+      preview: newestText
+    };
+  }
+  const hasActivity = (r) => (r.newReplies?.length || 0) + (r.newReposts?.length || 0) + (r.newQuotes?.length || 0) > 0;
+  const toastFor = (r, nowMs) => buildWatchToast(r.record, r.newReplies || [], nowMs, {
+    newReposts: r.newReposts,
+    newQuotes: r.newQuotes
+  });
+  function planRoundToasts(results, nowMs) {
+    const withActivity = results.filter(hasActivity).map((r) => ({ ...r, newestAt: newestTimeOf(r) })).sort((a, b) => a.newestAt < b.newestAt ? 1 : a.newestAt > b.newestAt ? -1 : 0);
+    if (withActivity.length <= MAX_ROUND_TOASTS) {
+      return withActivity.map((r) => toastFor(r, nowMs));
+    }
+    const shown = withActivity.slice(0, MAX_ROUND_TOASTS - 1);
+    const rest = withActivity.slice(MAX_ROUND_TOASTS - 1);
+    const onlyReplies = rest.every(
+      (r) => !(r.newReposts?.length || 0) && !(r.newQuotes?.length || 0)
+    );
     const restNewest = rest[0].newestAt;
     const summary = {
       type: "watch",
@@ -63783,31 +64126,39 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       author: `${rest.length} more watched threads`,
       handle: null,
       avatar: "",
-      action: "have new replies",
+      action: onlyReplies ? "have new replies" : "have new activity",
       preview: "",
       time: relativeTime(restNewest, nowMs),
       indexedAt: restNewest
     };
-    return [...shown.map((r) => buildWatchToast(r.record, r.newReplies, nowMs)), summary];
+    return [...shown.map((r) => toastFor(r, nowMs)), summary];
   }
-  function watchButtonLabel({ watched, unseen, hasApi }) {
+  function watchButtonLabel({ watched, unseen, hasApi, breakdown }) {
     const label = watched ? "Stop watching" : "Watch for new replies";
     let title = label;
-    if (unseen > 0) title += ` \xB7 ${unseen} new ${unseen === 1 ? "reply" : "replies"}`;
+    if (breakdown && (breakdown.reposts > 0 || breakdown.quotes > 0)) {
+      title += ` \xB7 ${activitySummary(breakdown)}`;
+    } else if (unseen > 0) {
+      title += ` \xB7 ${unseen} new ${unseen === 1 ? "reply" : "replies"}`;
+    }
     if (!hasApi) title += ` (${NEEDS_LOGIN_MESSAGE})`;
     return { label, title };
   }
-  function navBadgeContent(count) {
+  function navBadgeContent(count, breakdown) {
     const n = Number.isFinite(count) && count > 0 ? Math.floor(count) : 0;
+    const mixed = n > 0 && breakdown && (breakdown.reposts > 0 || breakdown.quotes > 0);
     return {
       hidden: n === 0,
       text: n === 0 ? "" : n > 99 ? "99+" : String(n),
-      label: `${n} unseen watched replies`
+      label: mixed ? `Watched threads: ${activitySummary(breakdown)}` : `${n} unseen watched replies`
     };
   }
   const DEFAULT_INTERVAL_MS = 18e4;
   const CHECK_GAP_MS = 2e3;
   const MIN_ROUND_SPACING_MS = 6e4;
+  const LISTING_GAP_MS = 1e3;
+  const postIdOf = (uri2) => uri2.split("/").pop();
+  const NO_OPTIONS = () => ({ reposts: false, quotes: false });
   function validIntervalMs(ms) {
     return Number.isFinite(ms) && ms >= MIN_ROUND_SPACING_MS ? ms : DEFAULT_INTERVAL_MS;
   }
@@ -63830,6 +64181,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       resolveUri,
       onResult,
       onRoundDone,
+      getOptions = NO_OPTIONS,
       intervalMs = DEFAULT_INTERVAL_MS,
       timers = REAL_TIMERS,
       visibility = REAL_VISIBILITY
@@ -63839,6 +64191,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       this.resolveUri = resolveUri;
       this.onResult = onResult;
       this.onRoundDone = onRoundDone;
+      this.getOptions = getOptions;
       this.intervalMs = validIntervalMs(intervalMs);
       this.timers = timers;
       this.visibility = visibility;
@@ -63847,7 +64200,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       this.timerId = null;
       this.unsubscribe = null;
       this.stopRequested = false;
-      this.sleeper = null;
+      this.sleepers = /* @__PURE__ */ new Set();
       this.lastRoundStartedAt = -Infinity;
     }
     start() {
@@ -63861,10 +64214,9 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       this.started = false;
       this.stopRequested = true;
       this._clearTimer();
-      if (this.sleeper) {
-        this.timers.clearTimeout(this.sleeper.id);
-        this.sleeper.resolve();
-        this.sleeper = null;
+      for (const sleeper of [...this.sleepers]) {
+        this.timers.clearTimeout(sleeper.id);
+        sleeper.resolve();
       }
       if (this.unsubscribe) {
         this.unsubscribe();
@@ -63933,6 +64285,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
         const thread = await this.api.getThread(uri2, { depth: THREAD_DEPTH, parentHeight: 0 });
         const status = classifyThread(thread);
         result = status === "ok" ? { status, replies: collectReplies(thread) } : { status };
+        if (status === "ok") Object.assign(result, await this._listEngagement(record, uri2, thread));
       } catch (error) {
         if (error?.status === 429 || error?.isRateLimitCooldown) return "stop";
         if (!isNotFoundError(error)) {
@@ -63948,13 +64301,68 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       }
       return "done";
     }
+    /**
+     * List the reposts and quotes the settings follow, but only for a kind whose count (from
+     * the thread's post view) grew since the last check, or that has no baseline yet. A kind
+     * whose listing fails is left out, so the next check tries again.
+     * @returns {Promise<{reposts?: object, quotes?: object}>}
+     */
+    async _listEngagement(record, uri2, thread) {
+      let options;
+      try {
+        options = this.getOptions() || {};
+      } catch {
+        options = {};
+      }
+      const found = {};
+      for (const kind of ENGAGEMENT_KINDS) {
+        if (!options[kind]) continue;
+        const count = thread.post?.[COUNT_FIELDS[kind]];
+        if (!Number.isFinite(count)) continue;
+        if (!needsListing(record[kind], count)) {
+          found[kind] = { count, listed: null };
+          continue;
+        }
+        const listing = await this._list(kind, record[kind], uri2, count);
+        if (listing) found[kind] = { count, ...listing };
+      }
+      return found;
+    }
+    /** Page through one kind's listing; null if it failed or the poller had to stop. */
+    async _list(kind, state2, uri2, count) {
+      const listed = [];
+      let cursor;
+      let newFound = 0;
+      for (let page = 0; page < MAX_ENGAGEMENT_PAGES; page++) {
+        await this._sleep(LISTING_GAP_MS);
+        if (this.stopRequested || this.api.isRateLimited()) return null;
+        let data;
+        try {
+          const opts = { limit: ENGAGEMENT_PAGE_SIZE, ...cursor && { cursor } };
+          data = kind === "reposts" ? await this.api.getRepostedBy(uri2, opts) : await this.api.getQuotes(uri2, opts);
+        } catch (error) {
+          if (!(error?.status === 429 || error?.isRateLimitCooldown)) {
+            console.warn(`Watch ${kind} check failed:`, postIdOf(uri2), error);
+          }
+          return null;
+        }
+        const items = (kind === "reposts" ? data?.repostedBy : data?.posts) || [];
+        listed.push(...items);
+        newFound += items.filter((item) => !isKnownListed(kind, state2, item)).length;
+        cursor = data?.cursor;
+        if (stopPaging({ kind, state: state2, page: items, cursor, found: newFound, count })) break;
+      }
+      return { listed, more: Boolean(cursor) };
+    }
     _sleep(ms) {
       return new Promise((resolve) => {
-        const done = () => {
-          this.sleeper = null;
+        const sleeper = { id: null, resolve: null };
+        sleeper.resolve = () => {
+          this.sleepers.delete(sleeper);
           resolve();
         };
-        this.sleeper = { id: this.timers.setTimeout(done, ms), resolve: done };
+        sleeper.id = this.timers.setTimeout(sleeper.resolve, ms);
+        this.sleepers.add(sleeper);
       });
     }
     _clearTimer() {
@@ -64014,6 +64422,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       this.store = null;
       this.api = void 0;
       this.enabled = false;
+      this.follow = { reposts: false, quotes: false };
       this.intervalMs = DEFAULT_INTERVAL_MS;
       this.showToasts = () => {
       };
@@ -64036,6 +64445,8 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
      * @param {object} options.store WatchStore
      * @param {object} [options.api] BlueskyAPI, or undefined without the app-password login
      * @param {boolean} options.enabled
+     * @param {{reposts?: boolean, quotes?: boolean}} [options.follow] also report new reposts /
+     *   quotes of watched posts
      * @param {number} [options.intervalMs]
      * @param {(toasts: object[]) => void} [options.showToasts]
      * @param {() => string|null} [options.selfDid]
@@ -64049,6 +64460,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       store,
       api,
       enabled,
+      follow,
       intervalMs,
       showToasts,
       selfDid,
@@ -64061,6 +64473,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       this.store = store;
       this.api = api;
       this.enabled = Boolean(enabled);
+      this._setFollow(follow);
       if (intervalMs) this.intervalMs = intervalMs;
       if (showToasts) this.showToasts = showToasts;
       if (selfDid) this.selfDid = selfDid;
@@ -64094,6 +64507,14 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     }
     unseenCountFor(postId) {
       return unseenCountFor(this.map, postId);
+    }
+    /** Unseen replies, reposts and quotes for one post. */
+    unseenBreakdownFor(postId) {
+      return unseenBreakdownFor(this.map, postId);
+    }
+    /** Unseen replies, reposts and quotes across live watches. */
+    unseenBreakdownTotal() {
+      return unseenBreakdownTotal(this.map);
     }
     // Actions
     /**
@@ -64138,17 +64559,18 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       const { ok, reason } = this.watch(info);
       return { ok, watched: ok, reason };
     }
-    /** Mark every unseen reply of a watch as seen. */
+    /** Mark every unseen reply, repost and quote of a watch as seen. */
     markSeen(postId) {
       this._refresh();
       const record = this.map[postId];
-      if (!isLive(record) || !(record.unseen || []).length) return;
+      if (!isLive(record) || breakdownTotal(unseenBreakdown(record)) === 0) return;
       this.map = { ...this.map, [postId]: markWatchSeen(record, this._nowIso()) };
       this._commit();
     }
     /** Apply settings: stop polling when disabled, else (re)start with the new interval. */
-    applyConfig({ enabled, intervalMs }) {
+    applyConfig({ enabled, intervalMs, follow }) {
       this.enabled = Boolean(enabled);
+      this._setFollow(follow);
       if (intervalMs) this.intervalMs = intervalMs;
       if (!this.enabled) {
         this.poller?.stop();
@@ -64162,10 +64584,11 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     }
     /**
      * The poller's onResult: apply one check result and save it. New replies of an already
-     * baselined watch are toasted when the round ends. A result that changes nothing is not
-     * saved, so a quiet round doesn't rewrite storage or redraw the UI.
+     * baselined watch, and new reposts and quotes past their own baselines, are toasted when
+     * the round ends. A result that changes nothing is not saved, so a quiet round doesn't
+     * rewrite storage or redraw the UI.
      * @param {string} postId
-     * @param {{status: string, replies?: object[]}} result
+     * @param {{status: string, replies?: object[], reposts?: object, quotes?: object}} result
      */
     handleResult(postId, result) {
       this._refresh();
@@ -64180,16 +64603,18 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       }
       if (result.status !== "ok") return;
       const wasBaselined = record.baselined;
-      const checked = applyCheck(record, result.replies || [], {
-        nowIso,
-        selfDid: this.selfDid()
-      });
-      const unchanged = wasBaselined && checked.newReplies.length === 0 && checked.record.updatedAt === record.updatedAt;
+      const selfDid = this.selfDid();
+      const checked = applyCheck(record, result.replies || [], { nowIso, selfDid });
+      const engaged = applyEngagement(checked.record, result, { nowIso, selfDid });
+      const newReplies = wasBaselined ? checked.newReplies : [];
+      const { newReposts, newQuotes } = engaged;
+      const unchanged = wasBaselined && checked.newReplies.length === 0 && checked.record.updatedAt === record.updatedAt && !engaged.changed;
       if (unchanged) return;
-      this.map = { ...this.map, [postId]: checked.record };
+      this.map = { ...this.map, [postId]: engaged.record };
       this._commit();
-      if (wasBaselined && checked.newReplies.length > 0 && !this.checkingNow.has(postId)) {
-        this.roundResults.push(checked);
+      const found = newReplies.length + newReposts.length + newQuotes.length;
+      if (found > 0 && !this.checkingNow.has(postId)) {
+        this.roundResults.push({ record: engaged.record, newReplies, newReposts, newQuotes });
       }
     }
     /** The poller's onRoundDone: show this round's toasts once, then clear them. */
@@ -64245,6 +64670,10 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       this.map = this.store.save(this.map);
       this.notify();
     }
+    _setFollow(follow) {
+      if (!follow) return;
+      this.follow = { reposts: Boolean(follow.reposts), quotes: Boolean(follow.quotes) };
+    }
     /** Pick up what other tabs saved since this tab last read storage. */
     _refresh() {
       this.map = mergeWatchMaps(this.store.load(), this.map);
@@ -64272,6 +64701,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
         resolveUri: (record) => this.resolveUri(record),
         onResult: (postId, result) => this.handleResult(postId, result),
         onRoundDone: () => this.handleRoundDone(),
+        getOptions: () => this.follow,
         intervalMs: this.intervalMs,
         timers: this.timers ?? defaultTimers(),
         visibility: this.visibility ?? defaultVisibility()
@@ -75577,8 +76007,14 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     const postId = button.dataset.postId;
     const watched = watchService.isWatched(postId);
     const unseen = watched ? watchService.unseenCountFor(postId) : 0;
-    const { title } = watchButtonLabel({ watched, unseen, hasApi: watchService.hasApi() });
-    const spoken = watchButtonLabel({ watched, unseen, hasApi: true }).title;
+    const breakdown = watched ? watchService.unseenBreakdownFor(postId) : void 0;
+    const { title } = watchButtonLabel({
+      watched,
+      unseen,
+      hasApi: watchService.hasApi(),
+      breakdown
+    });
+    const spoken = watchButtonLabel({ watched, unseen, hasApi: true, breakdown }).title;
     if (button.classList.contains(WATCHED_CLASS) !== watched) {
       button.classList.toggle(WATCHED_CLASS, watched);
       const icon = button.querySelector(`.${ICON_CLASS}`);
@@ -88577,6 +89013,25 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       for (const field of TIMESTAMP_FIELDS) {
         if (field in parsed) parsed[field] = normalizeTime(parsed[field]);
       }
+      for (const kind of ["reposts", "quotes"]) {
+        const sub = record[kind];
+        if (!sub || typeof sub !== "object" || Array.isArray(sub)) {
+          delete parsed[kind];
+          continue;
+        }
+        parsed[kind] = {
+          ...sub,
+          known: Array.isArray(sub.known) ? sub.known : [],
+          unseen: Array.isArray(sub.unseen) ? sub.unseen.map(
+            (r) => r && typeof r === "object" ? {
+              ...r,
+              ..."indexedAt" in r && { indexedAt: normalizeTime(r.indexedAt) },
+              ..."foundAt" in r && { foundAt: normalizeTime(r.foundAt) }
+            } : r
+          ) : []
+        };
+        if ("knownBefore" in sub) parsed[kind].knownBefore = normalizeTime(sub.knownBefore);
+      }
       map[record.postId] = parsed;
     }
     return map;
@@ -88776,35 +89231,71 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       snippet: record.snippet || "",
       watchedLabel: `Watched ${relativeTime(record.watchedAt, nowMs)}`,
       unavailable: Boolean(record.unavailable),
-      replies: (record.unseen || []).map((reply) => ({
-        href: safeAppPath(replyUrl(reply)),
-        name: reply.authorName || reply.authorHandle || "",
-        handle: reply.authorHandle ? `@${reply.authorHandle}` : "",
-        text: reply.text || "",
-        time: relativeTime(reply.indexedAt, nowMs)
-      }))
+      replies: (record.unseen || []).map((reply) => postEntry(reply, nowMs)),
+      quotes: (record.quotes?.unseen || []).map((quote) => postEntry(quote, nowMs)),
+      reposts: (record.reposts?.unseen || []).map((repost) => ({
+        href: safeAppPath(profileUrl(repost)),
+        name: repost.name || repost.handle || "",
+        handle: repost.handle ? `@${repost.handle}` : "",
+        time: relativeTime(repost.foundAt, nowMs)
+      })),
+      summary: activitySummary({
+        replies: (record.unseen || []).length,
+        reposts: (record.reposts?.unseen || []).length,
+        quotes: (record.quotes?.unseen || []).length
+      })
     }));
   }
-  function replyHtml(reply) {
+  function postEntry(post, nowMs) {
+    return {
+      href: safeAppPath(replyUrl(post)),
+      name: post.authorName || post.authorHandle || "",
+      handle: post.authorHandle ? `@${post.authorHandle}` : "",
+      text: post.text || "",
+      time: relativeTime(post.indexedAt, nowMs)
+    };
+  }
+  function repostHtml(repost) {
     return `
-      <li class="bsky-nav-watched-reply">
+      <li class="bsky-nav-watched-reply bsky-nav-watched-repost">
+        <a class="bsky-nav-watched-reply-link" href="${escapeHtml(repost.href)}">
+          <span class="bsky-nav-watched-reply-head">
+            <span class="bsky-nav-watched-reply-name">${escapeHtml(repost.name)}</span>
+            <span class="bsky-nav-watched-reply-handle">${escapeHtml(repost.handle)}</span>
+            <span class="bsky-nav-watched-reply-time">${escapeHtml(repost.time)}</span>
+            <span class="bsky-nav-watched-kind">Reposted</span>
+          </span>
+        </a>
+      </li>`;
+  }
+  function replyHtml(reply, kind = "reply") {
+    const extraClass = kind === "quote" ? " bsky-nav-watched-quote" : "";
+    const kindLabel = kind === "quote" ? '<span class="bsky-nav-watched-kind">Quoted</span>' : "";
+    return `
+      <li class="bsky-nav-watched-reply${extraClass}">
         <a class="bsky-nav-watched-reply-link" href="${escapeHtml(reply.href)}">
           <span class="bsky-nav-watched-reply-head">
             <span class="bsky-nav-watched-reply-name">${escapeHtml(reply.name)}</span>
             <span class="bsky-nav-watched-reply-handle">${escapeHtml(reply.handle)}</span>
             <span class="bsky-nav-watched-reply-time">${escapeHtml(reply.time)}</span>
+            ${kindLabel}
           </span>
           <span class="bsky-nav-watched-reply-text">${escapeHtml(reply.text)}</span>
         </a>
       </li>`;
   }
   function entryHtml(entry) {
-    const hasUnseen = entry.replies.length > 0;
+    const reposts = entry.reposts || [];
+    const quotes = entry.quotes || [];
+    const hasUnseen = entry.replies.length + reposts.length + quotes.length > 0;
     const classes = ["bsky-nav-watched-entry"];
     if (hasUnseen) classes.push("bsky-nav-watched-entry-unseen");
     if (entry.unavailable) classes.push("bsky-nav-watched-entry-unavailable");
     const unavailable = entry.unavailable ? '<span class="bsky-nav-watched-unavailable">Post unavailable</span>' : "";
-    const replies = hasUnseen ? `<ul class="bsky-nav-watched-replies">${entry.replies.map(replyHtml).join("")}</ul>` : "";
+    const replies = entry.replies.length > 0 ? `<ul class="bsky-nav-watched-replies">${entry.replies.map((r) => replyHtml(r)).join("")}</ul>` : "";
+    const quoteList = quotes.length > 0 ? `<ul class="bsky-nav-watched-replies bsky-nav-watched-quotes" aria-label="New quotes">${quotes.map((q) => replyHtml(q, "quote")).join("")}</ul>` : "";
+    const repostList = reposts.length > 0 ? `<ul class="bsky-nav-watched-replies bsky-nav-watched-reposts" aria-label="New reposts">${reposts.map(repostHtml).join("")}</ul>` : "";
+    const summary = hasUnseen && entry.summary ? `<span class="bsky-nav-watched-summary">${escapeHtml(entry.summary)}</span>` : "";
     const markSeen = hasUnseen ? '<button type="button" class="bsky-nav-watched-btn" data-watched-action="mark-seen">Mark seen</button>' : "";
     return `
   <li class="${classes.join(" ")}" data-post-id="${escapeHtml(entry.postId)}">
@@ -88814,9 +89305,12 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
     </a>
     <div class="bsky-nav-watched-meta">
       <span class="bsky-nav-watched-since">${escapeHtml(entry.watchedLabel)}</span>
+      ${summary}
       ${unavailable}
     </div>
     ${replies}
+    ${quoteList}
+    ${repostList}
     <div class="bsky-nav-watched-actions">
       ${markSeen}
       <button type="button" class="bsky-nav-watched-btn" data-watched-action="unwatch">Stop watching</button>
@@ -89267,7 +89761,7 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       pill.hidden = total === 0;
       this.tabEl.setAttribute(
         "aria-label",
-        total > 0 ? `Watched, ${total} new ${total === 1 ? "reply" : "replies"}` : "Watched"
+        total > 0 ? `Watched, ${activitySummary(this.service.unseenBreakdownTotal())}` : "Watched"
       );
     }
     /** A click or Enter on one of Bluesky's tabs leaves the Watched view; Bluesky handles the rest. */
@@ -89287,7 +89781,7 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
     if (wrapper) return wrapper;
     return window.getComputedStyle(link).position === "static" ? null : link;
   }
-  function renderNavBadge(link, count) {
+  function renderNavBadge(link, count, breakdown) {
     const wrapper = iconWrapper(link);
     const badges = link.querySelectorAll(`.${NAV_BADGE_CLASS}`);
     if (!wrapper) {
@@ -89296,7 +89790,7 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
     }
     let badge = [...badges].find((b) => b.parentElement === wrapper);
     for (const extra of badges) if (extra !== badge) extra.remove();
-    const content = navBadgeContent(count);
+    const content = navBadgeContent(count, breakdown);
     if (!badge) {
       if (content.hidden) return;
       badge = document.createElement("span");
@@ -89310,16 +89804,14 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
     }
   }
   function startWatchBadge(service2) {
+    const render = (link) => renderNavBadge(link, service2.unseenTotal(), service2.unseenBreakdownTotal?.());
     const renderAll = () => {
-      const count = service2.unseenTotal();
-      for (const link of document.querySelectorAll(NAV_NOTIFICATIONS_SELECTOR)) {
-        renderNavBadge(link, count);
-      }
+      for (const link of document.querySelectorAll(NAV_NOTIFICATIONS_SELECTOR)) render(link);
     };
     const watcher2 = waitForElement$3(
       `${NAV_NOTIFICATIONS_SELECTOR}, .${NAV_BADGE_CLASS}`,
       (el) => {
-        if (el.matches(NAV_NOTIFICATIONS_SELECTOR)) renderNavBadge(el, service2.unseenTotal());
+        if (el.matches(NAV_NOTIFICATIONS_SELECTOR)) render(el);
       },
       (el) => {
         if (el.classList.contains(NAV_BADGE_CLASS)) renderAll();
@@ -93155,6 +93647,9 @@ ${piece.url}`;
       const minutes = Number(config2.get("watchCheckInterval")) || 3;
       return Math.min(60, Math.max(1, minutes)) * 6e4;
     }
+    function watchFollow(config2) {
+      return { reposts: !!config2.get("watchReposts"), quotes: !!config2.get("watchQuotes") };
+    }
     let watchedTab = null;
     let stopWatchBadge = null;
     function syncWatchBadge() {
@@ -93195,7 +93690,8 @@ ${piece.url}`;
       updateRightSidebarClass();
       watchService.applyConfig({
         enabled: config.get("watchThreads"),
-        intervalMs: watchIntervalMs(config)
+        intervalMs: watchIntervalMs(config),
+        follow: watchFollow(config)
       });
       document.dispatchEvent(new window.CustomEvent(WATCH_CHANGED_EVENT));
       if (watchedTab) {
@@ -93761,6 +94257,7 @@ ${piece.url}`;
         api,
         enabled: config.get("watchThreads"),
         intervalMs: watchIntervalMs(config),
+        follow: watchFollow(config),
         selfDid: () => api?.agent?.session?.did ?? null,
         // Clicking a watch toast marks that thread's replies seen; dismissing it doesn't
         showToasts: (toasts) => {

@@ -189,7 +189,11 @@ Post times take a color by age, a time past the "Old after" period is drawn as a
 watches a thread so a toast, a count on the bell and a badge on Notifications tell you about new
 replies. Uses **Highlight timestamp age** (Display settings, off by default); **Watch threads**
 is on by default. Checking watched threads for new replies needs an App Password (AT Protocol
-settings).
+settings). Two more settings, both off by default, also report who reposts a watched post
+(**Also report new reposts**) and new quote posts of it (**Also report new quotes**), with the
+same toast, bell count, badge and Watched tab (e.g. "3 new replies, 2 reposts, 1 quote"). They
+make an extra request only when the post's repost or quote count has grown, and the first check
+after turning one on only notes what is already there.
 
 [▶ Watch the clip](https://tonycpsu.github.io/bluesky-navigator/#ages-watch)
 

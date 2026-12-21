@@ -116,9 +116,15 @@ function refreshOne(button) {
   const postId = button.dataset.postId;
   const watched = watchService.isWatched(postId);
   const unseen = watched ? watchService.unseenCountFor(postId) : 0;
-  const { title } = watchButtonLabel({ watched, unseen, hasApi: watchService.hasApi() });
+  const breakdown = watched ? watchService.unseenBreakdownFor(postId) : undefined;
+  const { title } = watchButtonLabel({
+    watched,
+    unseen,
+    hasApi: watchService.hasApi(),
+    breakdown,
+  });
   // The screen reader label leaves out the login hint, which the tooltip carries
-  const spoken = watchButtonLabel({ watched, unseen, hasApi: true }).title;
+  const spoken = watchButtonLabel({ watched, unseen, hasApi: true, breakdown }).title;
 
   if (button.classList.contains(WATCHED_CLASS) !== watched) {
     button.classList.toggle(WATCHED_CLASS, watched);

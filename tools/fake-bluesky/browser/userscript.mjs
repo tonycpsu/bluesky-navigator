@@ -3,8 +3,12 @@
  * bsky.app pages only (the script's `@match`), defines the GM_* functions the script grants,
  * then runs jQuery, jQuery UI and the script at document start (once `<html>` exists), the way
  * Tampermonkey runs `@require`s before the script. Values live in memory, seeded from `gmValues`, and last as
- * long as the page.
+ * long as the page; with `persistGm` they also last across the tab's page loads (kept in its
+ * sessionStorage), as a real script manager's do.
  */
+
+/** sessionStorage key where `persistGm` keeps the GM values across the tab's page loads. */
+export const PERSISTED_GM_KEY = '__fakeGmValues';
 
 /** `@name`, `@version` and `@require` lines from a userscript's header. */
 export function parseHeader(scriptSource) {
@@ -21,18 +25,37 @@ export function parseHeader(scriptSource) {
 // Runs in the page. Kept as a function so it is real, lintable code; serialized with
 // toString() below. It must not close over anything from this module.
 /* global fetch, AbortController, Headers */
-function defineGmApi(window, seed, info) {
+function defineGmApi(window, seed, info, persistKey) {
   const clone = (value) => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)));
-  const store = new Map(Object.entries(seed));
+  let initial = seed;
+  if (persistKey) {
+    try {
+      const saved = window.sessionStorage.getItem(persistKey);
+      if (saved) initial = JSON.parse(saved);
+    } catch {
+      // No sessionStorage (or a bad value): start from the seed
+    }
+  }
+  const store = new Map(Object.entries(initial));
+  function persist() {
+    if (!persistKey) return;
+    try {
+      window.sessionStorage.setItem(persistKey, JSON.stringify(Object.fromEntries(store)));
+    } catch {
+      // Values stay in memory for this page
+    }
+  }
 
   function GM_getValue(key, fallback) {
     return store.has(key) ? clone(store.get(key)) : fallback;
   }
   function GM_setValue(key, value) {
     store.set(key, clone(value));
+    persist();
   }
   function GM_deleteValue(key) {
     store.delete(key);
+    persist();
   }
   function GM_listValues() {
     return [...store.keys()];
@@ -157,6 +180,10 @@ function part(source) {
  * (as one may on a cold start, e.g. on Android), not at document-start: the script waits until
  * bsky.app has rendered a feed item. 'always' does that on every load, 'first-load' only on the
  * tab's first load (a reload runs it at document-start again); the default, 'none', never.
+ *
+ * `persistGm` keeps the GM values across the tab's page loads (reloads and full navigations, in
+ * its sessionStorage under PERSISTED_GM_KEY), seeded from `gmValues` on the tab's first load
+ * only. Off (the default), every load starts again from `gmValues`.
  */
 export function userscriptInitScript({
   scriptSource,
@@ -164,13 +191,14 @@ export function userscriptInitScript({
   jqueryUiSource,
   gmValues,
   lateInjection = 'none',
+  persistGm = false,
 }) {
   const { name, version } = parseHeader(scriptSource);
   // Chromium runs init scripts before `<html>` exists, but jQuery needs a documentElement at
   // load (as it has under Tampermonkey's document-start), so the scripts wait for it.
   return [
     `if (location.hostname === 'bsky.app') {`,
-    `(${defineGmApi.toString()})(window, ${JSON.stringify(gmValues)}, ${JSON.stringify({ name, version })});`,
+    `(${defineGmApi.toString()})(window, ${JSON.stringify(gmValues)}, ${JSON.stringify({ name, version })}, ${JSON.stringify(persistGm ? PERSISTED_GM_KEY : null)});`,
     `const runScripts = () => {`,
     part(jquerySource),
     part(jqueryUiSource),

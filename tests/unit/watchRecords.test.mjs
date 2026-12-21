@@ -457,3 +457,40 @@ test('applyCheck leaves updatedAt alone when an over-cap record has nothing to c
   assert.equal(record.knownBefore, r3.indexedAt);
   assert.deepEqual(record.known, missing);
 });
+
+// The replies just seen (`seenBatch`, src/watch/seenBatch.js); more in watchSeenBatch.test.mjs
+
+test('markWatchSeen keeps the replies it clears as seenBatch; nothing unseen keeps the batch', () => {
+  const seen = markWatchSeen(live('p', { known: [r1.uri, r2.uri], unseen: [r2, r1] }), before(0.5));
+  assert.equal(seen.seenBatch.at, before(0.5));
+  assert.deepEqual(
+    seen.seenBatch.replies.map((r) => r.rkey),
+    ['r1', 'r2']
+  );
+  assert.deepEqual(markWatchSeen(seen, NOW).seenBatch, seen.seenBatch);
+});
+
+test('merge: the later seenBatch wins, and a copy without one keeps the other', () => {
+  const a = markWatchSeen(live('p', { unseen: [r1] }), before(0.5));
+  const b = markWatchSeen(live('p', { unseen: [r2] }), before(0.25));
+  for (const [x, y] of [
+    [a, b],
+    [b, a],
+  ]) {
+    assert.deepEqual(
+      mergeWatch(x, y).seenBatch.replies.map((r) => r.rkey),
+      ['r2']
+    );
+  }
+  // An older version's copy, written later, has no seenBatch
+  const { seenBatch, ...older } = { ...a, updatedAt: NOW };
+  assert.deepEqual(mergeWatch(older, a).seenBatch, seenBatch);
+  // changedIds sees a batch change
+  assert.deepEqual([...changedIds({ p: older }, { p: a })], ['p']);
+});
+
+test('pruneWatches drops a batch only once it is 24 hours old', () => {
+  const seen = markWatchSeen(live('p', { unseen: [r1], lastActivityAt: NOW }), NOW);
+  assert.ok(pruneWatches({ p: seen }, NOW_MS + DAY - 1).p.seenBatch);
+  assert.equal('seenBatch' in pruneWatches({ p: seen }, NOW_MS + DAY).p, false);
+});

@@ -88,6 +88,7 @@ the `seen` table). Each record holds:
 | `kindsUpdatedAt` | ISO timestamp of the last change to `kinds` |
 | `reposts` | Optional, once the watch reports reposts: `{count, known, unseen}`, the repost count at the last check, reposter DIDs already known and new reposters not yet marked seen (`{did, handle, name, avatar, foundAt}`) |
 | `quotes` | Optional, once the watch reports quotes: `{count, known, knownBefore, unseen}`, like the reply fields above but for quote posts |
+| `seenBatch` | Optional: the replies last marked seen, `{at, replies: [{rkey, uri, indexedAt}]}` (`at` an ISO timestamp, replies oldest first, up to 200). The thread page marks those not read yet as new, on every device, for 24 hours after `at` |
 
 Stopping a watch leaves a tombstone (`removedAt` set) instead of deleting the
 record, so the removal reaches other devices. Tombstones older than 30 days are
@@ -105,6 +106,15 @@ replies are off, the whole `reposts` / `quotes` sub-record when that kind is
 off. Records written by older versions have no `kinds`, `reposts` or `quotes`
 and merge as before. An older version merges a record without keeping its
 `kinds`, so a device still running one can drop the per-post choices it
-syncs back; that watch then follows the global settings again. If the remote can't be
+syncs back; that watch then follows the global settings again. `seenBatch`
+comes from the copy whose `at` is later; a copy without one never wins, and
+marking a watch seen with nothing unseen (as a second device opening the thread
+after sync does) leaves it as it is. A stopped watch's tombstone has none, and
+an expired one (older than 24 hours) is dropped from the local copy. Malformed
+batches are dropped when the rows are loaded. Older versions merge a record
+without keeping its `seenBatch`, so a device still running one can drop it;
+its replies then no longer show as new anywhere. Whether a reply shows as new
+also depends on the read state (the `seen` table): reading it on any device
+clears its mark on all of them. If the remote can't be
 loaded at startup, watches work locally and nothing is pushed for the rest of
 the session.

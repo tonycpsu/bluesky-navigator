@@ -2,6 +2,7 @@
 
 import { isValidPostId, isValidTimestamp } from '../StateManager.js';
 import { WATCH_TOMBSTONE_TTL_MS } from './watchRecords.js';
+import { normalizeSeenBatch } from './seenBatch.js';
 
 /**
  * Record id for a post's remote watch entry, with the same character mapping as
@@ -86,7 +87,8 @@ export function buildWatchSelectQuery(postIds) {
 /**
  * Turn remote rows into a WatchMap. Drops the record `id`, skips rows without a valid
  * postId, fills missing `known`/`unseen` arrays (the record's own and those of its optional
- * `reposts`/`quotes` sub-records) and normalizes timestamps (so an unchanged record compares
+ * `reposts`/`quotes` sub-records), cleans up the optional `seenBatch` (dropped when it has no
+ * valid `at` or no usable replies) and normalizes timestamps (so an unchanged record compares
  * equal to the local copy).
  * @param {object[]} rows
  * @returns {object} WatchMap
@@ -138,6 +140,10 @@ export function parseWatchRows(rows) {
       delete parsed.kinds;
       delete parsed.kindsUpdatedAt;
     }
+    // The replies last marked seen (optional; older versions never write it)
+    const seenBatch = normalizeSeenBatch(record.seenBatch);
+    if (seenBatch) parsed.seenBatch = seenBatch;
+    else delete parsed.seenBatch;
     map[record.postId] = parsed;
   }
   return map;

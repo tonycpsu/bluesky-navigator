@@ -38,7 +38,7 @@ import {
 } from './sidecarActions.js';
 import { watchService, WATCH_CHANGED_EVENT } from './watch/WatchService.js';
 import { WatchStore } from './watch/WatchStore.js';
-import { StorageSeenBatchStore } from './watch/seenBatch.js';
+import { removeLegacySeenBatches } from './watch/seenBatch.js';
 import { postIdFromPath } from './watch/watchCopy.js';
 import { WatchedTab } from './watch/WatchedTab.js';
 import { startWatchBadge } from './watch/watchBadge.js';
@@ -1296,8 +1296,6 @@ function startNavigator() {
       intervalMs: watchIntervalMs(config),
       follow: watchFollow(config),
       selfDid: () => api?.agent?.session?.did ?? null,
-      // What markSeen cleared, so the thread page can mark those replies new
-      seenBatches: new StorageSeenBatchStore(window.localStorage),
       // Clicking a watch toast marks that thread's replies seen; dismissing it doesn't
       showToasts: (toasts) => {
         for (const t of toasts) {
@@ -1314,6 +1312,8 @@ function startNavigator() {
       },
       notify: () => document.dispatchEvent(new window.CustomEvent(WATCH_CHANGED_EVENT)),
     });
+    // The replies just seen now live in the watch record; older versions kept them here
+    removeLegacySeenBatches(() => window.localStorage);
     watchService.startSync().catch((error) => {
       console.error('Failed to sync watched threads:', error);
     });

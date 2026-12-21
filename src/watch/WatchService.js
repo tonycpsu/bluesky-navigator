@@ -28,7 +28,7 @@ import {
 import { defaultKinds, hasAnyKind, normalizeKinds, resolveKinds } from './watchKinds.js';
 import { planRoundToasts } from './watchCopy.js';
 import { WatchPoller, DEFAULT_INTERVAL_MS } from './WatchPoller.js';
-import { MemorySeenBatchStore, batchFromReplies, pruneBatches, putBatch } from './seenBatch.js';
+import { activeBatches } from './seenBatch.js';
 
 /** Dispatched on `document` whenever the watch map changes. */
 export const WATCH_CHANGED_EVENT = 'bsky-nav-watch-changed';
@@ -71,8 +71,6 @@ export class WatchService {
     this.now = () => Date.now();
     this.timers = undefined;
     this.visibility = undefined;
-    // The replies each watch had unseen when they were last marked seen (seenBatch.js)
-    this.seenBatches = new MemorySeenBatchStore();
     this.map = {};
     this.poller = null;
     this.roundResults = [];
@@ -96,8 +94,6 @@ export class WatchService {
    * @param {() => number} [options.now]
    * @param {object} [options.timers] for the default poller; real timers when omitted
    * @param {object} [options.visibility] for the default poller; page visibility when omitted
-   * @param {{load: () => object, save: (batches: object) => void}} [options.seenBatches]
-   *   where markSeen keeps the replies it marked seen; in memory when omitted
    */
   init({
     store,
@@ -112,7 +108,6 @@ export class WatchService {
     now,
     timers,
     visibility,
-    seenBatches,
   }) {
     this.store = store;
     this.api = api;
@@ -126,7 +121,6 @@ export class WatchService {
     if (now) this.now = now;
     this.timers = timers;
     this.visibility = visibility;
-    if (seenBatches) this.seenBatches = seenBatches;
     this.map = store.load();
     this._watchVisibility();
     if (this.enabled) this._ensurePoller()?.start();
@@ -173,16 +167,13 @@ export class WatchService {
   }
 
   /**
-   * The replies marked seen in the last few minutes (SEEN_BATCH_TTL_MS), by watched post:
-   * what the thread page shows as new after markSeen cleared them.
+   * The replies last marked seen on each live watch (its `seenBatch`, synced with the record),
+   * while the batch is younger than SEEN_BATCH_TTL_MS: what the thread page shows as new
+   * (those not read yet) after markSeen cleared them.
    * @returns {object} postId -> {at, replies: {rkey, uri, indexedAt}[]}
    */
   recentlySeenBatches() {
-    try {
-      return pruneBatches(this.seenBatches.load(), this.now());
-    } catch {
-      return {};
-    }
+    return activeBatches(this.map, this.now());
   }
 
   /** What a new watch reports: replies, plus reposts / quotes when their settings are on. */
@@ -301,13 +292,16 @@ export class WatchService {
     return this.setKinds(info, { ...current, [kind]: Boolean(on) });
   }
 
-  /** Mark every unseen reply, repost and quote of a watch as seen. */
+  /**
+   * Mark every unseen reply, repost and quote of a watch as seen. The unseen replies become
+   * the record's `seenBatch` (markWatchSeen); with nothing unseen the record, batch included,
+   * is left alone.
+   */
   markSeen(postId) {
     // A stale copy may show nothing unseen while storage has replies another tab found
     this._refresh();
     const record = this.map[postId];
     if (!isLive(record) || breakdownTotal(unseenBreakdown(record)) === 0) return;
-    this._keepSeenBatch(postId, record.unseen);
     this.map = { ...this.map, [postId]: markWatchSeen(record, this._nowIso()) };
     this._commit();
   }
@@ -435,17 +429,6 @@ export class WatchService {
 
   _nowIso() {
     return new Date(this.now()).toISOString();
-  }
-
-  /** Keep the replies markSeen is about to clear, so the thread page can mark them new. */
-  _keepSeenBatch(postId, replies) {
-    const batch = batchFromReplies(replies, this.now());
-    if (!batch) return;
-    try {
-      this.seenBatches.save(putBatch(this.seenBatches.load(), postId, batch, this.now()));
-    } catch (error) {
-      console.warn('Could not keep the replies just seen:', error);
-    }
   }
 
   _commit() {

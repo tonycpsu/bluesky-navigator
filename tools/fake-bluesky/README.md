@@ -17,7 +17,7 @@ import {
   EXPECTED_ERRORS, // error answers a normal run triggers on purpose
   sessionInitScript, // seeds bsky.app's stored login for demo.test on the fake PDS
   FAKE_PDS,
-  userscriptInitScript, // injects the built userscript with stand-ins for the script manager's functions; window.__fakeGm.dump() returns the stored values
+  userscriptInitScript, // injects the built userscript with stand-ins for the script manager's functions; window.__fakeGm.dump() returns the stored values; `persistGm: true` keeps them across the tab's page loads (sessionStorage)
   parseHeader,
   scriptSettings, // the GM values the script reads at start
   World, // the in-memory world; createWorld() in world/world.mjs builds the base one

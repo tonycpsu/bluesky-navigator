@@ -200,6 +200,12 @@ watch: new watches report replies, plus reposts and quotes when **Watch reposts 
 only when the post's repost or quote count has grown, and the first check after turning one on
 only notes what is already there.
 
+Opening a watched thread (from the Watched tab, a watch toast, or just visiting the post) marks
+its new replies seen, and the thread page then marks every one of them with a green bar and a
+**New** pill, in the replies sidecar too. The oldest is focused, a short message says how many
+there are, and `]` / `[` move to the next / previous one. The marks last for that visit; opening
+the thread again within 30 minutes shows them again.
+
 [▶ Watch the clip](https://tonycpsu.github.io/bluesky-navigator/#ages-watch)
 
 ### Author timeouts
@@ -312,6 +318,7 @@ post, or profile).
  | S            | open share menu                                    |
  | w            | watch/unwatch thread for new replies               |
  | Alt+w        | watch menu: replies, reposts, quotes (Option+w)    |
+ | ] / [        | next / previous new reply of a watched thread      |
  | c            | capture selected post screenshot to clipboard      |
  | C            | capture a clean screenshot (no script styling)     |
  | Alt+c        | capture the whole thread (Option+c on macOS)       |

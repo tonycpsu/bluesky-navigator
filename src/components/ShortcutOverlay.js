@@ -77,6 +77,13 @@ const SHORTCUTS = {
       { keys: ['A'], description: 'Open author profile' },
     ],
   },
+  'Watched Threads': {
+    contexts: ['post'], // A watched thread's page
+    shortcuts: [
+      { keys: [']'], description: 'Next new reply' },
+      { keys: ['['], description: 'Previous new reply' },
+    ],
+  },
   'Feed Controls': {
     contexts: ['feed', 'profile'], // Feed and profile pages have feed controls
     shortcuts: [

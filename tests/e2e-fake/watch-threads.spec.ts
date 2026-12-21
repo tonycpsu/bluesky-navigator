@@ -117,12 +117,13 @@ test.describe('the bell', () => {
     await expect.poll(watchedIds(fake)).toEqual([]);
   });
 
-  test('the shortcuts overlay lists w and W', async ({ page }) => {
+  test('the shortcuts overlay lists w, Alt+w and W', async ({ page }) => {
     const shortcuts = new ShortcutsPage(page);
     await shortcuts.open();
     await shortcuts.waitForVisible();
     const overlay = page.locator('.shortcut-overlay');
     await expect(overlay.getByText('Watch/unwatch thread for new replies')).toBeVisible();
+    await expect(overlay.getByText('Watch menu: choose replies, reposts, quotes')).toBeVisible();
     await expect(overlay.getByText('Watched threads', { exact: true })).toBeVisible();
   });
 

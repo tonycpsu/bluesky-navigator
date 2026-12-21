@@ -624,3 +624,70 @@ test('putPreferences keeps the app state preference bsky.app writes', () => {
     after.nuxs
   );
 });
+
+test('getRepostedBy lists added reposters newest first and pages; addReposter raises the count', () => {
+  const { world, call } = setup();
+  const uri = world.timeline.find((e) => typeof e === 'string');
+  const before = world.posts.get(uri).repostCount;
+  const authorDid = world.posts.get(uri).authorDid;
+  const others = [...world.follows].filter((did) => did !== authorDid).slice(0, 3);
+  others.forEach((did, i) => world.addReposter({ uri, by: did, minutesAgo: 10 - i }));
+  assert.equal(world.posts.get(uri).repostCount, before + 3);
+
+  const page1 = call('app.bsky.feed.getRepostedBy', { uri, limit: '2' });
+  assert.equal(page1.status, 200);
+  assert.equal(page1.json.uri, uri);
+  assert.deepEqual(
+    page1.json.repostedBy.map((p) => p.did),
+    [others[2], others[1]]
+  );
+  assert.equal(page1.json.repostedBy[0].$type, 'app.bsky.actor.defs#profileView');
+  assert.ok(page1.json.cursor);
+  const page2 = call('app.bsky.feed.getRepostedBy', { uri, limit: '2', cursor: page1.json.cursor });
+  assert.deepEqual(
+    page2.json.repostedBy.map((p) => p.did),
+    [others[0]]
+  );
+  assert.equal(page2.json.cursor, undefined);
+  assert.equal(call('app.bsky.feed.getRepostedBy', { uri: `${uri}x` }).status, 400);
+});
+
+test("getRepostedBy follows demo.test's own repost and undo", () => {
+  const { world, call, post } = setup();
+  const uri = world.timeline.find(
+    (e) => typeof e === 'string' && !world.posts.get(e).viewer.repost
+  );
+  const body = {
+    repo: world.me,
+    collection: 'app.bsky.feed.repost',
+    record: { subject: { uri, cid: world.posts.get(uri).cid }, createdAt: 'x' },
+  };
+  const created = post('com.atproto.repo.createRecord', body);
+  const dids = () => call('app.bsky.feed.getRepostedBy', { uri }).json.repostedBy.map((p) => p.did);
+  assert.ok(dids().includes(world.me));
+  post('com.atproto.repo.deleteRecord', {
+    repo: world.me,
+    collection: 'app.bsky.feed.repost',
+    rkey: created.json.uri.split('/').pop(),
+  });
+  assert.ok(!dids().includes(world.me));
+});
+
+test('getQuotes lists quote posts newest first; addQuote raises the quote count', () => {
+  const { world, call } = setup();
+  const uri = world.timeline.find((e) => typeof e === 'string');
+  const before = world.posts.get(uri).quoteCount;
+  const existing = call('app.bsky.feed.getQuotes', { uri }).json.posts.length;
+  const older = world.addQuote({ uri, author: 'orla.test', text: 'Older quote', minutesAgo: 5 });
+  const newer = world.addQuote({ uri, author: 'dex.test', text: 'Newer quote', minutesAgo: 2 });
+  assert.equal(world.posts.get(uri).quoteCount, before + 2);
+  assert.ok(!world.timeline.includes(newer));
+  const res = call('app.bsky.feed.getQuotes', { uri });
+  assert.equal(res.status, 200);
+  assert.equal(res.json.posts.length, existing + 2);
+  assert.deepEqual(
+    res.json.posts.slice(0, 2).map((p) => p.uri),
+    [newer, older]
+  );
+  assert.equal(res.json.posts[0].record.text, 'Newer quote');
+});

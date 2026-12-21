@@ -189,7 +189,16 @@ Post times take a color by age, a time past the "Old after" period is drawn as a
 watches a thread so a toast, a count on the bell and a badge on Notifications tell you about new
 replies. Uses **Highlight timestamp age** (Display settings, off by default); **Watch threads**
 is on by default. Checking watched threads for new replies needs an App Password (AT Protocol
-settings).
+settings). A watch can also report who reposts the post and new quote posts of it, with the
+same toast, bell count, badge and Watched tab (e.g. "3 new replies, 2 reposts, 1 quote"). Choose
+per post what to watch (Replies, Reposts, Quotes) from the watch menu: right-click or long-press
+the bell, or press `Alt+w` (Option+w on macOS) on the focused post. Opening the menu on a post
+you don't watch yet starts watching it, and unchecking all three stops. The Watched tab has the
+same checkboxes on each watched post. `w` and a plain click on the bell still just toggle the
+watch: new watches report replies, plus reposts and quotes when **Watch reposts by default** /
+**Watch quotes by default** are on (both off by default). Reposts and quotes cost an extra request
+only when the post's repost or quote count has grown, and the first check after turning one on
+only notes what is already there.
 
 [▶ Watch the clip](https://tonycpsu.github.io/bluesky-navigator/#ages-watch)
 
@@ -301,6 +310,8 @@ post, or profile).
  | P            | repost immediately (or the focused sidecar reply)  |
  | s            | save/unsave post                                   |
  | S            | open share menu                                    |
+ | w            | watch/unwatch thread for new replies               |
+ | Alt+w        | watch menu: replies, reposts, quotes (Option+w)    |
  | c            | capture selected post screenshot to clipboard      |
  | C            | capture a clean screenshot (no script styling)     |
  | Alt+c        | capture the whole thread (Option+c on macOS)       |

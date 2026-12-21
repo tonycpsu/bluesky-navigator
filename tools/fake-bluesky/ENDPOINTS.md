@@ -358,6 +358,8 @@ must either return a `didDoc` that points at itself, or omit `didDoc`.
 | `getMyFollowDids`                     | `GET app.bsky.graph.getFollows` (`actor` self, `limit=100`, `cursor`)                   | read  | yes (bsky.app's, `limit=10`)                   |
 | `getFollowersCounts`                  | `GET app.bsky.actor.getProfiles` (`actors`, up to 25)                                   | read  | yes                                            |
 | `getPosts`                            | `GET app.bsky.feed.getPosts` (`uris`, up to 25)                                         | read  | no (bsky.app's own call)                       |
+| `getRepostedBy`                       | `GET app.bsky.feed.getRepostedBy` (`uri`, `limit=100`, `cursor`)                        | read  | no (lexicon)                                   |
+| `getQuotes`                           | `GET app.bsky.feed.getQuotes` (`uri`, `limit=100`, `cursor`)                            | read  | no (lexicon)                                   |
 | `getListMembers`                      | `GET app.bsky.graph.getList` (`list`, `limit=100`, `cursor`)                            | read  | yes (recon's own call)                         |
 | `getNotifications`                    | `GET app.bsky.notification.listNotifications`                                           | read  | yes                                            |
 | `markNotificationsSeen`               | `POST app.bsky.notification.updateSeen` (`{seenAt}`)                                    | write | no (blocked)                                   |
@@ -366,6 +368,15 @@ must either return a `didDoc` that points at itself, or omit `didDoc`.
 | `follow`                              | `POST com.atproto.repo.createRecord` (`app.bsky.graph.follow`, via `agent.follow`)      | write | no                                             |
 | `removeFromList`, `unfollow`          | `POST com.atproto.repo.deleteRecord`                                                    | write | no                                             |
 | `uploadBlob`                          | `POST com.atproto.repo.uploadBlob` (raw bytes)                                          | write | no                                             |
+
+`getRepostedBy` and `getQuotes` are called only by the watched-thread poller, with **Also report
+new reposts** / **Also report new quotes** on (both off by default), and only when a watched post's
+`repostCount` / `quoteCount` from `getPostThread` grew. Their shapes come from the lexicons in
+`@atproto/api` (not recorded): `getRepostedBy` → `{uri, cid?, cursor?, repostedBy:
+ProfileView[]}` (profiles only, no repost times); `getQuotes` → `{uri, cid?, cursor?, posts:
+PostView[]}` (`sort` defaults to `latest`, newest first). The fake lists reposts the world
+recorded (`addRepost`, `addReposter`, demo.test's own reposts) newest first, and quotes as the
+posts whose quote embed points at the post, newest first; both page with `cursor`.
 
 Write responses per the lexicons (not recorded): `createRecord` → `{uri, cid, commit?: {cid, rev},
 validationStatus?}`, `deleteRecord` → `{commit?}`, `uploadBlob` → `{blob: {$type: "blob", ref:

@@ -392,6 +392,56 @@ export function createFakeBluesky(world, options = {}) {
     return ok(result);
   }
 
+  /** Who reposted a post, newest repost first (profiles only, as the real API answers). */
+  function getRepostedBy(params) {
+    const uri = didFormUri(first(params.uri));
+    if (!world.posts.has(uri)) throw bad(`Post not found: ${uri}`, 'NotFound');
+    const reposts = [...(world.reposts.get(uri) ?? [])].sort(
+      (a, b) => Date.parse(b.at) - Date.parse(a.at)
+    );
+    const { slice, cursor } = paginate(reposts, params, {
+      keyOf: (r) => r.did,
+      timeOf: (r) => r.at,
+      fallback: 50,
+    });
+    return ok({
+      uri,
+      cid: world.posts.get(uri).cid,
+      ...(cursor && { cursor }),
+      repostedBy: slice.map((r) => ({
+        ...profileViewBasic(world, r.did),
+        $type: 'app.bsky.actor.defs#profileView',
+        description: world.accounts.get(r.did).description,
+        indexedAt: world.accounts.get(r.did).createdAt,
+      })),
+    });
+  }
+
+  /** The posts that quote a post (quote or record-with-media embeds), newest first. */
+  function getQuotes(params) {
+    const uri = didFormUri(first(params.uri));
+    if (!world.posts.has(uri)) throw bad(`Post not found: ${uri}`, 'NotFound');
+    const quotes = [...world.posts.values()]
+      .filter(
+        (p) =>
+          (p.embed?.type === 'quote' || p.embed?.type === 'recordWithMedia') &&
+          p.embed.uri === uri &&
+          !p.embed.state
+      )
+      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+    const { slice, cursor } = paginate(quotes, params, {
+      keyOf: (p) => p.uri,
+      timeOf: (p) => p.createdAt,
+      fallback: 50,
+    });
+    return ok({
+      uri,
+      cid: world.posts.get(uri).cid,
+      ...(cursor && { cursor }),
+      posts: slice.map((p) => postView(world, p.uri)),
+    });
+  }
+
   function getFollows(params) {
     const did = accountDid(first(params.actor));
     const followed = did === world.me ? [...world.follows] : [];
@@ -689,6 +739,7 @@ export function createFakeBluesky(world, options = {}) {
         if (collection === REPOST) {
           world.timeline.push({ repostOf: subject.uri, by: world.me, at: createdAt });
           world.sortTimeline();
+          world.recordRepost(subject.uri, world.me, createdAt);
         }
       }
       return { uri, cid: cidFor(uri) };
@@ -737,6 +788,7 @@ export function createFakeBluesky(world, options = {}) {
           world.timeline = world.timeline.filter(
             (e) => !(typeof e === 'object' && e.by === world.me && e.repostOf === post.uri)
           );
+          world.forgetRepost(post.uri, world.me);
         }
       }
     } else if (collection === FOLLOW) {
@@ -853,6 +905,8 @@ export function createFakeBluesky(world, options = {}) {
     'app.bsky.feed.getFeedGenerator': ({ params }) => getFeedGenerator(params),
     'app.bsky.feed.getFeed': ({ params }) => getFeed(params),
     'app.bsky.feed.getPostThread': ({ params }) => getPostThread(params),
+    'app.bsky.feed.getRepostedBy': ({ params }) => getRepostedBy(params),
+    'app.bsky.feed.getQuotes': ({ params }) => getQuotes(params),
     'app.bsky.unspecced.getPostThreadV2': ({ params }) => getPostThreadV2(params),
     'app.bsky.graph.getFollows': ({ params }) => getFollows(params),
     'app.bsky.graph.getLists': ({ params }) => getLists(params),

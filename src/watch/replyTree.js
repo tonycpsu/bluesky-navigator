@@ -29,6 +29,27 @@ export function isNotFoundError(error) {
 }
 
 /**
+ * The summary a watch keeps of a post (a reply or a quote): ReplyInfo.
+ * @param {object} post a PostView
+ * @returns {object} ReplyInfo
+ */
+export function postInfo(post) {
+  return {
+    uri: post.uri,
+    rkey: post.uri.split('/').pop(),
+    authorDid: post.author?.did,
+    authorHandle: post.author?.handle,
+    authorName: post.author?.displayName,
+    authorAvatar: post.author?.avatar,
+    // Cut by code points so an emoji's surrogate pair is never split
+    text: Array.from(post.record?.text || '')
+      .slice(0, TEXT_LIMIT)
+      .join(''),
+    indexedAt: post.indexedAt,
+  };
+}
+
+/**
  * Collect every reply below the root of a thread, at any depth.
  * @param {object} thread
  * @returns {object[]} ReplyInfo[], deduplicated by URI, oldest first
@@ -40,21 +61,7 @@ export function collectReplies(thread) {
     const node = stack.pop();
     const post = node?.post;
     if (!post) continue;
-    if (!found.has(post.uri)) {
-      found.set(post.uri, {
-        uri: post.uri,
-        rkey: post.uri.split('/').pop(),
-        authorDid: post.author?.did,
-        authorHandle: post.author?.handle,
-        authorName: post.author?.displayName,
-        authorAvatar: post.author?.avatar,
-        // Cut by code points so an emoji's surrogate pair is never split
-        text: Array.from(post.record?.text || '')
-          .slice(0, TEXT_LIMIT)
-          .join(''),
-        indexedAt: post.indexedAt,
-      });
-    }
+    if (!found.has(post.uri)) found.set(post.uri, postInfo(post));
     if (node.replies) stack.push(...node.replies);
   }
   return [...found.values()].sort((a, b) =>

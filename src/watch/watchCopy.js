@@ -61,18 +61,75 @@ export function postIdFromPath(pathname) {
   return match ? match[1] : null;
 }
 
+/**
+ * App path of a profile (a reposter's).
+ * @param {{handle?: string, did?: string}} who
+ * @returns {string}
+ */
+export function profileUrl(who) {
+  return `/profile/${profileSegment(who.handle, who.did)}`;
+}
+
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+/**
+ * Describe new activity, e.g. "3 new replies, 2 reposts, 1 quote". Parts that are 0 are left
+ * out; '' when everything is 0.
+ * @param {{replies?: number, reposts?: number, quotes?: number}} counts
+ * @returns {string}
+ */
+export function activitySummary({ replies = 0, reposts = 0, quotes = 0 } = {}) {
+  const parts = [];
+  if (replies > 0) parts.push(plural(replies, 'new reply', 'new replies'));
+  if (reposts > 0) {
+    parts.push(
+      plural(
+        reposts,
+        parts.length ? 'repost' : 'new repost',
+        parts.length ? 'reposts' : 'new reposts'
+      )
+    );
+  }
+  if (quotes > 0) {
+    parts.push(
+      plural(quotes, parts.length ? 'quote' : 'new quote', parts.length ? 'quotes' : 'new quotes')
+    );
+  }
+  return parts.join(', ');
+}
+
 function newestOf(replies) {
   return replies.reduce((best, r) => (r.indexedAt > best.indexedAt ? r : best), replies[0]);
 }
 
+/** When the newest of a result's new items happened (a repost's is when it was found). */
+function newestTimeOf({ newReplies = [], newReposts = [], newQuotes = [] }) {
+  const times = [
+    ...newReplies.map((r) => r.indexedAt),
+    ...newQuotes.map((q) => q.indexedAt),
+    ...newReposts.map((r) => r.foundAt),
+  ].filter(Boolean);
+  return times.reduce((best, t) => (t > best ? t : best), times[0] ?? '');
+}
+
 /**
- * Build the toast for one watched post's new replies.
+ * Build the toast for one watched post's new activity: replies, and when followed, reposts
+ * and quotes.
  * @param {object} record WatchRecord
- * @param {object[]} newReplies ReplyInfo[] (non-empty)
+ * @param {object[]} newReplies ReplyInfo[]
  * @param {number} nowMs
+ * @param {{newReposts?: object[], newQuotes?: object[]}} [more] RepostInfo[] and ReplyInfo[]
  * @returns {object} ToastNotification
  */
-export function buildWatchToast(record, newReplies, nowMs) {
+export function buildWatchToast(
+  record,
+  newReplies,
+  nowMs,
+  { newReposts = [], newQuotes = [] } = {}
+) {
+  if (newReposts.length > 0 || newQuotes.length > 0) {
+    return buildActivityToast(record, { newReplies, newReposts, newQuotes }, nowMs);
+  }
   const newest = newestOf(newReplies);
   const base = {
     type: 'watch',
@@ -103,24 +160,91 @@ export function buildWatchToast(record, newReplies, nowMs) {
   };
 }
 
+/** The toast for a post with new reposts or quotes (and maybe replies). */
+function buildActivityToast(record, { newReplies, newReposts, newQuotes }, nowMs) {
+  const newestAt = newestTimeOf({ newReplies, newReposts, newQuotes });
+  const base = {
+    type: 'watch',
+    kind: 'watch',
+    postId: record.postId,
+    replyUris: [...newReplies, ...newQuotes].map((r) => r.uri),
+    time: relativeTime(newestAt, nowMs),
+    indexedAt: newestAt,
+  };
+  const total = newReplies.length + newReposts.length + newQuotes.length;
+  if (total === 1 && newReposts.length === 1) {
+    const reposter = newReposts[0];
+    return {
+      ...base,
+      url: record.url,
+      author: reposter.name || reposter.handle,
+      handle: reposter.handle,
+      avatar: reposter.avatar,
+      action: "reposted a post you're watching",
+      preview: record.snippet || '',
+    };
+  }
+  if (total === 1 && newQuotes.length === 1) {
+    const quote = newQuotes[0];
+    return {
+      ...base,
+      url: replyUrl(quote),
+      author: quote.authorName || quote.authorHandle,
+      handle: quote.authorHandle,
+      avatar: quote.authorAvatar,
+      action: "quoted a post you're watching",
+      preview: quote.text,
+    };
+  }
+  const newestText = [...newReplies, ...newQuotes].length
+    ? newestOf([...newReplies, ...newQuotes]).text
+    : record.snippet || '';
+  return {
+    ...base,
+    url: record.url,
+    author: activitySummary({
+      replies: newReplies.length,
+      reposts: newReposts.length,
+      quotes: newQuotes.length,
+    }),
+    handle: null,
+    avatar: '',
+    action: newReplies.length > 0 ? "in a thread you're watching" : "on a post you're watching",
+    preview: newestText,
+  };
+}
+
+const hasActivity = (r) =>
+  (r.newReplies?.length || 0) + (r.newReposts?.length || 0) + (r.newQuotes?.length || 0) > 0;
+
+const toastFor = (r, nowMs) =>
+  buildWatchToast(r.record, r.newReplies || [], nowMs, {
+    newReposts: r.newReposts,
+    newQuotes: r.newQuotes,
+  });
+
 /**
  * Turn one round's results into at most MAX_ROUND_TOASTS toasts, newest activity first.
- * @param {Array<{record: object, newReplies: object[]}>} results
+ * @param {Array<{record: object, newReplies: object[], newReposts?: object[],
+ *   newQuotes?: object[]}>} results
  * @param {number} nowMs
  * @returns {object[]} ToastNotification[]
  */
 export function planRoundToasts(results, nowMs) {
-  const withReplies = results
-    .filter((r) => r.newReplies.length > 0)
-    .map((r) => ({ ...r, newestAt: newestOf(r.newReplies).indexedAt }))
+  const withActivity = results
+    .filter(hasActivity)
+    .map((r) => ({ ...r, newestAt: newestTimeOf(r) }))
     .sort((a, b) => (a.newestAt < b.newestAt ? 1 : a.newestAt > b.newestAt ? -1 : 0));
 
-  if (withReplies.length <= MAX_ROUND_TOASTS) {
-    return withReplies.map((r) => buildWatchToast(r.record, r.newReplies, nowMs));
+  if (withActivity.length <= MAX_ROUND_TOASTS) {
+    return withActivity.map((r) => toastFor(r, nowMs));
   }
 
-  const shown = withReplies.slice(0, MAX_ROUND_TOASTS - 1);
-  const rest = withReplies.slice(MAX_ROUND_TOASTS - 1);
+  const shown = withActivity.slice(0, MAX_ROUND_TOASTS - 1);
+  const rest = withActivity.slice(MAX_ROUND_TOASTS - 1);
+  const onlyReplies = rest.every(
+    (r) => !(r.newReposts?.length || 0) && !(r.newQuotes?.length || 0)
+  );
   const restNewest = rest[0].newestAt;
   const summary = {
     type: 'watch',
@@ -131,37 +255,45 @@ export function planRoundToasts(results, nowMs) {
     author: `${rest.length} more watched threads`,
     handle: null,
     avatar: '',
-    action: 'have new replies',
+    action: onlyReplies ? 'have new replies' : 'have new activity',
     preview: '',
     time: relativeTime(restNewest, nowMs),
     indexedAt: restNewest,
   };
-  return [...shown.map((r) => buildWatchToast(r.record, r.newReplies, nowMs)), summary];
+  return [...shown.map((r) => toastFor(r, nowMs)), summary];
 }
 
 /**
  * Label and tooltip for the watch button.
- * @param {{watched: boolean, unseen: number, hasApi: boolean}} state
+ * @param {{watched: boolean, unseen: number, hasApi: boolean,
+ *   breakdown?: {replies: number, reposts: number, quotes: number}}} state `breakdown` splits
+ *   `unseen` into replies, reposts and quotes
  * @returns {{label: string, title: string}}
  */
-export function watchButtonLabel({ watched, unseen, hasApi }) {
+export function watchButtonLabel({ watched, unseen, hasApi, breakdown }) {
   const label = watched ? 'Stop watching' : 'Watch for new replies';
   let title = label;
-  if (unseen > 0) title += ` · ${unseen} new ${unseen === 1 ? 'reply' : 'replies'}`;
+  if (breakdown && (breakdown.reposts > 0 || breakdown.quotes > 0)) {
+    title += ` · ${activitySummary(breakdown)}`;
+  } else if (unseen > 0) {
+    title += ` · ${unseen} new ${unseen === 1 ? 'reply' : 'replies'}`;
+  }
   if (!hasApi) title += ` (${NEEDS_LOGIN_MESSAGE})`;
   return { label, title };
 }
 
 /**
- * Content for the unseen-replies badge on Bluesky's Notifications nav link.
- * @param {number} count unseen watched replies
+ * Content for the unseen-activity badge on Bluesky's Notifications nav link.
+ * @param {number} count unseen watched replies, reposts and quotes
+ * @param {{replies: number, reposts: number, quotes: number}} [breakdown] `count` split by kind
  * @returns {{hidden: boolean, text: string, label: string}}
  */
-export function navBadgeContent(count) {
+export function navBadgeContent(count, breakdown) {
   const n = Number.isFinite(count) && count > 0 ? Math.floor(count) : 0;
+  const mixed = n > 0 && breakdown && (breakdown.reposts > 0 || breakdown.quotes > 0);
   return {
     hidden: n === 0,
     text: n === 0 ? '' : n > 99 ? '99+' : String(n),
-    label: `${n} unseen watched replies`,
+    label: mixed ? `Watched threads: ${activitySummary(breakdown)}` : `${n} unseen watched replies`,
   };
 }

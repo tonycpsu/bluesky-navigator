@@ -376,6 +376,20 @@ const CONFIG_SCHEMA = {
         help: 'How often to check watched threads for new replies (needs the app-password login)',
         showWhen: { watchThreads: true },
       },
+      watchReposts: {
+        label: 'Watch reposts by default',
+        type: 'checkbox',
+        default: false,
+        help: 'New watches also report who reposts the post (one extra request when its repost count grows). Change it per post from the watch menu: right-click or long-press the bell, or Alt+w',
+        showWhen: { watchThreads: true },
+      },
+      watchQuotes: {
+        label: 'Watch quotes by default',
+        type: 'checkbox',
+        default: false,
+        help: 'New watches also report new quote posts of the post (one extra request when its quote count grows). Change it per post from the watch menu: right-click or long-press the bell, or Alt+w',
+        showWhen: { watchThreads: true },
+      },
     },
   },
   'Most Blocked': {

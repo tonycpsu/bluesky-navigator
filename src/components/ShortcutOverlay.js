@@ -63,6 +63,7 @@ const SHORTCUTS = {
       { keys: ['s'], description: 'Save/Unsave post' },
       { keys: ['S'], description: 'Share menu' },
       { keys: ['w'], description: 'Watch/unwatch thread for new replies' },
+      { keys: ['Alt+w'], description: 'Watch menu: choose replies, reposts, quotes' },
       { keys: ['i'], description: 'Open first link' },
       { keys: ['m'], description: 'Toggle media/video' },
       { keys: ['c'], description: 'Screenshot to clipboard' },

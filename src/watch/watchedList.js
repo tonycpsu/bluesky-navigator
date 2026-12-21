@@ -2,7 +2,14 @@
 // mounts the markup and wires the clicks.
 
 import { escapeHtml } from '../utils.js';
-import { relativeTime, replyUrl, NEEDS_LOGIN_MESSAGE } from './watchCopy.js';
+import {
+  activitySummary,
+  profileUrl,
+  relativeTime,
+  replyUrl,
+  NEEDS_LOGIN_MESSAGE,
+} from './watchCopy.js';
+import { KIND_LABELS, WATCH_KINDS, resolveKinds } from './watchKinds.js';
 
 export const WATCHED_EMPTY_MESSAGE =
   'No watched threads. Press w on a post, or click its bell, to watch it for new replies.';
@@ -32,51 +39,119 @@ export function safeAppPath(path) {
  * Build the Watched tab's entries from watches already in list order.
  * @param {object[]} watches WatchRecord[] (e.g. from `watchService.getWatches()`)
  * @param {number} nowMs
+ * @param {{reposts?: boolean, quotes?: boolean}} [follow] the global defaults, for records
+ *   without their own kinds
  * @returns {object[]} one view model per watch, raw (unescaped) text
  */
-export function buildWatchedEntries(watches, nowMs) {
+export function buildWatchedEntries(watches, nowMs, follow) {
   return watches.map((record) => ({
     postId: record.postId,
+    kinds: resolveKinds(record, follow),
     href: safeAppPath(record.url),
     author: record.authorHandle ? `@${record.authorHandle}` : record.authorDid || '',
     snippet: record.snippet || '',
     watchedLabel: `Watched ${relativeTime(record.watchedAt, nowMs)}`,
     unavailable: Boolean(record.unavailable),
-    replies: (record.unseen || []).map((reply) => ({
-      href: safeAppPath(replyUrl(reply)),
-      name: reply.authorName || reply.authorHandle || '',
-      handle: reply.authorHandle ? `@${reply.authorHandle}` : '',
-      text: reply.text || '',
-      time: relativeTime(reply.indexedAt, nowMs),
+    replies: (record.unseen || []).map((reply) => postEntry(reply, nowMs)),
+    quotes: (record.quotes?.unseen || []).map((quote) => postEntry(quote, nowMs)),
+    reposts: (record.reposts?.unseen || []).map((repost) => ({
+      href: safeAppPath(profileUrl(repost)),
+      name: repost.name || repost.handle || '',
+      handle: repost.handle ? `@${repost.handle}` : '',
+      time: relativeTime(repost.foundAt, nowMs),
     })),
+    summary: activitySummary({
+      replies: (record.unseen || []).length,
+      reposts: (record.reposts?.unseen || []).length,
+      quotes: (record.quotes?.unseen || []).length,
+    }),
   }));
 }
 
-function replyHtml(reply) {
+/** A reply's or quote's view model. */
+function postEntry(post, nowMs) {
+  return {
+    href: safeAppPath(replyUrl(post)),
+    name: post.authorName || post.authorHandle || '',
+    handle: post.authorHandle ? `@${post.authorHandle}` : '',
+    text: post.text || '',
+    time: relativeTime(post.indexedAt, nowMs),
+  };
+}
+
+function repostHtml(repost) {
   return `
-      <li class="bsky-nav-watched-reply">
+      <li class="bsky-nav-watched-reply bsky-nav-watched-repost">
+        <a class="bsky-nav-watched-reply-link" href="${escapeHtml(repost.href)}">
+          <span class="bsky-nav-watched-reply-head">
+            <span class="bsky-nav-watched-reply-name">${escapeHtml(repost.name)}</span>
+            <span class="bsky-nav-watched-reply-handle">${escapeHtml(repost.handle)}</span>
+            <span class="bsky-nav-watched-reply-time">${escapeHtml(repost.time)}</span>
+            <span class="bsky-nav-watched-kind">Reposted</span>
+          </span>
+        </a>
+      </li>`;
+}
+
+function replyHtml(reply, kind = 'reply') {
+  const extraClass = kind === 'quote' ? ' bsky-nav-watched-quote' : '';
+  const kindLabel = kind === 'quote' ? '<span class="bsky-nav-watched-kind">Quoted</span>' : '';
+  return `
+      <li class="bsky-nav-watched-reply${extraClass}">
         <a class="bsky-nav-watched-reply-link" href="${escapeHtml(reply.href)}">
           <span class="bsky-nav-watched-reply-head">
             <span class="bsky-nav-watched-reply-name">${escapeHtml(reply.name)}</span>
             <span class="bsky-nav-watched-reply-handle">${escapeHtml(reply.handle)}</span>
             <span class="bsky-nav-watched-reply-time">${escapeHtml(reply.time)}</span>
+            ${kindLabel}
           </span>
           <span class="bsky-nav-watched-reply-text">${escapeHtml(reply.text)}</span>
         </a>
       </li>`;
 }
 
+/** The entry's Replies / Reposts / Quotes checkboxes: what the watch reports. */
+function kindsHtml(entry) {
+  const kinds = entry.kinds || { replies: true, reposts: false, quotes: false };
+  const boxes = WATCH_KINDS.map(
+    (kind) => `
+        <label class="bsky-nav-watched-kind-toggle">
+          <input type="checkbox" data-watched-kind="${kind}"${kinds[kind] ? ' checked' : ''}>
+          ${escapeHtml(KIND_LABELS[kind])}
+        </label>`
+  ).join('');
+  return `
+    <fieldset class="bsky-nav-watched-kinds">
+      <legend class="bsky-nav-watched-kinds-legend">Watch for</legend>${boxes}
+    </fieldset>`;
+}
+
 function entryHtml(entry) {
-  const hasUnseen = entry.replies.length > 0;
+  const reposts = entry.reposts || [];
+  const quotes = entry.quotes || [];
+  const hasUnseen = entry.replies.length + reposts.length + quotes.length > 0;
   const classes = ['bsky-nav-watched-entry'];
   if (hasUnseen) classes.push('bsky-nav-watched-entry-unseen');
   if (entry.unavailable) classes.push('bsky-nav-watched-entry-unavailable');
   const unavailable = entry.unavailable
     ? '<span class="bsky-nav-watched-unavailable">Post unavailable</span>'
     : '';
-  const replies = hasUnseen
-    ? `<ul class="bsky-nav-watched-replies">${entry.replies.map(replyHtml).join('')}</ul>`
-    : '';
+  const replies =
+    entry.replies.length > 0
+      ? `<ul class="bsky-nav-watched-replies">${entry.replies.map((r) => replyHtml(r)).join('')}</ul>`
+      : '';
+  const quoteList =
+    quotes.length > 0
+      ? `<ul class="bsky-nav-watched-replies bsky-nav-watched-quotes" aria-label="New quotes">${quotes.map((q) => replyHtml(q, 'quote')).join('')}</ul>`
+      : '';
+  const repostList =
+    reposts.length > 0
+      ? `<ul class="bsky-nav-watched-replies bsky-nav-watched-reposts" aria-label="New reposts">${reposts.map(repostHtml).join('')}</ul>`
+      : '';
+  const summary =
+    hasUnseen && entry.summary
+      ? `<span class="bsky-nav-watched-summary">${escapeHtml(entry.summary)}</span>`
+      : '';
   const markSeen = hasUnseen
     ? '<button type="button" class="bsky-nav-watched-btn" data-watched-action="mark-seen">Mark seen</button>'
     : '';
@@ -88,9 +163,13 @@ function entryHtml(entry) {
     </a>
     <div class="bsky-nav-watched-meta">
       <span class="bsky-nav-watched-since">${escapeHtml(entry.watchedLabel)}</span>
+      ${summary}
       ${unavailable}
     </div>
     ${replies}
+    ${quoteList}
+    ${repostList}
+    ${kindsHtml(entry)}
     <div class="bsky-nav-watched-actions">
       ${markSeen}
       <button type="button" class="bsky-nav-watched-btn" data-watched-action="unwatch">Stop watching</button>

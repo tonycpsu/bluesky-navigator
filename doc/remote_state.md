@@ -84,6 +84,10 @@ the `seen` table). Each record holds:
 | `known` | Reply URIs already known, oldest first |
 | `unseen` | New replies not yet marked seen, oldest first (up to 200) |
 | `unavailable` | True once the post is not found or blocked; it is no longer checked |
+| `kinds` | Optional: what the watch reports, `{replies, reposts, quotes}` (booleans). Records without it (older versions) follow the **Watch reposts by default** / **Watch quotes by default** settings, with replies always on |
+| `kindsUpdatedAt` | ISO timestamp of the last change to `kinds` |
+| `reposts` | Optional, once the watch reports reposts: `{count, known, unseen}`, the repost count at the last check, reposter DIDs already known and new reposters not yet marked seen (`{did, handle, name, avatar, foundAt}`) |
+| `quotes` | Optional, once the watch reports quotes: `{count, known, knownBefore, unseen}`, like the reply fields above but for quote posts |
 
 Stopping a watch leaves a tombstone (`removedAt` set) instead of deleting the
 record, so the removal reaches other devices. Tombstones older than 30 days are
@@ -92,7 +96,15 @@ deleted: locally whenever watches are saved, and remotely on page load.
 Records are merged per post, never overwritten: on page load the whole table is
 merged with the local copy, and each save reads the remote rows for the changed
 posts, merges them and writes the result back (debounced 5 seconds). A newer
-tombstone wins over an older watch, `known` replies are combined, and a reply
-marked seen on one device stays seen on the others. If the remote can't be
+tombstone wins over an older watch, `known` replies (and reposters and quotes)
+are combined, and a reply, repost or quote marked seen on one device stays seen
+on the others. `kinds` come from the copy whose `kindsUpdatedAt` is later (on a
+tie, the copy updated last); a copy without `kinds` never wins over one with
+them. Whatever the merged `kinds` turn off is dropped: unseen replies when
+replies are off, the whole `reposts` / `quotes` sub-record when that kind is
+off. Records written by older versions have no `kinds`, `reposts` or `quotes`
+and merge as before. An older version merges a record without keeping its
+`kinds`, so a device still running one can drop the per-post choices it
+syncs back; that watch then follows the global settings again. If the remote can't be
 loaded at startup, watches work locally and nothing is pushed for the rest of
 the session.

@@ -1,4 +1,4 @@
-// Unseen-watched-replies badge on Bluesky's Notifications nav link. It sits in the 24px icon
+// Unseen watched-thread activity (replies, reposts, quotes) badge on Bluesky's Notifications nav link. It sits in the 24px icon
 // wrapper at the bottom-right corner, right under Bluesky's own unread badge (top-right), so
 // the two never overlap and ours never reaches the "Notifications" label. Bluesky's badge
 // is never touched.
@@ -28,8 +28,8 @@ function iconWrapper(link) {
   return window.getComputedStyle(link).position === 'static' ? null : link;
 }
 
-/** Ensure exactly one badge on the link, showing `count`. */
-export function renderNavBadge(link, count) {
+/** Ensure exactly one badge on the link, showing `count` (split by kind in `breakdown`). */
+export function renderNavBadge(link, count, breakdown) {
   const wrapper = iconWrapper(link);
   const badges = link.querySelectorAll(`.${NAV_BADGE_CLASS}`);
   if (!wrapper) {
@@ -39,7 +39,7 @@ export function renderNavBadge(link, count) {
   let badge = [...badges].find((b) => b.parentElement === wrapper);
   for (const extra of badges) if (extra !== badge) extra.remove();
 
-  const content = navBadgeContent(count);
+  const content = navBadgeContent(count, breakdown);
   if (!badge) {
     if (content.hidden) return;
     badge = document.createElement('span');
@@ -55,22 +55,21 @@ export function renderNavBadge(link, count) {
 
 /**
  * Badge every Notifications link (desktop sidebar and mobile bar) with the unseen total.
- * @param {{unseenTotal: () => number}} service
+ * @param {{unseenTotal: () => number, unseenBreakdownTotal?: () => object}} service
  * @returns {() => void} stop, which removes every badge
  */
 export function startWatchBadge(service) {
+  const render = (link) =>
+    renderNavBadge(link, service.unseenTotal(), service.unseenBreakdownTotal?.());
   const renderAll = () => {
-    const count = service.unseenTotal();
-    for (const link of document.querySelectorAll(NAV_NOTIFICATIONS_SELECTOR)) {
-      renderNavBadge(link, count);
-    }
+    for (const link of document.querySelectorAll(NAV_NOTIFICATIONS_SELECTOR)) render(link);
   };
 
   // One observer covers new links and our badge being dropped by a React re-render
   const watcher = waitForElement(
     `${NAV_NOTIFICATIONS_SELECTOR}, .${NAV_BADGE_CLASS}`,
     (el) => {
-      if (el.matches(NAV_NOTIFICATIONS_SELECTOR)) renderNavBadge(el, service.unseenTotal());
+      if (el.matches(NAV_NOTIFICATIONS_SELECTOR)) render(el);
     },
     (el) => {
       if (el.classList.contains(NAV_BADGE_CLASS)) renderAll();

@@ -52,6 +52,13 @@ walkthrough answers it through this hook (`tools/walkthrough/card-route.mjs`).
   group a custom feed's posts by thread. The feed is longer than bsky.app's first page of 30 items, so the oldest posts
   load only when scrolled to. Writes (likes, posts, follows) change the world. `ENDPOINTS.md` lists
   what bsky.app calls and what the fake answers.
+- **Reposts and quotes of a post**: `getRepostedBy` lists the reposts the world recorded
+  (`world.reposts`: `addRepost`, demo.test's own reposts, and `addReposter({uri, by, createdAt |
+minutesAgo, timeline?})`, which also raises the post's `repostCount`, as a repost made while the
+  page is open does). Seeded repost counts are made-up numbers, so they don't match the list.
+  `getQuotes` lists the posts whose quote embed points at the post; `addQuote({uri, author, text,
+createdAt | minutesAgo, timeline?})` adds one (and raises `quoteCount`). Both answer newest
+  first and page with a cursor.
 - **Skylens** (`fake/skylens.mjs`): the script's request for Skylens' public stats file
   (`https://skylens.redflag.ps/stats.json`) is answered from the world too: its all-time and
   last-24-hours most-blocked lists (`teasers.alltime.blocked` and `top.blocked24h`) list the

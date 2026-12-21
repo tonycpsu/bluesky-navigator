@@ -2,6 +2,14 @@
 // merging copies from other tabs and devices, and enforcing the caps.
 
 import { atUriForWatch, findNewReplies } from './replyTree.js';
+import {
+  ENGAGEMENT_KINDS,
+  breakdownTotal,
+  mergeListing,
+  unseenBreakdown,
+  unseenTime,
+} from './engagement.js';
+import { mergeKinds, normalizeKinds, storedKinds } from './watchKinds.js';
 
 /** Most posts that can be watched at once. */
 export const MAX_WATCHES = 50;
@@ -73,25 +81,36 @@ function stableJson(value) {
   return `{${keys.map((k) => `${JSON.stringify(k)}:${stableJson(value[k])}`).join(',')}}`;
 }
 
-/** Stable JSON for a record, with `known` and `unseen` compared as sets. */
+/** Stable JSON for a record, with `known` and `unseen` (its own and its sub-records') compared as sets. */
 function comparable(record) {
   if (!record || typeof record !== 'object') return stableJson(record);
-  const byUri = (x, y) => (x.uri < y.uri ? -1 : x.uri > y.uri ? 1 : 0);
-  return stableJson({
-    ...record,
-    known: record.known ? [...new Set(record.known)].sort() : record.known,
-    unseen: record.unseen ? [...record.unseen].sort(byUri) : record.unseen,
+  const byKey = (x, y) => {
+    const a = x?.uri ?? x?.did ?? '';
+    const b = y?.uri ?? y?.did ?? '';
+    return a < b ? -1 : a > b ? 1 : 0;
+  };
+  const asSets = (r) => ({
+    ...r,
+    known: r.known ? [...new Set(r.known)].sort() : r.known,
+    unseen: r.unseen ? [...r.unseen].sort(byKey) : r.unseen,
   });
+  const result = asSets(record);
+  for (const kind of ENGAGEMENT_KINDS) {
+    if (record[kind] && typeof record[kind] === 'object') result[kind] = asSets(record[kind]);
+  }
+  return stableJson(result);
 }
 
 /**
  * Start watching a post.
  * @param {object} info WatchInfo
  * @param {string} nowIso
+ * @param {{replies: boolean, reposts: boolean, quotes: boolean}} [kinds] what it reports;
+ *   left out, the record follows the global settings
  * @returns {object} WatchRecord
  */
-export function createWatch(info, nowIso) {
-  return {
+export function createWatch(info, nowIso, kinds) {
+  const record = {
     postId: info.postId,
     url: info.url,
     uri: atUriForWatch(info),
@@ -108,6 +127,50 @@ export function createWatch(info, nowIso) {
     unseen: [],
     unavailable: false,
   };
+  if (kinds) {
+    record.kinds = normalizeKinds(kinds);
+    record.kindsUpdatedAt = nowIso;
+  }
+  return record;
+}
+
+/**
+ * Drop what a record holds for kinds its own `kinds` turn off: unseen replies when replies are
+ * off (their URIs stay known, so turning them back on reports none of them), and the whole
+ * `reposts` / `quotes` sub-record when that kind is off (turning it back on takes a new silent
+ * baseline). Records without `kinds` are returned as they are.
+ * @param {object} record WatchRecord
+ * @returns {object} WatchRecord
+ */
+function dropOffKinds(record) {
+  const kinds = storedKinds(record);
+  if (!kinds) return record;
+  let next = record;
+  if (!kinds.replies && (record.unseen || []).length > 0) next = { ...next, unseen: [] };
+  for (const kind of ENGAGEMENT_KINDS) {
+    if (!kinds[kind] && next[kind] !== undefined) {
+      next = { ...next };
+      delete next[kind];
+    }
+  }
+  return next;
+}
+
+/**
+ * Change what a live watch reports. Turning a kind off drops its unseen items (and, for
+ * reposts and quotes, its baseline); see `dropOffKinds`.
+ * @param {object} record WatchRecord (live)
+ * @param {{replies: boolean, reposts: boolean, quotes: boolean}} kinds
+ * @param {string} nowIso
+ * @returns {object} WatchRecord
+ */
+export function setWatchKinds(record, kinds, nowIso) {
+  return dropOffKinds({
+    ...record,
+    kinds: normalizeKinds(kinds),
+    kindsUpdatedAt: nowIso,
+    updatedAt: nowIso,
+  });
 }
 
 /**
@@ -141,10 +204,11 @@ export function canAddWatch(map) {
  * Apply the replies found by a check to a watch.
  * @param {object} record WatchRecord (live)
  * @param {object[]} replies ReplyInfo[] currently in the thread
- * @param {{nowIso: string, selfDid?: string}} options
+ * @param {{nowIso: string, selfDid?: string, report?: boolean}} options `report: false` (the
+ *   watch doesn't report replies) adds new replies to `known` without reporting them
  * @returns {{record: object, newReplies: object[]}}
  */
-export function applyCheck(record, replies, { nowIso, selfDid }) {
+export function applyCheck(record, replies, { nowIso, selfDid, report = true }) {
   let known;
   let unseen = record.unseen || [];
   let lastActivityAt = record.lastActivityAt;
@@ -156,8 +220,8 @@ export function applyCheck(record, replies, { nowIso, selfDid }) {
     changed = true;
   } else {
     const found = findNewReplies(replies, record, selfDid);
-    newReplies = found.newReplies;
-    const added = [...newReplies, ...found.ownNew].map((r) => r.uri);
+    const added = [...found.newReplies, ...found.ownNew].map((r) => r.uri);
+    if (report) newReplies = found.newReplies;
     known = [...(record.known || []), ...added];
     if (added.length > 0) changed = true;
     if (newReplies.length > 0) {
@@ -214,7 +278,11 @@ export function markUnavailable(record, nowIso) {
  * @returns {object} WatchRecord
  */
 export function markWatchSeen(record, nowIso) {
-  return { ...record, unseen: [], updatedAt: nowIso };
+  const next = { ...record, unseen: [], updatedAt: nowIso };
+  for (const kind of ENGAGEMENT_KINDS) {
+    if (record[kind]) next[kind] = { ...record[kind], unseen: [] };
+  }
+  return next;
 }
 
 /**
@@ -265,7 +333,20 @@ export function mergeWatch(a, b) {
     .sort(byIndexedAt)
     .slice(-MAX_UNSEEN_REPLIES);
 
-  return {
+  const engagement = {};
+  for (const kind of ENGAGEMENT_KINDS) {
+    const merged = mergeListing(kind, copies, newer);
+    if (merged) engagement[kind] = merged;
+  }
+
+  // What the watch reports: the copy whose kinds changed last wins
+  const kinds = mergeKinds(copies, newer);
+  if (kinds) {
+    engagement.kinds = kinds.kinds;
+    engagement.kindsUpdatedAt = kinds.kindsUpdatedAt;
+  }
+
+  return dropOffKinds({
     postId: newer.postId ?? older.postId,
     url: newer.url ?? older.url,
     uri: a.uri || b.uri || null,
@@ -281,7 +362,8 @@ export function mergeWatch(a, b) {
     known,
     unseen,
     unavailable: Boolean(a.unavailable || b.unavailable),
-  };
+    ...engagement,
+  });
 }
 
 /**
@@ -341,52 +423,83 @@ export function pruneWatches(map, nowMs) {
 }
 
 /**
- * Total unseen replies across live watches.
+ * Unseen replies, reposts and quotes across live watches.
+ * @param {object} map WatchMap
+ * @returns {{replies: number, reposts: number, quotes: number}}
+ */
+export function unseenBreakdownTotal(map) {
+  const total = { replies: 0, reposts: 0, quotes: 0 };
+  for (const record of liveWatches(map)) {
+    const b = unseenBreakdown(record);
+    total.replies += b.replies;
+    total.reposts += b.reposts;
+    total.quotes += b.quotes;
+  }
+  return total;
+}
+
+/**
+ * Total unseen activity (replies, reposts and quotes) across live watches.
  * @param {object} map WatchMap
  * @returns {number}
  */
 export function unseenTotal(map) {
-  return liveWatches(map).reduce((sum, r) => sum + (r.unseen || []).length, 0);
+  return breakdownTotal(unseenBreakdownTotal(map));
 }
 
 /**
- * Unseen replies for one post, or 0 if it is not a live watch.
+ * Unseen replies, reposts and quotes for one post (all 0 if it is not a live watch).
+ * @param {object} map WatchMap
+ * @param {string} postId
+ * @returns {{replies: number, reposts: number, quotes: number}}
+ */
+export function unseenBreakdownFor(map, postId) {
+  const record = map?.[postId];
+  return isLive(record) ? unseenBreakdown(record) : unseenBreakdown(undefined);
+}
+
+/**
+ * Unseen activity (replies, reposts and quotes) for one post, or 0 if it is not a live watch.
  * @param {object} map WatchMap
  * @param {string} postId
  * @returns {number}
  */
 export function unseenCountFor(map, postId) {
-  const record = map?.[postId];
-  return isLive(record) ? (record.unseen || []).length : 0;
+  return breakdownTotal(unseenBreakdownFor(map, postId));
 }
 
 function newestUnseenTime(record) {
-  return Math.max(...record.unseen.map((r) => timeOf(r.indexedAt)));
+  const times = (record.unseen || []).map((r) => timeOf(r.indexedAt));
+  for (const kind of ENGAGEMENT_KINDS) {
+    for (const entry of record[kind]?.unseen || []) times.push(timeOf(unseenTime(kind, entry)));
+  }
+  return Math.max(...times);
 }
 
 /**
- * Live watches in display order: those with unseen replies first (newest unseen first),
+ * Live watches in display order: those with unseen activity first (newest unseen first),
  * then the rest by most recent activity.
  * @param {object} map WatchMap
  * @returns {object[]} WatchRecord[]
  */
 export function sortForList(map) {
   const live = liveWatches(map);
+  const hasUnseen = (r) => breakdownTotal(unseenBreakdown(r)) > 0;
   const withUnseen = live
-    .filter((r) => (r.unseen || []).length > 0)
+    .filter(hasUnseen)
     .sort((x, y) => newestUnseenTime(y) - newestUnseenTime(x));
   const rest = live
-    .filter((r) => !(r.unseen || []).length)
+    .filter((r) => !hasUnseen(r))
     .sort((x, y) => timeOf(y.lastActivityAt) - timeOf(x.lastActivityAt));
   return [...withUnseen, ...rest];
 }
 
 /**
  * Whether hide-read should hide a feed item for being read. A read post in a watched
- * thread with unseen replies stays visible.
+ * thread with unseen activity (replies, or reposts and quotes when followed) stays visible.
  * @param {boolean} isRead The post is in the seen state.
  * @param {boolean} watchEnabled The "Watch threads" setting is on.
- * @param {number} unseenCount Unseen replies for the post (0 if not watched).
+ * @param {number} unseenCount Unseen activity for the post (0 if not watched).
  * @returns {boolean}
  */
 export function hiddenAsRead(isRead, watchEnabled, unseenCount) {

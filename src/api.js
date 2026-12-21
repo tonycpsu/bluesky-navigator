@@ -241,6 +241,47 @@ export class BlueskyAPI {
   }
 
   /**
+   * One page of the accounts that reposted a post (app.bsky.feed.getRepostedBy). The answer
+   * lists profiles only (no repost times), newest repost first.
+   * @param {string} uri - The post's at:// URI
+   * @param {{cursor?: string, limit?: number}} [options] - `limit` is 1-100 (default 50)
+   * @returns {Promise<{uri: string, cid?: string, cursor?: string, repostedBy: Object[]}>}
+   */
+  async getRepostedBy(uri, { cursor, limit } = {}) {
+    this.checkRateLimit();
+
+    try {
+      const params = { uri };
+      if (cursor) params.cursor = cursor;
+      if (limit !== undefined) params.limit = limit;
+      const { data } = await this.agent.app.bsky.feed.getRepostedBy(params);
+      return data;
+    } catch (error) {
+      this.handleApiError(error);
+    }
+  }
+
+  /**
+   * One page of the posts that quote a post (app.bsky.feed.getQuotes), newest first.
+   * @param {string} uri - The post's at:// URI
+   * @param {{cursor?: string, limit?: number}} [options] - `limit` is 1-100 (default 50)
+   * @returns {Promise<{uri: string, cid?: string, cursor?: string, posts: Object[]}>}
+   */
+  async getQuotes(uri, { cursor, limit } = {}) {
+    this.checkRateLimit();
+
+    try {
+      const params = { uri };
+      if (cursor) params.cursor = cursor;
+      if (limit !== undefined) params.limit = limit;
+      const { data } = await this.agent.app.bsky.feed.getQuotes(params);
+      return data;
+    } catch (error) {
+      this.handleApiError(error);
+    }
+  }
+
+  /**
    * Post views for at:// URIs (app.bsky.feed.getPosts, 25 per request). Posts the API doesn't
    * return (deleted, blocked) are left out.
    * @param {string[]} uris - DID-form at:// URIs

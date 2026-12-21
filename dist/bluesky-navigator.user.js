@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        bluesky-navigator
 // @description Adds Vim-like navigation, read/unread post-tracking, and other features to Bluesky
-// @version     1.0.68+710.1182d6c9
+// @version     1.0.69+711.d110bdf4
 // @author      https://bsky.app/profile/tonyc.org
 // @namespace   https://tonyc.org/
 // @match       https://bsky.app/*
@@ -75639,8 +75639,22 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     }
     window.addEventListener("keydown", onBellKeydown, true);
   }
-  const MEDIA_LIGHTBOX_SELECTOR = '[role="dialog"][aria-modal="true"]';
+  const MODAL_DIALOG_SELECTOR = '[role="dialog"][aria-modal="true"]';
+  const OWN_MODAL_SELECTOR = [
+    ".config-modal",
+    ".shortcut-overlay",
+    ".bottom-sheet",
+    ".post-view-modal",
+    ".sync-dialog-overlay"
+  ].join(", ");
   const isMediaLightbox = (dialog) => dialog.getAttribute("aria-label") === "Image viewer" || !!dialog.querySelector('img[src*="/img/feed_fullsize/"]');
+  function bskyModalDialogFor(target2) {
+    if (typeof target2?.closest !== "function") return null;
+    const dialog = target2.closest(MODAL_DIALOG_SELECTOR);
+    if (!dialog) return null;
+    if (dialog.closest(OWN_MODAL_SELECTOR) || isMediaLightbox(dialog)) return null;
+    return dialog;
+  }
   const CAPTURE_FRAME_CLASS = "bsky-nav-capture-frame";
   const CAPTURE_COLUMNS_CLASS = "bsky-nav-capture-columns";
   const CAPTURE_COLUMNS_PROPERTY = "--bsky-nav-capture-columns";
@@ -78012,9 +78026,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       }
     }
     syncMediaLightbox() {
-      const open = Array.from(document.querySelectorAll(MEDIA_LIGHTBOX_SELECTOR)).some(
-        isMediaLightbox
-      );
+      const open = Array.from(document.querySelectorAll(MODAL_DIALOG_SELECTOR)).some(isMediaLightbox);
       if (open === this._mediaLightboxOpen) return;
       this._mediaLightboxOpen = open;
       if (open) {
@@ -94127,12 +94139,31 @@ ${piece.url}`;
         }
       }
       let tiptapRemovalObserver = null;
+      let dialogRemovalObserver = null;
+      function leaveInputContextWhenRemoved(dialog) {
+        if (dialogRemovalObserver) dialogRemovalObserver.disconnect();
+        const observer = new MutationObserver(() => {
+          if (document.contains(dialog)) return;
+          observer.disconnect();
+          if (dialogRemovalObserver === observer) dialogRemovalObserver = null;
+          if (bskyModalDialogFor(document.activeElement) || isUserTyping()) return;
+          setContextFromUrl();
+        });
+        observer.observe(document.body, { childList: true, subtree: true });
+        dialogRemovalObserver = observer;
+      }
       function onFocus(e) {
         const target2 = e.target;
         if (typeof target2.tagName === "undefined") {
           return false;
         }
         if ($(target2).closest("#bsky-navigator-toolbar, .bsky-nav-rules-dropdown").length) {
+          return;
+        }
+        const dialog = bskyModalDialogFor(target2);
+        if (dialog && !$(target2).closest(".tiptap").length) {
+          leaveInputContextWhenRemoved(dialog);
+          setContext("input");
           return;
         }
         const targetTagName = target2.tagName.toLowerCase();
@@ -94165,6 +94196,7 @@ ${piece.url}`;
         if (typeof target2.tagName === "undefined") {
           return false;
         }
+        if (bskyModalDialogFor(e.relatedTarget)) return;
         const targetTagName = target2.tagName.toLowerCase();
         switch (targetTagName) {
           case "input":

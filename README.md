@@ -203,8 +203,11 @@ only notes what is already there.
 Opening a watched thread (from the Watched tab, a watch toast, or just visiting the post) marks
 its new replies seen, and the thread page then marks every one of them with a green bar and a
 **New** pill, in the replies sidecar too. The oldest is focused, a short message says how many
-there are, and `]` / `[` move to the next / previous one. The marks last for that visit; opening
-the thread again within 30 minutes shows them again.
+there are, and `]` / `[` move to the next / previous one (including ones read since arriving).
+A reply stays marked until you read it: moving off it with `j` / `k` or `]` / `[` marks it read
+(even with **Save post state** off), and `.` toggles it. The new replies are kept with the watch
+for 24 hours and sync with it when remote state sync is on, so after opening the thread on one
+device the same replies show as new on another, minus any already read on either.
 
 [▶ Watch the clip](https://tonycpsu.github.io/bluesky-navigator/#ages-watch)
 

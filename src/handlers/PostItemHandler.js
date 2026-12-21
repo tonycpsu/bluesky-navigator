@@ -4,7 +4,7 @@ import { ItemHandler, PENDING_QUOTE_KEY, PENDING_REPLY_KEY } from './ItemHandler
 import { isUserTyping, isModalOpen, announceToScreenReader } from '../utils.js';
 import { TIMESTAMP_LINK_SELECTOR } from '../timestampAge.js';
 import { showMessageToast } from '../markdownLinks/backupPost.js';
-import { watchService } from '../watch/WatchService.js';
+import { watchService, WATCH_CHANGED_EVENT } from '../watch/WatchService.js';
 import { batchesForPage, newReplyKeys, rkeyOfUri } from '../watch/seenBatch.js';
 
 const THREAD_SCREEN_SELECTOR = 'div[data-testid="postThreadScreen"]';
@@ -35,7 +35,7 @@ function setNewReplyMark(element, isNew, anchor) {
   const pill = document.createElement('span');
   pill.className = NEW_REPLY_PILL_CLASS;
   pill.textContent = 'New';
-  pill.title = 'New since you last checked this watched thread';
+  pill.title = 'New since you last checked this watched thread, not read yet';
   anchor.after(pill);
 }
 
@@ -78,13 +78,22 @@ export class PostItemHandler extends ItemHandler {
     this.urlChangeLoadTimeout = null;
     // Set on leaving post pages, so activate() can tell a return from the composer apart
     this.leftPostPages = false;
-    // Watched threads: post ids (rkeys) of the replies that were new when this visit's
-    // watch was marked seen (see src/watch/seenBatch.js), and, right after arriving, the
-    // ones of this thread to focus first (oldest first)
+    // Watched threads: post ids (rkeys) of the replies in the watches' batches of replies
+    // just seen (src/watch/seenBatch.js; a reply among them shows as new while it is unread),
+    // the ones shown as new during this visit (what ] / [ move through, read or not), this
+    // visit's focus request, and, right after arriving, the ones to focus first (oldest first)
     this.newReplyKeys = new Set();
+    this.visitNewReplyKeys = new Set();
+    this.newReplyVisit = null;
     this.newReplyFocus = null;
     window.addEventListener('popstate', () => {
       this.historyNavUrl = window.location.href;
+    });
+    // A batch can arrive after the page (remote sync of the watch record, another tab)
+    document.addEventListener(WATCH_CHANGED_EVENT, () => {
+      if (!this.isActive() || !this.items) return;
+      this.markNewReplies();
+      this.focusFirstNewReply();
     });
     this.handleInput = this.handleInput.bind(this);
   }
@@ -199,29 +208,53 @@ export class PostItemHandler extends ItemHandler {
     this.markNewSidecarReplies(container);
   }
 
-  // Watched threads: replies that were new when the watch was marked seen
+  // Watched threads: replies that were new when the watch was marked seen. A reply shows as
+  // new while it is in a live batch (the watch record's `seenBatch`, synced) and not read
+  // (the synced `seen` read state), so reading it on any device clears its mark.
 
   /**
    * Start a visit to a thread: read which replies were just marked seen (the Watched tab's
    * link, a watch toast and opening the page all mark them seen first). On a fresh visit,
-   * also queue the oldest of this thread's new replies to be focused once it renders.
+   * also queue the oldest unread one of this thread's new replies to be focused once it
+   * renders (or once its batch arrives, within NEW_REPLY_FOCUS_WAIT_MS).
    * @param {{focus: boolean}} options
    */
   startNewReplyVisit({ focus }) {
-    const batches = watchService.recentlySeenBatches();
-    this.newReplyKeys = new Set(newReplyKeys(Object.values(batches)));
-    const pageKeys = newReplyKeys(batchesForPage(batches, this.postIdFromUrl()));
-    this.newReplyFocus =
-      focus && pageKeys.length > 0
-        ? { keys: pageKeys, deadline: Date.now() + NEW_REPLY_FOCUS_WAIT_MS }
-        : null;
+    this.newReplyKeys = new Set();
+    this.visitNewReplyKeys = new Set();
+    this.newReplyFocus = null;
+    this.newReplyVisit = focus ? { deadline: Date.now() + NEW_REPLY_FOCUS_WAIT_MS } : null;
+    this.refreshNewReplyKeys();
   }
 
-  /** Pick up batches recorded since the visit started (e.g. markSeen ran a moment later). */
+  /** Whether a reply is read (the synced `seen` read state). */
+  isReplyRead(postId) {
+    return Boolean(postId && this.state?.seen?.[postId]);
+  }
+
+  /** Whether a reply shows as new: in a live batch and not read. */
+  isNewReply(postId) {
+    return postId != null && this.newReplyKeys.has(postId) && !this.isReplyRead(postId);
+  }
+
+  /**
+   * Pick up the current batches (markSeen may run a moment after the visit starts, and remote
+   * sync can bring another device's), and queue this visit's arrival focus once this thread
+   * has unread new replies.
+   */
   refreshNewReplyKeys() {
-    for (const key of newReplyKeys(Object.values(watchService.recentlySeenBatches()))) {
-      this.newReplyKeys.add(key);
+    const batches = watchService.recentlySeenBatches();
+    this.newReplyKeys = new Set(newReplyKeys(Object.values(batches)));
+    const visit = this.newReplyVisit;
+    if (!visit || this.newReplyFocus) return;
+    if (Date.now() > visit.deadline) {
+      this.newReplyVisit = null;
+      return;
     }
+    const pageKeys = newReplyKeys(batchesForPage(batches, this.postIdFromUrl())).filter(
+      (key) => !this.isReplyRead(key)
+    );
+    if (pageKeys.length > 0) this.newReplyFocus = { keys: pageKeys, deadline: visit.deadline };
   }
 
   /** Mark (or unmark) one of bsky.app's thread items. */
@@ -231,7 +264,8 @@ export class PostItemHandler extends ItemHandler {
     // A quoted post inside the item is never the item's own post
     if (el.parentElement?.closest(this.selector)) return;
     const postId = this.postIdForItem(el);
-    const isNew = postId != null && this.newReplyKeys.has(postId);
+    const isNew = this.isNewReply(postId);
+    if (isNew) this.visitNewReplyKeys?.add(postId);
     const anchor = isNew ? $(el).find(TIMESTAMP_LINK_SELECTOR)[0] : null;
     setNewReplyMark(el, isNew, anchor);
   }
@@ -250,25 +284,50 @@ export class PostItemHandler extends ItemHandler {
     const scope = root?.jquery ? root[0] : root;
     if (!scope?.querySelectorAll) return;
     scope.querySelectorAll('.sidecar-post[data-uri]').forEach((post) => {
-      const isNew = this.newReplyKeys.has(rkeyOfUri(post.getAttribute('data-uri')));
+      const isNew = this.isNewReply(rkeyOfUri(post.getAttribute('data-uri')));
       const anchor = isNew ? post.querySelector('.sidecar-post-timestamp') : null;
       setNewReplyMark(post, isNew, anchor);
     });
   }
 
-  /** Indexes into this.items of the new replies shown, in page order. */
+  /**
+   * Reading a new reply clears its mark. Thread pages mark posts read only with **Save post
+   * state** on (ItemHandler.markItemRead); a reply shown as new on this visit is marked read
+   * (or unread, with `.`) either way, so its mark can clear. It is marked read when the
+   * selection leaves it with a move that marks (j / k, ] / [), never on arrival.
+   */
+  markItemRead(index, isRead) {
+    const item = this.items ? $(this.items)[index] : null;
+    const postId = item ? this.postIdForItem(item) : null;
+    if (postId && this.visitNewReplyKeys.has(postId) && !this.config.get('savePostState')) {
+      this.markPostRead(postId, isRead);
+      this.applyItemStyle(item, index == this.index);
+      this.updateInfoIndicator?.();
+    } else {
+      super.markItemRead(index, isRead);
+    }
+    if (this.newReplyKeys.size > 0) this.markNewSidecarReplies(document);
+  }
+
+  /**
+   * Indexes into this.items of the replies shown as new on this visit, read since or not, in
+   * page order.
+   */
   newReplyIndexes() {
     if (!this.items) return [];
     return $(this.items)
       .get()
-      .map((item, i) => (item.hasAttribute(NEW_REPLY_ATTR) && isShown(item) ? i : -1))
+      .map((item, i) =>
+        this.visitNewReplyKeys.has(this.postIdForItem(item)) && isShown(item) ? i : -1
+      )
       .filter((i) => i >= 0);
   }
 
   /**
-   * Right after arriving on a thread through a watch: once the oldest new reply renders,
-   * select it and say how many there are. Gives up when the user has moved the selection
-   * off the URL post, or after NEW_REPLY_FOCUS_WAIT_MS.
+   * Right after arriving on a thread through a watch: once the oldest unread new reply
+   * renders, select it (without marking anything read) and say how many unread new replies
+   * there are. Gives up when the user has moved the selection off the URL post, or after
+   * NEW_REPLY_FOCUS_WAIT_MS.
    */
   focusFirstNewReply() {
     const pending = this.newReplyFocus;
@@ -276,16 +335,21 @@ export class PostItemHandler extends ItemHandler {
     const urlPostId = this.postIdFromUrl();
     if (Date.now() > pending.deadline || this.postId !== urlPostId) {
       this.newReplyFocus = null;
+      this.newReplyVisit = null;
       return;
     }
     const items = $(this.items).get();
     const target = pending.keys
+      .filter((key) => !this.isReplyRead(key))
       .map((key) => items.findIndex((item) => this.postIdForItem(item) === key))
       .find((i) => i >= 0 && isShown(items[i]));
     if (target === undefined) return; // Not rendered yet
     this.newReplyFocus = null;
+    this.newReplyVisit = null;
     if (this.postIdForItem(items[target]) !== urlPostId) this.setIndex(target, false, true);
-    const count = this.newReplyIndexes().length;
+    const count = items.filter(
+      (item) => isShown(item) && this.isNewReply(this.postIdForItem(item))
+    ).length;
     if (count > 0) {
       const hint = count > 1 ? ' · ] / [ to move between them' : '';
       showMessageToast(document, `${newRepliesLabel(count)}${hint}`);
@@ -293,7 +357,8 @@ export class PostItemHandler extends ItemHandler {
   }
 
   /**
-   * ] / [: select the next (previous) new reply, wrapping around.
+   * ] / [: select the next (previous) of the replies shown as new on this visit, wrapping
+   * around. The new reply being left counts as read, as j / k mark the post they leave.
    * @param {1|-1} direction
    */
   jumpToNewReply(direction) {
@@ -308,6 +373,9 @@ export class PostItemHandler extends ItemHandler {
         ? (indexes.find((i) => i > current) ?? indexes[0])
         : (indexes.filter((i) => i < current).pop() ?? indexes[indexes.length - 1]);
     this.newReplyFocus = null;
+    this.newReplyVisit = null;
+    if (target === current) return true;
+    if (indexes.includes(current)) this.markItemRead(current, true);
     this.setIndex(target, false, true);
     announceToScreenReader(`New reply ${indexes.indexOf(target) + 1} of ${indexes.length}`);
     return true;

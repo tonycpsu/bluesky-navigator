@@ -3,9 +3,12 @@
  * post with two older replies gets three new ones, found by the script's poller. Opening the
  * thread (the Watched tab's link, or the watch toast) marks the watch seen, and the thread page
  * then marks each of the three (`data-bsky-nav-new-reply` plus a "New" pill), focuses the oldest
- * and lets ] / [ move between them. The replies just seen are kept in localStorage
- * (`bluesky_navigator_watch_seen_batches`, src/watch/seenBatch.js), since both the Watched tab's
- * links and the toast load the thread page afresh (under the fake, GM values don't survive that).
+ * and lets ] / [ move between them. The replies just seen are kept in the watch record
+ * (`seenBatch`, src/watch/seenBatch.js), which syncs; a reply shows as new while it is in the
+ * batch and not read. Both the Watched tab's links and the toast load the thread page afresh,
+ * so these tests keep the GM values across page loads (`persistGm`), as a script manager does.
+ * Remote sync itself isn't faked: a second device is a new browser context seeded with the
+ * first one's watch record and read state, which is what sync would bring it.
  *
  * As in watch-threads.spec.ts, the replies are written into the fake's world, then the page's
  * clock jumps past the poller's next round.
@@ -37,13 +40,17 @@ test.use({
   world: worldBuilder().withAccounts().withFeed(5).withReplies(0, OLD_REPLIES),
   // Selection is checked after clicks; a hover must not move it
   settings: { hoverToFocus: false },
+  persistGm: true,
 });
+
+const STATE_KEY = 'bluesky_state';
+const WATCHES_KEY = 'bluesky_navigator_watches';
 
 const rkey = (uri: string) => uri.split('/').pop()!;
 
 /** The stored watch record for a post, or undefined. */
 async function storedWatch(fake: Fake, uri: string) {
-  const raw = (await fake.gm())['bluesky_navigator_watches'] as string | undefined;
+  const raw = (await fake.gm())[WATCHES_KEY] as string | undefined;
   return raw ? JSON.parse(raw).watches?.[rkey(uri)] : undefined;
 }
 
@@ -58,7 +65,7 @@ async function watchAndGetNewReplies(page: Page, fake: Fake) {
 
   const author = fake.world.posts.get(uri)!.authorDid;
   const other = [...fake.world.follows].find((did) => did !== author)!;
-  NEW_TEXTS.forEach((text, i) =>
+  const newUris: string[] = NEW_TEXTS.map((text, i) =>
     fake.world.addPost({
       author: other,
       createdAt: new Date(NOW_MS + 2 * MINUTE + i * 10_000).toISOString(),
@@ -71,8 +78,26 @@ async function watchAndGetNewReplies(page: Page, fake: Fake) {
   expect(pageNow - NOW_MS, 'the test reached the jump within a minute').toBeLessThan(MINUTE);
   await page.clock.fastForward(NOW_MS + 4 * MINUTE - pageNow);
   await expect.poll(async () => (await storedWatch(fake, uri))?.unseen?.length).toBe(3);
-  return { feed, uri };
+  return { feed, uri, newUris };
 }
+
+/** Open the watched post's thread from the Watched tab. */
+async function openFromWatchedTab(page: Page, feed: FeedPage, uri: string) {
+  await feed.pressKey('W');
+  const entry = page.locator(WATCHED_PANEL).locator(`[data-post-id="${rkey(uri)}"]`);
+  await expect(entry.locator('.bsky-nav-watched-reply')).toHaveCount(3);
+  await entry.locator('.bsky-nav-watched-entry-link').click();
+  await expect(page).toHaveURL(new RegExp(`/post/${rkey(uri)}$`));
+}
+
+/** The post ids the script has marked read so far. */
+async function readIds(fake: Fake): Promise<string[]> {
+  const raw = (await fake.gm())[STATE_KEY] as string | undefined;
+  return Object.keys((raw && JSON.parse(raw).seen) || {});
+}
+
+const newItem = (page: Page, n: number) =>
+  page.locator(THREAD_ITEM).filter({ hasText: NEW_TEXTS[n] });
 
 /** The text of the selected thread item. */
 const selectedText = (page: Page) => async () =>
@@ -110,11 +135,10 @@ test('opening the thread from the Watched tab marks all three new replies; ] / [
 
   await expect(page).toHaveURL(new RegExp(`/post/${rkey(uri)}$`));
   await expectNewRepliesMarked(page);
-  // The replies just seen are kept (in localStorage) for the thread page
-  const kept = await page.evaluate(
-    () => window.localStorage.getItem('bluesky_navigator_watch_seen_batches') ?? '{}'
-  );
-  expect(JSON.parse(kept).batches?.[rkey(uri)]?.replies).toHaveLength(3);
+  // The replies just seen are kept in the watch record, which syncs
+  const record = await storedWatch(fake, uri);
+  expect(record.unseen).toHaveLength(0);
+  expect(record.seenBatch.replies).toHaveLength(3);
 
   // Arriving focuses the oldest new reply and says how many there are
   await expect.poll(selectedText(page)).toContain(NEW_TEXTS[0]);
@@ -141,8 +165,11 @@ test('opening the thread from the Watched tab marks all three new replies; ] / [
   await page.keyboard.press('[');
   await expect.poll(indexOf).toBe((start + 2) % 3);
 
-  // The selection stays on a marked reply
-  await expect(page.locator(`${THREAD_ITEM}.item-selection-active`)).toHaveAttribute(NEW_ATTR, '');
+  // Each ] / [ read the new reply it left, so after a full round none is marked any more, but
+  // ] / [ still move through this visit's new replies
+  await expect(page.locator(NEW_ITEM)).toHaveCount(0);
+  await page.keyboard.press(']');
+  await expect.poll(indexOf).toBe(start);
 });
 
 test('the watch toast opens the thread with the three new replies marked', async ({
@@ -220,4 +247,98 @@ test("a reply's own link in the Watched tab opens that reply, marked new and foc
   await expect(
     page.locator(THREAD_ITEM).filter({ hasText: '(post 1)' }).first()
   ).not.toHaveAttribute(NEW_ATTR, '');
+});
+
+test('arriving leaves the focused reply new; leaving it with j reads it and clears its mark', async ({
+  page,
+  fake,
+}) => {
+  const { feed, uri, newUris } = await watchAndGetNewReplies(page, fake);
+  await openFromWatchedTab(page, feed, uri);
+  await expect.poll(selectedText(page)).toContain(NEW_TEXTS[0]);
+  await expect(page.locator('.sync-toast').filter({ hasText: '3 new replies' })).toBeVisible();
+  // Focused on arrival, still new and still unread
+  await expect(newItem(page, 0)).toHaveAttribute(NEW_ATTR, '');
+  await expect(page.locator(NEW_ITEM)).toHaveCount(3);
+  expect(await readIds(fake)).not.toContain(rkey(newUris[0]));
+
+  // j moves to the next item on the page (bsky.app's order, not necessarily the next new one)
+  await page.keyboard.press('j');
+  await expect.poll(selectedText(page)).not.toContain(NEW_TEXTS[0]);
+  await expect(newItem(page, 0)).not.toHaveAttribute(NEW_ATTR, '');
+  await expect(newItem(page, 0).locator('.bsky-nav-new-reply-pill')).toHaveCount(0);
+  await expect(page.locator(NEW_ITEM)).toHaveCount(2);
+  await expect.poll(() => readIds(fake)).toContain(rkey(newUris[0]));
+  // The other two are still unread
+  const ids = await readIds(fake);
+  expect(ids).not.toContain(rkey(newUris[1]));
+  expect(ids).not.toContain(rkey(newUris[2]));
+
+  // ] / [ still reach the one just read: it is one of this visit's new replies
+  const reached = new Set<string>();
+  for (let step = 0; step < 3; step++) {
+    await page.keyboard.press(']');
+    await expect
+      .poll(async () => page.locator(`${THREAD_ITEM}.item-selection-active`).count())
+      .toBe(1);
+    const text = await selectedText(page)();
+    reached.add(NEW_TEXTS.find((t) => text.includes(t)) ?? '');
+  }
+  expect([...reached].sort()).toEqual([...NEW_TEXTS].sort());
+});
+
+test('a new reply read before arriving gets no mark', async ({ page, fake }) => {
+  const { feed, uri, newUris } = await watchAndGetNewReplies(page, fake);
+  await openFromWatchedTab(page, feed, uri);
+  const threadUrl = page.url();
+  await expect.poll(selectedText(page)).toContain(NEW_TEXTS[0]);
+  await page.keyboard.press('j');
+  await expect.poll(() => readIds(fake)).toContain(rkey(newUris[0]));
+
+  // Back later: the batch is still there (nothing was unseen this time), the read one isn't new
+  await page.goto('https://bsky.app/');
+  await page.locator('[data-testid^="feedItem-by-"]').first().waitFor({ state: 'attached' });
+  await page.goto(threadUrl);
+  await expect(page.locator(THREAD_ITEM)).toHaveCount(1 + OLD_REPLIES + NEW_TEXTS.length);
+  await expect(page.locator(NEW_ITEM)).toHaveCount(2);
+  await expect(newItem(page, 0)).not.toHaveAttribute(NEW_ATTR, '');
+  await expect.poll(selectedText(page)).toContain(NEW_TEXTS[1]);
+  await expect(page.locator('.sync-toast').filter({ hasText: '2 new replies' })).toBeVisible();
+  expect((await storedWatch(fake, uri)).seenBatch.replies).toHaveLength(3);
+});
+
+test('another device shows the same new replies, minus the ones read on the first', async ({
+  page,
+  fake,
+}) => {
+  const { feed, uri, newUris } = await watchAndGetNewReplies(page, fake);
+  await openFromWatchedTab(page, feed, uri);
+  const threadPath = new URL(page.url()).pathname;
+  await expect.poll(selectedText(page)).toContain(NEW_TEXTS[0]);
+  await page.keyboard.press('j');
+  await expect.poll(() => readIds(fake)).toContain(rkey(newUris[0]));
+
+  // What remote sync would bring the other device: the watch record and the read state
+  const synced = await fake.gm();
+  const phone = await fake.openDevice({
+    path: threadPath,
+    gmValues: { [WATCHES_KEY]: synced[WATCHES_KEY], [STATE_KEY]: synced[STATE_KEY] },
+  });
+  await expect(phone.locator(THREAD_ITEM)).toHaveCount(1 + OLD_REPLIES + NEW_TEXTS.length);
+  await expect(phone.locator(NEW_ITEM)).toHaveCount(2);
+  await expect(newItem(phone, 0)).not.toHaveAttribute(NEW_ATTR, '');
+  for (const n of [1, 2]) {
+    await expect(newItem(phone, n).locator('.bsky-nav-new-reply-pill')).toHaveText('New');
+  }
+  await expect.poll(selectedText(phone)).toContain(NEW_TEXTS[1]);
+  await expect(phone.locator('.sync-toast').filter({ hasText: '2 new replies' })).toBeVisible();
+  // Opening it there marked nothing seen (nothing was unseen), so the batch is kept
+  const phoneWatches = await phone.evaluate(
+    (key) =>
+      (window as unknown as { __fakeGm: { dump(): Record<string, unknown> } }).__fakeGm.dump()[
+        key
+      ] as string,
+    WATCHES_KEY
+  );
+  expect(JSON.parse(phoneWatches).watches[rkey(uri)].seenBatch.replies).toHaveLength(3);
 });

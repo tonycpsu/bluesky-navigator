@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        bluesky-navigator
 // @description Adds Vim-like navigation, read/unread post-tracking, and other features to Bluesky
-// @version     1.0.72+713.cd9ac0f7
+// @version     1.0.73+714.27ef50f8
 // @author      https://bsky.app/profile/tonyc.org
 // @namespace   https://tonyc.org/
 // @match       https://bsky.app/*
@@ -247,7 +247,7 @@
   function isValidTimestamp(timestamp) {
     return typeof timestamp === "string" && ISO_TIMESTAMP_RE.test(timestamp) && !isNaN(Date.parse(timestamp));
   }
-  function timeOf$3(timestamp) {
+  function timeOf$4(timestamp) {
     const t = timestamp ? Date.parse(timestamp) : NaN;
     return isNaN(t) ? 0 : t;
   }
@@ -289,7 +289,7 @@
         { local: true, read: false, ts: localRemoved[postId] },
         { local: false, read: false, ts: remoteRemoved[postId] }
       ].filter((c) => c.ts);
-      candidates.sort((a, b) => timeOf$3(b.ts) - timeOf$3(a.ts));
+      candidates.sort((a, b) => timeOf$4(b.ts) - timeOf$4(a.ts));
       const winner = candidates[0];
       if (winner.read) {
         seen[postId] = winner.ts;
@@ -888,7 +888,7 @@
       }
       if (this.state.seenRemoved) {
         const cutoff = Date.now() - SEEN_TOMBSTONE_TTL;
-        const live = Object.entries(this.state.seenRemoved).filter(([, ts]) => timeOf$3(ts) >= cutoff);
+        const live = Object.entries(this.state.seenRemoved).filter(([, ts]) => timeOf$4(ts) >= cutoff);
         this.state.seenRemoved = this.keepMostRecentValues(Object.fromEntries(live), this.maxEntries);
       }
     }
@@ -63693,14 +63693,14 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
   const MAX_ENGAGEMENT_PAGES = 3;
   const MAX_KNOWN_ENGAGEMENT = 1e3;
   const COUNT_FIELDS = { reposts: "repostCount", quotes: "quoteCount" };
-  function timeOf$2(timestamp) {
+  function timeOf$3(timestamp) {
     const t = timestamp ? Date.parse(timestamp) : NaN;
     return isNaN(t) ? 0 : t;
   }
   function laterOf$1(a, b) {
     if (!a) return b || null;
     if (!b) return a;
-    return timeOf$2(b) > timeOf$2(a) ? b : a;
+    return timeOf$3(b) > timeOf$3(a) ? b : a;
   }
   function listedKey(kind, item) {
     return kind === "reposts" ? item?.did : item?.uri;
@@ -63815,7 +63815,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       ([key]) => !states.some(
         (s) => knows2(s, key) && !(s.unseen || []).some((u) => unseenKey(kind, u) === key)
       )
-    ).map(([, entry]) => entry).sort((x, y) => timeOf$2(unseenTime(kind, x)) - timeOf$2(unseenTime(kind, y))).slice(-200);
+    ).map(([, entry]) => entry).sort((x, y) => timeOf$3(unseenTime(kind, x)) - timeOf$3(unseenTime(kind, y))).slice(-200);
     const merged = {
       count: (newer[kind] ?? states[0]).count,
       known,
@@ -63838,7 +63838,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
   }
   const WATCH_KINDS = ["replies", "reposts", "quotes"];
   const KIND_LABELS = { replies: "Replies", reposts: "Reposts", quotes: "Quotes" };
-  function timeOf$1(timestamp) {
+  function timeOf$2(timestamp) {
     const t = timestamp ? Date.parse(timestamp) : NaN;
     return isNaN(t) ? 0 : t;
   }
@@ -63877,10 +63877,98 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
         best = { copy, kinds };
         continue;
       }
-      const diff = timeOf$1(copy.kindsUpdatedAt) - timeOf$1(best.copy.kindsUpdatedAt);
+      const diff = timeOf$2(copy.kindsUpdatedAt) - timeOf$2(best.copy.kindsUpdatedAt);
       if (diff > 0 || diff === 0 && copy === newer) best = { copy, kinds };
     }
     return best ? { kinds: best.kinds, kindsUpdatedAt: best.copy.kindsUpdatedAt ?? null } : null;
+  }
+  const SEEN_BATCH_TTL_MS = 24 * 60 * 60 * 1e3;
+  const LEGACY_SEEN_BATCHES_KEY = "bluesky_navigator_watch_seen_batches";
+  function isPlainObject$1(value) {
+    return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+  }
+  function timeOf$1(timestamp) {
+    const t = typeof timestamp === "string" ? Date.parse(timestamp) : NaN;
+    return isNaN(t) ? null : t;
+  }
+  function byIndexedAt$1(a, b) {
+    return a.indexedAt < b.indexedAt ? -1 : a.indexedAt > b.indexedAt ? 1 : 0;
+  }
+  function rkeyOfUri(uri2) {
+    if (typeof uri2 !== "string") return null;
+    const match2 = /^at:\/\/[^/]+\/app\.bsky\.feed\.post\/([^/?#]+)$/.exec(uri2);
+    return match2 ? match2[1] : null;
+  }
+  function cleanReplies(replies) {
+    const seen = /* @__PURE__ */ new Set();
+    const kept = [];
+    for (const reply of Array.isArray(replies) ? replies : []) {
+      if (!isPlainObject$1(reply)) continue;
+      const uri2 = typeof reply.uri === "string" ? reply.uri : "";
+      const rkey = typeof reply.rkey === "string" && reply.rkey ? reply.rkey : rkeyOfUri(uri2);
+      if (!rkey || seen.has(rkey)) continue;
+      seen.add(rkey);
+      const indexedAt = typeof reply.indexedAt === "string" ? reply.indexedAt : "";
+      kept.push({ rkey, uri: uri2, indexedAt });
+    }
+    kept.sort(byIndexedAt$1);
+    return kept.slice(-200);
+  }
+  function batchFromReplies(replies, nowIso) {
+    const kept = cleanReplies(replies);
+    return kept.length > 0 ? { at: nowIso, replies: kept } : null;
+  }
+  function normalizeSeenBatch(value) {
+    if (!isPlainObject$1(value)) return null;
+    const at = timeOf$1(value.at);
+    if (at == null) return null;
+    const replies = cleanReplies(value.replies);
+    return replies.length > 0 ? { at: new Date(at).toISOString(), replies } : null;
+  }
+  function isActiveBatch(batch, nowMs, ttlMs = SEEN_BATCH_TTL_MS) {
+    if (!isPlainObject$1(batch)) return false;
+    const at = timeOf$1(batch.at);
+    return at != null && Math.abs(nowMs - at) < ttlMs && Array.isArray(batch.replies) && batch.replies.length > 0;
+  }
+  function mergeSeenBatch(copies, newer) {
+    let best = null;
+    for (const copy of copies) {
+      const batch = normalizeSeenBatch(copy?.seenBatch);
+      if (!batch) continue;
+      if (!best) {
+        best = { copy, batch };
+        continue;
+      }
+      const diff = timeOf$1(batch.at) - timeOf$1(best.batch.at);
+      if (diff > 0 || diff === 0 && copy === newer) best = { copy, batch };
+    }
+    return best ? best.batch : null;
+  }
+  function activeBatches(map, nowMs, ttlMs = SEEN_BATCH_TTL_MS) {
+    const result = {};
+    for (const [postId, record] of Object.entries(isPlainObject$1(map) ? map : {})) {
+      if (!isPlainObject$1(record) || record.removedAt) continue;
+      const batch = normalizeSeenBatch(record.seenBatch);
+      if (batch && isActiveBatch(batch, nowMs, ttlMs)) result[postId] = batch;
+    }
+    return result;
+  }
+  function batchesForPage(batches, pagePostId) {
+    if (!pagePostId || !isPlainObject$1(batches)) return [];
+    return Object.entries(batches).filter(
+      ([postId, batch]) => postId === pagePostId || batch.replies.some((reply) => reply.rkey === pagePostId)
+    ).map(([, batch]) => batch);
+  }
+  function newReplyKeys(batches) {
+    const replies = batches.flatMap((batch) => batch.replies);
+    replies.sort(byIndexedAt$1);
+    return [...new Set(replies.map((reply) => reply.rkey))];
+  }
+  function removeLegacySeenBatches(getStorage) {
+    try {
+      getStorage()?.removeItem(LEGACY_SEEN_BATCHES_KEY);
+    } catch {
+    }
   }
   const MAX_WATCHES = 50;
   const MAX_KNOWN_REPLIES = 2e3;
@@ -63980,6 +64068,10 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     if (!kinds) return record;
     let next = record;
     if (!kinds.replies && (record.unseen || []).length > 0) next = { ...next, unseen: [] };
+    if (!kinds.replies && next.seenBatch !== void 0) {
+      next = { ...next };
+      delete next.seenBatch;
+    }
     for (const kind of ENGAGEMENT_KINDS) {
       if (!kinds[kind] && next[kind] !== void 0) {
         next = { ...next };
@@ -64055,6 +64147,8 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
   }
   function markWatchSeen(record, nowIso) {
     const next = { ...record, unseen: [], updatedAt: nowIso };
+    const batch = batchFromReplies(record.unseen, nowIso);
+    if (batch) next.seenBatch = batch;
     for (const kind of ENGAGEMENT_KINDS) {
       if (record[kind]) next[kind] = { ...record[kind], unseen: [] };
     }
@@ -64094,6 +64188,8 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       engagement.kinds = kinds.kinds;
       engagement.kindsUpdatedAt = kinds.kindsUpdatedAt;
     }
+    const seenBatch = mergeSeenBatch(copies, newer);
+    if (seenBatch) engagement.seenBatch = seenBatch;
     return dropOffKinds({
       postId: newer.postId ?? older.postId,
       url: newer.url ?? older.url,
@@ -64127,12 +64223,18 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     }
     return changed;
   }
+  function withoutExpiredBatch(record, nowMs) {
+    if (record.seenBatch === void 0 || isActiveBatch(record.seenBatch, nowMs)) return record;
+    const next = { ...record };
+    delete next.seenBatch;
+    return next;
+  }
   function pruneWatches(map, nowMs) {
     const nowIso = new Date(nowMs).toISOString();
     const result = {};
     for (const [id2, record] of Object.entries(map || {})) {
       if (isLive(record)) {
-        result[id2] = nowMs - timeOf(record.lastActivityAt) > WATCH_EXPIRY_MS ? tombstone(record, nowIso) : record;
+        result[id2] = nowMs - timeOf(record.lastActivityAt) > WATCH_EXPIRY_MS ? tombstone(record, nowIso) : withoutExpiredBatch(record, nowMs);
       } else if (nowMs - timeOf(record.removedAt) <= WATCH_TOMBSTONE_TTL_MS) {
         result[id2] = record;
       }
@@ -64625,87 +64727,6 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       }
     }
   }
-  const SEEN_BATCHES_KEY = "bluesky_navigator_watch_seen_batches";
-  const SEEN_BATCH_TTL_MS = 30 * 60 * 1e3;
-  const MAX_SEEN_BATCHES = 50;
-  const STORAGE_VERSION$2 = 1;
-  function isPlainObject$1(value) {
-    return Boolean(value) && typeof value === "object" && !Array.isArray(value);
-  }
-  function rkeyOfUri(uri2) {
-    if (typeof uri2 !== "string") return null;
-    const match2 = /^at:\/\/[^/]+\/app\.bsky\.feed\.post\/([^/?#]+)$/.exec(uri2);
-    return match2 ? match2[1] : null;
-  }
-  function batchFromReplies(replies, nowMs) {
-    const seen = /* @__PURE__ */ new Set();
-    const kept = [];
-    for (const reply of Array.isArray(replies) ? replies : []) {
-      const rkey = reply?.rkey || rkeyOfUri(reply?.uri);
-      if (!rkey || seen.has(rkey)) continue;
-      seen.add(rkey);
-      kept.push({ rkey, uri: reply.uri || "", indexedAt: reply.indexedAt || "" });
-    }
-    if (kept.length === 0) return null;
-    kept.sort((a, b) => a.indexedAt < b.indexedAt ? -1 : a.indexedAt > b.indexedAt ? 1 : 0);
-    return { at: nowMs, replies: kept.slice(-200) };
-  }
-  function isActiveBatch(batch, nowMs, ttlMs = SEEN_BATCH_TTL_MS) {
-    return isPlainObject$1(batch) && Number.isFinite(batch.at) && Math.abs(nowMs - batch.at) < ttlMs && Array.isArray(batch.replies) && batch.replies.length > 0;
-  }
-  function pruneBatches(batches, nowMs, ttlMs = SEEN_BATCH_TTL_MS) {
-    if (!isPlainObject$1(batches)) return {};
-    const active = Object.entries(batches).filter(([, batch]) => isActiveBatch(batch, nowMs, ttlMs)).sort(([, a], [, b]) => b.at - a.at).slice(0, MAX_SEEN_BATCHES);
-    return Object.fromEntries(active);
-  }
-  function putBatch(batches, postId, batch, nowMs) {
-    const next = { ...pruneBatches(batches, nowMs) };
-    if (postId && batch) next[postId] = batch;
-    return pruneBatches(next, nowMs);
-  }
-  function batchesForPage(batches, pagePostId) {
-    if (!pagePostId || !isPlainObject$1(batches)) return [];
-    return Object.entries(batches).filter(
-      ([postId, batch]) => postId === pagePostId || batch.replies.some((reply) => reply.rkey === pagePostId)
-    ).map(([, batch]) => batch);
-  }
-  function newReplyKeys(batches) {
-    const replies = batches.flatMap((batch) => batch.replies);
-    replies.sort((a, b) => a.indexedAt < b.indexedAt ? -1 : a.indexedAt > b.indexedAt ? 1 : 0);
-    return [...new Set(replies.map((reply) => reply.rkey))];
-  }
-  class MemorySeenBatchStore {
-    constructor() {
-      this.batches = {};
-    }
-    load() {
-      return this.batches;
-    }
-    save(batches) {
-      this.batches = batches;
-    }
-  }
-  class StorageSeenBatchStore {
-    /**
-     * @param {{getItem: (key: string) => string|null, setItem: (key: string, value: string) => void}}
-     *   storage
-     */
-    constructor(storage) {
-      this.storage = storage;
-    }
-    load() {
-      try {
-        const parsed = JSON.parse(this.storage.getItem(SEEN_BATCHES_KEY) ?? "{}");
-        if (!isPlainObject$1(parsed) || parsed.version !== STORAGE_VERSION$2) return {};
-        return isPlainObject$1(parsed.batches) ? parsed.batches : {};
-      } catch {
-        return {};
-      }
-    }
-    save(batches) {
-      this.storage.setItem(SEEN_BATCHES_KEY, JSON.stringify({ version: STORAGE_VERSION$2, batches }));
-    }
-  }
   const WATCH_CHANGED_EVENT = "bsky-nav-watch-changed";
   const OPEN_WATCHED_TAB_EVENT = "bsky-nav-open-watched-tab";
   function defaultTimers() {
@@ -64740,7 +64761,6 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       this.now = () => Date.now();
       this.timers = void 0;
       this.visibility = void 0;
-      this.seenBatches = new MemorySeenBatchStore();
       this.map = {};
       this.poller = null;
       this.roundResults = [];
@@ -64763,8 +64783,6 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
      * @param {() => number} [options.now]
      * @param {object} [options.timers] for the default poller; real timers when omitted
      * @param {object} [options.visibility] for the default poller; page visibility when omitted
-     * @param {{load: () => object, save: (batches: object) => void}} [options.seenBatches]
-     *   where markSeen keeps the replies it marked seen; in memory when omitted
      */
     init({
       store,
@@ -64778,8 +64796,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       createPoller,
       now,
       timers,
-      visibility,
-      seenBatches
+      visibility
     }) {
       this.store = store;
       this.api = api;
@@ -64793,7 +64810,6 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       if (now) this.now = now;
       this.timers = timers;
       this.visibility = visibility;
-      if (seenBatches) this.seenBatches = seenBatches;
       this.map = store.load();
       this._watchVisibility();
       if (this.enabled) this._ensurePoller()?.start();
@@ -64829,16 +64845,13 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       return unseenBreakdownTotal(this.map);
     }
     /**
-     * The replies marked seen in the last few minutes (SEEN_BATCH_TTL_MS), by watched post:
-     * what the thread page shows as new after markSeen cleared them.
+     * The replies last marked seen on each live watch (its `seenBatch`, synced with the record),
+     * while the batch is younger than SEEN_BATCH_TTL_MS: what the thread page shows as new
+     * (those not read yet) after markSeen cleared them.
      * @returns {object} postId -> {at, replies: {rkey, uri, indexedAt}[]}
      */
     recentlySeenBatches() {
-      try {
-        return pruneBatches(this.seenBatches.load(), this.now());
-      } catch {
-        return {};
-      }
+      return activeBatches(this.map, this.now());
     }
     /** What a new watch reports: replies, plus reposts / quotes when their settings are on. */
     defaultKinds() {
@@ -64944,12 +64957,15 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       const current = this.isWatched(info.postId) ? this.getKinds(info.postId) : {};
       return this.setKinds(info, { ...current, [kind]: Boolean(on) });
     }
-    /** Mark every unseen reply, repost and quote of a watch as seen. */
+    /**
+     * Mark every unseen reply, repost and quote of a watch as seen. The unseen replies become
+     * the record's `seenBatch` (markWatchSeen); with nothing unseen the record, batch included,
+     * is left alone.
+     */
     markSeen(postId) {
       this._refresh();
       const record = this.map[postId];
       if (!isLive(record) || breakdownTotal(unseenBreakdown(record)) === 0) return;
-      this._keepSeenBatch(postId, record.unseen);
       this.map = { ...this.map, [postId]: markWatchSeen(record, this._nowIso()) };
       this._commit();
     }
@@ -65060,16 +65076,6 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     // Internals
     _nowIso() {
       return new Date(this.now()).toISOString();
-    }
-    /** Keep the replies markSeen is about to clear, so the thread page can mark them new. */
-    _keepSeenBatch(postId, replies) {
-      const batch = batchFromReplies(replies, this.now());
-      if (!batch) return;
-      try {
-        this.seenBatches.save(putBatch(this.seenBatches.load(), postId, batch, this.now()));
-      } catch (error) {
-        console.warn("Could not keep the replies just seen:", error);
-      }
     }
     _commit() {
       this.map = this.store.save(this.map);
@@ -91732,7 +91738,7 @@ ${piece.url}`;
     const pill = document.createElement("span");
     pill.className = NEW_REPLY_PILL_CLASS;
     pill.textContent = "New";
-    pill.title = "New since you last checked this watched thread";
+    pill.title = "New since you last checked this watched thread, not read yet";
     anchor.after(pill);
   }
   function isShown(element) {
@@ -91756,9 +91762,16 @@ ${piece.url}`;
       this.urlChangeLoadTimeout = null;
       this.leftPostPages = false;
       this.newReplyKeys = /* @__PURE__ */ new Set();
+      this.visitNewReplyKeys = /* @__PURE__ */ new Set();
+      this.newReplyVisit = null;
       this.newReplyFocus = null;
       window.addEventListener("popstate", () => {
         this.historyNavUrl = window.location.href;
+      });
+      document.addEventListener(WATCH_CHANGED_EVENT, () => {
+        if (!this.isActive() || !this.items) return;
+        this.markNewReplies();
+        this.focusFirstNewReply();
       });
       this.handleInput = this.handleInput.bind(this);
     }
@@ -91847,24 +91860,49 @@ ${piece.url}`;
       super.bindSidecarHandlers(container);
       this.markNewSidecarReplies(container);
     }
-    // Watched threads: replies that were new when the watch was marked seen
+    // Watched threads: replies that were new when the watch was marked seen. A reply shows as
+    // new while it is in a live batch (the watch record's `seenBatch`, synced) and not read
+    // (the synced `seen` read state), so reading it on any device clears its mark.
     /**
      * Start a visit to a thread: read which replies were just marked seen (the Watched tab's
      * link, a watch toast and opening the page all mark them seen first). On a fresh visit,
-     * also queue the oldest of this thread's new replies to be focused once it renders.
+     * also queue the oldest unread one of this thread's new replies to be focused once it
+     * renders (or once its batch arrives, within NEW_REPLY_FOCUS_WAIT_MS).
      * @param {{focus: boolean}} options
      */
     startNewReplyVisit({ focus }) {
+      this.newReplyKeys = /* @__PURE__ */ new Set();
+      this.visitNewReplyKeys = /* @__PURE__ */ new Set();
+      this.newReplyFocus = null;
+      this.newReplyVisit = focus ? { deadline: Date.now() + NEW_REPLY_FOCUS_WAIT_MS } : null;
+      this.refreshNewReplyKeys();
+    }
+    /** Whether a reply is read (the synced `seen` read state). */
+    isReplyRead(postId) {
+      return Boolean(postId && this.state?.seen?.[postId]);
+    }
+    /** Whether a reply shows as new: in a live batch and not read. */
+    isNewReply(postId) {
+      return postId != null && this.newReplyKeys.has(postId) && !this.isReplyRead(postId);
+    }
+    /**
+     * Pick up the current batches (markSeen may run a moment after the visit starts, and remote
+     * sync can bring another device's), and queue this visit's arrival focus once this thread
+     * has unread new replies.
+     */
+    refreshNewReplyKeys() {
       const batches = watchService.recentlySeenBatches();
       this.newReplyKeys = new Set(newReplyKeys(Object.values(batches)));
-      const pageKeys = newReplyKeys(batchesForPage(batches, this.postIdFromUrl()));
-      this.newReplyFocus = focus && pageKeys.length > 0 ? { keys: pageKeys, deadline: Date.now() + NEW_REPLY_FOCUS_WAIT_MS } : null;
-    }
-    /** Pick up batches recorded since the visit started (e.g. markSeen ran a moment later). */
-    refreshNewReplyKeys() {
-      for (const key of newReplyKeys(Object.values(watchService.recentlySeenBatches()))) {
-        this.newReplyKeys.add(key);
+      const visit = this.newReplyVisit;
+      if (!visit || this.newReplyFocus) return;
+      if (Date.now() > visit.deadline) {
+        this.newReplyVisit = null;
+        return;
       }
+      const pageKeys = newReplyKeys(batchesForPage(batches, this.postIdFromUrl())).filter(
+        (key) => !this.isReplyRead(key)
+      );
+      if (pageKeys.length > 0) this.newReplyFocus = { keys: pageKeys, deadline: visit.deadline };
     }
     /** Mark (or unmark) one of bsky.app's thread items. */
     markNewReply(element) {
@@ -91872,7 +91910,8 @@ ${piece.url}`;
       if (!el?.isConnected || el.closest(".sidecar-replies, .post-view-modal")) return;
       if (el.parentElement?.closest(this.selector)) return;
       const postId = this.postIdForItem(el);
-      const isNew = postId != null && this.newReplyKeys.has(postId);
+      const isNew = this.isNewReply(postId);
+      if (isNew) this.visitNewReplyKeys?.add(postId);
       const anchor = isNew ? $(el).find(TIMESTAMP_LINK_SELECTOR$1)[0] : null;
       setNewReplyMark(el, isNew, anchor);
     }
@@ -91889,20 +91928,44 @@ ${piece.url}`;
       const scope = root?.jquery ? root[0] : root;
       if (!scope?.querySelectorAll) return;
       scope.querySelectorAll(".sidecar-post[data-uri]").forEach((post) => {
-        const isNew = this.newReplyKeys.has(rkeyOfUri(post.getAttribute("data-uri")));
+        const isNew = this.isNewReply(rkeyOfUri(post.getAttribute("data-uri")));
         const anchor = isNew ? post.querySelector(".sidecar-post-timestamp") : null;
         setNewReplyMark(post, isNew, anchor);
       });
     }
-    /** Indexes into this.items of the new replies shown, in page order. */
-    newReplyIndexes() {
-      if (!this.items) return [];
-      return $(this.items).get().map((item, i) => item.hasAttribute(NEW_REPLY_ATTR) && isShown(item) ? i : -1).filter((i) => i >= 0);
+    /**
+     * Reading a new reply clears its mark. Thread pages mark posts read only with **Save post
+     * state** on (ItemHandler.markItemRead); a reply shown as new on this visit is marked read
+     * (or unread, with `.`) either way, so its mark can clear. It is marked read when the
+     * selection leaves it with a move that marks (j / k, ] / [), never on arrival.
+     */
+    markItemRead(index2, isRead) {
+      const item = this.items ? $(this.items)[index2] : null;
+      const postId = item ? this.postIdForItem(item) : null;
+      if (postId && this.visitNewReplyKeys.has(postId) && !this.config.get("savePostState")) {
+        this.markPostRead(postId, isRead);
+        this.applyItemStyle(item, index2 == this.index);
+        this.updateInfoIndicator?.();
+      } else {
+        super.markItemRead(index2, isRead);
+      }
+      if (this.newReplyKeys.size > 0) this.markNewSidecarReplies(document);
     }
     /**
-     * Right after arriving on a thread through a watch: once the oldest new reply renders,
-     * select it and say how many there are. Gives up when the user has moved the selection
-     * off the URL post, or after NEW_REPLY_FOCUS_WAIT_MS.
+     * Indexes into this.items of the replies shown as new on this visit, read since or not, in
+     * page order.
+     */
+    newReplyIndexes() {
+      if (!this.items) return [];
+      return $(this.items).get().map(
+        (item, i) => this.visitNewReplyKeys.has(this.postIdForItem(item)) && isShown(item) ? i : -1
+      ).filter((i) => i >= 0);
+    }
+    /**
+     * Right after arriving on a thread through a watch: once the oldest unread new reply
+     * renders, select it (without marking anything read) and say how many unread new replies
+     * there are. Gives up when the user has moved the selection off the URL post, or after
+     * NEW_REPLY_FOCUS_WAIT_MS.
      */
     focusFirstNewReply() {
       const pending2 = this.newReplyFocus;
@@ -91910,21 +91973,26 @@ ${piece.url}`;
       const urlPostId = this.postIdFromUrl();
       if (Date.now() > pending2.deadline || this.postId !== urlPostId) {
         this.newReplyFocus = null;
+        this.newReplyVisit = null;
         return;
       }
       const items = $(this.items).get();
-      const target2 = pending2.keys.map((key) => items.findIndex((item) => this.postIdForItem(item) === key)).find((i) => i >= 0 && isShown(items[i]));
+      const target2 = pending2.keys.filter((key) => !this.isReplyRead(key)).map((key) => items.findIndex((item) => this.postIdForItem(item) === key)).find((i) => i >= 0 && isShown(items[i]));
       if (target2 === void 0) return;
       this.newReplyFocus = null;
+      this.newReplyVisit = null;
       if (this.postIdForItem(items[target2]) !== urlPostId) this.setIndex(target2, false, true);
-      const count = this.newReplyIndexes().length;
+      const count = items.filter(
+        (item) => isShown(item) && this.isNewReply(this.postIdForItem(item))
+      ).length;
       if (count > 0) {
         const hint = count > 1 ? " \xB7 ] / [ to move between them" : "";
         showMessageToast(document, `${newRepliesLabel(count)}${hint}`);
       }
     }
     /**
-     * ] / [: select the next (previous) new reply, wrapping around.
+     * ] / [: select the next (previous) of the replies shown as new on this visit, wrapping
+     * around. The new reply being left counts as read, as j / k mark the post they leave.
      * @param {1|-1} direction
      */
     jumpToNewReply(direction) {
@@ -91936,6 +92004,9 @@ ${piece.url}`;
       const current = this.index ?? -1;
       const target2 = direction > 0 ? indexes.find((i) => i > current) ?? indexes[0] : indexes.filter((i) => i < current).pop() ?? indexes[indexes.length - 1];
       this.newReplyFocus = null;
+      this.newReplyVisit = null;
+      if (target2 === current) return true;
+      if (indexes.includes(current)) this.markItemRead(current, true);
       this.setIndex(target2, false, true);
       announceToScreenReader$2(`New reply ${indexes.indexOf(target2) + 1} of ${indexes.length}`);
       return true;
@@ -93333,6 +93404,9 @@ ${piece.url}`;
         delete parsed.kinds;
         delete parsed.kindsUpdatedAt;
       }
+      const seenBatch = normalizeSeenBatch(record.seenBatch);
+      if (seenBatch) parsed.seenBatch = seenBatch;
+      else delete parsed.seenBatch;
       map[record.postId] = parsed;
     }
     return map;
@@ -95138,8 +95212,6 @@ ${piece.url}`;
         intervalMs: watchIntervalMs(config),
         follow: watchFollow(config),
         selfDid: () => api?.agent?.session?.did ?? null,
-        // What markSeen cleared, so the thread page can mark those replies new
-        seenBatches: new StorageSeenBatchStore(window.localStorage),
         // Clicking a watch toast marks that thread's replies seen; dismissing it doesn't
         showToasts: (toasts) => {
           for (const t of toasts) {
@@ -95155,6 +95227,7 @@ ${piece.url}`;
         },
         notify: () => document.dispatchEvent(new window.CustomEvent(WATCH_CHANGED_EVENT))
       });
+      removeLegacySeenBatches(() => window.localStorage);
       watchService.startSync().catch((error) => {
         console.error("Failed to sync watched threads:", error);
       });

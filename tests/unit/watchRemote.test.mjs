@@ -146,3 +146,22 @@ test('buildWatchCleanupQuery uses a 30-day cutoff', () => {
     `DELETE watch WHERE removedAt != NONE AND removedAt != NULL AND removedAt < "${cutoff}";`
   );
 });
+
+test('parseWatchRows keeps a valid seenBatch (normalized) and drops bad ones', () => {
+  const batch = {
+    at: '2026-11-27T12:00:00Z',
+    replies: [{ rkey: 'r1', uri: 'at://did:bob/app.bsky.feed.post/r1', indexedAt: NOW }],
+  };
+  const good = parseWatchRows([{ id: 'watch:p', ...record('p'), seenBatch: batch }]).p;
+  assert.deepEqual(good.seenBatch, { ...batch, at: NOW });
+  // Round trip: what is upserted parses back to the same record
+  const { statements } = buildWatchUpsertStatements([good]);
+  const content = JSON.parse(statements[0].replace(/^UPSERT \S+ CONTENT /, '').replace(/;$/, ''));
+  assert.deepEqual(parseWatchRows([content]).p, good);
+  for (const bad of [null, 7, 'x', [], { replies: batch.replies }, { at: NOW, replies: [] }]) {
+    const parsed = parseWatchRows([{ ...record('p'), seenBatch: bad }]).p;
+    assert.equal('seenBatch' in parsed, false, JSON.stringify(bad));
+  }
+  // Older records have none
+  assert.equal('seenBatch' in parseWatchRows([record('p')]).p, false);
+});

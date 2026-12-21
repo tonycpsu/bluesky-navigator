@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import vm from 'node:vm';
-import { userscriptInitScript } from '../browser/userscript.mjs';
+import { PERSISTED_GM_KEY, userscriptInitScript } from '../browser/userscript.mjs';
 
 const SCRIPT_HEADER =
   '// ==UserScript==\n// @name        demo\n// @version     1.2.3\n// ==/UserScript==\n';
@@ -121,4 +121,56 @@ test('does nothing outside bsky.app', () => {
   const { sandbox } = run({ scriptSource: SCRIPT_HEADER + 'window.ran = true;' }, 'example.org');
   assert.equal(sandbox.ran, undefined);
   assert.equal(sandbox.GM_getValue, undefined);
+});
+
+/** A sessionStorage stand-in shared by the "page loads" of one tab. */
+function fakeSessionStorage() {
+  const items = new Map();
+  return {
+    getItem: (key) => (items.has(key) ? items.get(key) : null),
+    setItem: (key, value) => items.set(key, String(value)),
+  };
+}
+
+function load(options, sessionStorage) {
+  const sandbox = {
+    location: { hostname: 'bsky.app' },
+    document: { head: null, documentElement: { appendChild: () => {} } },
+    sessionStorage,
+  };
+  sandbox.window = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(
+    userscriptInitScript({
+      scriptSource: SCRIPT_HEADER,
+      jquerySource: '',
+      jqueryUiSource: '',
+      gmValues: { seeded: 1 },
+      ...options,
+    }),
+    sandbox
+  );
+  return sandbox;
+}
+
+test('persistGm keeps the GM values across page loads of the tab', () => {
+  const tab = fakeSessionStorage();
+  const first = load({ persistGm: true }, tab);
+  first.GM_setValue('kept', 'yes');
+  first.GM_deleteValue('seeded');
+  assert.ok(tab.getItem(PERSISTED_GM_KEY));
+  const second = load({ persistGm: true }, tab);
+  assert.equal(second.GM_getValue('kept'), 'yes');
+  // The seed is only the first load's
+  assert.equal(second.GM_getValue('seeded', 'gone'), 'gone');
+});
+
+test('without persistGm every load starts from the seed', () => {
+  const tab = fakeSessionStorage();
+  const first = load({}, tab);
+  first.GM_setValue('kept', 'yes');
+  assert.equal(tab.getItem(PERSISTED_GM_KEY), null);
+  const second = load({}, tab);
+  assert.equal(second.GM_getValue('kept', 'gone'), 'gone');
+  assert.equal(second.GM_getValue('seeded'), 1);
 });

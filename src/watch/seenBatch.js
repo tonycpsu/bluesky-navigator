@@ -1,27 +1,37 @@
 // "Just seen" batches: the replies a watch had unseen at the moment they were marked seen.
 // Opening a watched thread marks its replies seen right away (the Watched tab's links, a
 // watch toast, or just visiting the post's page), so the thread page can no longer tell
-// which replies were new from the watch record. Each markSeen keeps a short-lived copy of
-// those replies here instead, which PostItemHandler reads to mark them on the page.
+// which replies were new from `unseen`. markWatchSeen keeps a copy of those replies in the
+// watch record instead (`seenBatch: {at, replies: [{rkey, uri, indexedAt}]}`), which
+// PostItemHandler reads to mark them on the page.
 //
-// Local only (bsky.app's localStorage, shared by this browser's tabs and kept across the full
-// page loads the Watched tab's links and the toasts make), never synced: having seen replies
-// on one device says nothing about which were new on another. A batch expires after
-// SEEN_BATCH_TTL_MS, so reopening a thread soon after still shows them, but not for long.
+// The batch is part of the watch record, so it is stored and synced with it: opening the
+// thread on one device shows the same replies as new on the others. A reply shows as new
+// only while it is in a live batch and not read (the `seen` read state, synced on its own),
+// so reading it on any device clears its mark everywhere. A batch lasts SEEN_BATCH_TTL_MS;
+// stopping the watch drops it with the record.
 
-/** localStorage key for the batches. */
-export const SEEN_BATCHES_KEY = 'bluesky_navigator_watch_seen_batches';
-/** How long a batch keeps its replies marked as new. */
-export const SEEN_BATCH_TTL_MS = 30 * 60 * 1000;
-/** Most batches kept (the newest win). */
-export const MAX_SEEN_BATCHES = 50;
+/** How long a batch keeps its unread replies marked as new. */
+export const SEEN_BATCH_TTL_MS = 24 * 60 * 60 * 1000;
 /** Most replies kept in one batch (a watch keeps at most 200 unseen). */
 export const MAX_BATCH_REPLIES = 200;
-
-const STORAGE_VERSION = 1;
+/**
+ * localStorage key where versions before the batch moved into the watch record kept the
+ * batches. Only removed now (see removeLegacySeenBatches).
+ */
+export const LEGACY_SEEN_BATCHES_KEY = 'bluesky_navigator_watch_seen_batches';
 
 function isPlainObject(value) {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function timeOf(timestamp) {
+  const t = typeof timestamp === 'string' ? Date.parse(timestamp) : NaN;
+  return isNaN(t) ? null : t;
+}
+
+function byIndexedAt(a, b) {
+  return a.indexedAt < b.indexedAt ? -1 : a.indexedAt > b.indexedAt ? 1 : 0;
 }
 
 /** The record key (rkey) at the end of an at:// URI, or null. */
@@ -31,69 +41,102 @@ export function rkeyOfUri(uri) {
   return match ? match[1] : null;
 }
 
-/**
- * A batch from a watch's unseen replies, oldest first.
- * @param {object[]} replies ReplyInfo[] (`record.unseen`)
- * @param {number} nowMs
- * @returns {{at: number, replies: {rkey: string, uri: string, indexedAt: string}[]} | null}
- *   null when there are no usable replies
- */
-export function batchFromReplies(replies, nowMs) {
+/** Usable batch replies from a list: each rkey once, oldest first, at most MAX_BATCH_REPLIES. */
+function cleanReplies(replies) {
   const seen = new Set();
   const kept = [];
   for (const reply of Array.isArray(replies) ? replies : []) {
-    const rkey = reply?.rkey || rkeyOfUri(reply?.uri);
+    if (!isPlainObject(reply)) continue;
+    const uri = typeof reply.uri === 'string' ? reply.uri : '';
+    const rkey = typeof reply.rkey === 'string' && reply.rkey ? reply.rkey : rkeyOfUri(uri);
     if (!rkey || seen.has(rkey)) continue;
     seen.add(rkey);
-    kept.push({ rkey, uri: reply.uri || '', indexedAt: reply.indexedAt || '' });
+    const indexedAt = typeof reply.indexedAt === 'string' ? reply.indexedAt : '';
+    kept.push({ rkey, uri, indexedAt });
   }
-  if (kept.length === 0) return null;
-  kept.sort((a, b) => (a.indexedAt < b.indexedAt ? -1 : a.indexedAt > b.indexedAt ? 1 : 0));
-  return { at: nowMs, replies: kept.slice(-MAX_BATCH_REPLIES) };
+  kept.sort(byIndexedAt);
+  return kept.slice(-MAX_BATCH_REPLIES);
+}
+
+/**
+ * A batch from a watch's unseen replies, oldest first.
+ * @param {object[]} replies ReplyInfo[] (`record.unseen`)
+ * @param {string} nowIso
+ * @returns {{at: string, replies: {rkey: string, uri: string, indexedAt: string}[]} | null}
+ *   null when there are no usable replies
+ */
+export function batchFromReplies(replies, nowIso) {
+  const kept = cleanReplies(replies);
+  return kept.length > 0 ? { at: nowIso, replies: kept } : null;
+}
+
+/**
+ * A stored batch cleaned up (it can arrive through remote sync, from another version), or
+ * null when it has no valid `at` or no usable replies.
+ * @param {any} value
+ * @returns {{at: string, replies: object[]} | null}
+ */
+export function normalizeSeenBatch(value) {
+  if (!isPlainObject(value)) return null;
+  const at = timeOf(value.at);
+  if (at == null) return null;
+  const replies = cleanReplies(value.replies);
+  return replies.length > 0 ? { at: new Date(at).toISOString(), replies } : null;
 }
 
 /**
  * Whether a batch is well formed and not expired. A batch dated ahead of now (the clock went
- * back) counts while it is within the TTL either way, so a wrong clock can't keep it forever.
+ * back, or another device's clock is ahead) counts while it is within the TTL either way, so
+ * a wrong clock can't keep it forever.
  */
 export function isActiveBatch(batch, nowMs, ttlMs = SEEN_BATCH_TTL_MS) {
+  if (!isPlainObject(batch)) return false;
+  const at = timeOf(batch.at);
   return (
-    isPlainObject(batch) &&
-    Number.isFinite(batch.at) &&
-    Math.abs(nowMs - batch.at) < ttlMs &&
+    at != null &&
+    Math.abs(nowMs - at) < ttlMs &&
     Array.isArray(batch.replies) &&
     batch.replies.length > 0
   );
 }
 
 /**
- * The batches still active, the newest MAX_SEEN_BATCHES of them.
- * @param {object} batches postId -> batch
+ * Pick the batch of a merge: the one marked seen last (later `at`) wins; on a tie, the one
+ * from `newer` (the copy updated last). A copy without a batch never wins over one with it.
+ * @param {object[]} copies the WatchRecords being merged (live copies of one watch)
+ * @param {object} newer the most recently updated of them
+ * @returns {object|null} the batch, or null when no copy has a usable one
+ */
+export function mergeSeenBatch(copies, newer) {
+  let best = null;
+  for (const copy of copies) {
+    const batch = normalizeSeenBatch(copy?.seenBatch);
+    if (!batch) continue;
+    if (!best) {
+      best = { copy, batch };
+      continue;
+    }
+    const diff = timeOf(batch.at) - timeOf(best.batch.at);
+    if (diff > 0 || (diff === 0 && copy === newer)) best = { copy, batch };
+  }
+  return best ? best.batch : null;
+}
+
+/**
+ * The active batches of a watch map's live watches, by watched post.
+ * @param {object} map WatchMap
  * @param {number} nowMs
  * @param {number} [ttlMs]
  * @returns {object} postId -> batch
  */
-export function pruneBatches(batches, nowMs, ttlMs = SEEN_BATCH_TTL_MS) {
-  if (!isPlainObject(batches)) return {};
-  const active = Object.entries(batches)
-    .filter(([, batch]) => isActiveBatch(batch, nowMs, ttlMs))
-    .sort(([, a], [, b]) => b.at - a.at)
-    .slice(0, MAX_SEEN_BATCHES);
-  return Object.fromEntries(active);
-}
-
-/**
- * Add (or replace) a post's batch, dropping expired ones.
- * @param {object} batches postId -> batch
- * @param {string} postId the watched post
- * @param {object|null} batch from batchFromReplies; null leaves the map as it is (pruned)
- * @param {number} nowMs
- * @returns {object} postId -> batch
- */
-export function putBatch(batches, postId, batch, nowMs) {
-  const next = { ...pruneBatches(batches, nowMs) };
-  if (postId && batch) next[postId] = batch;
-  return pruneBatches(next, nowMs);
+export function activeBatches(map, nowMs, ttlMs = SEEN_BATCH_TTL_MS) {
+  const result = {};
+  for (const [postId, record] of Object.entries(isPlainObject(map) ? map : {})) {
+    if (!isPlainObject(record) || record.removedAt) continue;
+    const batch = normalizeSeenBatch(record.seenBatch);
+    if (batch && isActiveBatch(batch, nowMs, ttlMs)) result[postId] = batch;
+  }
+  return result;
 }
 
 /**
@@ -121,46 +164,19 @@ export function batchesForPage(batches, pagePostId) {
  */
 export function newReplyKeys(batches) {
   const replies = batches.flatMap((batch) => batch.replies);
-  replies.sort((a, b) => (a.indexedAt < b.indexedAt ? -1 : a.indexedAt > b.indexedAt ? 1 : 0));
+  replies.sort(byIndexedAt);
   return [...new Set(replies.map((reply) => reply.rkey))];
 }
 
-/** Batches kept in memory only (tests, or no GM storage). */
-export class MemorySeenBatchStore {
-  constructor() {
-    this.batches = {};
-  }
-
-  load() {
-    return this.batches;
-  }
-
-  save(batches) {
-    this.batches = batches;
-  }
-}
-
-/** Batches kept in a Storage (localStorage), shared by this browser's tabs. */
-export class StorageSeenBatchStore {
-  /**
-   * @param {{getItem: (key: string) => string|null, setItem: (key: string, value: string) => void}}
-   *   storage
-   */
-  constructor(storage) {
-    this.storage = storage;
-  }
-
-  load() {
-    try {
-      const parsed = JSON.parse(this.storage.getItem(SEEN_BATCHES_KEY) ?? '{}');
-      if (!isPlainObject(parsed) || parsed.version !== STORAGE_VERSION) return {};
-      return isPlainObject(parsed.batches) ? parsed.batches : {};
-    } catch {
-      return {};
-    }
-  }
-
-  save(batches) {
-    this.storage.setItem(SEEN_BATCHES_KEY, JSON.stringify({ version: STORAGE_VERSION, batches }));
+/**
+ * Remove the localStorage batches older versions kept (cleanup on startup; never read).
+ * @param {() => {removeItem: (key: string) => void}|undefined} getStorage returns the storage
+ *   (a getter, since reading `window.localStorage` itself can throw)
+ */
+export function removeLegacySeenBatches(getStorage) {
+  try {
+    getStorage()?.removeItem(LEGACY_SEEN_BATCHES_KEY);
+  } catch {
+    // Storage blocked: nothing to clean up
   }
 }

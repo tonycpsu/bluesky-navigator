@@ -29,13 +29,16 @@
  *   lateInjection  run the script only once bsky.app has rendered a feed item, as a script
  *             manager that injects late would: 'always', 'first-load' (the tab's first load
  *             only) or 'none' (default: at document-start)
+ *   persistGm keep the script's GM values across the tab's page loads (reloads, full
+ *             navigations), as a real script manager does; default false: every load starts
+ *             again from the seeded values
  *   expectHarnessFailure  for testing the harness itself: the test passes only if the
  *             collected problems include this text (instead of failing because there are any)
  *
  * On a failure, a screenshot of the page is attached before the context closes.
  */
 
-import { test as base, type Page } from '@playwright/test';
+import { test as base, type BrowserContext, type Page } from '@playwright/test';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -66,6 +69,7 @@ export type FakeOptions = {
   betaChannel: boolean;
   unseenNuxs: string[] | true;
   lateInjection: 'none' | 'first-load' | 'always';
+  persistGm: boolean;
   expectHarnessFailure: string | undefined;
 };
 
@@ -81,6 +85,17 @@ export type Fake = {
   gm: () => Promise<Record<string, unknown>>;
   /** How many times the page has loaded a document so far (the first goto included). */
   pageLoads: () => number;
+  /**
+   * Another device: a new browser context on the same fake world, logged in as the same
+   * account, with its own GM values (the test's settings plus `gmValues`, e.g. records another
+   * device synced) and its clock at `time` (default: the first page's clock now). It opens
+   * `path` and waits for the script to start. Closed with the test; its problems fail the test.
+   */
+  openDevice: (options: {
+    path: string;
+    gmValues?: Record<string, unknown>;
+    time?: number;
+  }) => Promise<Page>;
 };
 
 type Sources = { scriptSource: string; jquerySource: string; jqueryUiSource: string };
@@ -169,6 +184,7 @@ export const test = base.extend<
   betaChannel: [process.env.FAKE_BETA_CHANNEL === '1', { option: true }],
   unseenNuxs: [[], { option: true }],
   lateInjection: ['none', { option: true }],
+  persistGm: [false, { option: true }],
   expectHarnessFailure: [undefined, { option: true }],
 
   sources: [async ({}, use) => use(readSources()), { scope: 'worker' }],
@@ -187,6 +203,7 @@ export const test = base.extend<
       betaChannel,
       unseenNuxs,
       lateInjection,
+      persistGm,
       expectHarnessFailure,
     },
     use,
@@ -210,44 +227,51 @@ export const test = base.extend<
     const fakeErrors: string[] = [];
     const pageErrors: string[] = [];
 
-    const context = await browser.newContext({
-      viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 720 },
-      ...(mobile && { hasTouch: true }),
-      // Firefox doesn't support isMobile.
-      ...(mobile && browserName !== 'firefox' && { isMobile: true }),
-      // Requests from a service worker would bypass the routes.
-      serviceWorkers: 'block',
-      locale: 'en-US',
-      timezoneId: 'America/New_York',
-    });
-    // Playwright's clock also fakes requestAnimationFrame, which reorders the script's rAF-batched
-    // DOM work against its timers (it hides the first feed). Keep the native rAF: the first init
-    // script saves it before the clock's own runs, the one after the clock puts it back.
-    await context.addInitScript({
-      content: 'window.__fakeRaf = [window.requestAnimationFrame, window.cancelAnimationFrame];',
-    });
-    await context.clock.install({ time: FAKE_NOW });
-    await context.addInitScript({
-      content:
-        '[window.requestAnimationFrame, window.cancelAnimationFrame] = window.__fakeRaf;' +
-        ' delete window.__fakeRaf;',
-    });
-    await installRoutes(context, fake, {
-      world,
-      onBlocked: (url: string) => blocked.push(url),
-      onFakeError: (message: string) => fakeErrors.push(message),
-      extraRoutes: betaChannel ? betaChannelRoute : undefined,
-    });
-    await context.addInitScript({ content: sessionInitScript(world) });
-    if (betaChannel) await context.addInitScript({ content: betaUserStorageScript(world.me) });
-    await context.addInitScript({
-      content: userscriptInitScript({
-        ...sources,
-        gmValues: { ...scriptSettings({ overrides: settings }), ...gmValues },
-        lateInjection,
-      }),
-    });
-
+    const contexts: BrowserContext[] = [];
+    // One device: a context with the fake's routes, the login and the script
+    const newContext = async (deviceGmValues: Record<string, unknown>, time: number | string) => {
+      const context = await browser.newContext({
+        viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 720 },
+        ...(mobile && { hasTouch: true }),
+        // Firefox doesn't support isMobile.
+        ...(mobile && browserName !== 'firefox' && { isMobile: true }),
+        // Requests from a service worker would bypass the routes.
+        serviceWorkers: 'block',
+        locale: 'en-US',
+        timezoneId: 'America/New_York',
+      });
+      contexts.push(context);
+      // Playwright's clock also fakes requestAnimationFrame, which reorders the script's rAF-batched
+      // DOM work against its timers (it hides the first feed). Keep the native rAF: the first init
+      // script saves it before the clock's own runs, the one after the clock puts it back.
+      await context.addInitScript({
+        content: 'window.__fakeRaf = [window.requestAnimationFrame, window.cancelAnimationFrame];',
+      });
+      await context.clock.install({ time });
+      await context.addInitScript({
+        content:
+          '[window.requestAnimationFrame, window.cancelAnimationFrame] = window.__fakeRaf;' +
+          ' delete window.__fakeRaf;',
+      });
+      await installRoutes(context, fake, {
+        world,
+        onBlocked: (url: string) => blocked.push(url),
+        onFakeError: (message: string) => fakeErrors.push(message),
+        extraRoutes: betaChannel ? betaChannelRoute : undefined,
+      });
+      await context.addInitScript({ content: sessionInitScript(world) });
+      if (betaChannel) await context.addInitScript({ content: betaUserStorageScript(world.me) });
+      await context.addInitScript({
+        content: userscriptInitScript({
+          ...sources,
+          gmValues: { ...scriptSettings({ overrides: settings }), ...deviceGmValues },
+          lateInjection,
+          persistGm,
+        }),
+      });
+      return context;
+    };
+    const context = await newContext(gmValues, FAKE_NOW);
     const page = await context.newPage();
     page.on('pageerror', (error) => pageErrors.push(errorText(error)));
     let pageLoads = 0;
@@ -286,7 +310,7 @@ export const test = base.extend<
     } catch (error) {
       // A blocked request or a page error usually explains why the page never got ready.
       await attachScreenshot();
-      await context.close();
+      await Promise.all(contexts.map((c) => c.close()));
       throw new Error(`the page never got ready: ${errorText(error)}\n${problems().join('\n')}`);
     }
 
@@ -302,6 +326,17 @@ export const test = base.extend<
           page.evaluate(() =>
             (window as unknown as { __fakeGm: { dump(): Record<string, unknown> } }).__fakeGm.dump()
           ),
+        openDevice: async ({ path: devicePath, gmValues: deviceGm = {}, time }) => {
+          const now = time ?? (await page.evaluate(() => Date.now()));
+          const device = await newContext({ ...gmValues, ...deviceGm }, now);
+          const devicePage = await device.newPage();
+          devicePage.on('pageerror', (error) => pageErrors.push(errorText(error)));
+          await devicePage.goto(new URL(devicePath, 'https://bsky.app/').href);
+          await devicePage
+            .locator('#bsky-navigator-global-statusbar')
+            .waitFor({ state: 'attached' });
+          return devicePage;
+        },
       },
     });
 
@@ -309,7 +344,7 @@ export const test = base.extend<
     const failing =
       testInfo.status !== testInfo.expectedStatus || (found.length > 0 && !expectHarnessFailure);
     if (failing) await attachScreenshot();
-    await context.close();
+    await Promise.all(contexts.map((c) => c.close()));
     if (expectHarnessFailure !== undefined) {
       if (!found.some((problem) => problem.includes(expectHarnessFailure))) {
         throw new Error(

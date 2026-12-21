@@ -10,6 +10,7 @@ import {
   unseenTime,
 } from './engagement.js';
 import { mergeKinds, normalizeKinds, storedKinds } from './watchKinds.js';
+import { batchFromReplies, isActiveBatch, mergeSeenBatch } from './seenBatch.js';
 
 /** Most posts that can be watched at once. */
 export const MAX_WATCHES = 50;
@@ -135,8 +136,9 @@ export function createWatch(info, nowIso, kinds) {
 }
 
 /**
- * Drop what a record holds for kinds its own `kinds` turn off: unseen replies when replies are
- * off (their URIs stay known, so turning them back on reports none of them), and the whole
+ * Drop what a record holds for kinds its own `kinds` turn off: unseen replies and the batch of
+ * replies just seen when replies are off (their URIs stay known, so turning them back on
+ * reports none of them), and the whole
  * `reposts` / `quotes` sub-record when that kind is off (turning it back on takes a new silent
  * baseline). Records without `kinds` are returned as they are.
  * @param {object} record WatchRecord
@@ -147,6 +149,10 @@ function dropOffKinds(record) {
   if (!kinds) return record;
   let next = record;
   if (!kinds.replies && (record.unseen || []).length > 0) next = { ...next, unseen: [] };
+  if (!kinds.replies && next.seenBatch !== undefined) {
+    next = { ...next };
+    delete next.seenBatch;
+  }
   for (const kind of ENGAGEMENT_KINDS) {
     if (!kinds[kind] && next[kind] !== undefined) {
       next = { ...next };
@@ -272,13 +278,18 @@ export function markUnavailable(record, nowIso) {
 }
 
 /**
- * Mark every unseen reply of a watch as seen.
+ * Mark every unseen reply, repost and quote of a watch as seen. The unseen replies become the
+ * record's `seenBatch` (seenBatch.js), which the thread page marks as new, on every device, until
+ * they are read or the batch expires. With no unseen replies, the batch is left as it is, so a
+ * second device opening the thread (whose `unseen` is already empty after sync) keeps it.
  * @param {object} record WatchRecord
  * @param {string} nowIso
  * @returns {object} WatchRecord
  */
 export function markWatchSeen(record, nowIso) {
   const next = { ...record, unseen: [], updatedAt: nowIso };
+  const batch = batchFromReplies(record.unseen, nowIso);
+  if (batch) next.seenBatch = batch;
   for (const kind of ENGAGEMENT_KINDS) {
     if (record[kind]) next[kind] = { ...record[kind], unseen: [] };
   }
@@ -346,6 +357,10 @@ export function mergeWatch(a, b) {
     engagement.kindsUpdatedAt = kinds.kindsUpdatedAt;
   }
 
+  // The replies last marked seen: the batch marked seen last wins
+  const seenBatch = mergeSeenBatch(copies, newer);
+  if (seenBatch) engagement.seenBatch = seenBatch;
+
   return dropOffKinds({
     postId: newer.postId ?? older.postId,
     url: newer.url ?? older.url,
@@ -394,8 +409,17 @@ export function changedIds(before, after) {
   return changed;
 }
 
+/** A record without its `seenBatch` once the batch has expired (or is unusable). */
+function withoutExpiredBatch(record, nowMs) {
+  if (record.seenBatch === undefined || isActiveBatch(record.seenBatch, nowMs)) return record;
+  const next = { ...record };
+  delete next.seenBatch;
+  return next;
+}
+
 /**
- * Expire idle watches, drop old tombstones and enforce the watch limit.
+ * Expire idle watches, drop old tombstones and expired batches of replies just seen, and
+ * enforce the watch limit.
  * @param {object} map WatchMap
  * @param {number} nowMs
  * @returns {object} WatchMap
@@ -408,7 +432,7 @@ export function pruneWatches(map, nowMs) {
       result[id] =
         nowMs - timeOf(record.lastActivityAt) > WATCH_EXPIRY_MS
           ? tombstone(record, nowIso)
-          : record;
+          : withoutExpiredBatch(record, nowMs);
     } else if (nowMs - timeOf(record.removedAt) <= WATCH_TOMBSTONE_TTL_MS) {
       result[id] = record;
     }

@@ -77,6 +77,7 @@ import {
   showWatchButtonNotice,
   watchInfoFromButton,
 } from '../watch/watchButton.js';
+import { closeWatchMenu, openWatchMenu } from '../watch/watchMenu.js';
 
 // Frames a captured whole thread (padding and theme background), in thread view and reader view
 // bsky.app's media lightbox (Lightbox.web.tsx): a modal dialog labeled "Image viewer" (in
@@ -335,7 +336,10 @@ export class ItemHandler extends Handler {
     document.addEventListener('touchcancel', this.onTouchEnd, { passive: true });
     document.addEventListener('scroll', this.onTouchScroll, { passive: true });
 
-    installWatchButtonClicks((info, button) => this.toggleWatch(info, button));
+    installWatchButtonClicks(
+      (info, button) => this.toggleWatch(info, button),
+      (info, button) => this.openWatchMenu(info, button, button)
+    );
     this.onWatchChanged = () => {
       // The "Watch threads" setting may have just changed: drop every bell, or give the
       // loaded items theirs now instead of one by one as they are restyled. Hidden (read)
@@ -477,6 +481,7 @@ export class ItemHandler extends Handler {
     $(document).off('scrollend', this.onScrollEnd);
     if (this.onWatchChanged) {
       document.removeEventListener(WATCH_CHANGED_EVENT, this.onWatchChanged);
+      closeWatchMenu();
       this.onWatchChanged = null;
     }
     window.removeEventListener('resize', this.syncJumpButton);
@@ -2678,6 +2683,13 @@ export class ItemHandler extends Handler {
       // in one). Match the code, not the key, since macOS Option+c types "ç".
       if (event.code === 'KeyC') {
         this.captureThreadScreenshot(this.selectedItem[0], { clean: event.shiftKey });
+        return event.key;
+      }
+      // Alt+w: the focused post's watch menu (Replies / Reposts / Quotes). The code, not the
+      // key, since macOS Option+w types "∑".
+      if (event.code === 'KeyW' && !event.shiftKey) {
+        if (!this.config.get('watchThreads')) return false;
+        this.openWatchMenuForSelection();
         return event.key;
       }
       return this.handleRuleShortcut(event);
@@ -8410,6 +8422,52 @@ export class ItemHandler extends Handler {
     const button = isSubPost ? null : target.find(`.${WATCH_BUTTON_CLASS}`)[0] || null;
     const info = this.watchInfoForItem(target) || (button ? watchInfoFromButton(button) : null);
     this.toggleWatch(info, button);
+  }
+
+  /**
+   * Open the watch menu for a post (watching it first, with the default kinds, if it isn't
+   * watched), then say what happened.
+   * @param {object} info WatchInfo
+   * @param {HTMLElement|null} button the post's bell, if it has one
+   * @param {Element} anchor what the menu is placed against
+   */
+  openWatchMenu(info, button, anchor) {
+    if (!info || !info.postId || !anchor) return;
+    const returnFocus = document.activeElement;
+    const result = openWatchMenu({
+      info,
+      anchor,
+      returnFocus,
+      onResult: (result) => this.onWatchMenuResult(result, button),
+    });
+    if (!result.ok && result.reason === 'limit') {
+      announceToScreenReader(WATCH_LIMIT_MESSAGE);
+      if (button) showWatchButtonNotice(button, WATCH_LIMIT_MESSAGE);
+    }
+  }
+
+  /** After the watch menu changed a watch: update the bells and say what happened. */
+  onWatchMenuResult(result, button) {
+    if (!result.ok) {
+      if (result.reason === 'limit') {
+        announceToScreenReader(WATCH_LIMIT_MESSAGE);
+        if (button) showWatchButtonNotice(button, WATCH_LIMIT_MESSAGE);
+      }
+      return;
+    }
+    refreshWatchButtons();
+    if (!result.watched) announceToScreenReader('Stopped watching thread');
+  }
+
+  /** Alt+w: the watch menu of the focused post (as `w`, the sidecar reply or sub-post first). */
+  openWatchMenuForSelection() {
+    const target = this.watchTargetItem();
+    if (!target || !target.length) return;
+    const isSubPost = target[0] !== this.selectedItem[0];
+    const button = isSubPost ? null : target.find(`.${WATCH_BUTTON_CLASS}`)[0] || null;
+    const info = this.watchInfoForItem(target) || (button ? watchInfoFromButton(button) : null);
+    const anchor = button && this.isElementInViewport(button) ? button : target[0];
+    this.openWatchMenu(info, button, anchor);
   }
 
   /**

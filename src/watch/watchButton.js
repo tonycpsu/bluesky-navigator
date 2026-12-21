@@ -3,6 +3,7 @@
 
 import { watchService } from './WatchService.js';
 import { watchButtonLabel } from './watchCopy.js';
+import { closeWatchMenu, watchMenuAnchor } from './watchMenu.js';
 
 export const WATCH_BUTTON_CLASS = 'bsky-nav-watch-btn';
 const WRAP_CLASS = 'bsky-nav-watch-wrap';
@@ -10,6 +11,9 @@ const COUNT_CLASS = 'bsky-nav-watch-count';
 const ICON_CLASS = 'bsky-nav-watch-icon';
 const WATCHED_CLASS = 'bsky-nav-watch-btn-watched';
 const NOTICE_MS = 4000;
+/** How long a press on a bell has to last to open its watch menu instead of toggling. */
+export const LONG_PRESS_MS = 500;
+const MENU_HINT = 'Right-click or long-press to choose replies, reposts, quotes';
 
 const BELL_PATH = 'M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9Z';
 const CLAPPER_PATH = 'M10.3 21a1.94 1.94 0 0 0 3.4 0';
@@ -27,6 +31,11 @@ const FILLED_BELL_SVG =
 const notices = new WeakMap();
 let clicksInstalled = false;
 let currentOnToggle = null;
+let currentOnMenu = null;
+// The pending long press ({button, timer}), and the bell whose long press opened its menu (its
+// click that follows is not a toggle)
+let longPress = null;
+let longPressed = null;
 
 /**
  * The WatchInfo a bell carries in its data attributes.
@@ -59,6 +68,9 @@ function createButton() {
   button.type = 'button';
   button.className = WATCH_BUTTON_CLASS;
   button.setAttribute('aria-pressed', 'false');
+  // Right-click or long press opens the per-post watch menu (src/watch/watchMenu.js)
+  button.setAttribute('aria-haspopup', 'menu');
+  button.setAttribute('aria-expanded', 'false');
   const icon = document.createElement('span');
   icon.className = ICON_CLASS;
   icon.innerHTML = OUTLINE_BELL_SVG;
@@ -133,7 +145,8 @@ function refreshOne(button) {
   }
   button.setAttribute('aria-pressed', String(watched));
   button.setAttribute('aria-label', spoken);
-  button.title = notices.get(button)?.message ?? title;
+  // The tooltip also says how to reach the watch menu (the bell has aria-haspopup for that)
+  button.title = notices.get(button)?.message ?? `${title}\n${MENU_HINT}`;
 
   const count = button.querySelector(`.${COUNT_CLASS}`);
   if (count) {
@@ -182,6 +195,17 @@ export function showWatchButtonNotice(button, message) {
   refreshOne(button);
 }
 
+function cancelLongPress() {
+  if (!longPress) return;
+  clearTimeout(longPress.timer);
+  longPress = null;
+}
+
+function openMenu(button) {
+  if (!currentOnMenu || watchMenuAnchor() === button) return;
+  currentOnMenu(watchInfoFromButton(button), button);
+}
+
 function onBellEvent(event) {
   const button = bellFromTarget(event.target);
   if (!button) return;
@@ -189,8 +213,31 @@ function onBellEvent(event) {
   // mark it read or move the selection
   event.preventDefault();
   event.stopPropagation();
-  if (event.type === 'click' && currentOnToggle) {
-    currentOnToggle(watchInfoFromButton(button), button);
+  if (event.type === 'pointerdown') {
+    cancelLongPress();
+    longPressed = null;
+    if (event.button !== 0) return;
+    const timer = setTimeout(() => {
+      longPress = null;
+      longPressed = button;
+      openMenu(button);
+    }, LONG_PRESS_MS);
+    longPress = { button, timer };
+  } else if (event.type === 'contextmenu') {
+    cancelLongPress();
+    openMenu(button);
+  } else if (event.type === 'click') {
+    cancelLongPress();
+    if (longPressed === button) {
+      longPressed = null;
+      return;
+    }
+    // A click on the bell of the open menu just closes the menu
+    if (watchMenuAnchor() === button) {
+      closeWatchMenu();
+      return;
+    }
+    currentOnToggle?.(watchInfoFromButton(button), button);
   }
 }
 
@@ -207,15 +254,22 @@ function onBellKeydown(event) {
 
 /**
  * Listen for bell presses in the capture phase, once per page. Later calls only replace
- * the toggle callback (each handler passes its own when it activates).
+ * the callbacks (each handler passes its own when it activates). A click toggles the watch;
+ * a right-click or a long press (LONG_PRESS_MS) opens the watch menu.
  * @param {(info: object, button: HTMLElement) => void} onToggle
+ * @param {(info: object, button: HTMLElement) => void} [onMenu]
  */
-export function installWatchButtonClicks(onToggle) {
+export function installWatchButtonClicks(onToggle, onMenu) {
   currentOnToggle = onToggle;
+  currentOnMenu = onMenu ?? null;
   if (clicksInstalled) return;
   clicksInstalled = true;
-  for (const type of ['pointerdown', 'mousedown', 'click']) {
+  for (const type of ['pointerdown', 'mousedown', 'click', 'contextmenu']) {
     document.addEventListener(type, onBellEvent, true);
+  }
+  // A press that ends (or moves off as a scroll) before the long-press delay is a click
+  for (const type of ['pointerup', 'pointercancel']) {
+    window.addEventListener(type, cancelLongPress, true);
   }
   // On window so it runs before the handlers' document-level capture keydown listener
   window.addEventListener('keydown', onBellKeydown, true);

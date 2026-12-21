@@ -9,6 +9,7 @@ import {
   unseenBreakdown,
   unseenTime,
 } from './engagement.js';
+import { mergeKinds, normalizeKinds, storedKinds } from './watchKinds.js';
 
 /** Most posts that can be watched at once. */
 export const MAX_WATCHES = 50;
@@ -104,10 +105,12 @@ function comparable(record) {
  * Start watching a post.
  * @param {object} info WatchInfo
  * @param {string} nowIso
+ * @param {{replies: boolean, reposts: boolean, quotes: boolean}} [kinds] what it reports;
+ *   left out, the record follows the global settings
  * @returns {object} WatchRecord
  */
-export function createWatch(info, nowIso) {
-  return {
+export function createWatch(info, nowIso, kinds) {
+  const record = {
     postId: info.postId,
     url: info.url,
     uri: atUriForWatch(info),
@@ -124,6 +127,50 @@ export function createWatch(info, nowIso) {
     unseen: [],
     unavailable: false,
   };
+  if (kinds) {
+    record.kinds = normalizeKinds(kinds);
+    record.kindsUpdatedAt = nowIso;
+  }
+  return record;
+}
+
+/**
+ * Drop what a record holds for kinds its own `kinds` turn off: unseen replies when replies are
+ * off (their URIs stay known, so turning them back on reports none of them), and the whole
+ * `reposts` / `quotes` sub-record when that kind is off (turning it back on takes a new silent
+ * baseline). Records without `kinds` are returned as they are.
+ * @param {object} record WatchRecord
+ * @returns {object} WatchRecord
+ */
+function dropOffKinds(record) {
+  const kinds = storedKinds(record);
+  if (!kinds) return record;
+  let next = record;
+  if (!kinds.replies && (record.unseen || []).length > 0) next = { ...next, unseen: [] };
+  for (const kind of ENGAGEMENT_KINDS) {
+    if (!kinds[kind] && next[kind] !== undefined) {
+      next = { ...next };
+      delete next[kind];
+    }
+  }
+  return next;
+}
+
+/**
+ * Change what a live watch reports. Turning a kind off drops its unseen items (and, for
+ * reposts and quotes, its baseline); see `dropOffKinds`.
+ * @param {object} record WatchRecord (live)
+ * @param {{replies: boolean, reposts: boolean, quotes: boolean}} kinds
+ * @param {string} nowIso
+ * @returns {object} WatchRecord
+ */
+export function setWatchKinds(record, kinds, nowIso) {
+  return dropOffKinds({
+    ...record,
+    kinds: normalizeKinds(kinds),
+    kindsUpdatedAt: nowIso,
+    updatedAt: nowIso,
+  });
 }
 
 /**
@@ -157,10 +204,11 @@ export function canAddWatch(map) {
  * Apply the replies found by a check to a watch.
  * @param {object} record WatchRecord (live)
  * @param {object[]} replies ReplyInfo[] currently in the thread
- * @param {{nowIso: string, selfDid?: string}} options
+ * @param {{nowIso: string, selfDid?: string, report?: boolean}} options `report: false` (the
+ *   watch doesn't report replies) adds new replies to `known` without reporting them
  * @returns {{record: object, newReplies: object[]}}
  */
-export function applyCheck(record, replies, { nowIso, selfDid }) {
+export function applyCheck(record, replies, { nowIso, selfDid, report = true }) {
   let known;
   let unseen = record.unseen || [];
   let lastActivityAt = record.lastActivityAt;
@@ -172,8 +220,8 @@ export function applyCheck(record, replies, { nowIso, selfDid }) {
     changed = true;
   } else {
     const found = findNewReplies(replies, record, selfDid);
-    newReplies = found.newReplies;
-    const added = [...newReplies, ...found.ownNew].map((r) => r.uri);
+    const added = [...found.newReplies, ...found.ownNew].map((r) => r.uri);
+    if (report) newReplies = found.newReplies;
     known = [...(record.known || []), ...added];
     if (added.length > 0) changed = true;
     if (newReplies.length > 0) {
@@ -291,7 +339,14 @@ export function mergeWatch(a, b) {
     if (merged) engagement[kind] = merged;
   }
 
-  return {
+  // What the watch reports: the copy whose kinds changed last wins
+  const kinds = mergeKinds(copies, newer);
+  if (kinds) {
+    engagement.kinds = kinds.kinds;
+    engagement.kindsUpdatedAt = kinds.kindsUpdatedAt;
+  }
+
+  return dropOffKinds({
     postId: newer.postId ?? older.postId,
     url: newer.url ?? older.url,
     uri: a.uri || b.uri || null,
@@ -308,7 +363,7 @@ export function mergeWatch(a, b) {
     unseen,
     unavailable: Boolean(a.unavailable || b.unavailable),
     ...engagement,
-  };
+  });
 }
 
 /**

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        bluesky-navigator
 // @description Adds Vim-like navigation, read/unread post-tracking, and other features to Bluesky
-// @version     1.0.69+711.d110bdf4
+// @version     1.0.70+712.f8590b6e
 // @author      https://bsky.app/profile/tonyc.org
 // @namespace   https://tonyc.org/
 // @match       https://bsky.app/*
@@ -247,7 +247,7 @@
   function isValidTimestamp(timestamp) {
     return typeof timestamp === "string" && ISO_TIMESTAMP_RE.test(timestamp) && !isNaN(Date.parse(timestamp));
   }
-  function timeOf$2(timestamp) {
+  function timeOf$3(timestamp) {
     const t = timestamp ? Date.parse(timestamp) : NaN;
     return isNaN(t) ? 0 : t;
   }
@@ -289,7 +289,7 @@
         { local: true, read: false, ts: localRemoved[postId] },
         { local: false, read: false, ts: remoteRemoved[postId] }
       ].filter((c) => c.ts);
-      candidates.sort((a, b) => timeOf$2(b.ts) - timeOf$2(a.ts));
+      candidates.sort((a, b) => timeOf$3(b.ts) - timeOf$3(a.ts));
       const winner = candidates[0];
       if (winner.read) {
         seen[postId] = winner.ts;
@@ -888,7 +888,7 @@
       }
       if (this.state.seenRemoved) {
         const cutoff = Date.now() - SEEN_TOMBSTONE_TTL;
-        const live = Object.entries(this.state.seenRemoved).filter(([, ts]) => timeOf$2(ts) >= cutoff);
+        const live = Object.entries(this.state.seenRemoved).filter(([, ts]) => timeOf$3(ts) >= cutoff);
         this.state.seenRemoved = this.keepMostRecentValues(Object.fromEntries(live), this.maxEntries);
       }
     }
@@ -51581,17 +51581,17 @@
           showWhen: { watchThreads: true }
         },
         watchReposts: {
-          label: "Also report new reposts",
+          label: "Watch reposts by default",
           type: "checkbox",
           default: false,
-          help: "Tell you who reposts a watched post (one extra request when its repost count grows)",
+          help: "New watches also report who reposts the post (one extra request when its repost count grows). Change it per post from the watch menu: right-click or long-press the bell, or Alt+w",
           showWhen: { watchThreads: true }
         },
         watchQuotes: {
-          label: "Also report new quotes",
+          label: "Watch quotes by default",
           type: "checkbox",
           default: false,
-          help: "Tell you about new quote posts of a watched post (one extra request when its quote count grows)",
+          help: "New watches also report new quote posts of the post (one extra request when its quote count grows). Change it per post from the watch menu: right-click or long-press the bell, or Alt+w",
           showWhen: { watchThreads: true }
         }
       }
@@ -53411,9 +53411,9 @@
      */
     showSyncMenu(anchorEl, category) {
       this.modalEl.querySelectorAll(".rules-sync-menu").forEach((m) => m.remove());
-      const menu = document.createElement("div");
-      menu.className = "rules-sync-menu";
-      menu.innerHTML = `
+      const menu2 = document.createElement("div");
+      menu2.className = "rules-sync-menu";
+      menu2.innerHTML = `
       <button class="sync-menu-item" data-action="push">Push to List...</button>
       <button class="sync-menu-item" data-action="pull">Pull from List...</button>
       <button class="sync-menu-item" data-action="bidirectional">Bidirectional Sync...</button>
@@ -53423,12 +53423,12 @@
       const rect = anchorEl.getBoundingClientRect();
       const modalBody = this.modalEl.querySelector(".config-modal-body");
       const modalRect = modalBody.getBoundingClientRect();
-      menu.style.position = "absolute";
-      menu.style.top = `${rect.bottom - modalRect.top + 5}px`;
-      menu.style.left = `${rect.left - modalRect.left}px`;
-      menu.querySelectorAll(".sync-menu-item").forEach((item) => {
+      menu2.style.position = "absolute";
+      menu2.style.top = `${rect.bottom - modalRect.top + 5}px`;
+      menu2.style.left = `${rect.left - modalRect.left}px`;
+      menu2.querySelectorAll(".sync-menu-item").forEach((item) => {
         item.addEventListener("click", () => {
-          menu.remove();
+          menu2.remove();
           if (item.dataset.action === "dedupe") {
             this.showDedupeDialog(category);
           } else {
@@ -53437,13 +53437,13 @@
         });
       });
       const closeHandler = (e) => {
-        if (!menu.contains(e.target)) {
-          menu.remove();
+        if (!menu2.contains(e.target)) {
+          menu2.remove();
           document.removeEventListener("click", closeHandler);
         }
       };
       setTimeout(() => document.addEventListener("click", closeHandler), 0);
-      modalBody.appendChild(menu);
+      modalBody.appendChild(menu2);
     }
     /**
      * Shows the sync dialog for a category
@@ -62104,6 +62104,66 @@ html:not([data-bsky-nav-theme="dim"]):not([data-bsky-nav-theme="dark"]) .bsky-na
   display: none;
 }
 
+/* A long press on the bell opens its watch menu, not the touch callout or a text selection */
+.bsky-nav-watch-btn {
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+
+/* The per-post watch menu (src/watch/watchMenu.js): placed by script against the bell (or the
+   post), with the look of .bsky-nav-menu-feedback-menu */
+.bsky-nav-watch-menu {
+  position: fixed;
+  z-index: var(--z-tooltip);
+  min-width: 180px;
+  max-width: min(320px, calc(100vw - 16px));
+  font-size: var(--bsky-nav-font-md);
+}
+
+.bsky-nav-watch-menu-heading {
+  padding: 10px 16px 4px;
+  color: var(--bsky-nav-text-medium);
+  font-size: var(--bsky-nav-font-sm);
+  font-weight: 600;
+}
+
+.bsky-nav-watch-menu [role='menuitemcheckbox'] {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 16px;
+  cursor: pointer;
+  outline: none;
+}
+
+.bsky-nav-watch-menu [role='menuitemcheckbox']:hover,
+.bsky-nav-watch-menu .bsky-nav-menu-item-selected {
+  background: var(--bsky-nav-bg-muted);
+}
+
+.bsky-nav-watch-menu [role='menuitemcheckbox']:focus-visible {
+  box-shadow: inset 0 0 0 var(--bsky-nav-ring-width, 2px) var(--bsky-nav-accent);
+}
+
+.bsky-nav-watch-menu-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  border: 2px solid var(--bsky-nav-border-strong);
+  border-radius: 4px;
+  color: transparent;
+}
+
+.bsky-nav-watch-menu [aria-checked='true'] > .bsky-nav-watch-menu-check {
+  border-color: var(--bsky-nav-accent);
+  background-color: var(--bsky-nav-accent);
+  color: var(--bsky-nav-on-accent);
+}
+
 /* Watched tab on /notifications. Our tab copies Bluesky's pill tabs: Bluesky draws each
    pill's border, its sliding highlight and its label as overlays beside the (invisible)
    tab, so ours draws all three itself. Colors measured on bsky.app: the unselected label
@@ -62375,6 +62435,44 @@ html[data-bsky-nav-theme="dark"] {
   font-size: var(--bsky-nav-font-sm);
   line-height: 1.4;
   overflow-wrap: anywhere;
+}
+
+/* What a watched post reports (Replies / Reposts / Quotes), as checkboxes */
+.bsky-nav-watched-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  margin: 8px 0 0;
+  padding: 0;
+  border: 0;
+  color: var(--bsky-nav-text-medium);
+  font-size: var(--bsky-nav-font-sm);
+}
+
+.bsky-nav-watched-kinds-legend {
+  float: left;
+  padding: 0;
+  margin-right: 2px;
+  font-weight: 600;
+}
+
+.bsky-nav-watched-kind-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.bsky-nav-watched-kind-toggle input {
+  margin: 0;
+  accent-color: var(--bsky-nav-accent);
+  cursor: pointer;
+}
+
+.bsky-nav-watched-kind-toggle input:focus-visible {
+  outline: var(--bsky-nav-ring-width) solid var(--bsky-nav-accent);
+  outline-offset: 1px;
 }
 
 .bsky-nav-watched-actions {
@@ -62897,6 +62995,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
         { keys: ["s"], description: "Save/Unsave post" },
         { keys: ["S"], description: "Share menu" },
         { keys: ["w"], description: "Watch/unwatch thread for new replies" },
+        { keys: ["Alt+w"], description: "Watch menu: choose replies, reposts, quotes" },
         { keys: ["i"], description: "Open first link" },
         { keys: ["m"], description: "Toggle media/video" },
         { keys: ["c"], description: "Screenshot to clipboard" },
@@ -63546,14 +63645,14 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
   const MAX_ENGAGEMENT_PAGES = 3;
   const MAX_KNOWN_ENGAGEMENT = 1e3;
   const COUNT_FIELDS = { reposts: "repostCount", quotes: "quoteCount" };
-  function timeOf$1(timestamp) {
+  function timeOf$2(timestamp) {
     const t = timestamp ? Date.parse(timestamp) : NaN;
     return isNaN(t) ? 0 : t;
   }
   function laterOf$1(a, b) {
     if (!a) return b || null;
     if (!b) return a;
-    return timeOf$1(b) > timeOf$1(a) ? b : a;
+    return timeOf$2(b) > timeOf$2(a) ? b : a;
   }
   function listedKey(kind, item) {
     return kind === "reposts" ? item?.did : item?.uri;
@@ -63668,7 +63767,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       ([key]) => !states.some(
         (s) => knows2(s, key) && !(s.unseen || []).some((u) => unseenKey(kind, u) === key)
       )
-    ).map(([, entry]) => entry).sort((x, y) => timeOf$1(unseenTime(kind, x)) - timeOf$1(unseenTime(kind, y))).slice(-200);
+    ).map(([, entry]) => entry).sort((x, y) => timeOf$2(unseenTime(kind, x)) - timeOf$2(unseenTime(kind, y))).slice(-200);
     const merged = {
       count: (newer[kind] ?? states[0]).count,
       known,
@@ -63688,6 +63787,52 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
   }
   function breakdownTotal(b) {
     return (b?.replies || 0) + (b?.reposts || 0) + (b?.quotes || 0);
+  }
+  const WATCH_KINDS = ["replies", "reposts", "quotes"];
+  const KIND_LABELS = { replies: "Replies", reposts: "Reposts", quotes: "Quotes" };
+  function timeOf$1(timestamp) {
+    const t = timestamp ? Date.parse(timestamp) : NaN;
+    return isNaN(t) ? 0 : t;
+  }
+  function defaultKinds(follow) {
+    return { replies: true, reposts: Boolean(follow?.reposts), quotes: Boolean(follow?.quotes) };
+  }
+  function storedKinds(record) {
+    const kinds = record?.kinds;
+    if (!kinds || typeof kinds !== "object" || Array.isArray(kinds)) return null;
+    if (!WATCH_KINDS.some((kind) => typeof kinds[kind] === "boolean")) return null;
+    return {
+      replies: kinds.replies !== false,
+      reposts: kinds.reposts === true,
+      quotes: kinds.quotes === true
+    };
+  }
+  function resolveKinds(record, follow) {
+    return storedKinds(record) ?? defaultKinds(follow);
+  }
+  function hasAnyKind(kinds) {
+    return WATCH_KINDS.some((kind) => Boolean(kinds?.[kind]));
+  }
+  function normalizeKinds(kinds) {
+    return {
+      replies: Boolean(kinds?.replies),
+      reposts: Boolean(kinds?.reposts),
+      quotes: Boolean(kinds?.quotes)
+    };
+  }
+  function mergeKinds(copies, newer) {
+    let best = null;
+    for (const copy of copies) {
+      const kinds = storedKinds(copy);
+      if (!kinds) continue;
+      if (!best) {
+        best = { copy, kinds };
+        continue;
+      }
+      const diff = timeOf$1(copy.kindsUpdatedAt) - timeOf$1(best.copy.kindsUpdatedAt);
+      if (diff > 0 || diff === 0 && copy === newer) best = { copy, kinds };
+    }
+    return best ? { kinds: best.kinds, kindsUpdatedAt: best.copy.kindsUpdatedAt ?? null } : null;
   }
   const MAX_WATCHES = 50;
   const MAX_KNOWN_REPLIES = 2e3;
@@ -63758,8 +63903,8 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     }
     return stableJson(result);
   }
-  function createWatch(info, nowIso) {
-    return {
+  function createWatch(info, nowIso, kinds) {
+    const record = {
       postId: info.postId,
       url: info.url,
       uri: atUriForWatch(info),
@@ -63776,6 +63921,32 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       unseen: [],
       unavailable: false
     };
+    if (kinds) {
+      record.kinds = normalizeKinds(kinds);
+      record.kindsUpdatedAt = nowIso;
+    }
+    return record;
+  }
+  function dropOffKinds(record) {
+    const kinds = storedKinds(record);
+    if (!kinds) return record;
+    let next = record;
+    if (!kinds.replies && (record.unseen || []).length > 0) next = { ...next, unseen: [] };
+    for (const kind of ENGAGEMENT_KINDS) {
+      if (!kinds[kind] && next[kind] !== void 0) {
+        next = { ...next };
+        delete next[kind];
+      }
+    }
+    return next;
+  }
+  function setWatchKinds(record, kinds, nowIso) {
+    return dropOffKinds({
+      ...record,
+      kinds: normalizeKinds(kinds),
+      kindsUpdatedAt: nowIso,
+      updatedAt: nowIso
+    });
   }
   function isLive(record) {
     return Boolean(record) && !record.removedAt;
@@ -63786,7 +63957,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
   function canAddWatch(map) {
     return liveWatches(map).length < MAX_WATCHES;
   }
-  function applyCheck(record, replies, { nowIso, selfDid }) {
+  function applyCheck(record, replies, { nowIso, selfDid, report = true }) {
     let known;
     let unseen = record.unseen || [];
     let lastActivityAt = record.lastActivityAt;
@@ -63797,8 +63968,8 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       changed = true;
     } else {
       const found = findNewReplies(replies, record, selfDid);
-      newReplies = found.newReplies;
-      const added = [...newReplies, ...found.ownNew].map((r) => r.uri);
+      const added = [...found.newReplies, ...found.ownNew].map((r) => r.uri);
+      if (report) newReplies = found.newReplies;
       known = [...record.known || [], ...added];
       if (added.length > 0) changed = true;
       if (newReplies.length > 0) {
@@ -63870,7 +64041,12 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       const merged = mergeListing(kind, copies, newer);
       if (merged) engagement[kind] = merged;
     }
-    return {
+    const kinds = mergeKinds(copies, newer);
+    if (kinds) {
+      engagement.kinds = kinds.kinds;
+      engagement.kindsUpdatedAt = kinds.kindsUpdatedAt;
+    }
+    return dropOffKinds({
       postId: newer.postId ?? older.postId,
       url: newer.url ?? older.url,
       uri: a.uri || b.uri || null,
@@ -63887,7 +64063,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       unseen,
       unavailable: Boolean(a.unavailable || b.unavailable),
       ...engagement
-    };
+    });
   }
   function mergeWatchMaps(a, b) {
     const result = {};
@@ -64182,6 +64358,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       onResult,
       onRoundDone,
       getOptions = NO_OPTIONS,
+      getKinds,
       intervalMs = DEFAULT_INTERVAL_MS,
       timers = REAL_TIMERS,
       visibility = REAL_VISIBILITY
@@ -64192,6 +64369,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       this.onResult = onResult;
       this.onRoundDone = onRoundDone;
       this.getOptions = getOptions;
+      this.getKinds = getKinds ?? ((record) => resolveKinds(record, this.getOptions()));
       this.intervalMs = validIntervalMs(intervalMs);
       this.timers = timers;
       this.visibility = visibility;
@@ -64302,15 +64480,15 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       return "done";
     }
     /**
-     * List the reposts and quotes the settings follow, but only for a kind whose count (from
-     * the thread's post view) grew since the last check, or that has no baseline yet. A kind
-     * whose listing fails is left out, so the next check tries again.
+     * List the reposts and quotes the watch reports (its own kinds, else the settings), but only
+     * for a kind whose count (from the thread's post view) grew since the last check, or that has
+     * no baseline yet. A kind whose listing fails is left out, so the next check tries again.
      * @returns {Promise<{reposts?: object, quotes?: object}>}
      */
     async _listEngagement(record, uri2, thread) {
       let options;
       try {
-        options = this.getOptions() || {};
+        options = this.getKinds(record) || {};
       } catch {
         options = {};
       }
@@ -64516,13 +64694,28 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     unseenBreakdownTotal() {
       return unseenBreakdownTotal(this.map);
     }
+    /** What a new watch reports: replies, plus reposts / quotes when their settings are on. */
+    defaultKinds() {
+      return defaultKinds(this.follow);
+    }
+    /**
+     * What a post's watch reports (its own kinds, else the settings); for a post that isn't
+     * watched, what a new watch would report.
+     * @param {string} postId
+     * @returns {{replies: boolean, reposts: boolean, quotes: boolean}}
+     */
+    getKinds(postId) {
+      const record = this.map[postId];
+      return isLive(record) ? resolveKinds(record, this.follow) : defaultKinds(this.follow);
+    }
     // Actions
     /**
      * Start watching a post and take its baseline right away.
      * @param {object} info WatchInfo
+     * @param {{kinds?: object}} [options] what it reports (default: `defaultKinds()`)
      * @returns {{ok: true} | {ok: false, reason: 'limit' | 'disabled'}}
      */
-    watch(info) {
+    watch(info, { kinds } = {}) {
       if (!this.enabled) return { ok: false, reason: "disabled" };
       this.map = mergeWatchMaps(this.store.load(), this.map);
       if (this.isWatched(info.postId)) return { ok: true };
@@ -64531,7 +64724,11 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       const watchedMs = isNaN(removedMs) ? this.now() : Math.max(this.now(), removedMs + 1);
       this.map = {
         ...this.map,
-        [info.postId]: createWatch(info, new Date(watchedMs).toISOString())
+        [info.postId]: createWatch(
+          info,
+          new Date(watchedMs).toISOString(),
+          kinds ?? this.defaultKinds()
+        )
       };
       this._commit();
       if (!this.isWatched(info.postId)) return { ok: false, reason: "limit" };
@@ -64558,6 +64755,48 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       }
       const { ok, reason } = this.watch(info);
       return { ok, watched: ok, reason };
+    }
+    /**
+     * Change what a post's watch reports. A post that isn't watched starts being watched with
+     * these kinds; turning every kind off stops watching it. Turning reposts or quotes on checks
+     * the post right away, so its baseline is taken (silently) without waiting for a round.
+     * @param {object} info WatchInfo
+     * @param {{replies?: boolean, reposts?: boolean, quotes?: boolean}} kinds
+     * @returns {{ok: boolean, watched: boolean, reason?: string}}
+     */
+    setKinds(info, kinds) {
+      const next = normalizeKinds(kinds);
+      this._refresh();
+      const record = this.map[info.postId];
+      if (!hasAnyKind(next)) {
+        this.unwatch(info.postId);
+        return { ok: true, watched: false };
+      }
+      if (!isLive(record)) {
+        const { ok, reason } = this.watch(info, { kinds: next });
+        return { ok, watched: ok, reason };
+      }
+      const before = resolveKinds(record, this.follow);
+      if (Object.keys(next).every((kind) => next[kind] === before[kind]) && record.kinds) {
+        return { ok: true, watched: true };
+      }
+      this.map = { ...this.map, [info.postId]: setWatchKinds(record, next, this._nowIso()) };
+      this._commit();
+      if (ENGAGEMENT_KINDS.some((kind) => next[kind] && !before[kind])) this._checkNow(info.postId);
+      return { ok: true, watched: true };
+    }
+    /**
+     * Turn one kind on or off for a post's watch (see `setKinds`). For a post that isn't
+     * watched (the menu shows every kind off then), turning a kind on watches it for that kind
+     * only.
+     * @param {object} info WatchInfo
+     * @param {'replies'|'reposts'|'quotes'} kind
+     * @param {boolean} on
+     */
+    setKind(info, kind, on) {
+      this._refresh();
+      const current = this.isWatched(info.postId) ? this.getKinds(info.postId) : {};
+      return this.setKinds(info, { ...current, [kind]: Boolean(on) });
     }
     /** Mark every unseen reply, repost and quote of a watch as seen. */
     markSeen(postId) {
@@ -64604,8 +64843,17 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       if (result.status !== "ok") return;
       const wasBaselined = record.baselined;
       const selfDid = this.selfDid();
-      const checked = applyCheck(record, result.replies || [], { nowIso, selfDid });
-      const engaged = applyEngagement(checked.record, result, { nowIso, selfDid });
+      const kinds = resolveKinds(record, this.follow);
+      const checked = applyCheck(record, result.replies || [], {
+        nowIso,
+        selfDid,
+        report: kinds.replies
+      });
+      const listings = {};
+      for (const kind of ENGAGEMENT_KINDS) {
+        if (kinds[kind] && result[kind]) listings[kind] = result[kind];
+      }
+      const engaged = applyEngagement(checked.record, listings, { nowIso, selfDid });
       const newReplies = wasBaselined ? checked.newReplies : [];
       const { newReposts, newQuotes } = engaged;
       const unchanged = wasBaselined && checked.newReplies.length === 0 && checked.record.updatedAt === record.updatedAt && !engaged.changed;
@@ -64702,6 +64950,8 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
         onResult: (postId, result) => this.handleResult(postId, result),
         onRoundDone: () => this.handleRoundDone(),
         getOptions: () => this.follow,
+        // The stored copy: the menu may have changed the kinds since the round began
+        getKinds: (record) => resolveKinds(this.map[record.postId] ?? record, this.follow),
         intervalMs: this.intervalMs,
         timers: this.timers ?? defaultTimers(),
         visibility: this.visibility ?? defaultVisibility()
@@ -73586,12 +73836,12 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
   async function quoteNativePost(post) {
     const button = post?.querySelector(NATIVE_REPOST_SELECTOR);
     if (!button) return false;
-    const menu = await openNativeRepostMenu(button);
-    if (!menu?.quote) {
-      closeNativeMenu(menu?.repost);
+    const menu2 = await openNativeRepostMenu(button);
+    if (!menu2?.quote) {
+      closeNativeMenu(menu2?.repost);
       return false;
     }
-    nativeClick(menu.quote);
+    nativeClick(menu2.quote);
     return true;
   }
   async function nativeControl(action, post) {
@@ -73614,10 +73864,10 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     }
     const button = post.querySelector(NATIVE_REPOST_SELECTOR);
     if (!button) return null;
-    const menu = await openNativeRepostMenu(button);
-    const on = nativeRepostOn(menu?.repost?.getAttribute("aria-label"));
+    const menu2 = await openNativeRepostMenu(button);
+    const on = nativeRepostOn(menu2?.repost?.getAttribute("aria-label"));
     if (on == null) {
-      closeNativeMenu(menu?.repost || menu?.quote);
+      closeNativeMenu(menu2?.repost || menu2?.quote);
       return null;
     }
     let open = true;
@@ -73625,11 +73875,11 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       on,
       toggle: async () => {
         open = false;
-        nativeClick(menu.repost);
+        nativeClick(menu2.repost);
         return true;
       },
       cancel: () => {
-        if (open) closeNativeMenu(menu.repost);
+        if (open) closeNativeMenu(menu2.repost);
         open = false;
       }
     };
@@ -73754,31 +74004,31 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
   let repostMenu = null;
   let repostMenuSeq = 0;
   function closeSidecarRepostMenu({ focus = false } = {}) {
-    const menu = repostMenu;
-    if (!menu) return;
+    const menu2 = repostMenu;
+    if (!menu2) return;
     repostMenu = null;
-    window.removeEventListener("pointerdown", menu.onOutside, true);
-    window.removeEventListener("scroll", menu.onScroll, true);
-    window.removeEventListener("resize", menu.onScroll);
-    menu.button.setAttribute("aria-expanded", "false");
-    menu.button.removeAttribute("aria-controls");
-    menu.el.remove();
-    const target2 = menu.returnFocus;
+    window.removeEventListener("pointerdown", menu2.onOutside, true);
+    window.removeEventListener("scroll", menu2.onScroll, true);
+    window.removeEventListener("resize", menu2.onScroll);
+    menu2.button.setAttribute("aria-expanded", "false");
+    menu2.button.removeAttribute("aria-controls");
+    menu2.el.remove();
+    const target2 = menu2.returnFocus;
     if (focus && target2 && target2 !== document.body && target2.isConnected) {
       target2.focus({ preventScroll: true });
     }
   }
   function focusMenuItem(index2) {
-    const menu = repostMenu;
-    if (!menu) return;
-    const count = menu.items.length;
-    menu.index = (index2 % count + count) % count;
-    menu.items.forEach(
-      (item, i) => item.classList.toggle("bsky-nav-menu-item-selected", i === menu.index)
+    const menu2 = repostMenu;
+    if (!menu2) return;
+    const count = menu2.items.length;
+    menu2.index = (index2 % count + count) % count;
+    menu2.items.forEach(
+      (item, i) => item.classList.toggle("bsky-nav-menu-item-selected", i === menu2.index)
     );
-    menu.items[menu.index].focus({ preventScroll: true });
+    menu2.items[menu2.index].focus({ preventScroll: true });
   }
-  function positionMenu(el, button) {
+  function positionMenu$1(el, button) {
     const rect = button.getBoundingClientRect();
     const width = el.offsetWidth;
     const height = el.offsetHeight;
@@ -73837,7 +74087,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     const quoteItem = menuItem("quote", "Quote post", constants.SIDECAR_SVG_QUOTE);
     el.append(repostItem, quoteItem);
     document.body.appendChild(el);
-    positionMenu(el, button);
+    positionMenu$1(el, button);
     button.setAttribute("aria-controls", id2);
     button.setAttribute("aria-expanded", "true");
     const onOutside = (event) => {
@@ -73851,7 +74101,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       if (gone) {
         closeSidecarRepostMenu();
       } else {
-        positionMenu(el, button);
+        positionMenu$1(el, button);
       }
     };
     el.addEventListener("pointermove", (event) => {
@@ -73874,9 +74124,9 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     return true;
   }
   function activateMenuItem(item, { keyboard }) {
-    const menu = repostMenu;
-    if (!menu || item.getAttribute("aria-disabled") === "true") return;
-    let { button } = menu;
+    const menu2 = repostMenu;
+    if (!menu2 || item.getAttribute("aria-disabled") === "true") return;
+    let { button } = menu2;
     if (!button.isConnected) button = buttonsFor("repost", button.dataset.uri)[0] || button;
     closeSidecarRepostMenu({ focus: keyboard });
     if (item.dataset.item === "repost") {
@@ -73887,8 +74137,8 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     if (!post || !host?.compose("quote", post)) notify("Couldn't open the quote dialog");
   }
   function onMenuKeydown(event) {
-    const menu = repostMenu;
-    if (!menu) return false;
+    const menu2 = repostMenu;
+    if (!menu2) return false;
     event.stopPropagation();
     event.stopImmediatePropagation();
     if (event.ctrlKey || event.metaKey || event.altKey) return true;
@@ -73897,12 +74147,12 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       case "ArrowDown":
       case "j":
         handled();
-        focusMenuItem(menu.index + 1);
+        focusMenuItem(menu2.index + 1);
         break;
       case "ArrowUp":
       case "k":
         handled();
-        focusMenuItem(menu.index - 1);
+        focusMenuItem(menu2.index - 1);
         break;
       case "Home":
         handled();
@@ -73910,12 +74160,12 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
         break;
       case "End":
         handled();
-        focusMenuItem(menu.items.length - 1);
+        focusMenuItem(menu2.items.length - 1);
         break;
       case "Enter":
       case " ":
         handled();
-        if (!event.repeat) activateMenuItem(menu.items[menu.index], { keyboard: true });
+        if (!event.repeat) activateMenuItem(menu2.items[menu2.index], { keyboard: true });
         break;
       case "Escape":
       case "Tab":
@@ -73965,7 +74215,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     }
     if (!nativeClicking) watchNativeClick(target2);
   }
-  function onKeydown(event) {
+  function onKeydown$1(event) {
     if (onMenuKeydown(event)) return;
     if (event.key !== "Enter" && event.key !== " ") return;
     const target2 = event.target;
@@ -73979,7 +74229,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     if (installed) return;
     installed = true;
     window.addEventListener("click", onClick, true);
-    window.addEventListener("keydown", onKeydown, true);
+    window.addEventListener("keydown", onKeydown$1, true);
     for (const type of ["keypress", "keyup"]) {
       window.addEventListener(
         type,
@@ -75169,7 +75419,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     }
   }
   const BUTTON_ID = "bsky-navigator-jump-button";
-  const LONG_PRESS_MS = 500;
+  const LONG_PRESS_MS$1 = 500;
   const CLICK_WINDOW_MS = 400;
   const EDGE_GAP = 16;
   const FALLBACK_TAB_BAR_HEIGHT = 72;
@@ -75304,7 +75554,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
         this.suppressNext = true;
         this.pressStart = 0;
         this.move(false);
-      }, LONG_PRESS_MS);
+      }, LONG_PRESS_MS$1);
     }
     onPointerUp(event) {
       event.preventDefault();
@@ -75314,7 +75564,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
         clearTimeout(this.longPressTimer);
         this.longPressTimer = null;
       }
-      if (!this.suppressNext && started && Date.now() - started < LONG_PRESS_MS) {
+      if (!this.suppressNext && started && Date.now() - started < LONG_PRESS_MS$1) {
         this.suppressNext = true;
         this.move(true);
       }
@@ -75932,12 +76182,206 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     }
   }
   const profileFollowerCounts = new ProfileFollowerCounts();
+  const WATCH_MENU_CLASS = "bsky-nav-watch-menu";
+  const ITEM_CLASS = "bsky-nav-watch-menu-item";
+  const CHECK_CLASS = "bsky-nav-watch-menu-check";
+  const CHECK_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>';
+  let menu = null;
+  let menuSeq = 0;
+  function watchMenuAnchor() {
+    return menu?.anchor ?? null;
+  }
+  function closeWatchMenu({ focus = false } = {}) {
+    const current = menu;
+    if (!current) return;
+    menu = null;
+    for (const [target3, type, fn, capture] of current.listeners) {
+      target3.removeEventListener(type, fn, capture);
+    }
+    current.anchor.removeAttribute?.("aria-controls");
+    if (current.anchor.getAttribute?.("aria-haspopup")) {
+      current.anchor.setAttribute("aria-expanded", "false");
+    }
+    current.el.remove();
+    const target2 = current.returnFocus;
+    if (focus && target2 && target2 !== document.body && target2.isConnected) {
+      target2.focus({ preventScroll: true });
+    }
+  }
+  function positionMenu(el, anchor) {
+    const rect = anchor.getBoundingClientRect();
+    const width = el.offsetWidth;
+    const height = el.offsetHeight;
+    const margin = 8;
+    let top = rect.bottom + 4;
+    if (top + height > window.innerHeight - margin && rect.top - height - 4 >= margin) {
+      top = rect.top - height - 4;
+    }
+    top = Math.min(Math.max(margin, top), Math.max(margin, window.innerHeight - height - margin));
+    const left = Math.min(Math.max(margin, rect.left), window.innerWidth - width - margin);
+    el.style.top = `${top}px`;
+    el.style.left = `${Math.max(margin, left)}px`;
+  }
+  function createItem(kind) {
+    const item = document.createElement("div");
+    item.setAttribute("role", "menuitemcheckbox");
+    item.tabIndex = -1;
+    item.dataset.kind = kind;
+    item.className = ITEM_CLASS;
+    const check = document.createElement("span");
+    check.className = CHECK_CLASS;
+    check.setAttribute("aria-hidden", "true");
+    check.innerHTML = CHECK_SVG;
+    const label = document.createElement("span");
+    label.className = `${ITEM_CLASS}-label`;
+    label.textContent = KIND_LABELS[kind];
+    item.append(check, label);
+    return item;
+  }
+  function syncItems() {
+    if (!menu) return;
+    const watched = watchService.isWatched(menu.info.postId);
+    const kinds = watchService.getKinds(menu.info.postId);
+    for (const item of menu.items) {
+      item.setAttribute("aria-checked", String(watched && Boolean(kinds[item.dataset.kind])));
+    }
+  }
+  function focusItem(index2) {
+    if (!menu) return;
+    const count = menu.items.length;
+    menu.index = (index2 % count + count) % count;
+    menu.items.forEach(
+      (item, i) => item.classList.toggle("bsky-nav-menu-item-selected", i === menu.index)
+    );
+    menu.items[menu.index].focus({ preventScroll: true });
+  }
+  function toggleItem(item) {
+    if (!menu) return;
+    const { info, onResult } = menu;
+    const kind = item.dataset.kind;
+    const on = item.getAttribute("aria-checked") !== "true";
+    const result = watchService.setKind(info, kind, on);
+    syncItems();
+    onResult?.(result, { kind, on });
+  }
+  function onKeydown(event) {
+    if (!menu) return;
+    event.stopPropagation();
+    event.stopImmediatePropagation();
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const handled = () => event.preventDefault();
+    switch (event.key) {
+      case "ArrowDown":
+      case "j":
+        handled();
+        focusItem(menu.index + 1);
+        break;
+      case "ArrowUp":
+      case "k":
+        handled();
+        focusItem(menu.index - 1);
+        break;
+      case "Home":
+        handled();
+        focusItem(0);
+        break;
+      case "End":
+        handled();
+        focusItem(menu.items.length - 1);
+        break;
+      case "Enter":
+      case " ":
+        handled();
+        if (!event.repeat) toggleItem(menu.items[menu.index]);
+        break;
+      case "Escape":
+      case "Tab":
+        handled();
+        closeWatchMenu({ focus: true });
+        break;
+    }
+  }
+  function openWatchMenu({ info, anchor, returnFocus = null, onResult }) {
+    if (!info?.postId || !anchor?.isConnected) return { ok: false, reason: "invalid" };
+    closeWatchMenu();
+    if (!watchService.isWatched(info.postId)) {
+      const result = watchService.watch(info);
+      if (!result.ok) return result;
+      onResult?.({ ok: true, watched: true }, null);
+    }
+    const id2 = `${WATCH_MENU_CLASS}-${++menuSeq}`;
+    const el = document.createElement("div");
+    el.id = id2;
+    el.className = `bsky-nav-menu-feedback-menu ${WATCH_MENU_CLASS}`;
+    el.setAttribute("role", "menu");
+    el.setAttribute("aria-label", "Watch this post for");
+    el.dataset.postId = info.postId;
+    const heading = document.createElement("div");
+    heading.className = `${WATCH_MENU_CLASS}-heading`;
+    heading.setAttribute("aria-hidden", "true");
+    heading.textContent = "Watch for new";
+    const items = WATCH_KINDS.map(createItem);
+    el.append(heading, ...items);
+    document.body.appendChild(el);
+    positionMenu(el, anchor);
+    anchor.setAttribute?.("aria-controls", id2);
+    if (anchor.getAttribute?.("aria-haspopup")) anchor.setAttribute("aria-expanded", "true");
+    const listeners = [];
+    const listen = (target2, type, fn, capture = false) => {
+      target2.addEventListener(type, fn, capture);
+      listeners.push([target2, type, fn, capture]);
+    };
+    listen(
+      window,
+      "pointerdown",
+      (event) => {
+        if (el.contains(event.target) || anchor.contains(event.target)) return;
+        closeWatchMenu();
+      },
+      true
+    );
+    const onScroll = () => {
+      const rect = anchor.getBoundingClientRect();
+      const gone = !anchor.isConnected || rect.bottom <= 0 || rect.top >= window.innerHeight || rect.width === 0 && rect.height === 0;
+      if (gone) closeWatchMenu();
+      else positionMenu(el, anchor);
+    };
+    listen(window, "scroll", onScroll, true);
+    listen(window, "resize", onScroll);
+    listen(window, "keydown", onKeydown, true);
+    for (const type of ["keypress", "keyup"]) {
+      listen(window, type, (event) => event.stopImmediatePropagation(), true);
+    }
+    listen(document, WATCH_CHANGED_EVENT, () => syncItems());
+    el.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const item = event.target.closest?.(`.${ITEM_CLASS}`);
+      if (!item) return;
+      focusItem(items.indexOf(item));
+      toggleItem(item);
+    });
+    for (const type of ["pointerdown", "mousedown"]) {
+      el.addEventListener(type, (event) => event.stopPropagation());
+    }
+    el.addEventListener("contextmenu", (event) => event.preventDefault());
+    el.addEventListener("pointermove", (event) => {
+      const index2 = items.indexOf(event.target.closest?.(`.${ITEM_CLASS}`));
+      if (index2 >= 0 && menu && index2 !== menu.index) focusItem(index2);
+    });
+    menu = { el, anchor, info, items, index: 0, returnFocus, onResult, listeners };
+    syncItems();
+    focusItem(0);
+    return { ok: true };
+  }
   const WATCH_BUTTON_CLASS = "bsky-nav-watch-btn";
   const WRAP_CLASS = "bsky-nav-watch-wrap";
   const COUNT_CLASS = "bsky-nav-watch-count";
   const ICON_CLASS = "bsky-nav-watch-icon";
   const WATCHED_CLASS = "bsky-nav-watch-btn-watched";
   const NOTICE_MS = 4e3;
+  const LONG_PRESS_MS = 500;
+  const MENU_HINT = "Right-click or long-press to choose replies, reposts, quotes";
   const BELL_PATH = "M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9Z";
   const CLAPPER_PATH = "M10.3 21a1.94 1.94 0 0 0 3.4 0";
   const OUTLINE_BELL_SVG = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="${BELL_PATH}"></path><path d="${CLAPPER_PATH}"></path></svg>`;
@@ -75945,6 +76389,9 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
   const notices = /* @__PURE__ */ new WeakMap();
   let clicksInstalled = false;
   let currentOnToggle = null;
+  let currentOnMenu = null;
+  let longPress = null;
+  let longPressed = null;
   function watchInfoFromButton(button) {
     const ds = button.dataset;
     return {
@@ -75969,6 +76416,8 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     button.type = "button";
     button.className = WATCH_BUTTON_CLASS;
     button.setAttribute("aria-pressed", "false");
+    button.setAttribute("aria-haspopup", "menu");
+    button.setAttribute("aria-expanded", "false");
     const icon = document.createElement("span");
     icon.className = ICON_CLASS;
     icon.innerHTML = OUTLINE_BELL_SVG;
@@ -76022,7 +76471,8 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     }
     button.setAttribute("aria-pressed", String(watched));
     button.setAttribute("aria-label", spoken);
-    button.title = notices.get(button)?.message ?? title;
+    button.title = notices.get(button)?.message ?? `${title}
+${MENU_HINT}`;
     const count = button.querySelector(`.${COUNT_CLASS}`);
     if (count) {
       count.textContent = unseen > 99 ? "99+" : unseen > 0 ? String(unseen) : "";
@@ -76050,13 +76500,44 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     notices.set(button, { message: message2, timer });
     refreshOne(button);
   }
+  function cancelLongPress() {
+    if (!longPress) return;
+    clearTimeout(longPress.timer);
+    longPress = null;
+  }
+  function openMenu(button) {
+    if (!currentOnMenu || watchMenuAnchor() === button) return;
+    currentOnMenu(watchInfoFromButton(button), button);
+  }
   function onBellEvent(event) {
     const button = bellFromTarget(event.target);
     if (!button) return;
     event.preventDefault();
     event.stopPropagation();
-    if (event.type === "click" && currentOnToggle) {
-      currentOnToggle(watchInfoFromButton(button), button);
+    if (event.type === "pointerdown") {
+      cancelLongPress();
+      longPressed = null;
+      if (event.button !== 0) return;
+      const timer = setTimeout(() => {
+        longPress = null;
+        longPressed = button;
+        openMenu(button);
+      }, LONG_PRESS_MS);
+      longPress = { button, timer };
+    } else if (event.type === "contextmenu") {
+      cancelLongPress();
+      openMenu(button);
+    } else if (event.type === "click") {
+      cancelLongPress();
+      if (longPressed === button) {
+        longPressed = null;
+        return;
+      }
+      if (watchMenuAnchor() === button) {
+        closeWatchMenu();
+        return;
+      }
+      currentOnToggle?.(watchInfoFromButton(button), button);
     }
   }
   function bellFromTarget(target2) {
@@ -76066,12 +76547,16 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     if (event.key !== "Enter" && event.key !== " ") return;
     if (bellFromTarget(event.target)) event.stopPropagation();
   }
-  function installWatchButtonClicks(onToggle) {
+  function installWatchButtonClicks(onToggle, onMenu) {
     currentOnToggle = onToggle;
+    currentOnMenu = onMenu ?? null;
     if (clicksInstalled) return;
     clicksInstalled = true;
-    for (const type of ["pointerdown", "mousedown", "click"]) {
+    for (const type of ["pointerdown", "mousedown", "click", "contextmenu"]) {
       document.addEventListener(type, onBellEvent, true);
+    }
+    for (const type of ["pointerup", "pointercancel"]) {
+      window.addEventListener(type, cancelLongPress, true);
     }
     window.addEventListener("keydown", onBellKeydown, true);
   }
@@ -76251,7 +76736,10 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       document.addEventListener("touchend", this.onTouchEnd, { passive: true });
       document.addEventListener("touchcancel", this.onTouchEnd, { passive: true });
       document.addEventListener("scroll", this.onTouchScroll, { passive: true });
-      installWatchButtonClicks((info, button) => this.toggleWatch(info, button));
+      installWatchButtonClicks(
+        (info, button) => this.toggleWatch(info, button),
+        (info, button) => this.openWatchMenu(info, button, button)
+      );
       this.onWatchChanged = () => {
         if (!this.config.get("watchThreads")) {
           removeWatchButtons();
@@ -76367,6 +76855,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       $(document).off("scrollend", this.onScrollEnd);
       if (this.onWatchChanged) {
         document.removeEventListener(WATCH_CHANGED_EVENT, this.onWatchChanged);
+        closeWatchMenu();
         this.onWatchChanged = null;
       }
       window.removeEventListener("resize", this.syncJumpButton);
@@ -78060,6 +78549,11 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       if (event.altKey) {
         if (event.code === "KeyC") {
           this.captureThreadScreenshot(this.selectedItem[0], { clean: event.shiftKey });
+          return event.key;
+        }
+        if (event.code === "KeyW" && !event.shiftKey) {
+          if (!this.config.get("watchThreads")) return false;
+          this.openWatchMenuForSelection();
           return event.key;
         }
         return this.handleRuleShortcut(event);
@@ -82543,6 +83037,49 @@ ${rule}`;
       const button = isSubPost ? null : target2.find(`.${WATCH_BUTTON_CLASS}`)[0] || null;
       const info = this.watchInfoForItem(target2) || (button ? watchInfoFromButton(button) : null);
       this.toggleWatch(info, button);
+    }
+    /**
+     * Open the watch menu for a post (watching it first, with the default kinds, if it isn't
+     * watched), then say what happened.
+     * @param {object} info WatchInfo
+     * @param {HTMLElement|null} button the post's bell, if it has one
+     * @param {Element} anchor what the menu is placed against
+     */
+    openWatchMenu(info, button, anchor) {
+      if (!info || !info.postId || !anchor) return;
+      const returnFocus = document.activeElement;
+      const result = openWatchMenu({
+        info,
+        anchor,
+        returnFocus,
+        onResult: (result2) => this.onWatchMenuResult(result2, button)
+      });
+      if (!result.ok && result.reason === "limit") {
+        announceToScreenReader$1(WATCH_LIMIT_MESSAGE);
+        if (button) showWatchButtonNotice(button, WATCH_LIMIT_MESSAGE);
+      }
+    }
+    /** After the watch menu changed a watch: update the bells and say what happened. */
+    onWatchMenuResult(result, button) {
+      if (!result.ok) {
+        if (result.reason === "limit") {
+          announceToScreenReader$1(WATCH_LIMIT_MESSAGE);
+          if (button) showWatchButtonNotice(button, WATCH_LIMIT_MESSAGE);
+        }
+        return;
+      }
+      refreshWatchButtons();
+      if (!result.watched) announceToScreenReader$1("Stopped watching thread");
+    }
+    /** Alt+w: the watch menu of the focused post (as `w`, the sidecar reply or sub-post first). */
+    openWatchMenuForSelection() {
+      const target2 = this.watchTargetItem();
+      if (!target2 || !target2.length) return;
+      const isSubPost = target2[0] !== this.selectedItem[0];
+      const button = isSubPost ? null : target2.find(`.${WATCH_BUTTON_CLASS}`)[0] || null;
+      const info = this.watchInfoForItem(target2) || (button ? watchInfoFromButton(button) : null);
+      const anchor = button && this.isElementInViewport(button) ? button : target2[0];
+      this.openWatchMenu(info, button, anchor);
     }
     /**
      * formatPost() with the user's timestamp format applied, so footer timestamps
@@ -88972,7 +89509,14 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       (key, value) => typeof value === "string" ? wellFormed(value) : value
     );
   }
-  const TIMESTAMP_FIELDS = ["watchedAt", "updatedAt", "lastActivityAt", "removedAt", "knownBefore"];
+  const TIMESTAMP_FIELDS = [
+    "watchedAt",
+    "updatedAt",
+    "lastActivityAt",
+    "removedAt",
+    "knownBefore",
+    "kindsUpdatedAt"
+  ];
   function normalizeTime(value) {
     if (typeof value !== "string") return value;
     const t = Date.parse(value);
@@ -89031,6 +89575,10 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
           ) : []
         };
         if ("knownBefore" in sub) parsed[kind].knownBefore = normalizeTime(sub.knownBefore);
+      }
+      if (!parsed.kinds || typeof parsed.kinds !== "object" || Array.isArray(parsed.kinds)) {
+        delete parsed.kinds;
+        delete parsed.kindsUpdatedAt;
       }
       map[record.postId] = parsed;
     }
@@ -89223,9 +89771,10 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       return "#";
     }
   }
-  function buildWatchedEntries(watches, nowMs) {
+  function buildWatchedEntries(watches, nowMs, follow) {
     return watches.map((record) => ({
       postId: record.postId,
+      kinds: resolveKinds(record, follow),
       href: safeAppPath(record.url),
       author: record.authorHandle ? `@${record.authorHandle}` : record.authorDid || "",
       snippet: record.snippet || "",
@@ -89284,6 +89833,20 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
         </a>
       </li>`;
   }
+  function kindsHtml(entry) {
+    const kinds = entry.kinds || { replies: true, reposts: false, quotes: false };
+    const boxes = WATCH_KINDS.map(
+      (kind) => `
+        <label class="bsky-nav-watched-kind-toggle">
+          <input type="checkbox" data-watched-kind="${kind}"${kinds[kind] ? " checked" : ""}>
+          ${escapeHtml(KIND_LABELS[kind])}
+        </label>`
+    ).join("");
+    return `
+    <fieldset class="bsky-nav-watched-kinds">
+      <legend class="bsky-nav-watched-kinds-legend">Watch for</legend>${boxes}
+    </fieldset>`;
+  }
   function entryHtml(entry) {
     const reposts = entry.reposts || [];
     const quotes = entry.quotes || [];
@@ -89311,6 +89874,7 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
     ${replies}
     ${quoteList}
     ${repostList}
+    ${kindsHtml(entry)}
     <div class="bsky-nav-watched-actions">
       ${markSeen}
       <button type="button" class="bsky-nav-watched-btn" data-watched-action="unwatch">Stop watching</button>
@@ -89522,7 +90086,11 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       }
       this._renderCount();
       if (!this.panelEl || !this.active) return;
-      const entries = buildWatchedEntries(this.service.getWatches(), Date.now());
+      const entries = buildWatchedEntries(
+        this.service.getWatches(),
+        Date.now(),
+        this.service.defaultKinds?.()
+      );
       const html = watchedPanelHtml({ entries, hasApi: this.service.hasApi() });
       if (this.renderedPanel === this.panelEl && this.renderedHtml === html) {
         this.focusAfterRender = null;
@@ -89564,7 +90132,7 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       if (!target2 || !this.panelEl) return;
       const entries = [...this.panelEl.querySelectorAll("[data-post-id]")];
       const same = entries.find((el2) => el2.getAttribute("data-post-id") === target2.postId);
-      let el = same?.querySelector('[data-watched-action="unwatch"]');
+      let el = target2.kind ? same?.querySelector(`[data-watched-kind="${target2.kind}"]`) : same?.querySelector('[data-watched-action="unwatch"]');
       if (!el && entries.length > 0) {
         const next = entries[Math.min(target2.index, entries.length - 1)];
         el = next.querySelector("[data-watched-action]");
@@ -89742,6 +90310,16 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       const entry = event.target.closest("[data-post-id]");
       if (!entry || !this.panelEl.contains(entry)) return;
       const postId = entry.getAttribute("data-post-id");
+      const toggle = event.target.closest("[data-watched-kind]");
+      if (toggle) {
+        if (event.type !== "click") return;
+        const kind = toggle.getAttribute("data-watched-kind");
+        const entries = [...this.panelEl.querySelectorAll("[data-post-id]")];
+        this.focusAfterRender = { postId, index: entries.indexOf(entry), kind };
+        const record = this.service.getWatch(postId);
+        if (record) this.service.setKind(record, kind, toggle.checked);
+        return;
+      }
       const button = event.target.closest("[data-watched-action]");
       if (button) {
         const action = button.getAttribute("data-watched-action");

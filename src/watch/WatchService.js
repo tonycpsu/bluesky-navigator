@@ -17,8 +17,15 @@ import {
   unseenBreakdownFor,
   unseenBreakdownTotal,
   mergeWatchMaps,
+  setWatchKinds,
 } from './watchRecords.js';
-import { applyEngagement, breakdownTotal, unseenBreakdown } from './engagement.js';
+import {
+  ENGAGEMENT_KINDS,
+  applyEngagement,
+  breakdownTotal,
+  unseenBreakdown,
+} from './engagement.js';
+import { defaultKinds, hasAnyKind, normalizeKinds, resolveKinds } from './watchKinds.js';
 import { planRoundToasts } from './watchCopy.js';
 import { WatchPoller, DEFAULT_INTERVAL_MS } from './WatchPoller.js';
 
@@ -52,7 +59,8 @@ export class WatchService {
     this.store = null;
     this.api = undefined;
     this.enabled = false;
-    // Also follow new reposts / quotes of watched posts (each its own setting, off by default)
+    // Whether new watches report reposts / quotes by default (each its own setting, off by
+    // default); also what records without their own `kinds` follow
     this.follow = { reposts: false, quotes: false };
     this.intervalMs = DEFAULT_INTERVAL_MS;
     this.showToasts = () => {};
@@ -157,14 +165,31 @@ export class WatchService {
     return unseenBreakdownTotal(this.map);
   }
 
+  /** What a new watch reports: replies, plus reposts / quotes when their settings are on. */
+  defaultKinds() {
+    return defaultKinds(this.follow);
+  }
+
+  /**
+   * What a post's watch reports (its own kinds, else the settings); for a post that isn't
+   * watched, what a new watch would report.
+   * @param {string} postId
+   * @returns {{replies: boolean, reposts: boolean, quotes: boolean}}
+   */
+  getKinds(postId) {
+    const record = this.map[postId];
+    return isLive(record) ? resolveKinds(record, this.follow) : defaultKinds(this.follow);
+  }
+
   // Actions
 
   /**
    * Start watching a post and take its baseline right away.
    * @param {object} info WatchInfo
+   * @param {{kinds?: object}} [options] what it reports (default: `defaultKinds()`)
    * @returns {{ok: true} | {ok: false, reason: 'limit' | 'disabled'}}
    */
-  watch(info) {
+  watch(info, { kinds } = {}) {
     if (!this.enabled) return { ok: false, reason: 'disabled' };
     // Another tab may have added watches since we loaded, so check the limit against storage
     this.map = mergeWatchMaps(this.store.load(), this.map);
@@ -176,7 +201,11 @@ export class WatchService {
     const watchedMs = isNaN(removedMs) ? this.now() : Math.max(this.now(), removedMs + 1);
     this.map = {
       ...this.map,
-      [info.postId]: createWatch(info, new Date(watchedMs).toISOString()),
+      [info.postId]: createWatch(
+        info,
+        new Date(watchedMs).toISOString(),
+        kinds ?? this.defaultKinds()
+      ),
     };
     this._commit();
     // Defensive: if the merged save still dropped it (e.g. pruned past the limit), say so
@@ -206,6 +235,50 @@ export class WatchService {
     }
     const { ok, reason } = this.watch(info);
     return { ok, watched: ok, reason };
+  }
+
+  /**
+   * Change what a post's watch reports. A post that isn't watched starts being watched with
+   * these kinds; turning every kind off stops watching it. Turning reposts or quotes on checks
+   * the post right away, so its baseline is taken (silently) without waiting for a round.
+   * @param {object} info WatchInfo
+   * @param {{replies?: boolean, reposts?: boolean, quotes?: boolean}} kinds
+   * @returns {{ok: boolean, watched: boolean, reason?: string}}
+   */
+  setKinds(info, kinds) {
+    const next = normalizeKinds(kinds);
+    this._refresh();
+    const record = this.map[info.postId];
+    if (!hasAnyKind(next)) {
+      this.unwatch(info.postId);
+      return { ok: true, watched: false };
+    }
+    if (!isLive(record)) {
+      const { ok, reason } = this.watch(info, { kinds: next });
+      return { ok, watched: ok, reason };
+    }
+    const before = resolveKinds(record, this.follow);
+    if (Object.keys(next).every((kind) => next[kind] === before[kind]) && record.kinds) {
+      return { ok: true, watched: true };
+    }
+    this.map = { ...this.map, [info.postId]: setWatchKinds(record, next, this._nowIso()) };
+    this._commit();
+    if (ENGAGEMENT_KINDS.some((kind) => next[kind] && !before[kind])) this._checkNow(info.postId);
+    return { ok: true, watched: true };
+  }
+
+  /**
+   * Turn one kind on or off for a post's watch (see `setKinds`). For a post that isn't
+   * watched (the menu shows every kind off then), turning a kind on watches it for that kind
+   * only.
+   * @param {object} info WatchInfo
+   * @param {'replies'|'reposts'|'quotes'} kind
+   * @param {boolean} on
+   */
+  setKind(info, kind, on) {
+    this._refresh();
+    const current = this.isWatched(info.postId) ? this.getKinds(info.postId) : {};
+    return this.setKinds(info, { ...current, [kind]: Boolean(on) });
   }
 
   /** Mark every unseen reply, repost and quote of a watch as seen. */
@@ -258,8 +331,18 @@ export class WatchService {
     if (result.status !== 'ok') return;
     const wasBaselined = record.baselined;
     const selfDid = this.selfDid();
-    const checked = applyCheck(record, result.replies || [], { nowIso, selfDid });
-    const engaged = applyEngagement(checked.record, result, { nowIso, selfDid });
+    // What the watch reports now: its kinds may have changed while the check ran
+    const kinds = resolveKinds(record, this.follow);
+    const checked = applyCheck(record, result.replies || [], {
+      nowIso,
+      selfDid,
+      report: kinds.replies,
+    });
+    const listings = {};
+    for (const kind of ENGAGEMENT_KINDS) {
+      if (kinds[kind] && result[kind]) listings[kind] = result[kind];
+    }
+    const engaged = applyEngagement(checked.record, listings, { nowIso, selfDid });
     const newReplies = wasBaselined ? checked.newReplies : [];
     const { newReposts, newQuotes } = engaged;
     const unchanged =
@@ -374,6 +457,8 @@ export class WatchService {
       onResult: (postId, result) => this.handleResult(postId, result),
       onRoundDone: () => this.handleRoundDone(),
       getOptions: () => this.follow,
+      // The stored copy: the menu may have changed the kinds since the round began
+      getKinds: (record) => resolveKinds(this.map[record.postId] ?? record, this.follow),
       intervalMs: this.intervalMs,
       timers: this.timers ?? defaultTimers(),
       visibility: this.visibility ?? defaultVisibility(),

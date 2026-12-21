@@ -77,6 +77,7 @@ test('buildWatchedEntries keeps the given order and builds the view model', () =
   );
   assert.deepEqual(entries[0], {
     postId: 'a',
+    kinds: { replies: true, reposts: false, quotes: false },
     href: '/profile/owner.test/post/a',
     author: '@owner.test',
     snippet: 'post a',
@@ -216,4 +217,26 @@ test('an older record without reposts or quotes builds empty lists', () => {
   const html = watchedPanelHtml({ entries: [entry], hasApi: true });
   assert.ok(!html.includes('bsky-nav-watched-entry-unseen'));
   assert.ok(!html.includes('mark-seen'));
+});
+
+test('each entry carries its kinds: its own, else the defaults given', () => {
+  const own = record('a', { kinds: { replies: false, reposts: true, quotes: false } });
+  const old = record('b');
+  const entries = buildWatchedEntries([own, old], NOW_MS, { reposts: false, quotes: true });
+  assert.deepEqual(entries[0].kinds, { replies: false, reposts: true, quotes: false });
+  assert.deepEqual(entries[1].kinds, { replies: true, reposts: false, quotes: true });
+});
+
+test('panel: a Replies / Reposts / Quotes checkbox per entry, checked by its kinds', () => {
+  const [entry] = buildWatchedEntries(
+    [record('a', { kinds: { replies: false, reposts: true, quotes: true } })],
+    NOW_MS
+  );
+  const html = watchedPanelHtml({ entries: [entry], hasApi: true });
+  const box = (kind) =>
+    new RegExp(`<input type="checkbox" data-watched-kind="${kind}"( checked)?>`).exec(html);
+  assert.equal(box('replies')?.[1], undefined);
+  assert.equal(box('reposts')?.[1], ' checked');
+  assert.equal(box('quotes')?.[1], ' checked');
+  assert.match(html, /<legend class="bsky-nav-watched-kinds-legend">Watch for<\/legend>/);
 });

@@ -9,6 +9,7 @@ import {
   replyUrl,
   NEEDS_LOGIN_MESSAGE,
 } from './watchCopy.js';
+import { KIND_LABELS, WATCH_KINDS, resolveKinds } from './watchKinds.js';
 
 export const WATCHED_EMPTY_MESSAGE =
   'No watched threads. Press w on a post, or click its bell, to watch it for new replies.';
@@ -38,11 +39,14 @@ export function safeAppPath(path) {
  * Build the Watched tab's entries from watches already in list order.
  * @param {object[]} watches WatchRecord[] (e.g. from `watchService.getWatches()`)
  * @param {number} nowMs
+ * @param {{reposts?: boolean, quotes?: boolean}} [follow] the global defaults, for records
+ *   without their own kinds
  * @returns {object[]} one view model per watch, raw (unescaped) text
  */
-export function buildWatchedEntries(watches, nowMs) {
+export function buildWatchedEntries(watches, nowMs, follow) {
   return watches.map((record) => ({
     postId: record.postId,
+    kinds: resolveKinds(record, follow),
     href: safeAppPath(record.url),
     author: record.authorHandle ? `@${record.authorHandle}` : record.authorDid || '',
     snippet: record.snippet || '',
@@ -106,6 +110,22 @@ function replyHtml(reply, kind = 'reply') {
       </li>`;
 }
 
+/** The entry's Replies / Reposts / Quotes checkboxes: what the watch reports. */
+function kindsHtml(entry) {
+  const kinds = entry.kinds || { replies: true, reposts: false, quotes: false };
+  const boxes = WATCH_KINDS.map(
+    (kind) => `
+        <label class="bsky-nav-watched-kind-toggle">
+          <input type="checkbox" data-watched-kind="${kind}"${kinds[kind] ? ' checked' : ''}>
+          ${escapeHtml(KIND_LABELS[kind])}
+        </label>`
+  ).join('');
+  return `
+    <fieldset class="bsky-nav-watched-kinds">
+      <legend class="bsky-nav-watched-kinds-legend">Watch for</legend>${boxes}
+    </fieldset>`;
+}
+
 function entryHtml(entry) {
   const reposts = entry.reposts || [];
   const quotes = entry.quotes || [];
@@ -149,6 +169,7 @@ function entryHtml(entry) {
     ${replies}
     ${quoteList}
     ${repostList}
+    ${kindsHtml(entry)}
     <div class="bsky-nav-watched-actions">
       ${markSeen}
       <button type="button" class="bsky-nav-watched-btn" data-watched-action="unwatch">Stop watching</button>

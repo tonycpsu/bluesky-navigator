@@ -429,7 +429,7 @@ function startNavigator() {
     return Math.min(60, Math.max(1, minutes)) * 60000;
   }
 
-  /** Which kinds of activity besides replies watched posts report. */
+  /** Whether new watches report reposts / quotes too (and what older watches follow). */
   function watchFollow(config) {
     return { reposts: !!config.get('watchReposts'), quotes: !!config.get('watchQuotes') };
   }

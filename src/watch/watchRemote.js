@@ -28,7 +28,14 @@ function recordJson(record) {
   );
 }
 
-const TIMESTAMP_FIELDS = ['watchedAt', 'updatedAt', 'lastActivityAt', 'removedAt', 'knownBefore'];
+const TIMESTAMP_FIELDS = [
+  'watchedAt',
+  'updatedAt',
+  'lastActivityAt',
+  'removedAt',
+  'knownBefore',
+  'kindsUpdatedAt',
+];
 
 /** The server may return datetimes in another format; store them as toISOString does. */
 function normalizeTime(value) {
@@ -125,6 +132,11 @@ export function parseWatchRows(rows) {
           : [],
       };
       if ('knownBefore' in sub) parsed[kind].knownBefore = normalizeTime(sub.knownBefore);
+    }
+    // What the watch reports (optional; records from older versions follow the settings)
+    if (!parsed.kinds || typeof parsed.kinds !== 'object' || Array.isArray(parsed.kinds)) {
+      delete parsed.kinds;
+      delete parsed.kindsUpdatedAt;
     }
     map[record.postId] = parsed;
   }

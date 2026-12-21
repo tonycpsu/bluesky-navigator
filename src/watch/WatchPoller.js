@@ -10,6 +10,7 @@ import {
   needsListing,
   stopPaging,
 } from './engagement.js';
+import { resolveKinds } from './watchKinds.js';
 
 export const DEFAULT_INTERVAL_MS = 180000;
 export const CHECK_GAP_MS = 2000;
@@ -48,6 +49,7 @@ export class WatchPoller {
     onResult,
     onRoundDone,
     getOptions = NO_OPTIONS,
+    getKinds,
     intervalMs = DEFAULT_INTERVAL_MS,
     timers = REAL_TIMERS,
     visibility = REAL_VISIBILITY,
@@ -58,6 +60,8 @@ export class WatchPoller {
     this.onResult = onResult;
     this.onRoundDone = onRoundDone;
     this.getOptions = getOptions;
+    // What one watch reports; by default its own kinds, else the global settings (getOptions)
+    this.getKinds = getKinds ?? ((record) => resolveKinds(record, this.getOptions()));
     this.intervalMs = validIntervalMs(intervalMs);
     this.timers = timers;
     this.visibility = visibility;
@@ -178,15 +182,15 @@ export class WatchPoller {
   }
 
   /**
-   * List the reposts and quotes the settings follow, but only for a kind whose count (from
-   * the thread's post view) grew since the last check, or that has no baseline yet. A kind
-   * whose listing fails is left out, so the next check tries again.
+   * List the reposts and quotes the watch reports (its own kinds, else the settings), but only
+   * for a kind whose count (from the thread's post view) grew since the last check, or that has
+   * no baseline yet. A kind whose listing fails is left out, so the next check tries again.
    * @returns {Promise<{reposts?: object, quotes?: object}>}
    */
   async _listEngagement(record, uri, thread) {
     let options;
     try {
-      options = this.getOptions() || {};
+      options = this.getKinds(record) || {};
     } catch {
       options = {};
     }

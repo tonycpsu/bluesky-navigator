@@ -245,7 +245,11 @@ export class WatchedTab {
     }
     this._renderCount();
     if (!this.panelEl || !this.active) return;
-    const entries = buildWatchedEntries(this.service.getWatches(), Date.now());
+    const entries = buildWatchedEntries(
+      this.service.getWatches(),
+      Date.now(),
+      this.service.defaultKinds?.()
+    );
     const html = watchedPanelHtml({ entries, hasApi: this.service.hasApi() });
     // Rewriting identical markup would only drop focus and text selection
     if (this.renderedPanel === this.panelEl && this.renderedHtml === html) {
@@ -295,7 +299,9 @@ export class WatchedTab {
     if (!target || !this.panelEl) return;
     const entries = [...this.panelEl.querySelectorAll('[data-post-id]')];
     const same = entries.find((el) => el.getAttribute('data-post-id') === target.postId);
-    let el = same?.querySelector('[data-watched-action="unwatch"]');
+    let el = target.kind
+      ? same?.querySelector(`[data-watched-kind="${target.kind}"]`)
+      : same?.querySelector('[data-watched-action="unwatch"]');
     if (!el && entries.length > 0) {
       const next = entries[Math.min(target.index, entries.length - 1)];
       el = next.querySelector('[data-watched-action]');
@@ -496,6 +502,18 @@ export class WatchedTab {
     const entry = event.target.closest('[data-post-id]');
     if (!entry || !this.panelEl.contains(entry)) return;
     const postId = entry.getAttribute('data-post-id');
+    // A Replies / Reposts / Quotes checkbox: what the watch reports. Turning the last one off
+    // stops watching the post.
+    const toggle = event.target.closest('[data-watched-kind]');
+    if (toggle) {
+      if (event.type !== 'click') return;
+      const kind = toggle.getAttribute('data-watched-kind');
+      const entries = [...this.panelEl.querySelectorAll('[data-post-id]')];
+      this.focusAfterRender = { postId, index: entries.indexOf(entry), kind };
+      const record = this.service.getWatch(postId);
+      if (record) this.service.setKind(record, kind, toggle.checked);
+      return;
+    }
     const button = event.target.closest('[data-watched-action]');
     if (button) {
       const action = button.getAttribute('data-watched-action');

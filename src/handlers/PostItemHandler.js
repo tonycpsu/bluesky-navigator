@@ -1,10 +1,43 @@
 // PostItemHandler.js - Handler for individual post/thread pages
 
 import { ItemHandler, PENDING_QUOTE_KEY, PENDING_REPLY_KEY } from './ItemHandler.js';
-import { isUserTyping, isModalOpen } from '../utils.js';
+import { isUserTyping, isModalOpen, announceToScreenReader } from '../utils.js';
+import { TIMESTAMP_LINK_SELECTOR } from '../timestampAge.js';
+import { showMessageToast } from '../markdownLinks/backupPost.js';
+import { watchService } from '../watch/WatchService.js';
+import { batchesForPage, newReplyKeys, rkeyOfUri } from '../watch/seenBatch.js';
 
 const THREAD_SCREEN_SELECTOR = 'div[data-testid="postThreadScreen"]';
 const REPLY_BUTTON_WAIT_MS = 5000;
+/** How long after arriving on a thread its first new reply may still be focused. */
+const NEW_REPLY_FOCUS_WAIT_MS = 5000;
+/** Set on a thread item (bsky.app's or the sidecar's) that is a new reply of a watched post. */
+export const NEW_REPLY_ATTR = 'data-bsky-nav-new-reply';
+const NEW_REPLY_PILL_CLASS = 'bsky-nav-new-reply-pill';
+
+/** "3 new replies" */
+function newRepliesLabel(count) {
+  return `${count} new ${count === 1 ? 'reply' : 'replies'}`;
+}
+
+/** Add or remove the new-reply mark (attribute plus a "New" pill after `anchor`). */
+function setNewReplyMark(element, isNew, anchor) {
+  const marked = element.hasAttribute(NEW_REPLY_ATTR);
+  if (!isNew) {
+    if (marked) {
+      element.removeAttribute(NEW_REPLY_ATTR);
+      element.querySelectorAll(`.${NEW_REPLY_PILL_CLASS}`).forEach((pill) => pill.remove());
+    }
+    return;
+  }
+  if (!marked) element.setAttribute(NEW_REPLY_ATTR, '');
+  if (!anchor || element.querySelector(`.${NEW_REPLY_PILL_CLASS}`)) return;
+  const pill = document.createElement('span');
+  pill.className = NEW_REPLY_PILL_CLASS;
+  pill.textContent = 'New';
+  pill.title = 'New since you last checked this watched thread';
+  anchor.after(pill);
+}
 
 /** True if the element is in the page and not hidden (e.g. on a screen Bluesky keeps). */
 function isShown(element) {
@@ -45,6 +78,11 @@ export class PostItemHandler extends ItemHandler {
     this.urlChangeLoadTimeout = null;
     // Set on leaving post pages, so activate() can tell a return from the composer apart
     this.leftPostPages = false;
+    // Watched threads: post ids (rkeys) of the replies that were new when this visit's
+    // watch was marked seen (see src/watch/seenBatch.js), and, right after arriving, the
+    // ones of this thread to focus first (oldest first)
+    this.newReplyKeys = new Set();
+    this.newReplyFocus = null;
     window.addEventListener('popstate', () => {
       this.historyNavUrl = window.location.href;
     });
@@ -146,6 +184,133 @@ export class PostItemHandler extends ItemHandler {
         this.consumePendingComposer();
       }
     }
+    this.markNewReplies();
+    this.focusFirstNewReply();
+  }
+
+  applyItemStyle(element, selected) {
+    super.applyItemStyle(element, selected);
+    // Replies rendered later (lazy loads, "show more") get their mark as they're styled
+    if (this.newReplyKeys?.size > 0) this.markNewReply(element);
+  }
+
+  bindSidecarHandlers(container) {
+    super.bindSidecarHandlers(container);
+    this.markNewSidecarReplies(container);
+  }
+
+  // Watched threads: replies that were new when the watch was marked seen
+
+  /**
+   * Start a visit to a thread: read which replies were just marked seen (the Watched tab's
+   * link, a watch toast and opening the page all mark them seen first). On a fresh visit,
+   * also queue the oldest of this thread's new replies to be focused once it renders.
+   * @param {{focus: boolean}} options
+   */
+  startNewReplyVisit({ focus }) {
+    const batches = watchService.recentlySeenBatches();
+    this.newReplyKeys = new Set(newReplyKeys(Object.values(batches)));
+    const pageKeys = newReplyKeys(batchesForPage(batches, this.postIdFromUrl()));
+    this.newReplyFocus =
+      focus && pageKeys.length > 0
+        ? { keys: pageKeys, deadline: Date.now() + NEW_REPLY_FOCUS_WAIT_MS }
+        : null;
+  }
+
+  /** Pick up batches recorded since the visit started (e.g. markSeen ran a moment later). */
+  refreshNewReplyKeys() {
+    for (const key of newReplyKeys(Object.values(watchService.recentlySeenBatches()))) {
+      this.newReplyKeys.add(key);
+    }
+  }
+
+  /** Mark (or unmark) one of bsky.app's thread items. */
+  markNewReply(element) {
+    const el = element?.jquery ? element[0] : element;
+    if (!el?.isConnected || el.closest('.sidecar-replies, .post-view-modal')) return;
+    // A quoted post inside the item is never the item's own post
+    if (el.parentElement?.closest(this.selector)) return;
+    const postId = this.postIdForItem(el);
+    const isNew = postId != null && this.newReplyKeys.has(postId);
+    const anchor = isNew ? $(el).find(TIMESTAMP_LINK_SELECTOR)[0] : null;
+    setNewReplyMark(el, isNew, anchor);
+  }
+
+  /** Mark every thread item on the page and in the sidecar. */
+  markNewReplies() {
+    this.refreshNewReplyKeys();
+    $(this.selector).each((i, el) => {
+      if (this.newReplyKeys.size > 0 || el.hasAttribute(NEW_REPLY_ATTR)) this.markNewReply(el);
+    });
+    this.markNewSidecarReplies(document);
+  }
+
+  /** Mark the script's own sidecar copies of new replies. */
+  markNewSidecarReplies(root) {
+    const scope = root?.jquery ? root[0] : root;
+    if (!scope?.querySelectorAll) return;
+    scope.querySelectorAll('.sidecar-post[data-uri]').forEach((post) => {
+      const isNew = this.newReplyKeys.has(rkeyOfUri(post.getAttribute('data-uri')));
+      const anchor = isNew ? post.querySelector('.sidecar-post-timestamp') : null;
+      setNewReplyMark(post, isNew, anchor);
+    });
+  }
+
+  /** Indexes into this.items of the new replies shown, in page order. */
+  newReplyIndexes() {
+    if (!this.items) return [];
+    return $(this.items)
+      .get()
+      .map((item, i) => (item.hasAttribute(NEW_REPLY_ATTR) && isShown(item) ? i : -1))
+      .filter((i) => i >= 0);
+  }
+
+  /**
+   * Right after arriving on a thread through a watch: once the oldest new reply renders,
+   * select it and say how many there are. Gives up when the user has moved the selection
+   * off the URL post, or after NEW_REPLY_FOCUS_WAIT_MS.
+   */
+  focusFirstNewReply() {
+    const pending = this.newReplyFocus;
+    if (!pending || this._index == null) return;
+    const urlPostId = this.postIdFromUrl();
+    if (Date.now() > pending.deadline || this.postId !== urlPostId) {
+      this.newReplyFocus = null;
+      return;
+    }
+    const items = $(this.items).get();
+    const target = pending.keys
+      .map((key) => items.findIndex((item) => this.postIdForItem(item) === key))
+      .find((i) => i >= 0 && isShown(items[i]));
+    if (target === undefined) return; // Not rendered yet
+    this.newReplyFocus = null;
+    if (this.postIdForItem(items[target]) !== urlPostId) this.setIndex(target, false, true);
+    const count = this.newReplyIndexes().length;
+    if (count > 0) {
+      const hint = count > 1 ? ' · ] / [ to move between them' : '';
+      showMessageToast(document, `${newRepliesLabel(count)}${hint}`);
+    }
+  }
+
+  /**
+   * ] / [: select the next (previous) new reply, wrapping around.
+   * @param {1|-1} direction
+   */
+  jumpToNewReply(direction) {
+    const indexes = this.newReplyIndexes();
+    if (indexes.length === 0) {
+      announceToScreenReader('No new replies on this page');
+      return false;
+    }
+    const current = this.index ?? -1;
+    const target =
+      direction > 0
+        ? (indexes.find((i) => i > current) ?? indexes[0])
+        : (indexes.filter((i) => i < current).pop() ?? indexes[indexes.length - 1]);
+    this.newReplyFocus = null;
+    this.setIndex(target, false, true);
+    announceToScreenReader(`New reply ${indexes.indexOf(target) + 1} of ${indexes.length}`);
+    return true;
   }
 
   /**
@@ -321,6 +486,7 @@ export class PostItemHandler extends ItemHandler {
     this.historyRestorePostId = kept ? saved.postId : null;
     this.keepHistoryScroll = kept;
     this.threadPostId = urlPostId;
+    this.startNewReplyVisit({ focus: !fromHistory });
     this.stopPinningUrlPost?.();
     if (this._index != null && this.selectedItem.length) {
       this.applyItemStyle(this.selectedItem, false);
@@ -485,7 +651,11 @@ export class PostItemHandler extends ItemHandler {
       return;
     }
 
-    if (event.key == 'A') {
+    if (event.key == ']' || event.key == '[') {
+      // Not n / N: bsky.app's own `n` opens its composer
+      event.preventDefault();
+      this.jumpToNewReply(event.key == ']' ? 1 : -1);
+    } else if (event.key == 'A') {
       // Go to author's profile
       const handle = $.trim($(item).attr('data-testid').split('postThreadItem-by-')[1]);
       $(item)

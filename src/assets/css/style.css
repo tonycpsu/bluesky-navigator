@@ -8139,3 +8139,43 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     animation: none;
   }
 }
+
+/* ==========================================================================
+   New replies of a watched thread (PostItemHandler, src/watch/seenBatch.js):
+   the replies that were unseen when the watch was marked seen, on the thread
+   page and in the sidecar. Green, so it never reads as the (accent) selection.
+   ========================================================================== */
+
+[data-bsky-nav-new-reply] {
+  position: relative;
+}
+
+[data-bsky-nav-new-reply]::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 4px;
+  background: var(--bsky-nav-positive);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.bsky-nav-new-reply-pill {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--bsky-nav-positive-soft);
+  color: var(--bsky-nav-positive-text);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 16px;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  align-self: center;
+}

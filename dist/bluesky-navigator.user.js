@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        bluesky-navigator
 // @description Adds Vim-like navigation, read/unread post-tracking, and other features to Bluesky
-// @version     1.0.71+713.ff6f5a9d
+// @version     1.0.72+713.cd9ac0f7
 // @author      https://bsky.app/profile/tonyc.org
 // @namespace   https://tonyc.org/
 // @match       https://bsky.app/*
@@ -5812,7 +5812,7 @@
   }
   const ObjectProto = Object.prototype;
   const ObjectToString = Object.prototype.toString;
-  function isPlainObject$1(input) {
+  function isPlainObject$2(input) {
     return isObject$1(input) && isPlainProto(input);
   }
   function isPlainProto(input) {
@@ -6041,7 +6041,7 @@
   const STRICT_CID_CHECK_OPTIONS$1 = { flavor: "raw" };
   const isSafeInteger = Number.isSafeInteger;
   function isTypedBlobRef(input, options) {
-    if (!isPlainObject$1(input)) {
+    if (!isPlainObject$2(input)) {
       return false;
     }
     if (input?.$type !== "blob") {
@@ -62683,6 +62683,46 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     animation: none;
   }
 }
+
+/* ==========================================================================
+   New replies of a watched thread (PostItemHandler, src/watch/seenBatch.js):
+   the replies that were unseen when the watch was marked seen, on the thread
+   page and in the sidecar. Green, so it never reads as the (accent) selection.
+   ========================================================================== */
+
+[data-bsky-nav-new-reply] {
+  position: relative;
+}
+
+[data-bsky-nav-new-reply]::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 4px;
+  background: var(--bsky-nav-positive);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.bsky-nav-new-reply-pill {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--bsky-nav-positive-soft);
+  color: var(--bsky-nav-positive-text);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 16px;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  align-self: center;
+}
 `;
   const sidecarTemplatesHtml = `<script id="sidecar-replies-template" type="text/x-handlebars-template">
   {{#if this.postId}}
@@ -63007,6 +63047,14 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
         { keys: ["t"], description: "Show or hide sidecar" },
         { keys: ["a"], description: "Show author hover card" },
         { keys: ["A"], description: "Open author profile" }
+      ]
+    },
+    "Watched Threads": {
+      contexts: ["post"],
+      // A watched thread's page
+      shortcuts: [
+        { keys: ["]"], description: "Next new reply" },
+        { keys: ["["], description: "Previous new reply" }
       ]
     },
     "Feed Controls": {
@@ -64577,6 +64625,87 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       }
     }
   }
+  const SEEN_BATCHES_KEY = "bluesky_navigator_watch_seen_batches";
+  const SEEN_BATCH_TTL_MS = 30 * 60 * 1e3;
+  const MAX_SEEN_BATCHES = 50;
+  const STORAGE_VERSION$2 = 1;
+  function isPlainObject$1(value) {
+    return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+  }
+  function rkeyOfUri(uri2) {
+    if (typeof uri2 !== "string") return null;
+    const match2 = /^at:\/\/[^/]+\/app\.bsky\.feed\.post\/([^/?#]+)$/.exec(uri2);
+    return match2 ? match2[1] : null;
+  }
+  function batchFromReplies(replies, nowMs) {
+    const seen = /* @__PURE__ */ new Set();
+    const kept = [];
+    for (const reply of Array.isArray(replies) ? replies : []) {
+      const rkey = reply?.rkey || rkeyOfUri(reply?.uri);
+      if (!rkey || seen.has(rkey)) continue;
+      seen.add(rkey);
+      kept.push({ rkey, uri: reply.uri || "", indexedAt: reply.indexedAt || "" });
+    }
+    if (kept.length === 0) return null;
+    kept.sort((a, b) => a.indexedAt < b.indexedAt ? -1 : a.indexedAt > b.indexedAt ? 1 : 0);
+    return { at: nowMs, replies: kept.slice(-200) };
+  }
+  function isActiveBatch(batch, nowMs, ttlMs = SEEN_BATCH_TTL_MS) {
+    return isPlainObject$1(batch) && Number.isFinite(batch.at) && Math.abs(nowMs - batch.at) < ttlMs && Array.isArray(batch.replies) && batch.replies.length > 0;
+  }
+  function pruneBatches(batches, nowMs, ttlMs = SEEN_BATCH_TTL_MS) {
+    if (!isPlainObject$1(batches)) return {};
+    const active = Object.entries(batches).filter(([, batch]) => isActiveBatch(batch, nowMs, ttlMs)).sort(([, a], [, b]) => b.at - a.at).slice(0, MAX_SEEN_BATCHES);
+    return Object.fromEntries(active);
+  }
+  function putBatch(batches, postId, batch, nowMs) {
+    const next = { ...pruneBatches(batches, nowMs) };
+    if (postId && batch) next[postId] = batch;
+    return pruneBatches(next, nowMs);
+  }
+  function batchesForPage(batches, pagePostId) {
+    if (!pagePostId || !isPlainObject$1(batches)) return [];
+    return Object.entries(batches).filter(
+      ([postId, batch]) => postId === pagePostId || batch.replies.some((reply) => reply.rkey === pagePostId)
+    ).map(([, batch]) => batch);
+  }
+  function newReplyKeys(batches) {
+    const replies = batches.flatMap((batch) => batch.replies);
+    replies.sort((a, b) => a.indexedAt < b.indexedAt ? -1 : a.indexedAt > b.indexedAt ? 1 : 0);
+    return [...new Set(replies.map((reply) => reply.rkey))];
+  }
+  class MemorySeenBatchStore {
+    constructor() {
+      this.batches = {};
+    }
+    load() {
+      return this.batches;
+    }
+    save(batches) {
+      this.batches = batches;
+    }
+  }
+  class StorageSeenBatchStore {
+    /**
+     * @param {{getItem: (key: string) => string|null, setItem: (key: string, value: string) => void}}
+     *   storage
+     */
+    constructor(storage) {
+      this.storage = storage;
+    }
+    load() {
+      try {
+        const parsed = JSON.parse(this.storage.getItem(SEEN_BATCHES_KEY) ?? "{}");
+        if (!isPlainObject$1(parsed) || parsed.version !== STORAGE_VERSION$2) return {};
+        return isPlainObject$1(parsed.batches) ? parsed.batches : {};
+      } catch {
+        return {};
+      }
+    }
+    save(batches) {
+      this.storage.setItem(SEEN_BATCHES_KEY, JSON.stringify({ version: STORAGE_VERSION$2, batches }));
+    }
+  }
   const WATCH_CHANGED_EVENT = "bsky-nav-watch-changed";
   const OPEN_WATCHED_TAB_EVENT = "bsky-nav-open-watched-tab";
   function defaultTimers() {
@@ -64611,6 +64740,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       this.now = () => Date.now();
       this.timers = void 0;
       this.visibility = void 0;
+      this.seenBatches = new MemorySeenBatchStore();
       this.map = {};
       this.poller = null;
       this.roundResults = [];
@@ -64633,6 +64763,8 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
      * @param {() => number} [options.now]
      * @param {object} [options.timers] for the default poller; real timers when omitted
      * @param {object} [options.visibility] for the default poller; page visibility when omitted
+     * @param {{load: () => object, save: (batches: object) => void}} [options.seenBatches]
+     *   where markSeen keeps the replies it marked seen; in memory when omitted
      */
     init({
       store,
@@ -64646,7 +64778,8 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       createPoller,
       now,
       timers,
-      visibility
+      visibility,
+      seenBatches
     }) {
       this.store = store;
       this.api = api;
@@ -64660,6 +64793,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       if (now) this.now = now;
       this.timers = timers;
       this.visibility = visibility;
+      if (seenBatches) this.seenBatches = seenBatches;
       this.map = store.load();
       this._watchVisibility();
       if (this.enabled) this._ensurePoller()?.start();
@@ -64693,6 +64827,18 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     /** Unseen replies, reposts and quotes across live watches. */
     unseenBreakdownTotal() {
       return unseenBreakdownTotal(this.map);
+    }
+    /**
+     * The replies marked seen in the last few minutes (SEEN_BATCH_TTL_MS), by watched post:
+     * what the thread page shows as new after markSeen cleared them.
+     * @returns {object} postId -> {at, replies: {rkey, uri, indexedAt}[]}
+     */
+    recentlySeenBatches() {
+      try {
+        return pruneBatches(this.seenBatches.load(), this.now());
+      } catch {
+        return {};
+      }
     }
     /** What a new watch reports: replies, plus reposts / quotes when their settings are on. */
     defaultKinds() {
@@ -64803,6 +64949,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       this._refresh();
       const record = this.map[postId];
       if (!isLive(record) || breakdownTotal(unseenBreakdown(record)) === 0) return;
+      this._keepSeenBatch(postId, record.unseen);
       this.map = { ...this.map, [postId]: markWatchSeen(record, this._nowIso()) };
       this._commit();
     }
@@ -64913,6 +65060,16 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     // Internals
     _nowIso() {
       return new Date(this.now()).toISOString();
+    }
+    /** Keep the replies markSeen is about to clear, so the thread page can mark them new. */
+    _keepSeenBatch(postId, replies) {
+      const batch = batchFromReplies(replies, this.now());
+      if (!batch) return;
+      try {
+        this.seenBatches.save(putBatch(this.seenBatches.load(), postId, batch, this.now()));
+      } catch (error) {
+        console.warn("Could not keep the replies just seen:", error);
+      }
     }
     _commit() {
       this.map = this.store.save(this.map);
@@ -88101,8 +88258,3483 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       }
     }
   }
+  const REASONS = {
+    missingParen: 'missing ")"',
+    emptyText: "empty link text",
+    badScheme: "link must start with http:// or https://",
+    space: "link contains a space",
+    spaceBeforeParen: "remove the space between ] and (",
+    tooManyCards: "only one link per post can have the card",
+    cardWithMedia: "a post with images or video can't have a link card"
+  };
+  const SCHEME = /^https?:\/\//;
+  const LABEL_STOP = /* @__PURE__ */ new Set(["]", "[", "\n"]);
+  const SPACE_THEN_URL = /^[ \t]+\((https?:\/\/)/;
+  function isHighSurrogate(code2) {
+    return code2 >= 55296 && code2 <= 56319;
+  }
+  function isLowSurrogate(code2) {
+    return code2 >= 56320 && code2 <= 57343;
+  }
+  function charBytes(s, i) {
+    const code2 = s.charCodeAt(i);
+    if (code2 < 128) return [1, 1];
+    if (code2 < 2048) return [2, 1];
+    if (isHighSurrogate(code2) && i + 1 < s.length && isLowSurrogate(s.charCodeAt(i + 1))) {
+      return [4, 2];
+    }
+    return [3, 1];
+  }
+  function utf8Length(s) {
+    let bytes2 = 0;
+    for (let i = 0; i < s.length; ) {
+      const [n, units] = charBytes(s, i);
+      bytes2 += n;
+      i += units;
+    }
+    return bytes2;
+  }
+  function byteToIndex(s, byte) {
+    let bytes2 = 0;
+    let i = 0;
+    while (bytes2 < byte && i < s.length) {
+      const [n, units] = charBytes(s, i);
+      bytes2 += n;
+      i += units;
+    }
+    return bytes2 === byte ? i : -1;
+  }
+  function findClosingParen(text, open) {
+    let depth = 0;
+    for (let i = open; i < text.length; i++) {
+      const ch = text[i];
+      if (ch === "\n") return -1;
+      if (ch === "(") depth++;
+      else if (ch === ")") {
+        depth--;
+        if (depth === 0) return i + 1;
+      }
+    }
+    return -1;
+  }
+  function lineEnd(text, from2) {
+    const nl = text.indexOf("\n", from2);
+    return nl === -1 ? text.length : nl;
+  }
+  function cardProblems(links, { hasMedia }) {
+    const cards = links.filter((l) => l.card).length;
+    const reasons = [];
+    if (cards > 1) reasons.push(REASONS.tooManyCards);
+    if (cards > 0 && hasMedia) reasons.push(REASONS.cardWithMedia);
+    return reasons;
+  }
+  function parseMarkdownLinks(text) {
+    const links = [];
+    const problems = [];
+    let i = 0;
+    while (i < text.length) {
+      const open = text.indexOf("[", i);
+      if (open === -1) break;
+      let close = open + 1;
+      while (close < text.length && !LABEL_STOP.has(text[close])) close++;
+      if (close >= text.length) break;
+      if (text[close] !== "]") {
+        i = text[close] === "[" ? close : close + 1;
+        continue;
+      }
+      const label = text.slice(open + 1, close);
+      const after = close + 1;
+      if (text[after] === "(") {
+        const end = findClosingParen(text, after);
+        if (end === -1) {
+          const stop = lineEnd(text, after);
+          problems.push({ start: open, end: stop, reason: REASONS.missingParen });
+          i = stop;
+          continue;
+        }
+        const url = text.slice(after + 1, end - 1);
+        let reason = null;
+        if (label.trim() === "") reason = REASONS.emptyText;
+        else if (!SCHEME.test(url)) reason = REASONS.badScheme;
+        else if (/\s/.test(url)) reason = REASONS.space;
+        if (reason) problems.push({ start: open, end, reason });
+        else {
+          const card = open > 0 && text[open - 1] === "!";
+          links.push({ text: label, url, card, start: card ? open - 1 : open, end });
+        }
+        i = end;
+        continue;
+      }
+      const spaced = SPACE_THEN_URL.exec(text.slice(after));
+      if (spaced) {
+        const paren = after + spaced[0].length - spaced[1].length;
+        problems.push({ start: open, end: paren, reason: REASONS.spaceBeforeParen });
+        i = paren;
+        continue;
+      }
+      i = after;
+    }
+    return { links, problems };
+  }
+  const CARDYB_EXTRACT = "https://cardyb.bsky.app/v1/extract?url=";
+  const META_TIMEOUT_MS = 5e3;
+  const IMAGE_TIMEOUT_MS = 15e3;
+  const UPLOAD_TIMEOUT_MS = 15e3;
+  const CARD_WAIT_MS = 4e4;
+  const CARD_MESSAGES = {
+    unreadable: (domain) => `Couldn't load a preview for ${domain}. Remove the ! before the link to post without choosing its card.`,
+    failed: (domain) => `Couldn't build the link card for ${domain}. Try again, or remove the ! before the link to post without choosing its card.`,
+    media: "A post with images, video or a GIF can't have a link card. Remove the ! before the link, or the attachment."
+  };
+  const EMBED_IMAGES = "app.bsky.embed.images";
+  const EMBED_VIDEO = "app.bsky.embed.video";
+  const EMBED_EXTERNAL = "app.bsky.embed.external";
+  const EMBED_RECORD = "app.bsky.embed.record";
+  const EMBED_RECORD_WITH_MEDIA = "app.bsky.embed.recordWithMedia";
+  const GIF_HOSTS = ["media.tenor.com", "static.klipy.com"];
+  function linkDomain(url) {
+    try {
+      return new URL(url).hostname.replace(/^www\./, "");
+    } catch {
+      return url;
+    }
+  }
+  async function fetchWithTimeout(fetchFn, url, timeoutMs, read2) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const response = await fetchFn(url, { signal: controller.signal });
+      return await read2(response);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  async function fetchLinkMeta(url, { fetch: fetchFn, timeoutMs = META_TIMEOUT_MS }) {
+    let status;
+    let text;
+    try {
+      ({ status, text } = await fetchWithTimeout(
+        fetchFn,
+        CARDYB_EXTRACT + encodeURIComponent(url),
+        timeoutMs,
+        async (response) => ({ status: response.status, text: await response.text() })
+      ));
+    } catch {
+      return { status: "unreachable" };
+    }
+    if (status === 408 || status === 429 || status >= 500) return { status: "unreachable" };
+    if (status >= 400) return { status: "unreadable" };
+    if (status !== 200) return { status: "unreachable" };
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      return { status: "unreachable" };
+    }
+    if (!data || typeof data !== "object") return { status: "unreachable" };
+    const str = (value) => typeof value === "string" ? value : "";
+    if (str(data.error)) return { status: "unreadable" };
+    const title = str(data.title);
+    const description = str(data.description);
+    const image = str(data.image);
+    if (!title && !description && !image) return { status: "unreadable" };
+    return { status: "ok", title, description, image };
+  }
+  function cardExternal(url, meta, thumb) {
+    const external = { uri: url, title: meta.title || url, description: meta.description || "" };
+    if (thumb) external.thumb = thumb;
+    return external;
+  }
+  function embedHasMedia(embed2) {
+    if (!embed2) return false;
+    const media = embed2.$type === EMBED_RECORD_WITH_MEDIA ? embed2.media : embed2;
+    if (!media) return false;
+    if (media.$type === EMBED_IMAGES || media.$type === EMBED_VIDEO) return true;
+    if (media.$type === EMBED_EXTERNAL) {
+      try {
+        return GIF_HOSTS.includes(new URL(media.external?.uri).hostname);
+      } catch {
+        return false;
+      }
+    }
+    return false;
+  }
+  function withCardEmbed(embed2, external) {
+    const media = { $type: EMBED_EXTERNAL, external };
+    if (embed2?.$type === EMBED_RECORD) {
+      return { $type: EMBED_RECORD_WITH_MEDIA, record: embed2, media };
+    }
+    if (embed2?.$type === EMBED_RECORD_WITH_MEDIA) {
+      return { $type: EMBED_RECORD_WITH_MEDIA, record: embed2.record, media };
+    }
+    return media;
+  }
+  async function fetchThumbBlob(fetchFn, imageUrl) {
+    try {
+      return await fetchWithTimeout(
+        fetchFn,
+        imageUrl,
+        IMAGE_TIMEOUT_MS,
+        async (response) => response.ok ? response.blob() : null
+      );
+    } catch {
+      return null;
+    }
+  }
+  async function buildCard(url, { fetch: fetchFn, prepareThumb: prepareThumb2, uploadBlob }) {
+    const domain = linkDomain(url);
+    const meta = await fetchLinkMeta(url, { fetch: fetchFn });
+    if (meta.status === "unreadable") return { error: CARD_MESSAGES.unreadable(domain) };
+    if (meta.status !== "ok") return { error: CARD_MESSAGES.failed(domain) };
+    if (!meta.image) return { external: cardExternal(url, meta) };
+    const imageBlob = await fetchThumbBlob(fetchFn, meta.image);
+    if (!imageBlob) return { external: cardExternal(url, meta) };
+    let prepared = null;
+    try {
+      prepared = await prepareThumb2(imageBlob);
+    } catch {
+      prepared = null;
+    }
+    if (!prepared) return { external: cardExternal(url, meta) };
+    const uploaded = await uploadBlob(prepared.dataUri, prepared.mime);
+    if (uploaded.error !== void 0) {
+      if (uploaded.status === 401 || uploaded.status === 403) {
+        return { error: CARD_MESSAGES.failed(domain) };
+      }
+      return { external: cardExternal(url, meta) };
+    }
+    return { external: cardExternal(url, meta, uploaded.blob) };
+  }
+  const typeofs = [
+    "string",
+    "number",
+    "bigint",
+    "symbol"
+  ];
+  const objectTypeNames = [
+    "Function",
+    "Generator",
+    "AsyncGenerator",
+    "GeneratorFunction",
+    "AsyncGeneratorFunction",
+    "AsyncFunction",
+    "Observable",
+    "Array",
+    "Buffer",
+    "Object",
+    "RegExp",
+    "Date",
+    "Error",
+    "Map",
+    "Set",
+    "WeakMap",
+    "WeakSet",
+    "ArrayBuffer",
+    "SharedArrayBuffer",
+    "DataView",
+    "Promise",
+    "URL",
+    "HTMLElement",
+    "Int8Array",
+    "Uint8Array",
+    "Uint8ClampedArray",
+    "Int16Array",
+    "Uint16Array",
+    "Int32Array",
+    "Uint32Array",
+    "Float32Array",
+    "Float64Array",
+    "BigInt64Array",
+    "BigUint64Array"
+  ];
+  function is(value) {
+    if (value === null) {
+      return "null";
+    }
+    if (value === void 0) {
+      return "undefined";
+    }
+    if (value === true || value === false) {
+      return "boolean";
+    }
+    const typeOf = typeof value;
+    if (typeofs.includes(typeOf)) {
+      return typeOf;
+    }
+    if (typeOf === "function") {
+      return "Function";
+    }
+    if (Array.isArray(value)) {
+      return "Array";
+    }
+    if (isBuffer$1(value)) {
+      return "Buffer";
+    }
+    const objectType2 = getObjectType(value);
+    if (objectType2) {
+      return objectType2;
+    }
+    return "Object";
+  }
+  function isBuffer$1(value) {
+    return value && value.constructor && value.constructor.isBuffer && value.constructor.isBuffer.call(null, value);
+  }
+  function getObjectType(value) {
+    const objectTypeName = Object.prototype.toString.call(value).slice(8, -1);
+    if (objectTypeNames.includes(objectTypeName)) {
+      return objectTypeName;
+    }
+    return void 0;
+  }
+  class Type {
+    constructor(major, name, terminal) {
+      this.major = major;
+      this.majorEncoded = major << 5;
+      this.name = name;
+      this.terminal = terminal;
+    }
+    toString() {
+      return `Type[${this.major}].${this.name}`;
+    }
+    compare(typ) {
+      return this.major < typ.major ? -1 : this.major > typ.major ? 1 : 0;
+    }
+  }
+  Type.uint = new Type(0, "uint", true);
+  Type.negint = new Type(1, "negint", true);
+  Type.bytes = new Type(2, "bytes", true);
+  Type.string = new Type(3, "string", true);
+  Type.array = new Type(4, "array", false);
+  Type.map = new Type(5, "map", false);
+  Type.tag = new Type(6, "tag", false);
+  Type.float = new Type(7, "float", true);
+  Type.false = new Type(7, "false", true);
+  Type.true = new Type(7, "true", true);
+  Type.null = new Type(7, "null", true);
+  Type.undefined = new Type(7, "undefined", true);
+  Type.break = new Type(7, "break", true);
+  class Token {
+    constructor(type, value, encodedLength) {
+      this.type = type;
+      this.value = value;
+      this.encodedLength = encodedLength;
+      this.encodedBytes = void 0;
+      this.byteValue = void 0;
+    }
+    toString() {
+      return `Token[${this.type}].${this.value}`;
+    }
+  }
+  const useBuffer = globalThis.process && !globalThis.process.browser && globalThis.Buffer && typeof globalThis.Buffer.isBuffer === "function";
+  new TextDecoder();
+  const textEncoder = new TextEncoder();
+  function isBuffer(buf2) {
+    return useBuffer && globalThis.Buffer.isBuffer(buf2);
+  }
+  function asU8A(buf2) {
+    if (!(buf2 instanceof Uint8Array)) {
+      return Uint8Array.from(buf2);
+    }
+    return isBuffer(buf2) ? new Uint8Array(buf2.buffer, buf2.byteOffset, buf2.byteLength) : buf2;
+  }
+  const fromString = useBuffer ? (string2) => {
+    return string2.length > 64 ? globalThis.Buffer.from(string2) : utf8ToBytes(string2);
+  } : (string2) => {
+    return string2.length > 64 ? textEncoder.encode(string2) : utf8ToBytes(string2);
+  };
+  const fromArray = (arr) => {
+    return Uint8Array.from(arr);
+  };
+  const slice = useBuffer ? (bytes2, start, end) => {
+    if (isBuffer(bytes2)) {
+      return new Uint8Array(bytes2.subarray(start, end));
+    }
+    return bytes2.slice(start, end);
+  } : (bytes2, start, end) => {
+    return bytes2.slice(start, end);
+  };
+  const concat = useBuffer ? (chunks, length2) => {
+    chunks = chunks.map((c) => c instanceof Uint8Array ? c : globalThis.Buffer.from(c));
+    return asU8A(globalThis.Buffer.concat(chunks, length2));
+  } : (chunks, length2) => {
+    const out = new Uint8Array(length2);
+    let off = 0;
+    for (let b of chunks) {
+      if (off + b.length > out.length) {
+        b = b.subarray(0, out.length - off);
+      }
+      out.set(b, off);
+      off += b.length;
+    }
+    return out;
+  };
+  const alloc = useBuffer ? (size) => {
+    return globalThis.Buffer.allocUnsafe(size);
+  } : (size) => {
+    return new Uint8Array(size);
+  };
+  function compare(b1, b2) {
+    if (isBuffer(b1) && isBuffer(b2)) {
+      return b1.compare(b2);
+    }
+    for (let i = 0; i < b1.length; i++) {
+      if (b1[i] === b2[i]) {
+        continue;
+      }
+      return b1[i] < b2[i] ? -1 : 1;
+    }
+    return 0;
+  }
+  function utf8ToBytes(string2, units = Infinity) {
+    let codePoint;
+    const length2 = string2.length;
+    let leadSurrogate = null;
+    const bytes2 = [];
+    for (let i = 0; i < length2; ++i) {
+      codePoint = string2.charCodeAt(i);
+      if (codePoint > 55295 && codePoint < 57344) {
+        if (!leadSurrogate) {
+          if (codePoint > 56319) {
+            if ((units -= 3) > -1)
+              bytes2.push(239, 191, 189);
+            continue;
+          } else if (i + 1 === length2) {
+            if ((units -= 3) > -1)
+              bytes2.push(239, 191, 189);
+            continue;
+          }
+          leadSurrogate = codePoint;
+          continue;
+        }
+        if (codePoint < 56320) {
+          if ((units -= 3) > -1)
+            bytes2.push(239, 191, 189);
+          leadSurrogate = codePoint;
+          continue;
+        }
+        codePoint = (leadSurrogate - 55296 << 10 | codePoint - 56320) + 65536;
+      } else if (leadSurrogate) {
+        if ((units -= 3) > -1)
+          bytes2.push(239, 191, 189);
+      }
+      leadSurrogate = null;
+      if (codePoint < 128) {
+        if ((units -= 1) < 0)
+          break;
+        bytes2.push(codePoint);
+      } else if (codePoint < 2048) {
+        if ((units -= 2) < 0)
+          break;
+        bytes2.push(codePoint >> 6 | 192, codePoint & 63 | 128);
+      } else if (codePoint < 65536) {
+        if ((units -= 3) < 0)
+          break;
+        bytes2.push(codePoint >> 12 | 224, codePoint >> 6 & 63 | 128, codePoint & 63 | 128);
+      } else if (codePoint < 1114112) {
+        if ((units -= 4) < 0)
+          break;
+        bytes2.push(codePoint >> 18 | 240, codePoint >> 12 & 63 | 128, codePoint >> 6 & 63 | 128, codePoint & 63 | 128);
+      } else {
+        throw new Error("Invalid code point");
+      }
+    }
+    return bytes2;
+  }
+  const defaultChunkSize = 256;
+  class Bl {
+    constructor(chunkSize = defaultChunkSize) {
+      this.chunkSize = chunkSize;
+      this.cursor = 0;
+      this.maxCursor = -1;
+      this.chunks = [];
+      this._initReuseChunk = null;
+    }
+    reset() {
+      this.cursor = 0;
+      this.maxCursor = -1;
+      if (this.chunks.length) {
+        this.chunks = [];
+      }
+      if (this._initReuseChunk !== null) {
+        this.chunks.push(this._initReuseChunk);
+        this.maxCursor = this._initReuseChunk.length - 1;
+      }
+    }
+    push(bytes2) {
+      let topChunk = this.chunks[this.chunks.length - 1];
+      const newMax = this.cursor + bytes2.length;
+      if (newMax <= this.maxCursor + 1) {
+        const chunkPos = topChunk.length - (this.maxCursor - this.cursor) - 1;
+        topChunk.set(bytes2, chunkPos);
+      } else {
+        if (topChunk) {
+          const chunkPos = topChunk.length - (this.maxCursor - this.cursor) - 1;
+          if (chunkPos < topChunk.length) {
+            this.chunks[this.chunks.length - 1] = topChunk.subarray(0, chunkPos);
+            this.maxCursor = this.cursor - 1;
+          }
+        }
+        if (bytes2.length < 64 && bytes2.length < this.chunkSize) {
+          topChunk = alloc(this.chunkSize);
+          this.chunks.push(topChunk);
+          this.maxCursor += topChunk.length;
+          if (this._initReuseChunk === null) {
+            this._initReuseChunk = topChunk;
+          }
+          topChunk.set(bytes2, 0);
+        } else {
+          this.chunks.push(bytes2);
+          this.maxCursor += bytes2.length;
+        }
+      }
+      this.cursor += bytes2.length;
+    }
+    toBytes(reset = false) {
+      let byts;
+      if (this.chunks.length === 1) {
+        const chunk = this.chunks[0];
+        if (reset && this.cursor > chunk.length / 2) {
+          byts = this.cursor === chunk.length ? chunk : chunk.subarray(0, this.cursor);
+          this._initReuseChunk = null;
+          this.chunks = [];
+        } else {
+          byts = slice(chunk, 0, this.cursor);
+        }
+      } else {
+        byts = concat(this.chunks, this.cursor);
+      }
+      if (reset) {
+        this.reset();
+      }
+      return byts;
+    }
+  }
+  const decodeErrPrefix = "CBOR decode error:";
+  const encodeErrPrefix = "CBOR encode error:";
+  const uintBoundaries = [
+    24,
+    256,
+    65536,
+    4294967296,
+    BigInt("18446744073709551616")
+  ];
+  function encodeUint(buf2, token) {
+    return encodeUintValue(buf2, 0, token.value);
+  }
+  function encodeUintValue(buf2, major, uint) {
+    if (uint < uintBoundaries[0]) {
+      const nuint = Number(uint);
+      buf2.push([major | nuint]);
+    } else if (uint < uintBoundaries[1]) {
+      const nuint = Number(uint);
+      buf2.push([
+        major | 24,
+        nuint
+      ]);
+    } else if (uint < uintBoundaries[2]) {
+      const nuint = Number(uint);
+      buf2.push([
+        major | 25,
+        nuint >>> 8,
+        nuint & 255
+      ]);
+    } else if (uint < uintBoundaries[3]) {
+      const nuint = Number(uint);
+      buf2.push([
+        major | 26,
+        nuint >>> 24 & 255,
+        nuint >>> 16 & 255,
+        nuint >>> 8 & 255,
+        nuint & 255
+      ]);
+    } else {
+      const buint = BigInt(uint);
+      if (buint < uintBoundaries[4]) {
+        const set = [
+          major | 27,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ];
+        let lo = Number(buint & BigInt(4294967295));
+        let hi = Number(buint >> BigInt(32) & BigInt(4294967295));
+        set[8] = lo & 255;
+        lo = lo >> 8;
+        set[7] = lo & 255;
+        lo = lo >> 8;
+        set[6] = lo & 255;
+        lo = lo >> 8;
+        set[5] = lo & 255;
+        set[4] = hi & 255;
+        hi = hi >> 8;
+        set[3] = hi & 255;
+        hi = hi >> 8;
+        set[2] = hi & 255;
+        hi = hi >> 8;
+        set[1] = hi & 255;
+        buf2.push(set);
+      } else {
+        throw new Error(`${decodeErrPrefix} encountered BigInt larger than allowable range`);
+      }
+    }
+  }
+  encodeUint.encodedSize = function encodedSize(token) {
+    return encodeUintValue.encodedSize(token.value);
+  };
+  encodeUintValue.encodedSize = function encodedSize(uint) {
+    if (uint < uintBoundaries[0]) {
+      return 1;
+    }
+    if (uint < uintBoundaries[1]) {
+      return 2;
+    }
+    if (uint < uintBoundaries[2]) {
+      return 3;
+    }
+    if (uint < uintBoundaries[3]) {
+      return 5;
+    }
+    return 9;
+  };
+  encodeUint.compareTokens = function compareTokens(tok1, tok2) {
+    return tok1.value < tok2.value ? -1 : tok1.value > tok2.value ? 1 : 0;
+  };
+  const neg1b = BigInt(-1);
+  const pos1b = BigInt(1);
+  function encodeNegint(buf2, token) {
+    const negint = token.value;
+    const unsigned = typeof negint === "bigint" ? negint * neg1b - pos1b : negint * -1 - 1;
+    encodeUintValue(buf2, token.type.majorEncoded, unsigned);
+  }
+  encodeNegint.encodedSize = function encodedSize(token) {
+    const negint = token.value;
+    const unsigned = typeof negint === "bigint" ? negint * neg1b - pos1b : negint * -1 - 1;
+    if (unsigned < uintBoundaries[0]) {
+      return 1;
+    }
+    if (unsigned < uintBoundaries[1]) {
+      return 2;
+    }
+    if (unsigned < uintBoundaries[2]) {
+      return 3;
+    }
+    if (unsigned < uintBoundaries[3]) {
+      return 5;
+    }
+    return 9;
+  };
+  encodeNegint.compareTokens = function compareTokens(tok1, tok2) {
+    return tok1.value < tok2.value ? 1 : tok1.value > tok2.value ? -1 : 0;
+  };
+  function tokenBytes(token) {
+    if (token.encodedBytes === void 0) {
+      token.encodedBytes = token.type === Type.string ? fromString(token.value) : token.value;
+    }
+    return token.encodedBytes;
+  }
+  function encodeBytes(buf2, token) {
+    const bytes2 = tokenBytes(token);
+    encodeUintValue(buf2, token.type.majorEncoded, bytes2.length);
+    buf2.push(bytes2);
+  }
+  encodeBytes.encodedSize = function encodedSize(token) {
+    const bytes2 = tokenBytes(token);
+    return encodeUintValue.encodedSize(bytes2.length) + bytes2.length;
+  };
+  encodeBytes.compareTokens = function compareTokens(tok1, tok2) {
+    return compareBytes(tokenBytes(tok1), tokenBytes(tok2));
+  };
+  function compareBytes(b1, b2) {
+    return b1.length < b2.length ? -1 : b1.length > b2.length ? 1 : compare(b1, b2);
+  }
+  const encodeString = encodeBytes;
+  function encodeArray(buf2, token) {
+    encodeUintValue(buf2, Type.array.majorEncoded, token.value);
+  }
+  encodeArray.compareTokens = encodeUint.compareTokens;
+  encodeArray.encodedSize = function encodedSize(token) {
+    return encodeUintValue.encodedSize(token.value);
+  };
+  function encodeMap(buf2, token) {
+    encodeUintValue(buf2, Type.map.majorEncoded, token.value);
+  }
+  encodeMap.compareTokens = encodeUint.compareTokens;
+  encodeMap.encodedSize = function encodedSize(token) {
+    return encodeUintValue.encodedSize(token.value);
+  };
+  function encodeTag(buf2, token) {
+    encodeUintValue(buf2, Type.tag.majorEncoded, token.value);
+  }
+  encodeTag.compareTokens = encodeUint.compareTokens;
+  encodeTag.encodedSize = function encodedSize(token) {
+    return encodeUintValue.encodedSize(token.value);
+  };
+  const MINOR_FALSE = 20;
+  const MINOR_TRUE = 21;
+  const MINOR_NULL = 22;
+  const MINOR_UNDEFINED = 23;
+  function encodeFloat(buf2, token, options) {
+    const float = token.value;
+    if (float === false) {
+      buf2.push([Type.float.majorEncoded | MINOR_FALSE]);
+    } else if (float === true) {
+      buf2.push([Type.float.majorEncoded | MINOR_TRUE]);
+    } else if (float === null) {
+      buf2.push([Type.float.majorEncoded | MINOR_NULL]);
+    } else if (float === void 0) {
+      buf2.push([Type.float.majorEncoded | MINOR_UNDEFINED]);
+    } else {
+      let decoded;
+      let success2 = false;
+      if (!options || options.float64 !== true) {
+        encodeFloat16(float);
+        decoded = readFloat16(ui8a, 1);
+        if (float === decoded || Number.isNaN(float)) {
+          ui8a[0] = 249;
+          buf2.push(ui8a.slice(0, 3));
+          success2 = true;
+        } else {
+          encodeFloat32(float);
+          decoded = readFloat32(ui8a, 1);
+          if (float === decoded) {
+            ui8a[0] = 250;
+            buf2.push(ui8a.slice(0, 5));
+            success2 = true;
+          }
+        }
+      }
+      if (!success2) {
+        encodeFloat64(float);
+        decoded = readFloat64(ui8a, 1);
+        ui8a[0] = 251;
+        buf2.push(ui8a.slice(0, 9));
+      }
+    }
+  }
+  encodeFloat.encodedSize = function encodedSize(token, options) {
+    const float = token.value;
+    if (float === false || float === true || float === null || float === void 0) {
+      return 1;
+    }
+    if (!options || options.float64 !== true) {
+      encodeFloat16(float);
+      let decoded = readFloat16(ui8a, 1);
+      if (float === decoded || Number.isNaN(float)) {
+        return 3;
+      }
+      encodeFloat32(float);
+      decoded = readFloat32(ui8a, 1);
+      if (float === decoded) {
+        return 5;
+      }
+    }
+    return 9;
+  };
+  const buffer = new ArrayBuffer(9);
+  const dataView = new DataView(buffer, 1);
+  const ui8a = new Uint8Array(buffer, 0);
+  function encodeFloat16(inp) {
+    if (inp === Infinity) {
+      dataView.setUint16(0, 31744, false);
+    } else if (inp === -Infinity) {
+      dataView.setUint16(0, 64512, false);
+    } else if (Number.isNaN(inp)) {
+      dataView.setUint16(0, 32256, false);
+    } else {
+      dataView.setFloat32(0, inp);
+      const valu32 = dataView.getUint32(0);
+      const exponent = (valu32 & 2139095040) >> 23;
+      const mantissa = valu32 & 8388607;
+      if (exponent === 255) {
+        dataView.setUint16(0, 31744, false);
+      } else if (exponent === 0) {
+        dataView.setUint16(0, (inp & 2147483648) >> 16 | mantissa >> 13, false);
+      } else {
+        const logicalExponent = exponent - 127;
+        if (logicalExponent < -24) {
+          dataView.setUint16(0, 0);
+        } else if (logicalExponent < -14) {
+          dataView.setUint16(0, (valu32 & 2147483648) >> 16 | 1 << 24 + logicalExponent, false);
+        } else {
+          dataView.setUint16(0, (valu32 & 2147483648) >> 16 | logicalExponent + 15 << 10 | mantissa >> 13, false);
+        }
+      }
+    }
+  }
+  function readFloat16(ui8a2, pos) {
+    if (ui8a2.length - pos < 2) {
+      throw new Error(`${decodeErrPrefix} not enough data for float16`);
+    }
+    const half = (ui8a2[pos] << 8) + ui8a2[pos + 1];
+    if (half === 31744) {
+      return Infinity;
+    }
+    if (half === 64512) {
+      return -Infinity;
+    }
+    if (half === 32256) {
+      return NaN;
+    }
+    const exp = half >> 10 & 31;
+    const mant = half & 1023;
+    let val;
+    if (exp === 0) {
+      val = mant * 2 ** -24;
+    } else if (exp !== 31) {
+      val = (mant + 1024) * 2 ** (exp - 25);
+    } else {
+      val = mant === 0 ? Infinity : NaN;
+    }
+    return half & 32768 ? -val : val;
+  }
+  function encodeFloat32(inp) {
+    dataView.setFloat32(0, inp, false);
+  }
+  function readFloat32(ui8a2, pos) {
+    if (ui8a2.length - pos < 4) {
+      throw new Error(`${decodeErrPrefix} not enough data for float32`);
+    }
+    const offset = (ui8a2.byteOffset || 0) + pos;
+    return new DataView(ui8a2.buffer, offset, 4).getFloat32(0, false);
+  }
+  function encodeFloat64(inp) {
+    dataView.setFloat64(0, inp, false);
+  }
+  function readFloat64(ui8a2, pos) {
+    if (ui8a2.length - pos < 8) {
+      throw new Error(`${decodeErrPrefix} not enough data for float64`);
+    }
+    const offset = (ui8a2.byteOffset || 0) + pos;
+    return new DataView(ui8a2.buffer, offset, 8).getFloat64(0, false);
+  }
+  encodeFloat.compareTokens = encodeUint.compareTokens;
+  function quickEncodeToken(token) {
+    switch (token.type) {
+      case Type.false:
+        return fromArray([244]);
+      case Type.true:
+        return fromArray([245]);
+      case Type.null:
+        return fromArray([246]);
+      case Type.bytes:
+        if (!token.value.length) {
+          return fromArray([64]);
+        }
+        return;
+      case Type.string:
+        if (token.value === "") {
+          return fromArray([96]);
+        }
+        return;
+      case Type.array:
+        if (token.value === 0) {
+          return fromArray([128]);
+        }
+        return;
+      case Type.map:
+        if (token.value === 0) {
+          return fromArray([160]);
+        }
+        return;
+      case Type.uint:
+        if (token.value < 24) {
+          return fromArray([Number(token.value)]);
+        }
+        return;
+      case Type.negint:
+        if (token.value >= -24) {
+          return fromArray([31 - Number(token.value)]);
+        }
+    }
+  }
+  const defaultEncodeOptions = {
+    float64: false,
+    mapSorter,
+    quickEncodeToken
+  };
+  function makeCborEncoders() {
+    const encoders = [];
+    encoders[Type.uint.major] = encodeUint;
+    encoders[Type.negint.major] = encodeNegint;
+    encoders[Type.bytes.major] = encodeBytes;
+    encoders[Type.string.major] = encodeString;
+    encoders[Type.array.major] = encodeArray;
+    encoders[Type.map.major] = encodeMap;
+    encoders[Type.tag.major] = encodeTag;
+    encoders[Type.float.major] = encodeFloat;
+    return encoders;
+  }
+  const cborEncoders = makeCborEncoders();
+  const buf = new Bl();
+  class Ref {
+    constructor(obj, parent) {
+      this.obj = obj;
+      this.parent = parent;
+    }
+    includes(obj) {
+      let p = this;
+      do {
+        if (p.obj === obj) {
+          return true;
+        }
+      } while (p = p.parent);
+      return false;
+    }
+    static createCheck(stack, obj) {
+      if (stack && stack.includes(obj)) {
+        throw new Error(`${encodeErrPrefix} object contains circular references`);
+      }
+      return new Ref(obj, stack);
+    }
+  }
+  const simpleTokens = {
+    null: new Token(Type.null, null),
+    undefined: new Token(Type.undefined, void 0),
+    true: new Token(Type.true, true),
+    false: new Token(Type.false, false),
+    emptyArray: new Token(Type.array, 0),
+    emptyMap: new Token(Type.map, 0)
+  };
+  const typeEncoders = {
+    number(obj, _typ, _options, _refStack) {
+      if (!Number.isInteger(obj) || !Number.isSafeInteger(obj)) {
+        return new Token(Type.float, obj);
+      } else if (obj >= 0) {
+        return new Token(Type.uint, obj);
+      } else {
+        return new Token(Type.negint, obj);
+      }
+    },
+    bigint(obj, _typ, _options, _refStack) {
+      if (obj >= BigInt(0)) {
+        return new Token(Type.uint, obj);
+      } else {
+        return new Token(Type.negint, obj);
+      }
+    },
+    Uint8Array(obj, _typ, _options, _refStack) {
+      return new Token(Type.bytes, obj);
+    },
+    string(obj, _typ, _options, _refStack) {
+      return new Token(Type.string, obj);
+    },
+    boolean(obj, _typ, _options, _refStack) {
+      return obj ? simpleTokens.true : simpleTokens.false;
+    },
+    null(_obj, _typ, _options, _refStack) {
+      return simpleTokens.null;
+    },
+    undefined(_obj, _typ, _options, _refStack) {
+      return simpleTokens.undefined;
+    },
+    ArrayBuffer(obj, _typ, _options, _refStack) {
+      return new Token(Type.bytes, new Uint8Array(obj));
+    },
+    DataView(obj, _typ, _options, _refStack) {
+      return new Token(Type.bytes, new Uint8Array(obj.buffer, obj.byteOffset, obj.byteLength));
+    },
+    Array(obj, _typ, options, refStack) {
+      if (!obj.length) {
+        if (options.addBreakTokens === true) {
+          return [
+            simpleTokens.emptyArray,
+            new Token(Type.break)
+          ];
+        }
+        return simpleTokens.emptyArray;
+      }
+      refStack = Ref.createCheck(refStack, obj);
+      const entries = [];
+      let i = 0;
+      for (const e of obj) {
+        entries[i++] = objectToTokens(e, options, refStack);
+      }
+      if (options.addBreakTokens) {
+        return [
+          new Token(Type.array, obj.length),
+          entries,
+          new Token(Type.break)
+        ];
+      }
+      return [
+        new Token(Type.array, obj.length),
+        entries
+      ];
+    },
+    Object(obj, typ, options, refStack) {
+      const isMap = typ !== "Object";
+      const keys = isMap ? obj.keys() : Object.keys(obj);
+      const length2 = isMap ? obj.size : keys.length;
+      if (!length2) {
+        if (options.addBreakTokens === true) {
+          return [
+            simpleTokens.emptyMap,
+            new Token(Type.break)
+          ];
+        }
+        return simpleTokens.emptyMap;
+      }
+      refStack = Ref.createCheck(refStack, obj);
+      const entries = [];
+      let i = 0;
+      for (const key of keys) {
+        entries[i++] = [
+          objectToTokens(key, options, refStack),
+          objectToTokens(isMap ? obj.get(key) : obj[key], options, refStack)
+        ];
+      }
+      sortMapEntries(entries, options);
+      if (options.addBreakTokens) {
+        return [
+          new Token(Type.map, length2),
+          entries,
+          new Token(Type.break)
+        ];
+      }
+      return [
+        new Token(Type.map, length2),
+        entries
+      ];
+    }
+  };
+  typeEncoders.Map = typeEncoders.Object;
+  typeEncoders.Buffer = typeEncoders.Uint8Array;
+  for (const typ of "Uint8Clamped Uint16 Uint32 Int8 Int16 Int32 BigUint64 BigInt64 Float32 Float64".split(" ")) {
+    typeEncoders[`${typ}Array`] = typeEncoders.DataView;
+  }
+  function objectToTokens(obj, options = {}, refStack) {
+    const typ = is(obj);
+    const customTypeEncoder = options && options.typeEncoders && options.typeEncoders[typ] || typeEncoders[typ];
+    if (typeof customTypeEncoder === "function") {
+      const tokens = customTypeEncoder(obj, typ, options, refStack);
+      if (tokens != null) {
+        return tokens;
+      }
+    }
+    const typeEncoder = typeEncoders[typ];
+    if (!typeEncoder) {
+      throw new Error(`${encodeErrPrefix} unsupported type: ${typ}`);
+    }
+    return typeEncoder(obj, typ, options, refStack);
+  }
+  function sortMapEntries(entries, options) {
+    if (options.mapSorter) {
+      entries.sort(options.mapSorter);
+    }
+  }
+  function mapSorter(e1, e2) {
+    const keyToken1 = Array.isArray(e1[0]) ? e1[0][0] : e1[0];
+    const keyToken2 = Array.isArray(e2[0]) ? e2[0][0] : e2[0];
+    if (keyToken1.type !== keyToken2.type) {
+      return keyToken1.type.compare(keyToken2.type);
+    }
+    const major = keyToken1.type.major;
+    const tcmp = cborEncoders[major].compareTokens(keyToken1, keyToken2);
+    if (tcmp === 0) {
+      console.warn("WARNING: complex key types used, CBOR key sorting guarantees are gone");
+    }
+    return tcmp;
+  }
+  function tokensToEncoded(buf2, tokens, encoders, options) {
+    if (Array.isArray(tokens)) {
+      for (const token of tokens) {
+        tokensToEncoded(buf2, token, encoders, options);
+      }
+    } else {
+      encoders[tokens.type.major](buf2, tokens, options);
+    }
+  }
+  function encodeCustom(data, encoders, options) {
+    const tokens = objectToTokens(data, options);
+    if (!Array.isArray(tokens) && options.quickEncodeToken) {
+      const quickBytes = options.quickEncodeToken(tokens);
+      if (quickBytes) {
+        return quickBytes;
+      }
+      const encoder2 = encoders[tokens.type.major];
+      if (encoder2.encodedSize) {
+        const size = encoder2.encodedSize(tokens, options);
+        const buf2 = new Bl(size);
+        encoder2(buf2, tokens, options);
+        if (buf2.chunks.length !== 1) {
+          throw new Error(`Unexpected error: pre-calculated length for ${tokens} was wrong`);
+        }
+        return asU8A(buf2.chunks[0]);
+      }
+    }
+    buf.reset();
+    tokensToEncoded(buf, tokens, encoders, options);
+    return buf.toBytes(true);
+  }
+  function encode$3(data, options) {
+    options = Object.assign({}, defaultEncodeOptions, options);
+    return encodeCustom(data, cborEncoders, options);
+  }
+  var encode_1 = encode$2;
+  var MSB = 128, MSBALL = -128, INT = Math.pow(2, 31);
+  function encode$2(num, out, offset) {
+    out = out || [];
+    offset = offset || 0;
+    var oldOffset = offset;
+    while (num >= INT) {
+      out[offset++] = num & 255 | MSB;
+      num /= 128;
+    }
+    while (num & MSBALL) {
+      out[offset++] = num & 255 | MSB;
+      num >>>= 7;
+    }
+    out[offset] = num | 0;
+    encode$2.bytes = offset - oldOffset + 1;
+    return out;
+  }
+  var decode$3 = read;
+  var MSB$1 = 128, REST$1 = 127;
+  function read(buf2, offset) {
+    var res = 0, offset = offset || 0, shift = 0, counter = offset, b, l = buf2.length;
+    do {
+      if (counter >= l) {
+        read.bytes = 0;
+        throw new RangeError("Could not decode varint");
+      }
+      b = buf2[counter++];
+      res += shift < 28 ? (b & REST$1) << shift : (b & REST$1) * Math.pow(2, shift);
+      shift += 7;
+    } while (b >= MSB$1);
+    read.bytes = counter - offset;
+    return res;
+  }
+  var N1 = Math.pow(2, 7);
+  var N2 = Math.pow(2, 14);
+  var N3 = Math.pow(2, 21);
+  var N4 = Math.pow(2, 28);
+  var N5 = Math.pow(2, 35);
+  var N6 = Math.pow(2, 42);
+  var N7 = Math.pow(2, 49);
+  var N8 = Math.pow(2, 56);
+  var N9 = Math.pow(2, 63);
+  var length = function(value) {
+    return value < N1 ? 1 : value < N2 ? 2 : value < N3 ? 3 : value < N4 ? 4 : value < N5 ? 5 : value < N6 ? 6 : value < N7 ? 7 : value < N8 ? 8 : value < N9 ? 9 : 10;
+  };
+  var varint = {
+    encode: encode_1,
+    decode: decode$3,
+    encodingLength: length
+  };
+  var _brrp_varint = varint;
+  const decode$2 = (data, offset = 0) => {
+    const code2 = _brrp_varint.decode(data, offset);
+    return [
+      code2,
+      _brrp_varint.decode.bytes
+    ];
+  };
+  const encodeTo = (int, target2, offset = 0) => {
+    _brrp_varint.encode(int, target2, offset);
+    return target2;
+  };
+  const encodingLength = (int) => {
+    return _brrp_varint.encodingLength(int);
+  };
+  const equals$1 = (aa, bb) => {
+    if (aa === bb)
+      return true;
+    if (aa.byteLength !== bb.byteLength) {
+      return false;
+    }
+    for (let ii = 0; ii < aa.byteLength; ii++) {
+      if (aa[ii] !== bb[ii]) {
+        return false;
+      }
+    }
+    return true;
+  };
+  const coerce = (o) => {
+    if (o instanceof Uint8Array && o.constructor.name === "Uint8Array")
+      return o;
+    if (o instanceof ArrayBuffer)
+      return new Uint8Array(o);
+    if (ArrayBuffer.isView(o)) {
+      return new Uint8Array(o.buffer, o.byteOffset, o.byteLength);
+    }
+    throw new Error("Unknown type, must be binary type");
+  };
+  const create = (code2, digest) => {
+    const size = digest.byteLength;
+    const sizeOffset = encodingLength(code2);
+    const digestOffset = sizeOffset + encodingLength(size);
+    const bytes2 = new Uint8Array(digestOffset + size);
+    encodeTo(code2, bytes2, 0);
+    encodeTo(size, bytes2, sizeOffset);
+    bytes2.set(digest, digestOffset);
+    return new Digest(code2, size, digest, bytes2);
+  };
+  const decode$1 = (multihash) => {
+    const bytes2 = coerce(multihash);
+    const [code2, sizeOffset] = decode$2(bytes2);
+    const [size, digestOffset] = decode$2(bytes2.subarray(sizeOffset));
+    const digest = bytes2.subarray(sizeOffset + digestOffset);
+    if (digest.byteLength !== size) {
+      throw new Error("Incorrect length");
+    }
+    return new Digest(code2, size, digest, bytes2);
+  };
+  const equals = (a, b) => {
+    if (a === b) {
+      return true;
+    } else {
+      return a.code === b.code && a.size === b.size && equals$1(a.bytes, b.bytes);
+    }
+  };
+  class Digest {
+    constructor(code2, size, digest, bytes2) {
+      this.code = code2;
+      this.size = size;
+      this.digest = digest;
+      this.bytes = bytes2;
+    }
+  }
+  function base(ALPHABET, name) {
+    if (ALPHABET.length >= 255) {
+      throw new TypeError("Alphabet too long");
+    }
+    var BASE_MAP = new Uint8Array(256);
+    for (var j = 0; j < BASE_MAP.length; j++) {
+      BASE_MAP[j] = 255;
+    }
+    for (var i = 0; i < ALPHABET.length; i++) {
+      var x = ALPHABET.charAt(i);
+      var xc = x.charCodeAt(0);
+      if (BASE_MAP[xc] !== 255) {
+        throw new TypeError(x + " is ambiguous");
+      }
+      BASE_MAP[xc] = i;
+    }
+    var BASE = ALPHABET.length;
+    var LEADER = ALPHABET.charAt(0);
+    var FACTOR = Math.log(BASE) / Math.log(256);
+    var iFACTOR = Math.log(256) / Math.log(BASE);
+    function encode2(source) {
+      if (source instanceof Uint8Array) ;
+      else if (ArrayBuffer.isView(source)) {
+        source = new Uint8Array(source.buffer, source.byteOffset, source.byteLength);
+      } else if (Array.isArray(source)) {
+        source = Uint8Array.from(source);
+      }
+      if (!(source instanceof Uint8Array)) {
+        throw new TypeError("Expected Uint8Array");
+      }
+      if (source.length === 0) {
+        return "";
+      }
+      var zeroes = 0;
+      var length2 = 0;
+      var pbegin = 0;
+      var pend = source.length;
+      while (pbegin !== pend && source[pbegin] === 0) {
+        pbegin++;
+        zeroes++;
+      }
+      var size = (pend - pbegin) * iFACTOR + 1 >>> 0;
+      var b58 = new Uint8Array(size);
+      while (pbegin !== pend) {
+        var carry = source[pbegin];
+        var i2 = 0;
+        for (var it1 = size - 1; (carry !== 0 || i2 < length2) && it1 !== -1; it1--, i2++) {
+          carry += 256 * b58[it1] >>> 0;
+          b58[it1] = carry % BASE >>> 0;
+          carry = carry / BASE >>> 0;
+        }
+        if (carry !== 0) {
+          throw new Error("Non-zero carry");
+        }
+        length2 = i2;
+        pbegin++;
+      }
+      var it2 = size - length2;
+      while (it2 !== size && b58[it2] === 0) {
+        it2++;
+      }
+      var str = LEADER.repeat(zeroes);
+      for (; it2 < size; ++it2) {
+        str += ALPHABET.charAt(b58[it2]);
+      }
+      return str;
+    }
+    function decodeUnsafe(source) {
+      if (typeof source !== "string") {
+        throw new TypeError("Expected String");
+      }
+      if (source.length === 0) {
+        return new Uint8Array();
+      }
+      var psz = 0;
+      if (source[psz] === " ") {
+        return;
+      }
+      var zeroes = 0;
+      var length2 = 0;
+      while (source[psz] === LEADER) {
+        zeroes++;
+        psz++;
+      }
+      var size = (source.length - psz) * FACTOR + 1 >>> 0;
+      var b256 = new Uint8Array(size);
+      while (source[psz]) {
+        var carry = BASE_MAP[source.charCodeAt(psz)];
+        if (carry === 255) {
+          return;
+        }
+        var i2 = 0;
+        for (var it3 = size - 1; (carry !== 0 || i2 < length2) && it3 !== -1; it3--, i2++) {
+          carry += BASE * b256[it3] >>> 0;
+          b256[it3] = carry % 256 >>> 0;
+          carry = carry / 256 >>> 0;
+        }
+        if (carry !== 0) {
+          throw new Error("Non-zero carry");
+        }
+        length2 = i2;
+        psz++;
+      }
+      if (source[psz] === " ") {
+        return;
+      }
+      var it4 = size - length2;
+      while (it4 !== size && b256[it4] === 0) {
+        it4++;
+      }
+      var vch = new Uint8Array(zeroes + (size - it4));
+      var j2 = zeroes;
+      while (it4 !== size) {
+        vch[j2++] = b256[it4++];
+      }
+      return vch;
+    }
+    function decode2(string2) {
+      var buffer2 = decodeUnsafe(string2);
+      if (buffer2) {
+        return buffer2;
+      }
+      throw new Error(`Non-${name} character`);
+    }
+    return {
+      encode: encode2,
+      decodeUnsafe,
+      decode: decode2
+    };
+  }
+  var src = base;
+  var _brrp__multiformats_scope_baseX = src;
+  class Encoder {
+    constructor(name, prefix, baseEncode) {
+      this.name = name;
+      this.prefix = prefix;
+      this.baseEncode = baseEncode;
+    }
+    encode(bytes2) {
+      if (bytes2 instanceof Uint8Array) {
+        return `${this.prefix}${this.baseEncode(bytes2)}`;
+      } else {
+        throw Error("Unknown type, must be binary type");
+      }
+    }
+  }
+  class Decoder {
+    constructor(name, prefix, baseDecode) {
+      this.name = name;
+      this.prefix = prefix;
+      if (prefix.codePointAt(0) === void 0) {
+        throw new Error("Invalid prefix character");
+      }
+      this.prefixCodePoint = prefix.codePointAt(0);
+      this.baseDecode = baseDecode;
+    }
+    decode(text) {
+      if (typeof text === "string") {
+        if (text.codePointAt(0) !== this.prefixCodePoint) {
+          throw Error(`Unable to decode multibase string ${JSON.stringify(text)}, ${this.name} decoder only supports inputs prefixed with ${this.prefix}`);
+        }
+        return this.baseDecode(text.slice(this.prefix.length));
+      } else {
+        throw Error("Can only multibase decode strings");
+      }
+    }
+    or(decoder2) {
+      return or(this, decoder2);
+    }
+  }
+  class ComposedDecoder {
+    constructor(decoders) {
+      this.decoders = decoders;
+    }
+    or(decoder2) {
+      return or(this, decoder2);
+    }
+    decode(input) {
+      const prefix = input[0];
+      const decoder2 = this.decoders[prefix];
+      if (decoder2) {
+        return decoder2.decode(input);
+      } else {
+        throw RangeError(`Unable to decode multibase string ${JSON.stringify(input)}, only inputs prefixed with ${Object.keys(this.decoders)} are supported`);
+      }
+    }
+  }
+  const or = (left, right) => new ComposedDecoder({
+    ...left.decoders || { [left.prefix]: left },
+    ...right.decoders || { [right.prefix]: right }
+  });
+  class Codec {
+    constructor(name, prefix, baseEncode, baseDecode) {
+      this.name = name;
+      this.prefix = prefix;
+      this.baseEncode = baseEncode;
+      this.baseDecode = baseDecode;
+      this.encoder = new Encoder(name, prefix, baseEncode);
+      this.decoder = new Decoder(name, prefix, baseDecode);
+    }
+    encode(input) {
+      return this.encoder.encode(input);
+    }
+    decode(input) {
+      return this.decoder.decode(input);
+    }
+  }
+  const from = ({ name, prefix, encode: encode2, decode: decode2 }) => new Codec(name, prefix, encode2, decode2);
+  const baseX = ({ prefix, name, alphabet }) => {
+    const { encode: encode2, decode: decode2 } = _brrp__multiformats_scope_baseX(alphabet, name);
+    return from({
+      prefix,
+      name,
+      encode: encode2,
+      decode: (text) => coerce(decode2(text))
+    });
+  };
+  const decode = (string2, alphabet, bitsPerChar, name) => {
+    const codes = {};
+    for (let i = 0; i < alphabet.length; ++i) {
+      codes[alphabet[i]] = i;
+    }
+    let end = string2.length;
+    while (string2[end - 1] === "=") {
+      --end;
+    }
+    const out = new Uint8Array(end * bitsPerChar / 8 | 0);
+    let bits = 0;
+    let buffer2 = 0;
+    let written = 0;
+    for (let i = 0; i < end; ++i) {
+      const value = codes[string2[i]];
+      if (value === void 0) {
+        throw new SyntaxError(`Non-${name} character`);
+      }
+      buffer2 = buffer2 << bitsPerChar | value;
+      bits += bitsPerChar;
+      if (bits >= 8) {
+        bits -= 8;
+        out[written++] = 255 & buffer2 >> bits;
+      }
+    }
+    if (bits >= bitsPerChar || 255 & buffer2 << 8 - bits) {
+      throw new SyntaxError("Unexpected end of data");
+    }
+    return out;
+  };
+  const encode$1 = (data, alphabet, bitsPerChar) => {
+    const pad = alphabet[alphabet.length - 1] === "=";
+    const mask = (1 << bitsPerChar) - 1;
+    let out = "";
+    let bits = 0;
+    let buffer2 = 0;
+    for (let i = 0; i < data.length; ++i) {
+      buffer2 = buffer2 << 8 | data[i];
+      bits += 8;
+      while (bits > bitsPerChar) {
+        bits -= bitsPerChar;
+        out += alphabet[mask & buffer2 >> bits];
+      }
+    }
+    if (bits) {
+      out += alphabet[mask & buffer2 << bitsPerChar - bits];
+    }
+    if (pad) {
+      while (out.length * bitsPerChar & 7) {
+        out += "=";
+      }
+    }
+    return out;
+  };
+  const rfc4648 = ({ name, prefix, bitsPerChar, alphabet }) => {
+    return from({
+      prefix,
+      name,
+      encode(input) {
+        return encode$1(input, alphabet, bitsPerChar);
+      },
+      decode(input) {
+        return decode(input, alphabet, bitsPerChar, name);
+      }
+    });
+  };
+  const base58btc = baseX({
+    name: "base58btc",
+    prefix: "z",
+    alphabet: "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+  });
+  baseX({
+    name: "base58flickr",
+    prefix: "Z",
+    alphabet: "123456789abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ"
+  });
+  const base32 = rfc4648({
+    prefix: "b",
+    name: "base32",
+    alphabet: "abcdefghijklmnopqrstuvwxyz234567",
+    bitsPerChar: 5
+  });
+  rfc4648({
+    prefix: "B",
+    name: "base32upper",
+    alphabet: "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567",
+    bitsPerChar: 5
+  });
+  rfc4648({
+    prefix: "c",
+    name: "base32pad",
+    alphabet: "abcdefghijklmnopqrstuvwxyz234567=",
+    bitsPerChar: 5
+  });
+  rfc4648({
+    prefix: "C",
+    name: "base32padupper",
+    alphabet: "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567=",
+    bitsPerChar: 5
+  });
+  rfc4648({
+    prefix: "v",
+    name: "base32hex",
+    alphabet: "0123456789abcdefghijklmnopqrstuv",
+    bitsPerChar: 5
+  });
+  rfc4648({
+    prefix: "V",
+    name: "base32hexupper",
+    alphabet: "0123456789ABCDEFGHIJKLMNOPQRSTUV",
+    bitsPerChar: 5
+  });
+  rfc4648({
+    prefix: "t",
+    name: "base32hexpad",
+    alphabet: "0123456789abcdefghijklmnopqrstuv=",
+    bitsPerChar: 5
+  });
+  rfc4648({
+    prefix: "T",
+    name: "base32hexpadupper",
+    alphabet: "0123456789ABCDEFGHIJKLMNOPQRSTUV=",
+    bitsPerChar: 5
+  });
+  rfc4648({
+    prefix: "h",
+    name: "base32z",
+    alphabet: "ybndrfg8ejkmcpqxot1uwisza345h769",
+    bitsPerChar: 5
+  });
+  class CID {
+    constructor(version2, code2, multihash, bytes2) {
+      this.code = code2;
+      this.version = version2;
+      this.multihash = multihash;
+      this.bytes = bytes2;
+      this.byteOffset = bytes2.byteOffset;
+      this.byteLength = bytes2.byteLength;
+      this.asCID = this;
+      this._baseCache = /* @__PURE__ */ new Map();
+      Object.defineProperties(this, {
+        byteOffset: hidden,
+        byteLength: hidden,
+        code: readonly,
+        version: readonly,
+        multihash: readonly,
+        bytes: readonly,
+        _baseCache: hidden,
+        asCID: hidden
+      });
+    }
+    toV0() {
+      switch (this.version) {
+        case 0: {
+          return this;
+        }
+        default: {
+          const { code: code2, multihash } = this;
+          if (code2 !== DAG_PB_CODE) {
+            throw new Error("Cannot convert a non dag-pb CID to CIDv0");
+          }
+          if (multihash.code !== SHA_256_CODE) {
+            throw new Error("Cannot convert non sha2-256 multihash CID to CIDv0");
+          }
+          return CID.createV0(multihash);
+        }
+      }
+    }
+    toV1() {
+      switch (this.version) {
+        case 0: {
+          const { code: code2, digest } = this.multihash;
+          const multihash = create(code2, digest);
+          return CID.createV1(this.code, multihash);
+        }
+        case 1: {
+          return this;
+        }
+        default: {
+          throw Error(`Can not convert CID version ${this.version} to version 0. This is a bug please report`);
+        }
+      }
+    }
+    equals(other) {
+      return other && this.code === other.code && this.version === other.version && equals(this.multihash, other.multihash);
+    }
+    toString(base2) {
+      const { bytes: bytes2, version: version2, _baseCache } = this;
+      switch (version2) {
+        case 0:
+          return toStringV0(bytes2, _baseCache, base2 || base58btc.encoder);
+        default:
+          return toStringV1(bytes2, _baseCache, base2 || base32.encoder);
+      }
+    }
+    toJSON() {
+      return {
+        code: this.code,
+        version: this.version,
+        hash: this.multihash.bytes
+      };
+    }
+    get [Symbol.toStringTag]() {
+      return "CID";
+    }
+    [Symbol.for("nodejs.util.inspect.custom")]() {
+      return "CID(" + this.toString() + ")";
+    }
+    static isCID(value) {
+      deprecate(/^0\.0/, IS_CID_DEPRECATION);
+      return !!(value && (value[cidSymbol] || value.asCID === value));
+    }
+    get toBaseEncodedString() {
+      throw new Error("Deprecated, use .toString()");
+    }
+    get codec() {
+      throw new Error('"codec" property is deprecated, use integer "code" property instead');
+    }
+    get buffer() {
+      throw new Error("Deprecated .buffer property, use .bytes to get Uint8Array instead");
+    }
+    get multibaseName() {
+      throw new Error('"multibaseName" property is deprecated');
+    }
+    get prefix() {
+      throw new Error('"prefix" property is deprecated');
+    }
+    static asCID(value) {
+      if (value instanceof CID) {
+        return value;
+      } else if (value != null && value.asCID === value) {
+        const { version: version2, code: code2, multihash, bytes: bytes2 } = value;
+        return new CID(version2, code2, multihash, bytes2 || encodeCID(version2, code2, multihash.bytes));
+      } else if (value != null && value[cidSymbol] === true) {
+        const { version: version2, multihash, code: code2 } = value;
+        const digest = decode$1(multihash);
+        return CID.create(version2, code2, digest);
+      } else {
+        return null;
+      }
+    }
+    static create(version2, code2, digest) {
+      if (typeof code2 !== "number") {
+        throw new Error("String codecs are no longer supported");
+      }
+      switch (version2) {
+        case 0: {
+          if (code2 !== DAG_PB_CODE) {
+            throw new Error(`Version 0 CID must use dag-pb (code: ${DAG_PB_CODE}) block encoding`);
+          } else {
+            return new CID(version2, code2, digest, digest.bytes);
+          }
+        }
+        case 1: {
+          const bytes2 = encodeCID(version2, code2, digest.bytes);
+          return new CID(version2, code2, digest, bytes2);
+        }
+        default: {
+          throw new Error("Invalid version");
+        }
+      }
+    }
+    static createV0(digest) {
+      return CID.create(0, DAG_PB_CODE, digest);
+    }
+    static createV1(code2, digest) {
+      return CID.create(1, code2, digest);
+    }
+    static decode(bytes2) {
+      const [cid2, remainder] = CID.decodeFirst(bytes2);
+      if (remainder.length) {
+        throw new Error("Incorrect length");
+      }
+      return cid2;
+    }
+    static decodeFirst(bytes2) {
+      const specs = CID.inspectBytes(bytes2);
+      const prefixSize = specs.size - specs.multihashSize;
+      const multihashBytes = coerce(bytes2.subarray(prefixSize, prefixSize + specs.multihashSize));
+      if (multihashBytes.byteLength !== specs.multihashSize) {
+        throw new Error("Incorrect length");
+      }
+      const digestBytes = multihashBytes.subarray(specs.multihashSize - specs.digestSize);
+      const digest = new Digest(specs.multihashCode, specs.digestSize, digestBytes, multihashBytes);
+      const cid2 = specs.version === 0 ? CID.createV0(digest) : CID.createV1(specs.codec, digest);
+      return [
+        cid2,
+        bytes2.subarray(specs.size)
+      ];
+    }
+    static inspectBytes(initialBytes) {
+      let offset = 0;
+      const next = () => {
+        const [i, length2] = decode$2(initialBytes.subarray(offset));
+        offset += length2;
+        return i;
+      };
+      let version2 = next();
+      let codec = DAG_PB_CODE;
+      if (version2 === 18) {
+        version2 = 0;
+        offset = 0;
+      } else if (version2 === 1) {
+        codec = next();
+      }
+      if (version2 !== 0 && version2 !== 1) {
+        throw new RangeError(`Invalid CID version ${version2}`);
+      }
+      const prefixSize = offset;
+      const multihashCode = next();
+      const digestSize = next();
+      const size = offset + digestSize;
+      const multihashSize = size - prefixSize;
+      return {
+        version: version2,
+        codec,
+        multihashCode,
+        digestSize,
+        multihashSize,
+        size
+      };
+    }
+    static parse(source, base2) {
+      const [prefix, bytes2] = parseCIDtoBytes(source, base2);
+      const cid2 = CID.decode(bytes2);
+      cid2._baseCache.set(prefix, source);
+      return cid2;
+    }
+  }
+  const parseCIDtoBytes = (source, base2) => {
+    switch (source[0]) {
+      case "Q": {
+        const decoder2 = base2 || base58btc;
+        return [
+          base58btc.prefix,
+          decoder2.decode(`${base58btc.prefix}${source}`)
+        ];
+      }
+      case base58btc.prefix: {
+        const decoder2 = base2 || base58btc;
+        return [
+          base58btc.prefix,
+          decoder2.decode(source)
+        ];
+      }
+      case base32.prefix: {
+        const decoder2 = base2 || base32;
+        return [
+          base32.prefix,
+          decoder2.decode(source)
+        ];
+      }
+      default: {
+        if (base2 == null) {
+          throw Error("To parse non base32 or base58btc encoded CID multibase decoder must be provided");
+        }
+        return [
+          source[0],
+          base2.decode(source)
+        ];
+      }
+    }
+  };
+  const toStringV0 = (bytes2, cache2, base2) => {
+    const { prefix } = base2;
+    if (prefix !== base58btc.prefix) {
+      throw Error(`Cannot string encode V0 in ${base2.name} encoding`);
+    }
+    const cid2 = cache2.get(prefix);
+    if (cid2 == null) {
+      const cid3 = base2.encode(bytes2).slice(1);
+      cache2.set(prefix, cid3);
+      return cid3;
+    } else {
+      return cid2;
+    }
+  };
+  const toStringV1 = (bytes2, cache2, base2) => {
+    const { prefix } = base2;
+    const cid2 = cache2.get(prefix);
+    if (cid2 == null) {
+      const cid3 = base2.encode(bytes2);
+      cache2.set(prefix, cid3);
+      return cid3;
+    } else {
+      return cid2;
+    }
+  };
+  const DAG_PB_CODE = 112;
+  const SHA_256_CODE = 18;
+  const encodeCID = (version2, code2, multihash) => {
+    const codeOffset = encodingLength(version2);
+    const hashOffset = codeOffset + encodingLength(code2);
+    const bytes2 = new Uint8Array(hashOffset + multihash.byteLength);
+    encodeTo(version2, bytes2, 0);
+    encodeTo(code2, bytes2, codeOffset);
+    bytes2.set(multihash, hashOffset);
+    return bytes2;
+  };
+  const cidSymbol = Symbol.for("@ipld/js-cid/CID");
+  const readonly = {
+    writable: false,
+    configurable: false,
+    enumerable: true
+  };
+  const hidden = {
+    writable: false,
+    enumerable: false,
+    configurable: false
+  };
+  const version = "0.0.0-dev";
+  const deprecate = (range, message2) => {
+    if (range.test(version)) {
+      console.warn(message2);
+    } else {
+      throw new Error(message2);
+    }
+  };
+  const IS_CID_DEPRECATION = `CID.isCID(v) is deprecated and will be removed in the next major release.
+Following code pattern:
+
+if (CID.isCID(value)) {
+  doSomethingWithCID(value)
+}
+
+Is replaced with:
+
+const cid = CID.asCID(value)
+if (cid) {
+  // Make sure to use cid instead of value
+  doSomethingWithCID(cid)
+}
+`;
+  const CID_CBOR_TAG = 42;
+  function cidEncoder(obj) {
+    if (obj.asCID !== obj) {
+      return null;
+    }
+    const cid2 = CID.asCID(obj);
+    if (!cid2) {
+      return null;
+    }
+    const bytes2 = new Uint8Array(cid2.bytes.byteLength + 1);
+    bytes2.set(cid2.bytes, 1);
+    return [
+      new Token(Type.tag, CID_CBOR_TAG),
+      new Token(Type.bytes, bytes2)
+    ];
+  }
+  function undefinedEncoder() {
+    throw new Error("`undefined` is not supported by the IPLD Data Model and cannot be encoded");
+  }
+  function numberEncoder(num) {
+    if (Number.isNaN(num)) {
+      throw new Error("`NaN` is not supported by the IPLD Data Model and cannot be encoded");
+    }
+    if (num === Infinity || num === -Infinity) {
+      throw new Error("`Infinity` and `-Infinity` is not supported by the IPLD Data Model and cannot be encoded");
+    }
+    return null;
+  }
+  const encodeOptions = {
+    float64: true,
+    typeEncoders: {
+      Object: cidEncoder,
+      undefined: undefinedEncoder,
+      number: numberEncoder
+    }
+  };
+  const code = 113;
+  const encode = (node) => encode$3(node, encodeOptions);
+  async function recordCid(record) {
+    const bytes2 = encode(jsonToIpld(record));
+    const hash = await sha256.digest(bytes2);
+    return CID$1.createV1(code, hash).toString();
+  }
+  const LINK_FEATURE = "app.bsky.richtext.facet#link";
+  const MISMATCH_ERROR = "Could not match links in the post; nothing was sent.";
+  const REF_ERROR = "Could not update the links between the posts in this thread; nothing was sent.";
+  const TOO_MANY_CARDS_ERROR = `${REASONS.tooManyCards[0].toUpperCase()}${REASONS.tooManyCards.slice(1)}; nothing was sent.`;
+  const CARD_ERROR = "The link card is for a broken copy of a link. Remove the card in the composer and post again (or post it without a card).";
+  const POST_COLLECTION$1 = "app.bsky.feed.post";
+  const ADDED_SCHEME = "https://";
+  const MAX_TRIES = 1024;
+  const MARKUP_CHARS = /\[|\]\(|\)/;
+  const EXTERNAL_EMBED = "app.bsky.embed.external";
+  const RECORD_WITH_MEDIA_EMBED = "app.bsky.embed.recordWithMedia";
+  const PENDING_CID = "";
+  function linkUri(facet) {
+    if (!facet || !facet.index || !Array.isArray(facet.features)) return null;
+    const feature = facet.features.find((f) => f && f.$type === LINK_FEATURE);
+    return feature && typeof feature.uri === "string" ? feature.uri : null;
+  }
+  function insideLabel(text, s) {
+    for (let i = s - 1; i >= 0; i--) {
+      if (text[i] === "[") return true;
+      if (text[i] === "]" || text[i] === "\n") return false;
+    }
+    return false;
+  }
+  function candidateSpan(text, facet) {
+    const uri2 = linkUri(facet);
+    if (uri2 === null) return null;
+    const s = byteToIndex(text, facet.index.byteStart);
+    const e = byteToIndex(text, facet.index.byteEnd);
+    if (s < 0 || e < s) return null;
+    const afterParen = s >= 2 && text.slice(s - 2, s) === "](";
+    if (!afterParen && !insideLabel(text, s) && !MARKUP_CHARS.test(uri2)) return null;
+    const options = [uri2];
+    if (!afterParen && uri2.startsWith(ADDED_SCHEME)) options.push(uri2.slice(ADDED_SCHEME.length));
+    return { facet, s, e, options };
+  }
+  function splice(text, spans) {
+    let out = "";
+    let from2 = 0;
+    const ranges = [];
+    for (const sp of spans) {
+      out += text.slice(from2, sp.s);
+      ranges.push({ start: out.length, end: out.length + sp.raw.length });
+      out += sp.raw;
+      from2 = sp.e;
+    }
+    return { text: out + text.slice(from2), ranges };
+  }
+  function shiftIndex(index2, edits) {
+    let delta = 0;
+    for (const e of edits) {
+      if (index2.byteStart < e.end && index2.byteEnd > e.start) return null;
+      if (e.end <= index2.byteStart) delta += e.len - (e.end - e.start);
+    }
+    return { ...index2, byteStart: index2.byteStart + delta, byteEnd: index2.byteEnd + delta };
+  }
+  function linksMatch(links, wanted) {
+    return links.length === wanted.length && links.every(
+      (l, n) => wanted[n] && l.text === wanted[n].text && l.url === wanted[n].url && Boolean(l.card) === Boolean(wanted[n].card)
+    );
+  }
+  function attempt(text, facets, picked, wanted) {
+    const first = splice(text, picked);
+    const parsedFirst = parseMarkdownLinks(first.text);
+    const regions = [...parsedFirst.links, ...parsedFirst.problems];
+    const kept = picked.filter(
+      (_, i) => regions.some((r) => r.start < first.ranges[i].end && r.end > first.ranges[i].start)
+    );
+    const rebuilt = splice(text, kept);
+    const { links, problems } = parseMarkdownLinks(rebuilt.text);
+    if (problems.length > 0 || !linksMatch(links, wanted)) return null;
+    if (links.length === 0) return kept.length === 0 ? { unchanged: true } : null;
+    const rebuildEdits = kept.map((sp) => ({
+      start: sp.facet.index.byteStart,
+      end: sp.facet.index.byteEnd,
+      len: utf8Length(sp.raw)
+    }));
+    let out = "";
+    let from2 = 0;
+    const stripEdits = [];
+    const newFacets = [];
+    for (const link of links) {
+      out += rebuilt.text.slice(from2, link.start);
+      const at = utf8Length(out);
+      newFacets.push({
+        index: { byteStart: at, byteEnd: at + utf8Length(link.text) },
+        features: [{ $type: LINK_FEATURE, uri: link.url }]
+      });
+      stripEdits.push({
+        start: utf8Length(rebuilt.text.slice(0, link.start)),
+        end: utf8Length(rebuilt.text.slice(0, link.end)),
+        len: utf8Length(link.text)
+      });
+      out += link.text;
+      from2 = link.end;
+    }
+    out += rebuilt.text.slice(from2);
+    const keptFacets = new Set(kept.map((sp) => sp.facet));
+    for (const facet of facets) {
+      if (keptFacets.has(facet)) continue;
+      if (!facet || !facet.index) {
+        newFacets.push(facet);
+        continue;
+      }
+      const mid = shiftIndex(facet.index, rebuildEdits);
+      const index2 = mid && shiftIndex(mid, stripEdits);
+      if (index2) newFacets.push({ ...facet, index: index2 });
+    }
+    newFacets.sort(
+      (a, b) => (a && a.index ? a.index.byteStart : 0) - (b && b.index ? b.index.byteStart : 0)
+    );
+    return { text: out, facets: newFacets };
+  }
+  function cardUri(embed2) {
+    const media = embed2 && embed2.$type === RECORD_WITH_MEDIA_EMBED ? embed2.media : embed2;
+    if (!media || media.$type !== EXTERNAL_EMBED || !media.external) return null;
+    return typeof media.external.uri === "string" ? media.external.uri : null;
+  }
+  function brokenCard(embed2, wanted) {
+    const uri2 = cardUri(embed2);
+    if (uri2 === null || wanted.some((l) => l.url === uri2)) return false;
+    return wanted.some((l) => typeof l.url === "string" && l.url !== "" && uri2.startsWith(l.url));
+  }
+  function rewritePostRecord(record, typed) {
+    const text = record && record.text;
+    const facets = record && Array.isArray(record.facets) ? record.facets : [];
+    const wanted = Array.isArray(typed) ? typed : [];
+    const mismatch = { error: MISMATCH_ERROR };
+    if (typeof text !== "string") return wanted.length === 0 ? { record } : mismatch;
+    const spans = facets.map((facet) => candidateSpan(text, facet)).filter(Boolean).sort((a, b) => a.s - b.s);
+    if (spans.length === 0 && wanted.length === 0) return { record };
+    if (spans.some((sp, i) => i > 0 && sp.s < spans[i - 1].e)) return mismatch;
+    const total = spans.reduce((acc, sp) => acc * sp.options.length, 1);
+    if (total > MAX_TRIES) return mismatch;
+    for (let combo = 0; combo < total; combo++) {
+      let digits = combo;
+      const picked = spans.map((sp) => {
+        const raw = sp.options[digits % sp.options.length];
+        digits = Math.floor(digits / sp.options.length);
+        return { ...sp, raw };
+      });
+      const result = attempt(text, facets, picked, wanted);
+      if (result && result.unchanged) return { record };
+      if (result && !wanted.some((l) => l.card) && brokenCard(record.embed, wanted))
+        return { error: CARD_ERROR };
+      if (result) return { record: { ...record, text: result.text, facets: result.facets } };
+    }
+    return mismatch;
+  }
+  function postRkey(uri2) {
+    const m = /^at:\/\/[^/]+\/app\.bsky\.feed\.post\/([^/?#]+)$/.exec(uri2);
+    return m ? m[1] : null;
+  }
+  function updateRefs(value, rewritten) {
+    if (Array.isArray(value)) {
+      let out2 = value;
+      for (let i = 0; i < value.length; i++) {
+        const r = updateRefs(value[i], rewritten);
+        if (r.error) return r;
+        if (r.value !== value[i]) {
+          if (out2 === value) out2 = value.slice();
+          out2[i] = r.value;
+        }
+      }
+      return { value: out2 };
+    }
+    if (!value || typeof value !== "object") return { value };
+    if (typeof value.uri === "string" && typeof value.cid === "string") {
+      const rkey = postRkey(value.uri);
+      const entry = rkey !== null ? rewritten.get(rkey) : void 0;
+      if (!entry) return { value };
+      if (value.cid !== entry.oldCid) return { error: REF_ERROR };
+      return { value: value.cid === entry.newCid ? value : { ...value, cid: entry.newCid } };
+    }
+    let out = value;
+    for (const key of Object.keys(value)) {
+      const r = updateRefs(value[key], rewritten);
+      if (r.error) return r;
+      if (r.value !== value[key]) {
+        if (out === value) out = { ...value };
+        out[key] = r.value;
+      }
+    }
+    return { value: out };
+  }
+  async function rewriteApplyWrites(body, typedPerPost, { buildCard: buildCard2 } = {}) {
+    let parsed;
+    try {
+      parsed = JSON.parse(body);
+    } catch {
+      return { body };
+    }
+    if (!parsed || !Array.isArray(parsed.writes)) return { body };
+    const posts = parsed.writes.filter(
+      (write) => write && write.collection === POST_COLLECTION$1 && write.value && (!write.$type || write.$type === "com.atproto.repo.applyWrites#create")
+    );
+    const typedFor = (k) => Array.isArray(typedPerPost) && typedPerPost[k] || [];
+    if (posts.some((write, k) => typedFor(k).filter((l) => l && l.card).length > 1)) {
+      return { error: TOO_MANY_CARDS_ERROR };
+    }
+    const cardUrls = posts.map((write, k) => {
+      const link = typedFor(k).find((l) => l && l.card);
+      return link ? link.url : null;
+    });
+    if (cardUrls.some((url, k) => url !== null && embedHasMedia(posts[k].value.embed))) {
+      return { error: CARD_MESSAGES.media };
+    }
+    const oldCids = /* @__PURE__ */ new Map();
+    const pending2 = /* @__PURE__ */ new Map();
+    for (const [k, write] of posts.entries()) {
+      const refs = updateRefs(write.value, pending2);
+      if (refs.error) return { error: refs.error };
+      const result = rewritePostRecord(write.value, typedFor(k));
+      if (result.error) return { error: result.error };
+      const changes = refs.value !== write.value || result.record !== write.value || cardUrls[k] !== null;
+      if (changes && typeof write.rkey === "string") {
+        const oldCid = await recordCid(write.value);
+        oldCids.set(write.rkey, oldCid);
+        pending2.set(write.rkey, { oldCid, newCid: PENDING_CID });
+      }
+    }
+    const cards = /* @__PURE__ */ new Map();
+    for (const url of cardUrls) {
+      if (url === null || cards.has(url)) continue;
+      const failed = { error: CARD_MESSAGES.failed(linkDomain(url)) };
+      cards.set(
+        url,
+        buildCard2 ? Promise.resolve().then(() => buildCard2(url)).then((card) => card || failed).catch(() => failed) : Promise.resolve(failed)
+      );
+    }
+    let changed = false;
+    const rewritten = /* @__PURE__ */ new Map();
+    for (const [k, write] of posts.entries()) {
+      const refs = updateRefs(write.value, rewritten);
+      if (refs.error) return { error: refs.error };
+      const result = rewritePostRecord(refs.value, typedFor(k));
+      if (result.error) return { error: result.error };
+      let record = result.record;
+      if (cardUrls[k] !== null) {
+        const card = await cards.get(cardUrls[k]);
+        if (card.error !== void 0) return { error: card.error };
+        record = { ...record, embed: withCardEmbed(record.embed, card.external) };
+      }
+      if (record !== write.value) {
+        const original = write.value;
+        write.value = record;
+        changed = true;
+        if (typeof write.rkey === "string") {
+          rewritten.set(write.rkey, {
+            oldCid: oldCids.has(write.rkey) ? oldCids.get(write.rkey) : await recordCid(original),
+            newCid: await recordCid(write.value)
+          });
+        }
+      }
+    }
+    return changed ? { body: JSON.stringify(parsed) } : { body };
+  }
+  const THUMB_LIMITS = { maxDimension: 2e3, maxSize: 1e6 };
+  function fitWithin({ width, height }, maxDimension) {
+    if (width <= maxDimension && height <= maxDimension) return { width, height };
+    const scale = Math.min(maxDimension / width, maxDimension / height);
+    return { width: Math.round(width * scale), height: Math.round(height * scale) };
+  }
+  function dataUriSize(dataUri) {
+    return Math.round(3 * dataUri.length / 4);
+  }
+  async function searchQuality(encode2, maxSize) {
+    let lo = 0;
+    let hi = 101;
+    let best = null;
+    while (hi - lo > 1) {
+      const q = Math.round((hi + lo) / 2);
+      const dataUri = await encode2(q / 100);
+      if (dataUriSize(dataUri) < maxSize) {
+        best = dataUri;
+        lo = q;
+      } else {
+        hi = q;
+      }
+    }
+    return best;
+  }
+  async function prepareThumb(blob2, limits = THUMB_LIMITS) {
+    try {
+      const bitmap = await createImageBitmap(blob2);
+      const { width, height } = fitWithin(bitmap, limits.maxDimension);
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const context = canvas.getContext("2d");
+      context.fillStyle = "#fff";
+      context.fillRect(0, 0, width, height);
+      context.drawImage(bitmap, 0, 0, width, height);
+      bitmap.close?.();
+      const dataUri = await searchQuality(
+        async (quality) => canvas.toDataURL("image/jpeg", quality),
+        limits.maxSize
+      );
+      return dataUri ? { dataUri, mime: "image/jpeg" } : null;
+    } catch {
+      return null;
+    }
+  }
+  function dataUriToBytes(dataUri) {
+    const binary = atob(dataUri.slice(dataUri.indexOf(",") + 1));
+    const bytes2 = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes2[i] = binary.charCodeAt(i);
+    return bytes2;
+  }
+  const HOOK_REQUEST_EVENT = "bsky-nav-md:request";
+  const HOOK_RESPONSE_EVENT = "bsky-nav-md:response";
+  const HOOK_UPLOAD_EVENT = "bsky-nav-md:upload";
+  const HOOK_UPLOAD_RESULT_EVENT = "bsky-nav-md:upload-result";
+  const HOOK_TIMEOUT_MS = 3e3;
+  function installPageHook(win, opts) {
+    const REQUEST_EVENT = "bsky-nav-md:request";
+    const RESPONSE_EVENT = "bsky-nav-md:response";
+    const UPLOAD_EVENT = "bsky-nav-md:upload";
+    const UPLOAD_RESULT_EVENT = "bsky-nav-md:upload-result";
+    const MAX_EXTEND_MS = 6e4;
+    const UPLOAD_PATH = "/xrpc/com.atproto.repo.uploadBlob";
+    const TARGET_PATH = "/xrpc/com.atproto.repo.applyWrites";
+    const MARKUP_RE = /\[[^\]\n]+\]\(/;
+    const doc = win.document;
+    const timeoutMs = opts && typeof opts.timeoutMs === "number" ? opts.timeoutMs : 3e3;
+    if (win.fetch && win.fetch.__bskyNavMdHook) return;
+    doc.documentElement.dataset.bskyNavMdHook = "pending";
+    let active = false;
+    const originalFetch = win.fetch;
+    const pending2 = {};
+    let seq = 0;
+    doc.addEventListener(RESPONSE_EVENT, function(event) {
+      let msg;
+      try {
+        msg = JSON.parse(event.detail);
+      } catch {
+        return;
+      }
+      if (!msg || !Object.prototype.hasOwnProperty.call(pending2, msg.id)) return;
+      const entry = pending2[msg.id];
+      if (typeof msg.extendMs === "number" && typeof msg.body !== "string" && typeof msg.error !== "string") {
+        entry.restart(msg.extendMs);
+        return;
+      }
+      delete pending2[msg.id];
+      entry.settle(msg);
+    });
+    function answerUpload(uploadId, result) {
+      const reply = Object.assign({ uploadId }, result);
+      doc.dispatchEvent(new win.CustomEvent(UPLOAD_RESULT_EVENT, { detail: JSON.stringify(reply) }));
+    }
+    function dataUriToBlob(dataUri, mime) {
+      const comma = dataUri.indexOf(",");
+      if (dataUri.slice(0, 5) !== "data:" || comma === -1) throw new Error("not a data URI");
+      if (!/;base64$/i.test(dataUri.slice(5, comma))) throw new Error("not a base64 data URI");
+      const binary = win.atob(dataUri.slice(comma + 1));
+      const bytes2 = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i += 1) bytes2[i] = binary.charCodeAt(i) & 255;
+      return new win.Blob([bytes2], { type: mime });
+    }
+    function uploadBlob(entry, dataUri, mime) {
+      let body;
+      try {
+        body = dataUriToBlob(String(dataUri), mime);
+      } catch {
+        return Promise.resolve({ error: "could not read the image", status: 0 });
+      }
+      return Promise.resolve().then(function() {
+        return originalFetch.call(win, entry.base + UPLOAD_PATH, {
+          method: "POST",
+          headers: { Authorization: entry.auth, "Content-Type": mime },
+          body
+        });
+      }).then(
+        function(res) {
+          return Promise.resolve().then(function() {
+            return res.json();
+          }).catch(function() {
+            return null;
+          }).then(function(json) {
+            const ok = res.ok && res.status >= 200 && res.status < 300;
+            if (ok && json && json.blob) return { blob: json.blob };
+            const reason = json && typeof json.message === "string" ? json.message : json && typeof json.error === "string" ? json.error : "upload failed";
+            return { error: reason, status: ok ? 0 : res.status };
+          });
+        },
+        function() {
+          return { error: "network error", status: 0 };
+        }
+      );
+    }
+    doc.addEventListener(UPLOAD_EVENT, function(event) {
+      let msg;
+      try {
+        msg = JSON.parse(event.detail);
+      } catch {
+        return;
+      }
+      if (!msg || msg.uploadId === void 0) return;
+      const entry = Object.prototype.hasOwnProperty.call(pending2, msg.id) ? pending2[msg.id] : null;
+      if (!entry || !entry.auth || !entry.base) {
+        answerUpload(msg.uploadId, { error: "no authorization", status: 401 });
+        return;
+      }
+      const mime = typeof msg.mime === "string" && msg.mime ? msg.mime : "image/jpeg";
+      uploadBlob(entry, msg.dataUri, mime).then(function(result) {
+        answerUpload(msg.uploadId, result);
+      });
+    });
+    function requestUrl(input) {
+      if (typeof input === "string") return input;
+      if (input && typeof input.href === "string") return input.href;
+      if (input && typeof input.url === "string") return input.url;
+      return String(input);
+    }
+    function requestMethod(input, init) {
+      if (init && init.method) return String(init.method).toUpperCase();
+      if (input && typeof input === "object" && typeof input.method === "string") {
+        return input.method.toUpperCase();
+      }
+      return "GET";
+    }
+    function isApplyWrites(url) {
+      const path = url.split("#")[0].split("?")[0];
+      return path.slice(-TARGET_PATH.length) === TARGET_PATH;
+    }
+    function xrpcBase(url) {
+      const at = url.indexOf("/xrpc/");
+      return at === -1 ? null : url.slice(0, at);
+    }
+    function askBridge(body, auth, base2) {
+      return new Promise(function(resolve) {
+        seq += 1;
+        const id2 = "md-" + seq;
+        let timer = null;
+        function startTimer(ms) {
+          if (timer !== null) clearTimeout(timer);
+          timer = setTimeout(function() {
+            delete pending2[id2];
+            resolve({ timeout: true });
+          }, ms);
+        }
+        startTimer(timeoutMs);
+        pending2[id2] = {
+          settle: function(msg) {
+            clearTimeout(timer);
+            resolve(msg);
+          },
+          restart: function(ms) {
+            if (!(ms >= 0)) return;
+            startTimer(Math.min(ms, MAX_EXTEND_MS));
+          },
+          auth,
+          base: base2
+        };
+        doc.dispatchEvent(
+          new win.CustomEvent(REQUEST_EVENT, { detail: JSON.stringify({ id: id2, body }) })
+        );
+      });
+    }
+    function hasInitBody(init) {
+      return !!init && init.body !== void 0 && init.body !== null;
+    }
+    function isRequestLike(input) {
+      return !!input && typeof input === "object" && typeof input.clone === "function";
+    }
+    function readBodyText(input, init) {
+      if (hasInitBody(init)) {
+        if (typeof init.body === "string") return Promise.resolve(init.body);
+        return new win.Response(init.body).text();
+      }
+      if (isRequestLike(input)) return input.clone().text();
+      return Promise.resolve(null);
+    }
+    function authorizationOf(headers) {
+      if (!headers) return null;
+      if (typeof headers.get === "function") return headers.get("authorization") || null;
+      if (Array.isArray(headers)) {
+        for (let i = 0; i < headers.length; i += 1) {
+          const pair = headers[i];
+          if (pair && String(pair[0]).toLowerCase() === "authorization" && pair[1]) {
+            return String(pair[1]);
+          }
+        }
+        return null;
+      }
+      if (typeof headers === "object") {
+        const keys = Object.keys(headers);
+        for (let i = 0; i < keys.length; i += 1) {
+          if (keys[i].toLowerCase() === "authorization" && headers[keys[i]]) {
+            return String(headers[keys[i]]);
+          }
+        }
+      }
+      return null;
+    }
+    function requestAuthorization(input, init) {
+      return authorizationOf(init && init.headers) || (isRequestLike(input) ? authorizationOf(input.headers) : null);
+    }
+    function headersHaveAuthorization(headers) {
+      return !!authorizationOf(headers);
+    }
+    function markActiveIfAuthenticated(input, init) {
+      if (active) return;
+      if (requestUrl(input).indexOf("/xrpc/") === -1) return;
+      const authorized = headersHaveAuthorization(init && init.headers) || isRequestLike(input) && headersHaveAuthorization(input.headers);
+      if (!authorized) return;
+      active = true;
+      doc.documentElement.dataset.bskyNavMdHook = "active";
+    }
+    const wrappedFetch = function(input, init) {
+      const args = arguments;
+      try {
+        markActiveIfAuthenticated(input, init);
+      } catch {
+      }
+      let intercept = false;
+      try {
+        intercept = requestMethod(input, init) === "POST" && isApplyWrites(requestUrl(input));
+      } catch {
+        intercept = false;
+      }
+      if (!intercept) return originalFetch.apply(win, args);
+      function sendWithBody(text) {
+        return originalFetch.call(win, input, Object.assign({}, init, { body: text }));
+      }
+      return Promise.resolve().then(function() {
+        return readBodyText(input, init);
+      }).then(
+        function(body) {
+          if (body === null) return originalFetch.apply(win, args);
+          let auth = null;
+          let base2 = null;
+          try {
+            auth = requestAuthorization(input, init);
+            base2 = xrpcBase(requestUrl(input));
+          } catch {
+            auth = null;
+          }
+          return askBridge(body, auth, base2).then(function(msg) {
+            if (msg && typeof msg.error === "string") throw new Error(msg.error);
+            if (msg && typeof msg.body === "string") return sendWithBody(msg.body);
+            if (MARKUP_RE.test(body)) {
+              throw new Error(
+                "Bluesky Navigator could not convert the Markdown links in this post"
+              );
+            }
+            const streamBody = hasInitBody(init) && typeof init.body === "object" && typeof init.body.getReader === "function";
+            return streamBody ? sendWithBody(body) : originalFetch.apply(win, args);
+          });
+        },
+        function() {
+          throw new Error("Bluesky Navigator could not read this post to check for Markdown links");
+        }
+      );
+    };
+    wrappedFetch.__bskyNavMdHook = true;
+    win.fetch = wrappedFetch;
+  }
+  function injectPageHook(doc) {
+    const script = doc.createElement("script");
+    script.textContent = `(${installPageHook.toString()})(window, {timeoutMs: ${HOOK_TIMEOUT_MS}});`;
+    (doc.head || doc.documentElement).appendChild(script);
+    script.remove();
+  }
+  function hookStatus(doc) {
+    const value = doc.documentElement?.dataset?.bskyNavMdHook;
+    return value === "active" || value === "pending" ? value : "missing";
+  }
+  const COMPOSER_SELECTOR = "[data-testid=composePostView]";
+  const EDITOR_SELECTOR = ".ProseMirror";
+  const PUBLISH_SELECTOR = "[data-testid=composerPublishBtn]";
+  const MESSAGES = {
+    problems: "Fix the highlighted link markup before posting.",
+    noHook: "Links can't be converted on this page load. Reload the page, or set an app password in Settings to post them."
+  };
+  const STRIP_CLASS = "bsky-nav-md-preview";
+  const ATTENTION_CLASS = "bsky-nav-md-attention";
+  const ATTENTION_MS = 1200;
+  const CARD_TITLE = "Use this link for the card";
+  const UNCARD_TITLE = "Stop using this link for the card";
+  const WRAPPER_DEPTH = 3;
+  function isTrailingBreak(node) {
+    return typeof node.className === "string" && node.className.includes("ProseMirror-trailingBreak");
+  }
+  function inlineText(node) {
+    if (node.nodeName === "BR") return isTrailingBreak(node) ? "" : "\n";
+    if (node.nodeName === "#text") return node.textContent || "";
+    const children = node.childNodes || [];
+    if (children.length === 0) return node.textContent || "";
+    let out = "";
+    for (const child of children) out += inlineText(child);
+    return out;
+  }
+  function editorText(editorEl) {
+    const lines = [];
+    for (const child of editorEl.childNodes || []) {
+      if (child.nodeName === "#text") {
+        if ((child.textContent || "").trim() !== "") lines.push(child.textContent);
+        continue;
+      }
+      if (child.nodeName === "#comment") continue;
+      lines.push(inlineText(child));
+    }
+    return lines.join("\n");
+  }
+  function walkText(editorEl, visit) {
+    let pos = 0;
+    const inline2 = (node) => {
+      if (node.nodeName === "BR") {
+        if (!isTrailingBreak(node)) pos += 1;
+        return;
+      }
+      if (node.nodeName === "#text") {
+        visit(node, pos);
+        pos += (node.textContent || "").length;
+        return;
+      }
+      const children = node.childNodes || [];
+      if (children.length === 0) pos += (node.textContent || "").length;
+      for (const child of children) inline2(child);
+    };
+    let first = true;
+    for (const child of editorEl.childNodes || []) {
+      if (child.nodeName === "#comment") continue;
+      if (child.nodeName === "#text" && (child.textContent || "").trim() === "") continue;
+      if (!first) pos += 1;
+      first = false;
+      inline2(child);
+    }
+    return pos;
+  }
+  function textPosition(editorEl, index2) {
+    let found = null;
+    let last = null;
+    walkText(editorEl, (node, start) => {
+      const end = start + (node.textContent || "").length;
+      if (!found && index2 >= start && index2 < end) found = { node, offset: index2 - start };
+      if (index2 === end) last = { node, offset: index2 - start };
+    });
+    return found || last;
+  }
+  function cardToggleEdits(links, n) {
+    const target2 = links[n];
+    if (!target2) return [];
+    const edits = [];
+    if (target2.card) edits.push({ index: target2.start, remove: true });
+    else {
+      edits.push({ index: target2.start, remove: false });
+      links.forEach((link, i) => {
+        if (i !== n && link.card) edits.push({ index: link.start, remove: true });
+      });
+    }
+    return edits.sort((a, b) => b.index - a.index);
+  }
+  function sendDecision({ problems, hasMarkup, hook, backupAvailable: backupAvailable2 }) {
+    if (problems > 0) return "block-problems";
+    if (!hasMarkup) return "send";
+    if (hook === "active") return "send";
+    if (backupAvailable2) return "backup";
+    return "block-no-hook";
+  }
+  function span(doc, className, text) {
+    const node = doc.createElement("span");
+    node.className = className;
+    node.textContent = text;
+    return node;
+  }
+  function renderPreview(doc, body, text, parsed) {
+    const pieces = [
+      ...parsed.links.map((l, n) => ({ ...l, n, kind: "link" })),
+      ...parsed.problems.map((p) => ({ ...p, kind: "problem" }))
+    ].sort((a, b) => a.start - b.start);
+    body.replaceChildren();
+    let pos = 0;
+    for (const piece of pieces) {
+      if (piece.start > pos) body.append(doc.createTextNode(text.slice(pos, piece.start)));
+      if (piece.kind === "link") {
+        const link = span(
+          doc,
+          piece.card ? "bsky-nav-md-link bsky-nav-md-card-link" : "bsky-nav-md-link",
+          piece.text
+        );
+        link.title = `${piece.card ? UNCARD_TITLE : CARD_TITLE}
+${piece.url}`;
+        link.setAttribute("role", "button");
+        link.tabIndex = 0;
+        link.dataset.link = String(piece.n);
+        body.append(link, span(doc, "bsky-nav-md-domain", ` (${linkDomain(piece.url)})`));
+      } else {
+        body.append(
+          span(doc, "bsky-nav-md-problem", text.slice(piece.start, piece.end)),
+          span(doc, "bsky-nav-md-reason", piece.reason)
+        );
+      }
+      pos = piece.end;
+    }
+    if (pos < text.length) body.append(doc.createTextNode(text.slice(pos)));
+  }
+  function renderCardLine(doc, line, links, reasons) {
+    const cards = links.filter((l) => l.card);
+    if (reasons.length > 0) {
+      line.replaceChildren(...reasons.map((r) => span(doc, "bsky-nav-md-reason", r)));
+      line.hidden = false;
+    } else if (cards.length === 1) {
+      line.replaceChildren(doc.createTextNode(`Card: ${linkDomain(cards[0].url)}`));
+      line.hidden = false;
+    } else {
+      line.replaceChildren();
+      line.hidden = true;
+    }
+  }
+  function startMarkdownComposer({ config: config2, getTypedLinks, backup, hasMedia } = {}) {
+    const doc = document;
+    const win = window;
+    const tracked = /* @__PURE__ */ new Map();
+    let scanQueued = false;
+    function enabled() {
+      try {
+        return config2?.get("markdownLinks") !== false;
+      } catch {
+        return true;
+      }
+    }
+    function composerEditors() {
+      const composer = doc.querySelector(COMPOSER_SELECTOR);
+      return composer ? Array.from(composer.querySelectorAll(EDITOR_SELECTOR)) : [];
+    }
+    function stripAnchor(editor) {
+      let node = editor;
+      for (let i = 0; i < WRAPPER_DEPTH && node.parentElement; i++) node = node.parentElement;
+      return node;
+    }
+    function createStrip() {
+      const strip = doc.createElement("div");
+      strip.className = STRIP_CLASS;
+      strip.hidden = true;
+      const label = doc.createElement("div");
+      label.className = "bsky-nav-md-label";
+      label.textContent = "Posts as";
+      const body = doc.createElement("div");
+      body.className = "bsky-nav-md-body";
+      const cardLine = doc.createElement("div");
+      cardLine.className = "bsky-nav-md-card";
+      cardLine.hidden = true;
+      const message2 = doc.createElement("div");
+      message2.className = "bsky-nav-md-message";
+      message2.setAttribute("aria-live", "polite");
+      message2.hidden = true;
+      strip.append(label, body, cardLine, message2);
+      return { strip, body, cardLine, message: message2 };
+    }
+    function editorMedia(editor) {
+      try {
+        return Boolean(hasMedia?.(editor));
+      } catch {
+        return false;
+      }
+    }
+    function update(entry) {
+      const text = editorText(entry.editor);
+      const media = editorMedia(entry.editor);
+      if (text === entry.text && media === entry.media) return;
+      entry.text = text;
+      entry.media = media;
+      entry.parsed = parseMarkdownLinks(text);
+      const { links, problems } = entry.parsed;
+      entry.cardReasons = cardProblems(links, { hasMedia: media });
+      entry.message.hidden = true;
+      entry.message.textContent = "";
+      if (links.length === 0 && problems.length === 0) {
+        entry.strip.hidden = true;
+        entry.body.replaceChildren();
+        renderCardLine(doc, entry.cardLine, [], []);
+        return;
+      }
+      renderPreview(doc, entry.body, text, entry.parsed);
+      renderCardLine(doc, entry.cardLine, links, entry.cardReasons);
+      entry.strip.hidden = false;
+    }
+    function applyEdits(editor, edits) {
+      const selection = win.getSelection();
+      if (!selection) return;
+      editor.focus({ preventScroll: true });
+      for (const edit of edits) {
+        const expected = edit.remove ? "!" : "[";
+        if (editorText(editor)[edit.index] !== expected) return;
+        const pos = textPosition(editor, edit.index);
+        if (!pos) return;
+        const range = doc.createRange();
+        range.setStart(pos.node, pos.offset);
+        if (edit.remove) range.setEnd(pos.node, pos.offset + 1);
+        else range.collapse(true);
+        selection.removeAllRanges();
+        selection.addRange(range);
+        if (edit.remove) doc.execCommand("delete");
+        else doc.execCommand("insertText", false, "!");
+      }
+    }
+    function toggleCard(entry, target2) {
+      const link = target2?.closest?.(".bsky-nav-md-link");
+      if (!link || !entry.body.contains(link)) return false;
+      update(entry);
+      const edits = cardToggleEdits(entry.parsed.links, Number(link.dataset.link));
+      if (edits.length > 0) applyEdits(entry.editor, edits);
+      return true;
+    }
+    function untrack(editor) {
+      const entry = tracked.get(editor);
+      if (!entry) return;
+      entry.observer.disconnect();
+      editor.removeEventListener("input", entry.onInput);
+      entry.body.removeEventListener("click", entry.onClick);
+      entry.body.removeEventListener("keydown", entry.onKeydown);
+      entry.strip.remove();
+      tracked.delete(editor);
+    }
+    function track(editor) {
+      const parts = createStrip();
+      const entry = {
+        editor,
+        ...parts,
+        text: null,
+        media: false,
+        parsed: { links: [], problems: [] },
+        cardReasons: []
+      };
+      let queued = false;
+      const schedule = () => {
+        if (queued) return;
+        queued = true;
+        win.requestAnimationFrame(() => {
+          queued = false;
+          if (tracked.get(editor) === entry) update(entry);
+        });
+      };
+      entry.onInput = schedule;
+      entry.observer = new MutationObserver(schedule);
+      entry.observer.observe(editor, { childList: true, characterData: true, subtree: true });
+      editor.addEventListener("input", schedule);
+      entry.onClick = (event) => {
+        if (toggleCard(entry, event.target)) event.preventDefault();
+      };
+      entry.onKeydown = (event) => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        if (event.metaKey || event.ctrlKey || event.altKey) return;
+        if (!toggleCard(entry, event.target)) return;
+        event.preventDefault();
+        event.stopPropagation();
+      };
+      entry.body.addEventListener("click", entry.onClick);
+      entry.body.addEventListener("keydown", entry.onKeydown);
+      tracked.set(editor, entry);
+      stripAnchor(editor).after(entry.strip);
+      update(entry);
+    }
+    function scan() {
+      if (!enabled()) {
+        for (const editor of [...tracked.keys()]) untrack(editor);
+        return;
+      }
+      backup?.composerSeen?.(doc.querySelector(COMPOSER_SELECTOR));
+      const editors = composerEditors();
+      for (const editor of [...tracked.keys()]) {
+        if (!editor.isConnected || !editors.includes(editor)) untrack(editor);
+      }
+      for (const editor of editors) {
+        const entry = tracked.get(editor);
+        if (!entry) track(editor);
+        else {
+          if (!entry.strip.isConnected) stripAnchor(editor).after(entry.strip);
+          update(entry);
+        }
+      }
+    }
+    function scheduleScan() {
+      if (scanQueued) return;
+      scanQueued = true;
+      win.requestAnimationFrame(() => {
+        scanQueued = false;
+        scan();
+      });
+    }
+    function readTypedLinks() {
+      return composerEditors().map(
+        (editor) => parseMarkdownLinks(editorText(editor)).links.map(({ text, url, card }) => ({
+          text,
+          url,
+          card
+        }))
+      );
+    }
+    function showBlocked(entry, message2) {
+      if (!entry) return;
+      entry.message.textContent = message2;
+      entry.message.hidden = false;
+      entry.strip.hidden = false;
+      entry.strip.classList.remove(ATTENTION_CLASS);
+      void entry.strip.offsetWidth;
+      entry.strip.classList.add(ATTENTION_CLASS);
+      clearTimeout(entry.attentionTimer);
+      entry.attentionTimer = setTimeout(
+        () => entry.strip.classList.remove(ATTENTION_CLASS),
+        ATTENTION_MS
+      );
+      entry.strip.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      if (doc.activeElement !== entry.editor) entry.editor.focus({ preventScroll: true });
+    }
+    function blockSend() {
+      const claimed = backup?.claim?.(doc.querySelector(COMPOSER_SELECTOR));
+      if (claimed) {
+        const editor = composerEditors()[0];
+        if (editor && !tracked.has(editor)) track(editor);
+        showBlocked(editor && tracked.get(editor), claimed);
+        return true;
+      }
+      if (!enabled()) return false;
+      const entries = composerEditors().map((editor) => {
+        if (!tracked.has(editor)) track(editor);
+        const entry = tracked.get(editor);
+        update(entry);
+        return entry;
+      });
+      const problemCount = (e) => e.parsed.problems.length + e.cardReasons.length;
+      const problems = entries.reduce((n, e) => n + problemCount(e), 0);
+      const hasMarkup = entries.some((e) => e.parsed.links.length > 0);
+      const decision = sendDecision({
+        problems,
+        hasMarkup,
+        hook: hookStatus(doc),
+        backupAvailable: Boolean(backup?.available?.())
+      });
+      if (decision === "send") return false;
+      if (decision === "block-problems") {
+        showBlocked(
+          entries.find((e) => problemCount(e) > 0),
+          MESSAGES.problems
+        );
+      } else if (decision === "backup") {
+        backup.post({
+          composer: doc.querySelector(COMPOSER_SELECTOR),
+          editors: entries.map((e) => e.editor)
+        });
+      } else {
+        showBlocked(
+          entries.find((e) => e.parsed.links.length > 0),
+          backup?.blockMessage?.() || MESSAGES.noHook
+        );
+      }
+      return true;
+    }
+    function stop(event) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+    function insideComposer(target2) {
+      const dialog = target2?.closest?.("[role=dialog]");
+      return Boolean(dialog && dialog.querySelector(COMPOSER_SELECTOR));
+    }
+    win.addEventListener(
+      "click",
+      (event) => {
+        if (!event.target?.closest?.(PUBLISH_SELECTOR)) return;
+        if (blockSend()) stop(event);
+      },
+      true
+    );
+    win.addEventListener(
+      "keydown",
+      (event) => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        const target2 = event.target;
+        const onPublish = Boolean(target2?.closest?.(PUBLISH_SELECTOR));
+        const submitKey = event.key === "Enter" && (event.metaKey || event.ctrlKey);
+        if (!onPublish && !(submitKey && insideComposer(target2))) return;
+        if (blockSend()) stop(event);
+      },
+      true
+    );
+    new MutationObserver(scheduleScan).observe(doc.body, { childList: true, subtree: true });
+    scheduleScan();
+    return {
+      typedLinksPerPost() {
+        return getTypedLinks ? getTypedLinks() : readTypedLinks();
+      },
+      // Applies a settings change without a reload.
+      refresh() {
+        scan();
+      }
+    };
+  }
+  const BACKUP_MESSAGES = {
+    posted: "Posted with links (sent by Bluesky Navigator)",
+    failed: "Couldn't post: ",
+    unconfirmed: "Couldn't confirm the post was sent. Check your profile before trying again.",
+    alreadyPosted: "This post was already sent. Close the composer.",
+    targetMissing: "Couldn't find the post this replies to or quotes.",
+    posting: "Posting with Bluesky Navigator\u2026",
+    wrongAccount: "The app password in Settings belongs to a different account than the one signed in to Bluesky, so this post was not sent.",
+    unknownAccount: "Couldn't confirm which account is signed in to Bluesky, so this post was not sent."
+  };
+  const POST_COLLECTION = "app.bsky.feed.post";
+  const INTENT_MAX_AGE_MS = 1e4;
+  const ITEM_SELECTOR = '[data-testid^="feedItem-by-"], [data-testid^="postThreadItem-by-"]';
+  const ITEM_TESTID = /^(?:feedItem|postThreadItem)-by-(.+)$/;
+  const REPLY_BUTTON_SELECTOR = "[data-testid=replyBtn], button[aria-label^='Reply']";
+  const REPOST_BUTTON_SELECTOR = "[data-testid=repostBtn], button[aria-label^='Repost']";
+  const QUOTE_MENU_SELECTOR = "[data-testid=repostDropdownQuoteBtn], div[aria-label^='Quote'][role='menuitem']";
+  const QUOTE_DISABLED = /disabled/i;
+  const GATE_BUTTON_SELECTOR = "[data-testid=openReplyGateButton]";
+  const GATE_DEFAULT_LABELS = /* @__PURE__ */ new Set([
+    "anyone can interact",
+    "anybody can interact",
+    "everybody can interact",
+    "everyone can interact"
+  ]);
+  const AVATAR_SELECTOR = "[data-testid=userAvatarImage], [data-testid=userAvatarFallback]";
+  const POST_EMBED_SELECTOR = "[aria-label^='Post by']";
+  const TIMESTAMP_LINK_SELECTOR = 'a[href^="/profile/"][data-tooltip*=" at "]';
+  const EMBED_SELECTOR = `[aria-label^='Post by'], [data-testid="contentHider-embed"]`;
+  const POST_PATH = /\/profile\/([^/?#]+)\/post\/([^/?#]+)/;
+  const MEDIA_LABEL = /^(remove|edit) (image|video|gif)/i;
+  const GIF_SRC = /(^|\/\/)([tk]\.gifs\.bsky\.app|static\.klipy\.com|media\.tenor\.com|[^/]*\.giphy\.com)\//i;
+  const LOCAL_SRC = /^(blob|data|file):/i;
+  const LINK_CARD_SELECTOR = "a[role=link][href]";
+  const CANCEL_SELECTOR = "[data-testid=composerDiscardButton]";
+  const DISCARD_TEXT = /^(discard|discard draft|don't save|do not save|delete draft)$/i;
+  const DISCARD_WAIT_MS = 2e3;
+  const POLL_MS = 50;
+  const TOAST_MS = 4e3;
+  const ERROR_TOAST_MS = 8e3;
+  function overlaps(a, b) {
+    return a.index.byteStart < b.index.byteEnd && a.index.byteEnd > b.index.byteStart;
+  }
+  function byStart(a, b) {
+    return a.index.byteStart - b.index.byteStart;
+  }
+  function buildBackupRecord({ text, links, langs, reply, quote, now }) {
+    let out = "";
+    let from2 = 0;
+    const facets = [];
+    for (const link of [...links || []].sort((a, b) => a.start - b.start)) {
+      out += text.slice(from2, link.start);
+      const byteStart = utf8Length(out);
+      out += link.text;
+      facets.push({
+        index: { byteStart, byteEnd: utf8Length(out) },
+        features: [{ $type: LINK_FEATURE, uri: link.url }]
+      });
+      from2 = link.end;
+    }
+    out += text.slice(from2);
+    const trimmed = out.trimEnd();
+    const max = utf8Length(trimmed);
+    const kept = facets.map((f) => ({ ...f, index: { ...f.index, byteEnd: Math.min(f.index.byteEnd, max) } })).filter((f) => f.index.byteEnd > f.index.byteStart);
+    const record = { $type: POST_COLLECTION, text: trimmed };
+    if (kept.length > 0) record.facets = kept;
+    if (Array.isArray(langs) && langs.length > 0) record.langs = [...langs];
+    if (reply) record.reply = { root: { ...reply.root }, parent: { ...reply.parent } };
+    if (quote) record.embed = { $type: "app.bsky.embed.record", record: { ...quote } };
+    record.createdAt = now;
+    return record;
+  }
+  function mergeDetectedFacets(record, detected) {
+    if (!Array.isArray(detected) || detected.length === 0) return record;
+    const own = Array.isArray(record.facets) ? record.facets : [];
+    const added = detected.filter((d) => d && d.index && !own.some((f) => f.index && overlaps(d, f)));
+    if (added.length === 0) return record;
+    return { ...record, facets: [...own, ...added].sort(byStart) };
+  }
+  function bskyAccountDid(stored) {
+    try {
+      const did2 = JSON.parse(stored)?.session?.currentAccount?.did;
+      return typeof did2 === "string" && did2.startsWith("did:") ? did2 : null;
+    } catch {
+      return null;
+    }
+  }
+  function accountCheck({ bskyDid, apiDid, loggedIn = false }) {
+    if (!bskyDid) return "unknown";
+    if (!apiDid) return loggedIn ? "unknown" : "ok";
+    return apiDid === bskyDid ? "ok" : "mismatch";
+  }
+  function claimMessage({ busy, posted }) {
+    if (posted) return BACKUP_MESSAGES.alreadyPosted;
+    if (busy) return BACKUP_MESSAGES.posting;
+    return null;
+  }
+  function backupAvailable({
+    hasApi,
+    editorCount,
+    hasMedia,
+    kind,
+    target: target2,
+    account,
+    interactionDefault
+  }) {
+    if (!hasApi || editorCount !== 1 || hasMedia) return false;
+    if (account !== "ok") return false;
+    if (interactionDefault !== true) return false;
+    if (kind === "post") return target2 === null || target2 === void 0;
+    return Boolean(target2 && target2.kind === kind && target2.ref);
+  }
+  function interactionIsDefault({ kind, gateLabels }) {
+    if (gateLabels === null || gateLabels === void 0) return kind === "reply";
+    return gateLabels.some(
+      (l) => GATE_DEFAULT_LABELS.has(
+        String(l || "").trim().replace(/\s+/g, " ").toLowerCase()
+      )
+    );
+  }
+  function composerKindFrom({ publishLabel, labels, embedsPost = false }) {
+    if (/reply/i.test(publishLabel || "")) return "reply";
+    if (embedsPost) return "quote";
+    if ((labels || []).some((l) => /quote/i.test(l))) return "quote";
+    return "post";
+  }
+  function embedsPostFrom({ avatarCount, editorCount, postEmbedCount }) {
+    return postEmbedCount > 0 || avatarCount > editorCount;
+  }
+  function failureMessage({ error, sent }) {
+    const status = Number(error?.status);
+    if (!sent || status >= 400 && status < 500) {
+      return `${BACKUP_MESSAGES.failed}${error?.message || error}`;
+    }
+    return BACKUP_MESSAGES.unconfirmed;
+  }
+  function hasMediaFrom({ imgSrcs, videoCount, labels }) {
+    if (videoCount > 0) return true;
+    if ((imgSrcs || []).some((src2) => LOCAL_SRC.test(src2) || GIF_SRC.test(src2))) return true;
+    return (labels || []).some((l) => MEDIA_LABEL.test(l));
+  }
+  function matchPostPath(href) {
+    const m = POST_PATH.exec(href || "");
+    return m ? { handle: decodeURIComponent(m[1]), rkey: decodeURIComponent(m[2]) } : null;
+  }
+  function distinctRefs(refs) {
+    const seen = /* @__PURE__ */ new Map();
+    for (const ref of refs) if (!seen.has(ref.rkey)) seen.set(ref.rkey, ref);
+    return [...seen.values()];
+  }
+  function postRefForItem(item, pathname) {
+    const testid = item.getAttribute("data-testid") || "";
+    const m = ITEM_TESTID.exec(testid);
+    if (!m) return null;
+    const author = m[1].toLowerCase();
+    const byAuthor = (ref) => Boolean(ref) && ref.handle.toLowerCase() === author;
+    const inEmbed = (a) => {
+      const container = a.closest(EMBED_SELECTOR);
+      return Boolean(container) && container !== item && item.contains(container);
+    };
+    const own = Array.from(item.querySelectorAll("a[href*='/post/']")).filter((a) => !inEmbed(a)).map((a) => ({ a, ref: matchPostPath(a.getAttribute("href")) })).filter(({ ref }) => byAuthor(ref));
+    const stamped = distinctRefs(
+      own.filter(({ a }) => a.matches(TIMESTAMP_LINK_SELECTOR)).map((x) => x.ref)
+    );
+    if (stamped.length === 1) return stamped[0];
+    if (stamped.length > 1) return null;
+    const plain = distinctRefs(own.map((x) => x.ref));
+    const page = testid.startsWith("postThreadItem-") ? matchPostPath(pathname) : null;
+    if (byAuthor(page)) {
+      return plain.every((ref) => ref.rkey === page.rkey) ? page : null;
+    }
+    return plain.length === 1 ? plain[0] : null;
+  }
+  function postLanguages({ stored, navigatorLanguage }) {
+    try {
+      const value = JSON.parse(stored)?.languagePrefs?.postLanguage;
+      if (typeof value === "string") {
+        const langs = value.split(",").map((s) => s.trim()).filter(Boolean);
+        if (langs.length > 0) return langs;
+      }
+    } catch {
+    }
+    const primary = (navigatorLanguage || "").split("-")[0];
+    return primary ? [primary] : [];
+  }
+  function createTargetTracker({ now = Date.now, maxAgeMs = INTENT_MAX_AGE_MS } = {}) {
+    let intent = null;
+    let repostMenu2 = null;
+    const bound = /* @__PURE__ */ new WeakMap();
+    const recent = (x) => Boolean(x) && now() - x.at <= maxAgeMs;
+    return {
+      noteReply(ref) {
+        intent = { kind: "reply", ref: ref || null, at: now() };
+      },
+      noteRepostMenu(ref) {
+        repostMenu2 = { ref: ref || null, at: now() };
+      },
+      noteQuote() {
+        if (recent(repostMenu2)) intent = { kind: "quote", ref: repostMenu2.ref, at: now() };
+        repostMenu2 = null;
+      },
+      composerSeen(composer) {
+        if (!composer || bound.has(composer)) return;
+        bound.set(composer, recent(intent) ? { kind: intent.kind, ref: intent.ref } : null);
+        intent = null;
+      },
+      targetFor(composer) {
+        return composer && bound.get(composer) || null;
+      }
+    };
+  }
+  function ariaLabels(root) {
+    return Array.from(root.querySelectorAll("[aria-label]")).map(
+      (el) => el.getAttribute("aria-label") || ""
+    );
+  }
+  function composerScope(composer) {
+    return composer.closest("[role=dialog]") || composer;
+  }
+  function composerKind(composer) {
+    const scope = composerScope(composer);
+    const publish = scope.querySelector(PUBLISH_SELECTOR);
+    const publishLabel = publish ? `${publish.getAttribute("aria-label") || ""} ${publish.textContent || ""}` : "";
+    return composerKindFrom({
+      publishLabel,
+      labels: ariaLabels(scope),
+      embedsPost: embedsPostFrom({
+        avatarCount: scope.querySelectorAll(AVATAR_SELECTOR).length,
+        editorCount: scope.querySelectorAll(EDITOR_SELECTOR).length,
+        postEmbedCount: scope.querySelectorAll(POST_EMBED_SELECTOR).length
+      })
+    });
+  }
+  function composerGateLabels(composer) {
+    const gate = composerScope(composer).querySelector(GATE_BUTTON_SELECTOR);
+    if (!gate) return null;
+    return [gate.getAttribute("aria-label") || "", gate.textContent || ""];
+  }
+  function isOwnMedia(el, root) {
+    if (el.closest(POST_EMBED_SELECTOR) || el.closest(LINK_CARD_SELECTOR)) return false;
+    for (let node = el.parentElement; node && node !== root; node = node.parentElement) {
+      if (node.querySelectorAll(EDITOR_SELECTOR).length > 0) return true;
+      if (node.querySelectorAll(AVATAR_SELECTOR).length > 0) return false;
+    }
+    return true;
+  }
+  function mediaWithin(root) {
+    const own = (selector) => Array.from(root.querySelectorAll(selector)).filter((el) => isOwnMedia(el, root));
+    return hasMediaFrom({
+      imgSrcs: own("img").map((img) => img.getAttribute("src") || ""),
+      videoCount: own("video").length,
+      labels: own("[aria-label]").map((el) => el.getAttribute("aria-label") || "")
+    });
+  }
+  function composerHasMedia(composer) {
+    return mediaWithin(composer);
+  }
+  function postContainer(editor) {
+    let container = editor;
+    for (let node = editor.parentElement; node; node = node.parentElement) {
+      if (node.querySelectorAll(EDITOR_SELECTOR).length !== 1) break;
+      container = node;
+      if (node.matches(COMPOSER_SELECTOR)) break;
+    }
+    return container;
+  }
+  function editorHasMedia(editor) {
+    return mediaWithin(postContainer(editor));
+  }
+  function refForElement(el, pathname) {
+    const item = el.closest(ITEM_SELECTOR);
+    return item ? postRefForItem(item, pathname) : null;
+  }
+  function wait(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+  async function waitFor(find, timeoutMs) {
+    const deadline = Date.now() + timeoutMs;
+    for (; ; ) {
+      const found = find();
+      if (found || Date.now() >= deadline) return found || null;
+      await wait(POLL_MS);
+    }
+  }
+  function buttonText(el) {
+    return (el.getAttribute("aria-label") || el.textContent || "").trim();
+  }
+  function showMessageToast(doc, message2, { error = false } = {}) {
+    const toast = doc.createElement("div");
+    toast.className = "sync-toast";
+    toast.setAttribute("role", error ? "alert" : "status");
+    toast.textContent = message2;
+    doc.body.appendChild(toast);
+    setTimeout(
+      () => {
+        toast.classList.add("sync-toast-hiding");
+        setTimeout(() => toast.remove(), 300);
+      },
+      error ? ERROR_TOAST_MS : TOAST_MS
+    );
+  }
+  async function sendBackupRecord({
+    text,
+    links,
+    langs,
+    reply,
+    quote,
+    now,
+    buildCard: makeCard,
+    detectFacets: detectFacets2,
+    createPost,
+    notify: notify2,
+    onSending
+  }) {
+    let external;
+    const cardLink = links.find((link) => link.card);
+    if (cardLink) {
+      const card = await makeCard(cardLink.url);
+      if (card.error) {
+        notify2(card.error, { error: true });
+        return false;
+      }
+      external = card.external;
+    }
+    const record = buildBackupRecord({ text, links, langs, reply, quote, now: now() });
+    if (external) record.embed = withCardEmbed(record.embed, external);
+    const finalRecord = mergeDetectedFacets(record, await detectFacets2(record.text));
+    if (onSending) onSending();
+    await createPost(finalRecord);
+    return true;
+  }
+  function startBackupPoster({ getApi: getApi2, toast } = {}) {
+    const doc = document;
+    const win = window;
+    const tracker = createTargetTracker();
+    const posted = /* @__PURE__ */ new WeakSet();
+    const notify2 = toast || ((message2, options) => showMessageToast(doc, message2, options));
+    let busy = false;
+    win.addEventListener(
+      "click",
+      (event) => {
+        const target2 = event.target;
+        if (!target2 || typeof target2.closest !== "function") return;
+        const reply = target2.closest(REPLY_BUTTON_SELECTOR);
+        if (reply) {
+          if (reply.closest(ITEM_SELECTOR))
+            tracker.noteReply(refForElement(reply, win.location.pathname));
+          return;
+        }
+        const repost = target2.closest(REPOST_BUTTON_SELECTOR);
+        if (repost) {
+          if (repost.closest(ITEM_SELECTOR)) {
+            tracker.noteRepostMenu(refForElement(repost, win.location.pathname));
+          }
+          return;
+        }
+        const quote = target2.closest(QUOTE_MENU_SELECTOR);
+        if (quote && !QUOTE_DISABLED.test(`${quote.getAttribute("aria-label") || ""} ${quote.textContent || ""}`)) {
+          tracker.noteQuote();
+        }
+      },
+      true
+    );
+    function currentComposer() {
+      return doc.querySelector(COMPOSER_SELECTOR);
+    }
+    function bskyStorage() {
+      try {
+        return win.localStorage.getItem("BSKY_STORAGE");
+      } catch {
+        return null;
+      }
+    }
+    function languages() {
+      return postLanguages({ stored: bskyStorage(), navigatorLanguage: win.navigator?.language });
+    }
+    function account(api, loggedIn) {
+      return accountCheck({
+        bskyDid: bskyAccountDid(bskyStorage()),
+        apiDid: api?.agent?.session?.did,
+        loggedIn
+      });
+    }
+    let unavailableMessage = null;
+    async function resolveTarget(api, ref) {
+      const did2 = ref.handle.startsWith("did:") ? ref.handle : await api.resolveHandleToDid(ref.handle);
+      if (!did2) throw new Error(BACKUP_MESSAGES.targetMissing);
+      const uri2 = `at://${did2}/${POST_COLLECTION}/${ref.rkey}`;
+      const { data } = await api.agent.getPosts({ uris: [uri2] });
+      const post = data?.posts?.[0];
+      if (!post || !post.uri || !post.cid) throw new Error(BACKUP_MESSAGES.targetMissing);
+      const parent = { uri: post.uri, cid: post.cid };
+      const root = post.record?.reply?.root;
+      return {
+        parent,
+        root: root && root.uri && root.cid ? { uri: root.uri, cid: root.cid } : parent
+      };
+    }
+    async function closeComposer(composer) {
+      const scope = composerScope(composer);
+      const cancel = scope.querySelector(CANCEL_SELECTOR) || Array.from(scope.querySelectorAll("button, [role=button]")).find(
+        (b) => /^cancel$/i.test(buttonText(b))
+      );
+      if (!cancel) return false;
+      cancel.click();
+      const discard = await waitFor(
+        () => Array.from(doc.querySelectorAll("button, [role=button]")).find(
+          (b) => !composer.contains(b) && DISCARD_TEXT.test(buttonText(b))
+        ),
+        DISCARD_WAIT_MS
+      );
+      if (!discard) return false;
+      discard.click();
+      return true;
+    }
+    return {
+      available() {
+        unavailableMessage = null;
+        const composer = currentComposer();
+        if (!composer) return false;
+        tracker.composerSeen(composer);
+        const api = getApi2 && getApi2();
+        const accountState = api ? account(api, false) : "unknown";
+        const kind = composerKind(composer);
+        const ok = backupAvailable({
+          hasApi: Boolean(api),
+          editorCount: composer.querySelectorAll(EDITOR_SELECTOR).length,
+          hasMedia: composerHasMedia(composer),
+          kind,
+          target: tracker.targetFor(composer),
+          account: accountState,
+          interactionDefault: interactionIsDefault({
+            kind,
+            gateLabels: composerGateLabels(composer)
+          })
+        });
+        if (!ok && api && accountState !== "ok") {
+          unavailableMessage = accountState === "mismatch" ? BACKUP_MESSAGES.wrongAccount : BACKUP_MESSAGES.unknownAccount;
+        }
+        return ok;
+      },
+      // Why backup can't be used here, when it is something other than the usual reasons.
+      blockMessage() {
+        return unavailableMessage;
+      },
+      // Non-null while this composer belongs to backup posting: every send from it is stopped.
+      claim(composer) {
+        return claimMessage({ busy, posted: Boolean(composer) && posted.has(composer) });
+      },
+      composerSeen(composer) {
+        tracker.composerSeen(composer);
+      },
+      async post({ composer, editors }) {
+        if (busy || !composer || !editors || editors.length !== 1) return false;
+        if (posted.has(composer)) {
+          notify2(BACKUP_MESSAGES.alreadyPosted, { error: true });
+          return false;
+        }
+        const api = getApi2 && getApi2();
+        if (!api) return false;
+        busy = true;
+        let sent = false;
+        try {
+          if (!api.agent.session) await api.login();
+          const accountState = account(api, true);
+          if (accountState !== "ok") {
+            notify2(
+              accountState === "mismatch" ? BACKUP_MESSAGES.wrongAccount : BACKUP_MESSAGES.unknownAccount,
+              { error: true }
+            );
+            return false;
+          }
+          const text = editorText(editors[0]);
+          const { links, problems } = parseMarkdownLinks(text);
+          if (problems.length > 0 || links.length === 0) return false;
+          const target2 = tracker.targetFor(composer);
+          let reply;
+          let quote;
+          if (target2) {
+            const refs = await resolveTarget(api, target2.ref);
+            if (target2.kind === "reply") reply = refs;
+            else quote = refs.parent;
+          }
+          const created = await sendBackupRecord({
+            text,
+            links,
+            langs: languages(),
+            reply,
+            quote,
+            now: () => (/* @__PURE__ */ new Date()).toISOString(),
+            buildCard: (url) => buildCard(url, {
+              fetch: (...args) => window.fetch(...args),
+              prepareThumb,
+              // Never rejects: buildCard treats a 401/403 status as a failed card.
+              uploadBlob: (dataUri, mime) => api.uploadBlob(dataUriToBytes(dataUri), mime).then(
+                (blob2) => ({ blob: blob2 }),
+                (e) => ({ error: String(e?.message || e), status: Number(e?.status) || 0 })
+              )
+            }),
+            detectFacets: async (recordText) => {
+              const rt = new RichText({ text: recordText });
+              await rt.detectFacets(api.agent);
+              return rt.facets;
+            },
+            createPost: (record) => api.createPost(record),
+            notify: notify2,
+            onSending: () => {
+              sent = true;
+            }
+          });
+          if (!created) return false;
+          posted.add(composer);
+          notify2(BACKUP_MESSAGES.posted);
+          try {
+            await closeComposer(composer);
+          } catch (error) {
+            console.warn("[bluesky-navigator] Could not close the composer after posting", error);
+          }
+          return true;
+        } catch (error) {
+          notify2(failureMessage({ error, sent }), { error: true });
+          return false;
+        } finally {
+          busy = false;
+        }
+      }
+    };
+  }
   const THREAD_SCREEN_SELECTOR = 'div[data-testid="postThreadScreen"]';
   const REPLY_BUTTON_WAIT_MS = 5e3;
+  const NEW_REPLY_FOCUS_WAIT_MS = 5e3;
+  const NEW_REPLY_ATTR = "data-bsky-nav-new-reply";
+  const NEW_REPLY_PILL_CLASS = "bsky-nav-new-reply-pill";
+  function newRepliesLabel(count) {
+    return `${count} new ${count === 1 ? "reply" : "replies"}`;
+  }
+  function setNewReplyMark(element, isNew, anchor) {
+    const marked = element.hasAttribute(NEW_REPLY_ATTR);
+    if (!isNew) {
+      if (marked) {
+        element.removeAttribute(NEW_REPLY_ATTR);
+        element.querySelectorAll(`.${NEW_REPLY_PILL_CLASS}`).forEach((pill2) => pill2.remove());
+      }
+      return;
+    }
+    if (!marked) element.setAttribute(NEW_REPLY_ATTR, "");
+    if (!anchor || element.querySelector(`.${NEW_REPLY_PILL_CLASS}`)) return;
+    const pill = document.createElement("span");
+    pill.className = NEW_REPLY_PILL_CLASS;
+    pill.textContent = "New";
+    pill.title = "New since you last checked this watched thread";
+    anchor.after(pill);
+  }
   function isShown(element) {
     return !!element?.isConnected && element.offsetParent !== null;
   }
@@ -88123,6 +91755,8 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       this.historyNavUrl = null;
       this.urlChangeLoadTimeout = null;
       this.leftPostPages = false;
+      this.newReplyKeys = /* @__PURE__ */ new Set();
+      this.newReplyFocus = null;
       window.addEventListener("popstate", () => {
         this.historyNavUrl = window.location.href;
       });
@@ -88202,6 +91836,109 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
           this.consumePendingComposer();
         }
       }
+      this.markNewReplies();
+      this.focusFirstNewReply();
+    }
+    applyItemStyle(element, selected) {
+      super.applyItemStyle(element, selected);
+      if (this.newReplyKeys?.size > 0) this.markNewReply(element);
+    }
+    bindSidecarHandlers(container) {
+      super.bindSidecarHandlers(container);
+      this.markNewSidecarReplies(container);
+    }
+    // Watched threads: replies that were new when the watch was marked seen
+    /**
+     * Start a visit to a thread: read which replies were just marked seen (the Watched tab's
+     * link, a watch toast and opening the page all mark them seen first). On a fresh visit,
+     * also queue the oldest of this thread's new replies to be focused once it renders.
+     * @param {{focus: boolean}} options
+     */
+    startNewReplyVisit({ focus }) {
+      const batches = watchService.recentlySeenBatches();
+      this.newReplyKeys = new Set(newReplyKeys(Object.values(batches)));
+      const pageKeys = newReplyKeys(batchesForPage(batches, this.postIdFromUrl()));
+      this.newReplyFocus = focus && pageKeys.length > 0 ? { keys: pageKeys, deadline: Date.now() + NEW_REPLY_FOCUS_WAIT_MS } : null;
+    }
+    /** Pick up batches recorded since the visit started (e.g. markSeen ran a moment later). */
+    refreshNewReplyKeys() {
+      for (const key of newReplyKeys(Object.values(watchService.recentlySeenBatches()))) {
+        this.newReplyKeys.add(key);
+      }
+    }
+    /** Mark (or unmark) one of bsky.app's thread items. */
+    markNewReply(element) {
+      const el = element?.jquery ? element[0] : element;
+      if (!el?.isConnected || el.closest(".sidecar-replies, .post-view-modal")) return;
+      if (el.parentElement?.closest(this.selector)) return;
+      const postId = this.postIdForItem(el);
+      const isNew = postId != null && this.newReplyKeys.has(postId);
+      const anchor = isNew ? $(el).find(TIMESTAMP_LINK_SELECTOR$1)[0] : null;
+      setNewReplyMark(el, isNew, anchor);
+    }
+    /** Mark every thread item on the page and in the sidecar. */
+    markNewReplies() {
+      this.refreshNewReplyKeys();
+      $(this.selector).each((i, el) => {
+        if (this.newReplyKeys.size > 0 || el.hasAttribute(NEW_REPLY_ATTR)) this.markNewReply(el);
+      });
+      this.markNewSidecarReplies(document);
+    }
+    /** Mark the script's own sidecar copies of new replies. */
+    markNewSidecarReplies(root) {
+      const scope = root?.jquery ? root[0] : root;
+      if (!scope?.querySelectorAll) return;
+      scope.querySelectorAll(".sidecar-post[data-uri]").forEach((post) => {
+        const isNew = this.newReplyKeys.has(rkeyOfUri(post.getAttribute("data-uri")));
+        const anchor = isNew ? post.querySelector(".sidecar-post-timestamp") : null;
+        setNewReplyMark(post, isNew, anchor);
+      });
+    }
+    /** Indexes into this.items of the new replies shown, in page order. */
+    newReplyIndexes() {
+      if (!this.items) return [];
+      return $(this.items).get().map((item, i) => item.hasAttribute(NEW_REPLY_ATTR) && isShown(item) ? i : -1).filter((i) => i >= 0);
+    }
+    /**
+     * Right after arriving on a thread through a watch: once the oldest new reply renders,
+     * select it and say how many there are. Gives up when the user has moved the selection
+     * off the URL post, or after NEW_REPLY_FOCUS_WAIT_MS.
+     */
+    focusFirstNewReply() {
+      const pending2 = this.newReplyFocus;
+      if (!pending2 || this._index == null) return;
+      const urlPostId = this.postIdFromUrl();
+      if (Date.now() > pending2.deadline || this.postId !== urlPostId) {
+        this.newReplyFocus = null;
+        return;
+      }
+      const items = $(this.items).get();
+      const target2 = pending2.keys.map((key) => items.findIndex((item) => this.postIdForItem(item) === key)).find((i) => i >= 0 && isShown(items[i]));
+      if (target2 === void 0) return;
+      this.newReplyFocus = null;
+      if (this.postIdForItem(items[target2]) !== urlPostId) this.setIndex(target2, false, true);
+      const count = this.newReplyIndexes().length;
+      if (count > 0) {
+        const hint = count > 1 ? " \xB7 ] / [ to move between them" : "";
+        showMessageToast(document, `${newRepliesLabel(count)}${hint}`);
+      }
+    }
+    /**
+     * ] / [: select the next (previous) new reply, wrapping around.
+     * @param {1|-1} direction
+     */
+    jumpToNewReply(direction) {
+      const indexes = this.newReplyIndexes();
+      if (indexes.length === 0) {
+        announceToScreenReader$2("No new replies on this page");
+        return false;
+      }
+      const current = this.index ?? -1;
+      const target2 = direction > 0 ? indexes.find((i) => i > current) ?? indexes[0] : indexes.filter((i) => i < current).pop() ?? indexes[indexes.length - 1];
+      this.newReplyFocus = null;
+      this.setIndex(target2, false, true);
+      announceToScreenReader$2(`New reply ${indexes.indexOf(target2) + 1} of ${indexes.length}`);
+      return true;
     }
     /**
      * Read and remove the pending reply and quote (see openComposerForRenderedPost); returns the
@@ -88351,6 +92088,7 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       this.historyRestorePostId = kept ? saved.postId : null;
       this.keepHistoryScroll = kept;
       this.threadPostId = urlPostId;
+      this.startNewReplyVisit({ focus: !fromHistory });
       this.stopPinningUrlPost?.();
       if (this._index != null && this.selectedItem.length) {
         this.applyItemStyle(this.selectedItem, false);
@@ -88477,7 +92215,10 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       if (this.isPopupVisible || event.altKey || event.metaKey || event.ctrlKey) {
         return;
       }
-      if (event.key == "A") {
+      if (event.key == "]" || event.key == "[") {
+        event.preventDefault();
+        this.jumpToNewReply(event.key == "]" ? 1 : -1);
+      } else if (event.key == "A") {
         const handle2 = $.trim($(item).attr("data-testid").split("postThreadItem-by-")[1]);
         $(item).find("div").filter(
           (i, el) => $.trim($(el).text()).replace(/[\u200E\u200F\u202A-\u202E]/g, "") == `@${handle2}`
@@ -90414,395 +94155,6 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       for (const badge of document.querySelectorAll(`.${NAV_BADGE_CLASS}`)) badge.remove();
     };
   }
-  const HOOK_REQUEST_EVENT = "bsky-nav-md:request";
-  const HOOK_RESPONSE_EVENT = "bsky-nav-md:response";
-  const HOOK_UPLOAD_EVENT = "bsky-nav-md:upload";
-  const HOOK_UPLOAD_RESULT_EVENT = "bsky-nav-md:upload-result";
-  const HOOK_TIMEOUT_MS = 3e3;
-  function installPageHook(win, opts) {
-    const REQUEST_EVENT = "bsky-nav-md:request";
-    const RESPONSE_EVENT = "bsky-nav-md:response";
-    const UPLOAD_EVENT = "bsky-nav-md:upload";
-    const UPLOAD_RESULT_EVENT = "bsky-nav-md:upload-result";
-    const MAX_EXTEND_MS = 6e4;
-    const UPLOAD_PATH = "/xrpc/com.atproto.repo.uploadBlob";
-    const TARGET_PATH = "/xrpc/com.atproto.repo.applyWrites";
-    const MARKUP_RE = /\[[^\]\n]+\]\(/;
-    const doc = win.document;
-    const timeoutMs = opts && typeof opts.timeoutMs === "number" ? opts.timeoutMs : 3e3;
-    if (win.fetch && win.fetch.__bskyNavMdHook) return;
-    doc.documentElement.dataset.bskyNavMdHook = "pending";
-    let active = false;
-    const originalFetch = win.fetch;
-    const pending2 = {};
-    let seq = 0;
-    doc.addEventListener(RESPONSE_EVENT, function(event) {
-      let msg;
-      try {
-        msg = JSON.parse(event.detail);
-      } catch {
-        return;
-      }
-      if (!msg || !Object.prototype.hasOwnProperty.call(pending2, msg.id)) return;
-      const entry = pending2[msg.id];
-      if (typeof msg.extendMs === "number" && typeof msg.body !== "string" && typeof msg.error !== "string") {
-        entry.restart(msg.extendMs);
-        return;
-      }
-      delete pending2[msg.id];
-      entry.settle(msg);
-    });
-    function answerUpload(uploadId, result) {
-      const reply = Object.assign({ uploadId }, result);
-      doc.dispatchEvent(new win.CustomEvent(UPLOAD_RESULT_EVENT, { detail: JSON.stringify(reply) }));
-    }
-    function dataUriToBlob(dataUri, mime) {
-      const comma = dataUri.indexOf(",");
-      if (dataUri.slice(0, 5) !== "data:" || comma === -1) throw new Error("not a data URI");
-      if (!/;base64$/i.test(dataUri.slice(5, comma))) throw new Error("not a base64 data URI");
-      const binary = win.atob(dataUri.slice(comma + 1));
-      const bytes2 = new Uint8Array(binary.length);
-      for (let i = 0; i < binary.length; i += 1) bytes2[i] = binary.charCodeAt(i) & 255;
-      return new win.Blob([bytes2], { type: mime });
-    }
-    function uploadBlob(entry, dataUri, mime) {
-      let body;
-      try {
-        body = dataUriToBlob(String(dataUri), mime);
-      } catch {
-        return Promise.resolve({ error: "could not read the image", status: 0 });
-      }
-      return Promise.resolve().then(function() {
-        return originalFetch.call(win, entry.base + UPLOAD_PATH, {
-          method: "POST",
-          headers: { Authorization: entry.auth, "Content-Type": mime },
-          body
-        });
-      }).then(
-        function(res) {
-          return Promise.resolve().then(function() {
-            return res.json();
-          }).catch(function() {
-            return null;
-          }).then(function(json) {
-            const ok = res.ok && res.status >= 200 && res.status < 300;
-            if (ok && json && json.blob) return { blob: json.blob };
-            const reason = json && typeof json.message === "string" ? json.message : json && typeof json.error === "string" ? json.error : "upload failed";
-            return { error: reason, status: ok ? 0 : res.status };
-          });
-        },
-        function() {
-          return { error: "network error", status: 0 };
-        }
-      );
-    }
-    doc.addEventListener(UPLOAD_EVENT, function(event) {
-      let msg;
-      try {
-        msg = JSON.parse(event.detail);
-      } catch {
-        return;
-      }
-      if (!msg || msg.uploadId === void 0) return;
-      const entry = Object.prototype.hasOwnProperty.call(pending2, msg.id) ? pending2[msg.id] : null;
-      if (!entry || !entry.auth || !entry.base) {
-        answerUpload(msg.uploadId, { error: "no authorization", status: 401 });
-        return;
-      }
-      const mime = typeof msg.mime === "string" && msg.mime ? msg.mime : "image/jpeg";
-      uploadBlob(entry, msg.dataUri, mime).then(function(result) {
-        answerUpload(msg.uploadId, result);
-      });
-    });
-    function requestUrl(input) {
-      if (typeof input === "string") return input;
-      if (input && typeof input.href === "string") return input.href;
-      if (input && typeof input.url === "string") return input.url;
-      return String(input);
-    }
-    function requestMethod(input, init) {
-      if (init && init.method) return String(init.method).toUpperCase();
-      if (input && typeof input === "object" && typeof input.method === "string") {
-        return input.method.toUpperCase();
-      }
-      return "GET";
-    }
-    function isApplyWrites(url) {
-      const path = url.split("#")[0].split("?")[0];
-      return path.slice(-TARGET_PATH.length) === TARGET_PATH;
-    }
-    function xrpcBase(url) {
-      const at = url.indexOf("/xrpc/");
-      return at === -1 ? null : url.slice(0, at);
-    }
-    function askBridge(body, auth, base2) {
-      return new Promise(function(resolve) {
-        seq += 1;
-        const id2 = "md-" + seq;
-        let timer = null;
-        function startTimer(ms) {
-          if (timer !== null) clearTimeout(timer);
-          timer = setTimeout(function() {
-            delete pending2[id2];
-            resolve({ timeout: true });
-          }, ms);
-        }
-        startTimer(timeoutMs);
-        pending2[id2] = {
-          settle: function(msg) {
-            clearTimeout(timer);
-            resolve(msg);
-          },
-          restart: function(ms) {
-            if (!(ms >= 0)) return;
-            startTimer(Math.min(ms, MAX_EXTEND_MS));
-          },
-          auth,
-          base: base2
-        };
-        doc.dispatchEvent(
-          new win.CustomEvent(REQUEST_EVENT, { detail: JSON.stringify({ id: id2, body }) })
-        );
-      });
-    }
-    function hasInitBody(init) {
-      return !!init && init.body !== void 0 && init.body !== null;
-    }
-    function isRequestLike(input) {
-      return !!input && typeof input === "object" && typeof input.clone === "function";
-    }
-    function readBodyText(input, init) {
-      if (hasInitBody(init)) {
-        if (typeof init.body === "string") return Promise.resolve(init.body);
-        return new win.Response(init.body).text();
-      }
-      if (isRequestLike(input)) return input.clone().text();
-      return Promise.resolve(null);
-    }
-    function authorizationOf(headers) {
-      if (!headers) return null;
-      if (typeof headers.get === "function") return headers.get("authorization") || null;
-      if (Array.isArray(headers)) {
-        for (let i = 0; i < headers.length; i += 1) {
-          const pair = headers[i];
-          if (pair && String(pair[0]).toLowerCase() === "authorization" && pair[1]) {
-            return String(pair[1]);
-          }
-        }
-        return null;
-      }
-      if (typeof headers === "object") {
-        const keys = Object.keys(headers);
-        for (let i = 0; i < keys.length; i += 1) {
-          if (keys[i].toLowerCase() === "authorization" && headers[keys[i]]) {
-            return String(headers[keys[i]]);
-          }
-        }
-      }
-      return null;
-    }
-    function requestAuthorization(input, init) {
-      return authorizationOf(init && init.headers) || (isRequestLike(input) ? authorizationOf(input.headers) : null);
-    }
-    function headersHaveAuthorization(headers) {
-      return !!authorizationOf(headers);
-    }
-    function markActiveIfAuthenticated(input, init) {
-      if (active) return;
-      if (requestUrl(input).indexOf("/xrpc/") === -1) return;
-      const authorized = headersHaveAuthorization(init && init.headers) || isRequestLike(input) && headersHaveAuthorization(input.headers);
-      if (!authorized) return;
-      active = true;
-      doc.documentElement.dataset.bskyNavMdHook = "active";
-    }
-    const wrappedFetch = function(input, init) {
-      const args = arguments;
-      try {
-        markActiveIfAuthenticated(input, init);
-      } catch {
-      }
-      let intercept = false;
-      try {
-        intercept = requestMethod(input, init) === "POST" && isApplyWrites(requestUrl(input));
-      } catch {
-        intercept = false;
-      }
-      if (!intercept) return originalFetch.apply(win, args);
-      function sendWithBody(text) {
-        return originalFetch.call(win, input, Object.assign({}, init, { body: text }));
-      }
-      return Promise.resolve().then(function() {
-        return readBodyText(input, init);
-      }).then(
-        function(body) {
-          if (body === null) return originalFetch.apply(win, args);
-          let auth = null;
-          let base2 = null;
-          try {
-            auth = requestAuthorization(input, init);
-            base2 = xrpcBase(requestUrl(input));
-          } catch {
-            auth = null;
-          }
-          return askBridge(body, auth, base2).then(function(msg) {
-            if (msg && typeof msg.error === "string") throw new Error(msg.error);
-            if (msg && typeof msg.body === "string") return sendWithBody(msg.body);
-            if (MARKUP_RE.test(body)) {
-              throw new Error(
-                "Bluesky Navigator could not convert the Markdown links in this post"
-              );
-            }
-            const streamBody = hasInitBody(init) && typeof init.body === "object" && typeof init.body.getReader === "function";
-            return streamBody ? sendWithBody(body) : originalFetch.apply(win, args);
-          });
-        },
-        function() {
-          throw new Error("Bluesky Navigator could not read this post to check for Markdown links");
-        }
-      );
-    };
-    wrappedFetch.__bskyNavMdHook = true;
-    win.fetch = wrappedFetch;
-  }
-  function injectPageHook(doc) {
-    const script = doc.createElement("script");
-    script.textContent = `(${installPageHook.toString()})(window, {timeoutMs: ${HOOK_TIMEOUT_MS}});`;
-    (doc.head || doc.documentElement).appendChild(script);
-    script.remove();
-  }
-  function hookStatus(doc) {
-    const value = doc.documentElement?.dataset?.bskyNavMdHook;
-    return value === "active" || value === "pending" ? value : "missing";
-  }
-  const CARDYB_EXTRACT = "https://cardyb.bsky.app/v1/extract?url=";
-  const META_TIMEOUT_MS = 5e3;
-  const IMAGE_TIMEOUT_MS = 15e3;
-  const UPLOAD_TIMEOUT_MS = 15e3;
-  const CARD_WAIT_MS = 4e4;
-  const CARD_MESSAGES = {
-    unreadable: (domain) => `Couldn't load a preview for ${domain}. Remove the ! before the link to post without choosing its card.`,
-    failed: (domain) => `Couldn't build the link card for ${domain}. Try again, or remove the ! before the link to post without choosing its card.`,
-    media: "A post with images, video or a GIF can't have a link card. Remove the ! before the link, or the attachment."
-  };
-  const EMBED_IMAGES = "app.bsky.embed.images";
-  const EMBED_VIDEO = "app.bsky.embed.video";
-  const EMBED_EXTERNAL = "app.bsky.embed.external";
-  const EMBED_RECORD = "app.bsky.embed.record";
-  const EMBED_RECORD_WITH_MEDIA = "app.bsky.embed.recordWithMedia";
-  const GIF_HOSTS = ["media.tenor.com", "static.klipy.com"];
-  function linkDomain(url) {
-    try {
-      return new URL(url).hostname.replace(/^www\./, "");
-    } catch {
-      return url;
-    }
-  }
-  async function fetchWithTimeout(fetchFn, url, timeoutMs, read2) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-      const response = await fetchFn(url, { signal: controller.signal });
-      return await read2(response);
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-  async function fetchLinkMeta(url, { fetch: fetchFn, timeoutMs = META_TIMEOUT_MS }) {
-    let status;
-    let text;
-    try {
-      ({ status, text } = await fetchWithTimeout(
-        fetchFn,
-        CARDYB_EXTRACT + encodeURIComponent(url),
-        timeoutMs,
-        async (response) => ({ status: response.status, text: await response.text() })
-      ));
-    } catch {
-      return { status: "unreachable" };
-    }
-    if (status === 408 || status === 429 || status >= 500) return { status: "unreachable" };
-    if (status >= 400) return { status: "unreadable" };
-    if (status !== 200) return { status: "unreachable" };
-    let data;
-    try {
-      data = JSON.parse(text);
-    } catch {
-      return { status: "unreachable" };
-    }
-    if (!data || typeof data !== "object") return { status: "unreachable" };
-    const str = (value) => typeof value === "string" ? value : "";
-    if (str(data.error)) return { status: "unreadable" };
-    const title = str(data.title);
-    const description = str(data.description);
-    const image = str(data.image);
-    if (!title && !description && !image) return { status: "unreadable" };
-    return { status: "ok", title, description, image };
-  }
-  function cardExternal(url, meta, thumb) {
-    const external = { uri: url, title: meta.title || url, description: meta.description || "" };
-    if (thumb) external.thumb = thumb;
-    return external;
-  }
-  function embedHasMedia(embed2) {
-    if (!embed2) return false;
-    const media = embed2.$type === EMBED_RECORD_WITH_MEDIA ? embed2.media : embed2;
-    if (!media) return false;
-    if (media.$type === EMBED_IMAGES || media.$type === EMBED_VIDEO) return true;
-    if (media.$type === EMBED_EXTERNAL) {
-      try {
-        return GIF_HOSTS.includes(new URL(media.external?.uri).hostname);
-      } catch {
-        return false;
-      }
-    }
-    return false;
-  }
-  function withCardEmbed(embed2, external) {
-    const media = { $type: EMBED_EXTERNAL, external };
-    if (embed2?.$type === EMBED_RECORD) {
-      return { $type: EMBED_RECORD_WITH_MEDIA, record: embed2, media };
-    }
-    if (embed2?.$type === EMBED_RECORD_WITH_MEDIA) {
-      return { $type: EMBED_RECORD_WITH_MEDIA, record: embed2.record, media };
-    }
-    return media;
-  }
-  async function fetchThumbBlob(fetchFn, imageUrl) {
-    try {
-      return await fetchWithTimeout(
-        fetchFn,
-        imageUrl,
-        IMAGE_TIMEOUT_MS,
-        async (response) => response.ok ? response.blob() : null
-      );
-    } catch {
-      return null;
-    }
-  }
-  async function buildCard(url, { fetch: fetchFn, prepareThumb: prepareThumb2, uploadBlob }) {
-    const domain = linkDomain(url);
-    const meta = await fetchLinkMeta(url, { fetch: fetchFn });
-    if (meta.status === "unreadable") return { error: CARD_MESSAGES.unreadable(domain) };
-    if (meta.status !== "ok") return { error: CARD_MESSAGES.failed(domain) };
-    if (!meta.image) return { external: cardExternal(url, meta) };
-    const imageBlob = await fetchThumbBlob(fetchFn, meta.image);
-    if (!imageBlob) return { external: cardExternal(url, meta) };
-    let prepared = null;
-    try {
-      prepared = await prepareThumb2(imageBlob);
-    } catch {
-      prepared = null;
-    }
-    if (!prepared) return { external: cardExternal(url, meta) };
-    const uploaded = await uploadBlob(prepared.dataUri, prepared.mime);
-    if (uploaded.error !== void 0) {
-      if (uploaded.status === 401 || uploaded.status === 403) {
-        return { error: CARD_MESSAGES.failed(domain) };
-      }
-      return { external: cardExternal(url, meta) };
-    }
-    return { external: cardExternal(url, meta, uploaded.blob) };
-  }
   function toReply(id2, result) {
     if (result && typeof result.error === "string") return { id: id2, error: result.error };
     if (result && typeof result.body === "string") return { id: id2, body: result.body };
@@ -90880,3069 +94232,6 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
     return () => {
       doc.removeEventListener(HOOK_REQUEST_EVENT, listener);
       doc.removeEventListener(HOOK_UPLOAD_RESULT_EVENT, uploadListener);
-    };
-  }
-  const typeofs = [
-    "string",
-    "number",
-    "bigint",
-    "symbol"
-  ];
-  const objectTypeNames = [
-    "Function",
-    "Generator",
-    "AsyncGenerator",
-    "GeneratorFunction",
-    "AsyncGeneratorFunction",
-    "AsyncFunction",
-    "Observable",
-    "Array",
-    "Buffer",
-    "Object",
-    "RegExp",
-    "Date",
-    "Error",
-    "Map",
-    "Set",
-    "WeakMap",
-    "WeakSet",
-    "ArrayBuffer",
-    "SharedArrayBuffer",
-    "DataView",
-    "Promise",
-    "URL",
-    "HTMLElement",
-    "Int8Array",
-    "Uint8Array",
-    "Uint8ClampedArray",
-    "Int16Array",
-    "Uint16Array",
-    "Int32Array",
-    "Uint32Array",
-    "Float32Array",
-    "Float64Array",
-    "BigInt64Array",
-    "BigUint64Array"
-  ];
-  function is(value) {
-    if (value === null) {
-      return "null";
-    }
-    if (value === void 0) {
-      return "undefined";
-    }
-    if (value === true || value === false) {
-      return "boolean";
-    }
-    const typeOf = typeof value;
-    if (typeofs.includes(typeOf)) {
-      return typeOf;
-    }
-    if (typeOf === "function") {
-      return "Function";
-    }
-    if (Array.isArray(value)) {
-      return "Array";
-    }
-    if (isBuffer$1(value)) {
-      return "Buffer";
-    }
-    const objectType2 = getObjectType(value);
-    if (objectType2) {
-      return objectType2;
-    }
-    return "Object";
-  }
-  function isBuffer$1(value) {
-    return value && value.constructor && value.constructor.isBuffer && value.constructor.isBuffer.call(null, value);
-  }
-  function getObjectType(value) {
-    const objectTypeName = Object.prototype.toString.call(value).slice(8, -1);
-    if (objectTypeNames.includes(objectTypeName)) {
-      return objectTypeName;
-    }
-    return void 0;
-  }
-  class Type {
-    constructor(major, name, terminal) {
-      this.major = major;
-      this.majorEncoded = major << 5;
-      this.name = name;
-      this.terminal = terminal;
-    }
-    toString() {
-      return `Type[${this.major}].${this.name}`;
-    }
-    compare(typ) {
-      return this.major < typ.major ? -1 : this.major > typ.major ? 1 : 0;
-    }
-  }
-  Type.uint = new Type(0, "uint", true);
-  Type.negint = new Type(1, "negint", true);
-  Type.bytes = new Type(2, "bytes", true);
-  Type.string = new Type(3, "string", true);
-  Type.array = new Type(4, "array", false);
-  Type.map = new Type(5, "map", false);
-  Type.tag = new Type(6, "tag", false);
-  Type.float = new Type(7, "float", true);
-  Type.false = new Type(7, "false", true);
-  Type.true = new Type(7, "true", true);
-  Type.null = new Type(7, "null", true);
-  Type.undefined = new Type(7, "undefined", true);
-  Type.break = new Type(7, "break", true);
-  class Token {
-    constructor(type, value, encodedLength) {
-      this.type = type;
-      this.value = value;
-      this.encodedLength = encodedLength;
-      this.encodedBytes = void 0;
-      this.byteValue = void 0;
-    }
-    toString() {
-      return `Token[${this.type}].${this.value}`;
-    }
-  }
-  const useBuffer = globalThis.process && !globalThis.process.browser && globalThis.Buffer && typeof globalThis.Buffer.isBuffer === "function";
-  new TextDecoder();
-  const textEncoder = new TextEncoder();
-  function isBuffer(buf2) {
-    return useBuffer && globalThis.Buffer.isBuffer(buf2);
-  }
-  function asU8A(buf2) {
-    if (!(buf2 instanceof Uint8Array)) {
-      return Uint8Array.from(buf2);
-    }
-    return isBuffer(buf2) ? new Uint8Array(buf2.buffer, buf2.byteOffset, buf2.byteLength) : buf2;
-  }
-  const fromString = useBuffer ? (string2) => {
-    return string2.length > 64 ? globalThis.Buffer.from(string2) : utf8ToBytes(string2);
-  } : (string2) => {
-    return string2.length > 64 ? textEncoder.encode(string2) : utf8ToBytes(string2);
-  };
-  const fromArray = (arr) => {
-    return Uint8Array.from(arr);
-  };
-  const slice = useBuffer ? (bytes2, start, end) => {
-    if (isBuffer(bytes2)) {
-      return new Uint8Array(bytes2.subarray(start, end));
-    }
-    return bytes2.slice(start, end);
-  } : (bytes2, start, end) => {
-    return bytes2.slice(start, end);
-  };
-  const concat = useBuffer ? (chunks, length2) => {
-    chunks = chunks.map((c) => c instanceof Uint8Array ? c : globalThis.Buffer.from(c));
-    return asU8A(globalThis.Buffer.concat(chunks, length2));
-  } : (chunks, length2) => {
-    const out = new Uint8Array(length2);
-    let off = 0;
-    for (let b of chunks) {
-      if (off + b.length > out.length) {
-        b = b.subarray(0, out.length - off);
-      }
-      out.set(b, off);
-      off += b.length;
-    }
-    return out;
-  };
-  const alloc = useBuffer ? (size) => {
-    return globalThis.Buffer.allocUnsafe(size);
-  } : (size) => {
-    return new Uint8Array(size);
-  };
-  function compare(b1, b2) {
-    if (isBuffer(b1) && isBuffer(b2)) {
-      return b1.compare(b2);
-    }
-    for (let i = 0; i < b1.length; i++) {
-      if (b1[i] === b2[i]) {
-        continue;
-      }
-      return b1[i] < b2[i] ? -1 : 1;
-    }
-    return 0;
-  }
-  function utf8ToBytes(string2, units = Infinity) {
-    let codePoint;
-    const length2 = string2.length;
-    let leadSurrogate = null;
-    const bytes2 = [];
-    for (let i = 0; i < length2; ++i) {
-      codePoint = string2.charCodeAt(i);
-      if (codePoint > 55295 && codePoint < 57344) {
-        if (!leadSurrogate) {
-          if (codePoint > 56319) {
-            if ((units -= 3) > -1)
-              bytes2.push(239, 191, 189);
-            continue;
-          } else if (i + 1 === length2) {
-            if ((units -= 3) > -1)
-              bytes2.push(239, 191, 189);
-            continue;
-          }
-          leadSurrogate = codePoint;
-          continue;
-        }
-        if (codePoint < 56320) {
-          if ((units -= 3) > -1)
-            bytes2.push(239, 191, 189);
-          leadSurrogate = codePoint;
-          continue;
-        }
-        codePoint = (leadSurrogate - 55296 << 10 | codePoint - 56320) + 65536;
-      } else if (leadSurrogate) {
-        if ((units -= 3) > -1)
-          bytes2.push(239, 191, 189);
-      }
-      leadSurrogate = null;
-      if (codePoint < 128) {
-        if ((units -= 1) < 0)
-          break;
-        bytes2.push(codePoint);
-      } else if (codePoint < 2048) {
-        if ((units -= 2) < 0)
-          break;
-        bytes2.push(codePoint >> 6 | 192, codePoint & 63 | 128);
-      } else if (codePoint < 65536) {
-        if ((units -= 3) < 0)
-          break;
-        bytes2.push(codePoint >> 12 | 224, codePoint >> 6 & 63 | 128, codePoint & 63 | 128);
-      } else if (codePoint < 1114112) {
-        if ((units -= 4) < 0)
-          break;
-        bytes2.push(codePoint >> 18 | 240, codePoint >> 12 & 63 | 128, codePoint >> 6 & 63 | 128, codePoint & 63 | 128);
-      } else {
-        throw new Error("Invalid code point");
-      }
-    }
-    return bytes2;
-  }
-  const defaultChunkSize = 256;
-  class Bl {
-    constructor(chunkSize = defaultChunkSize) {
-      this.chunkSize = chunkSize;
-      this.cursor = 0;
-      this.maxCursor = -1;
-      this.chunks = [];
-      this._initReuseChunk = null;
-    }
-    reset() {
-      this.cursor = 0;
-      this.maxCursor = -1;
-      if (this.chunks.length) {
-        this.chunks = [];
-      }
-      if (this._initReuseChunk !== null) {
-        this.chunks.push(this._initReuseChunk);
-        this.maxCursor = this._initReuseChunk.length - 1;
-      }
-    }
-    push(bytes2) {
-      let topChunk = this.chunks[this.chunks.length - 1];
-      const newMax = this.cursor + bytes2.length;
-      if (newMax <= this.maxCursor + 1) {
-        const chunkPos = topChunk.length - (this.maxCursor - this.cursor) - 1;
-        topChunk.set(bytes2, chunkPos);
-      } else {
-        if (topChunk) {
-          const chunkPos = topChunk.length - (this.maxCursor - this.cursor) - 1;
-          if (chunkPos < topChunk.length) {
-            this.chunks[this.chunks.length - 1] = topChunk.subarray(0, chunkPos);
-            this.maxCursor = this.cursor - 1;
-          }
-        }
-        if (bytes2.length < 64 && bytes2.length < this.chunkSize) {
-          topChunk = alloc(this.chunkSize);
-          this.chunks.push(topChunk);
-          this.maxCursor += topChunk.length;
-          if (this._initReuseChunk === null) {
-            this._initReuseChunk = topChunk;
-          }
-          topChunk.set(bytes2, 0);
-        } else {
-          this.chunks.push(bytes2);
-          this.maxCursor += bytes2.length;
-        }
-      }
-      this.cursor += bytes2.length;
-    }
-    toBytes(reset = false) {
-      let byts;
-      if (this.chunks.length === 1) {
-        const chunk = this.chunks[0];
-        if (reset && this.cursor > chunk.length / 2) {
-          byts = this.cursor === chunk.length ? chunk : chunk.subarray(0, this.cursor);
-          this._initReuseChunk = null;
-          this.chunks = [];
-        } else {
-          byts = slice(chunk, 0, this.cursor);
-        }
-      } else {
-        byts = concat(this.chunks, this.cursor);
-      }
-      if (reset) {
-        this.reset();
-      }
-      return byts;
-    }
-  }
-  const decodeErrPrefix = "CBOR decode error:";
-  const encodeErrPrefix = "CBOR encode error:";
-  const uintBoundaries = [
-    24,
-    256,
-    65536,
-    4294967296,
-    BigInt("18446744073709551616")
-  ];
-  function encodeUint(buf2, token) {
-    return encodeUintValue(buf2, 0, token.value);
-  }
-  function encodeUintValue(buf2, major, uint) {
-    if (uint < uintBoundaries[0]) {
-      const nuint = Number(uint);
-      buf2.push([major | nuint]);
-    } else if (uint < uintBoundaries[1]) {
-      const nuint = Number(uint);
-      buf2.push([
-        major | 24,
-        nuint
-      ]);
-    } else if (uint < uintBoundaries[2]) {
-      const nuint = Number(uint);
-      buf2.push([
-        major | 25,
-        nuint >>> 8,
-        nuint & 255
-      ]);
-    } else if (uint < uintBoundaries[3]) {
-      const nuint = Number(uint);
-      buf2.push([
-        major | 26,
-        nuint >>> 24 & 255,
-        nuint >>> 16 & 255,
-        nuint >>> 8 & 255,
-        nuint & 255
-      ]);
-    } else {
-      const buint = BigInt(uint);
-      if (buint < uintBoundaries[4]) {
-        const set = [
-          major | 27,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0
-        ];
-        let lo = Number(buint & BigInt(4294967295));
-        let hi = Number(buint >> BigInt(32) & BigInt(4294967295));
-        set[8] = lo & 255;
-        lo = lo >> 8;
-        set[7] = lo & 255;
-        lo = lo >> 8;
-        set[6] = lo & 255;
-        lo = lo >> 8;
-        set[5] = lo & 255;
-        set[4] = hi & 255;
-        hi = hi >> 8;
-        set[3] = hi & 255;
-        hi = hi >> 8;
-        set[2] = hi & 255;
-        hi = hi >> 8;
-        set[1] = hi & 255;
-        buf2.push(set);
-      } else {
-        throw new Error(`${decodeErrPrefix} encountered BigInt larger than allowable range`);
-      }
-    }
-  }
-  encodeUint.encodedSize = function encodedSize(token) {
-    return encodeUintValue.encodedSize(token.value);
-  };
-  encodeUintValue.encodedSize = function encodedSize(uint) {
-    if (uint < uintBoundaries[0]) {
-      return 1;
-    }
-    if (uint < uintBoundaries[1]) {
-      return 2;
-    }
-    if (uint < uintBoundaries[2]) {
-      return 3;
-    }
-    if (uint < uintBoundaries[3]) {
-      return 5;
-    }
-    return 9;
-  };
-  encodeUint.compareTokens = function compareTokens(tok1, tok2) {
-    return tok1.value < tok2.value ? -1 : tok1.value > tok2.value ? 1 : 0;
-  };
-  const neg1b = BigInt(-1);
-  const pos1b = BigInt(1);
-  function encodeNegint(buf2, token) {
-    const negint = token.value;
-    const unsigned = typeof negint === "bigint" ? negint * neg1b - pos1b : negint * -1 - 1;
-    encodeUintValue(buf2, token.type.majorEncoded, unsigned);
-  }
-  encodeNegint.encodedSize = function encodedSize(token) {
-    const negint = token.value;
-    const unsigned = typeof negint === "bigint" ? negint * neg1b - pos1b : negint * -1 - 1;
-    if (unsigned < uintBoundaries[0]) {
-      return 1;
-    }
-    if (unsigned < uintBoundaries[1]) {
-      return 2;
-    }
-    if (unsigned < uintBoundaries[2]) {
-      return 3;
-    }
-    if (unsigned < uintBoundaries[3]) {
-      return 5;
-    }
-    return 9;
-  };
-  encodeNegint.compareTokens = function compareTokens(tok1, tok2) {
-    return tok1.value < tok2.value ? 1 : tok1.value > tok2.value ? -1 : 0;
-  };
-  function tokenBytes(token) {
-    if (token.encodedBytes === void 0) {
-      token.encodedBytes = token.type === Type.string ? fromString(token.value) : token.value;
-    }
-    return token.encodedBytes;
-  }
-  function encodeBytes(buf2, token) {
-    const bytes2 = tokenBytes(token);
-    encodeUintValue(buf2, token.type.majorEncoded, bytes2.length);
-    buf2.push(bytes2);
-  }
-  encodeBytes.encodedSize = function encodedSize(token) {
-    const bytes2 = tokenBytes(token);
-    return encodeUintValue.encodedSize(bytes2.length) + bytes2.length;
-  };
-  encodeBytes.compareTokens = function compareTokens(tok1, tok2) {
-    return compareBytes(tokenBytes(tok1), tokenBytes(tok2));
-  };
-  function compareBytes(b1, b2) {
-    return b1.length < b2.length ? -1 : b1.length > b2.length ? 1 : compare(b1, b2);
-  }
-  const encodeString = encodeBytes;
-  function encodeArray(buf2, token) {
-    encodeUintValue(buf2, Type.array.majorEncoded, token.value);
-  }
-  encodeArray.compareTokens = encodeUint.compareTokens;
-  encodeArray.encodedSize = function encodedSize(token) {
-    return encodeUintValue.encodedSize(token.value);
-  };
-  function encodeMap(buf2, token) {
-    encodeUintValue(buf2, Type.map.majorEncoded, token.value);
-  }
-  encodeMap.compareTokens = encodeUint.compareTokens;
-  encodeMap.encodedSize = function encodedSize(token) {
-    return encodeUintValue.encodedSize(token.value);
-  };
-  function encodeTag(buf2, token) {
-    encodeUintValue(buf2, Type.tag.majorEncoded, token.value);
-  }
-  encodeTag.compareTokens = encodeUint.compareTokens;
-  encodeTag.encodedSize = function encodedSize(token) {
-    return encodeUintValue.encodedSize(token.value);
-  };
-  const MINOR_FALSE = 20;
-  const MINOR_TRUE = 21;
-  const MINOR_NULL = 22;
-  const MINOR_UNDEFINED = 23;
-  function encodeFloat(buf2, token, options) {
-    const float = token.value;
-    if (float === false) {
-      buf2.push([Type.float.majorEncoded | MINOR_FALSE]);
-    } else if (float === true) {
-      buf2.push([Type.float.majorEncoded | MINOR_TRUE]);
-    } else if (float === null) {
-      buf2.push([Type.float.majorEncoded | MINOR_NULL]);
-    } else if (float === void 0) {
-      buf2.push([Type.float.majorEncoded | MINOR_UNDEFINED]);
-    } else {
-      let decoded;
-      let success2 = false;
-      if (!options || options.float64 !== true) {
-        encodeFloat16(float);
-        decoded = readFloat16(ui8a, 1);
-        if (float === decoded || Number.isNaN(float)) {
-          ui8a[0] = 249;
-          buf2.push(ui8a.slice(0, 3));
-          success2 = true;
-        } else {
-          encodeFloat32(float);
-          decoded = readFloat32(ui8a, 1);
-          if (float === decoded) {
-            ui8a[0] = 250;
-            buf2.push(ui8a.slice(0, 5));
-            success2 = true;
-          }
-        }
-      }
-      if (!success2) {
-        encodeFloat64(float);
-        decoded = readFloat64(ui8a, 1);
-        ui8a[0] = 251;
-        buf2.push(ui8a.slice(0, 9));
-      }
-    }
-  }
-  encodeFloat.encodedSize = function encodedSize(token, options) {
-    const float = token.value;
-    if (float === false || float === true || float === null || float === void 0) {
-      return 1;
-    }
-    if (!options || options.float64 !== true) {
-      encodeFloat16(float);
-      let decoded = readFloat16(ui8a, 1);
-      if (float === decoded || Number.isNaN(float)) {
-        return 3;
-      }
-      encodeFloat32(float);
-      decoded = readFloat32(ui8a, 1);
-      if (float === decoded) {
-        return 5;
-      }
-    }
-    return 9;
-  };
-  const buffer = new ArrayBuffer(9);
-  const dataView = new DataView(buffer, 1);
-  const ui8a = new Uint8Array(buffer, 0);
-  function encodeFloat16(inp) {
-    if (inp === Infinity) {
-      dataView.setUint16(0, 31744, false);
-    } else if (inp === -Infinity) {
-      dataView.setUint16(0, 64512, false);
-    } else if (Number.isNaN(inp)) {
-      dataView.setUint16(0, 32256, false);
-    } else {
-      dataView.setFloat32(0, inp);
-      const valu32 = dataView.getUint32(0);
-      const exponent = (valu32 & 2139095040) >> 23;
-      const mantissa = valu32 & 8388607;
-      if (exponent === 255) {
-        dataView.setUint16(0, 31744, false);
-      } else if (exponent === 0) {
-        dataView.setUint16(0, (inp & 2147483648) >> 16 | mantissa >> 13, false);
-      } else {
-        const logicalExponent = exponent - 127;
-        if (logicalExponent < -24) {
-          dataView.setUint16(0, 0);
-        } else if (logicalExponent < -14) {
-          dataView.setUint16(0, (valu32 & 2147483648) >> 16 | 1 << 24 + logicalExponent, false);
-        } else {
-          dataView.setUint16(0, (valu32 & 2147483648) >> 16 | logicalExponent + 15 << 10 | mantissa >> 13, false);
-        }
-      }
-    }
-  }
-  function readFloat16(ui8a2, pos) {
-    if (ui8a2.length - pos < 2) {
-      throw new Error(`${decodeErrPrefix} not enough data for float16`);
-    }
-    const half = (ui8a2[pos] << 8) + ui8a2[pos + 1];
-    if (half === 31744) {
-      return Infinity;
-    }
-    if (half === 64512) {
-      return -Infinity;
-    }
-    if (half === 32256) {
-      return NaN;
-    }
-    const exp = half >> 10 & 31;
-    const mant = half & 1023;
-    let val;
-    if (exp === 0) {
-      val = mant * 2 ** -24;
-    } else if (exp !== 31) {
-      val = (mant + 1024) * 2 ** (exp - 25);
-    } else {
-      val = mant === 0 ? Infinity : NaN;
-    }
-    return half & 32768 ? -val : val;
-  }
-  function encodeFloat32(inp) {
-    dataView.setFloat32(0, inp, false);
-  }
-  function readFloat32(ui8a2, pos) {
-    if (ui8a2.length - pos < 4) {
-      throw new Error(`${decodeErrPrefix} not enough data for float32`);
-    }
-    const offset = (ui8a2.byteOffset || 0) + pos;
-    return new DataView(ui8a2.buffer, offset, 4).getFloat32(0, false);
-  }
-  function encodeFloat64(inp) {
-    dataView.setFloat64(0, inp, false);
-  }
-  function readFloat64(ui8a2, pos) {
-    if (ui8a2.length - pos < 8) {
-      throw new Error(`${decodeErrPrefix} not enough data for float64`);
-    }
-    const offset = (ui8a2.byteOffset || 0) + pos;
-    return new DataView(ui8a2.buffer, offset, 8).getFloat64(0, false);
-  }
-  encodeFloat.compareTokens = encodeUint.compareTokens;
-  function quickEncodeToken(token) {
-    switch (token.type) {
-      case Type.false:
-        return fromArray([244]);
-      case Type.true:
-        return fromArray([245]);
-      case Type.null:
-        return fromArray([246]);
-      case Type.bytes:
-        if (!token.value.length) {
-          return fromArray([64]);
-        }
-        return;
-      case Type.string:
-        if (token.value === "") {
-          return fromArray([96]);
-        }
-        return;
-      case Type.array:
-        if (token.value === 0) {
-          return fromArray([128]);
-        }
-        return;
-      case Type.map:
-        if (token.value === 0) {
-          return fromArray([160]);
-        }
-        return;
-      case Type.uint:
-        if (token.value < 24) {
-          return fromArray([Number(token.value)]);
-        }
-        return;
-      case Type.negint:
-        if (token.value >= -24) {
-          return fromArray([31 - Number(token.value)]);
-        }
-    }
-  }
-  const defaultEncodeOptions = {
-    float64: false,
-    mapSorter,
-    quickEncodeToken
-  };
-  function makeCborEncoders() {
-    const encoders = [];
-    encoders[Type.uint.major] = encodeUint;
-    encoders[Type.negint.major] = encodeNegint;
-    encoders[Type.bytes.major] = encodeBytes;
-    encoders[Type.string.major] = encodeString;
-    encoders[Type.array.major] = encodeArray;
-    encoders[Type.map.major] = encodeMap;
-    encoders[Type.tag.major] = encodeTag;
-    encoders[Type.float.major] = encodeFloat;
-    return encoders;
-  }
-  const cborEncoders = makeCborEncoders();
-  const buf = new Bl();
-  class Ref {
-    constructor(obj, parent) {
-      this.obj = obj;
-      this.parent = parent;
-    }
-    includes(obj) {
-      let p = this;
-      do {
-        if (p.obj === obj) {
-          return true;
-        }
-      } while (p = p.parent);
-      return false;
-    }
-    static createCheck(stack, obj) {
-      if (stack && stack.includes(obj)) {
-        throw new Error(`${encodeErrPrefix} object contains circular references`);
-      }
-      return new Ref(obj, stack);
-    }
-  }
-  const simpleTokens = {
-    null: new Token(Type.null, null),
-    undefined: new Token(Type.undefined, void 0),
-    true: new Token(Type.true, true),
-    false: new Token(Type.false, false),
-    emptyArray: new Token(Type.array, 0),
-    emptyMap: new Token(Type.map, 0)
-  };
-  const typeEncoders = {
-    number(obj, _typ, _options, _refStack) {
-      if (!Number.isInteger(obj) || !Number.isSafeInteger(obj)) {
-        return new Token(Type.float, obj);
-      } else if (obj >= 0) {
-        return new Token(Type.uint, obj);
-      } else {
-        return new Token(Type.negint, obj);
-      }
-    },
-    bigint(obj, _typ, _options, _refStack) {
-      if (obj >= BigInt(0)) {
-        return new Token(Type.uint, obj);
-      } else {
-        return new Token(Type.negint, obj);
-      }
-    },
-    Uint8Array(obj, _typ, _options, _refStack) {
-      return new Token(Type.bytes, obj);
-    },
-    string(obj, _typ, _options, _refStack) {
-      return new Token(Type.string, obj);
-    },
-    boolean(obj, _typ, _options, _refStack) {
-      return obj ? simpleTokens.true : simpleTokens.false;
-    },
-    null(_obj, _typ, _options, _refStack) {
-      return simpleTokens.null;
-    },
-    undefined(_obj, _typ, _options, _refStack) {
-      return simpleTokens.undefined;
-    },
-    ArrayBuffer(obj, _typ, _options, _refStack) {
-      return new Token(Type.bytes, new Uint8Array(obj));
-    },
-    DataView(obj, _typ, _options, _refStack) {
-      return new Token(Type.bytes, new Uint8Array(obj.buffer, obj.byteOffset, obj.byteLength));
-    },
-    Array(obj, _typ, options, refStack) {
-      if (!obj.length) {
-        if (options.addBreakTokens === true) {
-          return [
-            simpleTokens.emptyArray,
-            new Token(Type.break)
-          ];
-        }
-        return simpleTokens.emptyArray;
-      }
-      refStack = Ref.createCheck(refStack, obj);
-      const entries = [];
-      let i = 0;
-      for (const e of obj) {
-        entries[i++] = objectToTokens(e, options, refStack);
-      }
-      if (options.addBreakTokens) {
-        return [
-          new Token(Type.array, obj.length),
-          entries,
-          new Token(Type.break)
-        ];
-      }
-      return [
-        new Token(Type.array, obj.length),
-        entries
-      ];
-    },
-    Object(obj, typ, options, refStack) {
-      const isMap = typ !== "Object";
-      const keys = isMap ? obj.keys() : Object.keys(obj);
-      const length2 = isMap ? obj.size : keys.length;
-      if (!length2) {
-        if (options.addBreakTokens === true) {
-          return [
-            simpleTokens.emptyMap,
-            new Token(Type.break)
-          ];
-        }
-        return simpleTokens.emptyMap;
-      }
-      refStack = Ref.createCheck(refStack, obj);
-      const entries = [];
-      let i = 0;
-      for (const key of keys) {
-        entries[i++] = [
-          objectToTokens(key, options, refStack),
-          objectToTokens(isMap ? obj.get(key) : obj[key], options, refStack)
-        ];
-      }
-      sortMapEntries(entries, options);
-      if (options.addBreakTokens) {
-        return [
-          new Token(Type.map, length2),
-          entries,
-          new Token(Type.break)
-        ];
-      }
-      return [
-        new Token(Type.map, length2),
-        entries
-      ];
-    }
-  };
-  typeEncoders.Map = typeEncoders.Object;
-  typeEncoders.Buffer = typeEncoders.Uint8Array;
-  for (const typ of "Uint8Clamped Uint16 Uint32 Int8 Int16 Int32 BigUint64 BigInt64 Float32 Float64".split(" ")) {
-    typeEncoders[`${typ}Array`] = typeEncoders.DataView;
-  }
-  function objectToTokens(obj, options = {}, refStack) {
-    const typ = is(obj);
-    const customTypeEncoder = options && options.typeEncoders && options.typeEncoders[typ] || typeEncoders[typ];
-    if (typeof customTypeEncoder === "function") {
-      const tokens = customTypeEncoder(obj, typ, options, refStack);
-      if (tokens != null) {
-        return tokens;
-      }
-    }
-    const typeEncoder = typeEncoders[typ];
-    if (!typeEncoder) {
-      throw new Error(`${encodeErrPrefix} unsupported type: ${typ}`);
-    }
-    return typeEncoder(obj, typ, options, refStack);
-  }
-  function sortMapEntries(entries, options) {
-    if (options.mapSorter) {
-      entries.sort(options.mapSorter);
-    }
-  }
-  function mapSorter(e1, e2) {
-    const keyToken1 = Array.isArray(e1[0]) ? e1[0][0] : e1[0];
-    const keyToken2 = Array.isArray(e2[0]) ? e2[0][0] : e2[0];
-    if (keyToken1.type !== keyToken2.type) {
-      return keyToken1.type.compare(keyToken2.type);
-    }
-    const major = keyToken1.type.major;
-    const tcmp = cborEncoders[major].compareTokens(keyToken1, keyToken2);
-    if (tcmp === 0) {
-      console.warn("WARNING: complex key types used, CBOR key sorting guarantees are gone");
-    }
-    return tcmp;
-  }
-  function tokensToEncoded(buf2, tokens, encoders, options) {
-    if (Array.isArray(tokens)) {
-      for (const token of tokens) {
-        tokensToEncoded(buf2, token, encoders, options);
-      }
-    } else {
-      encoders[tokens.type.major](buf2, tokens, options);
-    }
-  }
-  function encodeCustom(data, encoders, options) {
-    const tokens = objectToTokens(data, options);
-    if (!Array.isArray(tokens) && options.quickEncodeToken) {
-      const quickBytes = options.quickEncodeToken(tokens);
-      if (quickBytes) {
-        return quickBytes;
-      }
-      const encoder2 = encoders[tokens.type.major];
-      if (encoder2.encodedSize) {
-        const size = encoder2.encodedSize(tokens, options);
-        const buf2 = new Bl(size);
-        encoder2(buf2, tokens, options);
-        if (buf2.chunks.length !== 1) {
-          throw new Error(`Unexpected error: pre-calculated length for ${tokens} was wrong`);
-        }
-        return asU8A(buf2.chunks[0]);
-      }
-    }
-    buf.reset();
-    tokensToEncoded(buf, tokens, encoders, options);
-    return buf.toBytes(true);
-  }
-  function encode$3(data, options) {
-    options = Object.assign({}, defaultEncodeOptions, options);
-    return encodeCustom(data, cborEncoders, options);
-  }
-  var encode_1 = encode$2;
-  var MSB = 128, MSBALL = -128, INT = Math.pow(2, 31);
-  function encode$2(num, out, offset) {
-    out = out || [];
-    offset = offset || 0;
-    var oldOffset = offset;
-    while (num >= INT) {
-      out[offset++] = num & 255 | MSB;
-      num /= 128;
-    }
-    while (num & MSBALL) {
-      out[offset++] = num & 255 | MSB;
-      num >>>= 7;
-    }
-    out[offset] = num | 0;
-    encode$2.bytes = offset - oldOffset + 1;
-    return out;
-  }
-  var decode$3 = read;
-  var MSB$1 = 128, REST$1 = 127;
-  function read(buf2, offset) {
-    var res = 0, offset = offset || 0, shift = 0, counter = offset, b, l = buf2.length;
-    do {
-      if (counter >= l) {
-        read.bytes = 0;
-        throw new RangeError("Could not decode varint");
-      }
-      b = buf2[counter++];
-      res += shift < 28 ? (b & REST$1) << shift : (b & REST$1) * Math.pow(2, shift);
-      shift += 7;
-    } while (b >= MSB$1);
-    read.bytes = counter - offset;
-    return res;
-  }
-  var N1 = Math.pow(2, 7);
-  var N2 = Math.pow(2, 14);
-  var N3 = Math.pow(2, 21);
-  var N4 = Math.pow(2, 28);
-  var N5 = Math.pow(2, 35);
-  var N6 = Math.pow(2, 42);
-  var N7 = Math.pow(2, 49);
-  var N8 = Math.pow(2, 56);
-  var N9 = Math.pow(2, 63);
-  var length = function(value) {
-    return value < N1 ? 1 : value < N2 ? 2 : value < N3 ? 3 : value < N4 ? 4 : value < N5 ? 5 : value < N6 ? 6 : value < N7 ? 7 : value < N8 ? 8 : value < N9 ? 9 : 10;
-  };
-  var varint = {
-    encode: encode_1,
-    decode: decode$3,
-    encodingLength: length
-  };
-  var _brrp_varint = varint;
-  const decode$2 = (data, offset = 0) => {
-    const code2 = _brrp_varint.decode(data, offset);
-    return [
-      code2,
-      _brrp_varint.decode.bytes
-    ];
-  };
-  const encodeTo = (int, target2, offset = 0) => {
-    _brrp_varint.encode(int, target2, offset);
-    return target2;
-  };
-  const encodingLength = (int) => {
-    return _brrp_varint.encodingLength(int);
-  };
-  const equals$1 = (aa, bb) => {
-    if (aa === bb)
-      return true;
-    if (aa.byteLength !== bb.byteLength) {
-      return false;
-    }
-    for (let ii = 0; ii < aa.byteLength; ii++) {
-      if (aa[ii] !== bb[ii]) {
-        return false;
-      }
-    }
-    return true;
-  };
-  const coerce = (o) => {
-    if (o instanceof Uint8Array && o.constructor.name === "Uint8Array")
-      return o;
-    if (o instanceof ArrayBuffer)
-      return new Uint8Array(o);
-    if (ArrayBuffer.isView(o)) {
-      return new Uint8Array(o.buffer, o.byteOffset, o.byteLength);
-    }
-    throw new Error("Unknown type, must be binary type");
-  };
-  const create = (code2, digest) => {
-    const size = digest.byteLength;
-    const sizeOffset = encodingLength(code2);
-    const digestOffset = sizeOffset + encodingLength(size);
-    const bytes2 = new Uint8Array(digestOffset + size);
-    encodeTo(code2, bytes2, 0);
-    encodeTo(size, bytes2, sizeOffset);
-    bytes2.set(digest, digestOffset);
-    return new Digest(code2, size, digest, bytes2);
-  };
-  const decode$1 = (multihash) => {
-    const bytes2 = coerce(multihash);
-    const [code2, sizeOffset] = decode$2(bytes2);
-    const [size, digestOffset] = decode$2(bytes2.subarray(sizeOffset));
-    const digest = bytes2.subarray(sizeOffset + digestOffset);
-    if (digest.byteLength !== size) {
-      throw new Error("Incorrect length");
-    }
-    return new Digest(code2, size, digest, bytes2);
-  };
-  const equals = (a, b) => {
-    if (a === b) {
-      return true;
-    } else {
-      return a.code === b.code && a.size === b.size && equals$1(a.bytes, b.bytes);
-    }
-  };
-  class Digest {
-    constructor(code2, size, digest, bytes2) {
-      this.code = code2;
-      this.size = size;
-      this.digest = digest;
-      this.bytes = bytes2;
-    }
-  }
-  function base(ALPHABET, name) {
-    if (ALPHABET.length >= 255) {
-      throw new TypeError("Alphabet too long");
-    }
-    var BASE_MAP = new Uint8Array(256);
-    for (var j = 0; j < BASE_MAP.length; j++) {
-      BASE_MAP[j] = 255;
-    }
-    for (var i = 0; i < ALPHABET.length; i++) {
-      var x = ALPHABET.charAt(i);
-      var xc = x.charCodeAt(0);
-      if (BASE_MAP[xc] !== 255) {
-        throw new TypeError(x + " is ambiguous");
-      }
-      BASE_MAP[xc] = i;
-    }
-    var BASE = ALPHABET.length;
-    var LEADER = ALPHABET.charAt(0);
-    var FACTOR = Math.log(BASE) / Math.log(256);
-    var iFACTOR = Math.log(256) / Math.log(BASE);
-    function encode2(source) {
-      if (source instanceof Uint8Array) ;
-      else if (ArrayBuffer.isView(source)) {
-        source = new Uint8Array(source.buffer, source.byteOffset, source.byteLength);
-      } else if (Array.isArray(source)) {
-        source = Uint8Array.from(source);
-      }
-      if (!(source instanceof Uint8Array)) {
-        throw new TypeError("Expected Uint8Array");
-      }
-      if (source.length === 0) {
-        return "";
-      }
-      var zeroes = 0;
-      var length2 = 0;
-      var pbegin = 0;
-      var pend = source.length;
-      while (pbegin !== pend && source[pbegin] === 0) {
-        pbegin++;
-        zeroes++;
-      }
-      var size = (pend - pbegin) * iFACTOR + 1 >>> 0;
-      var b58 = new Uint8Array(size);
-      while (pbegin !== pend) {
-        var carry = source[pbegin];
-        var i2 = 0;
-        for (var it1 = size - 1; (carry !== 0 || i2 < length2) && it1 !== -1; it1--, i2++) {
-          carry += 256 * b58[it1] >>> 0;
-          b58[it1] = carry % BASE >>> 0;
-          carry = carry / BASE >>> 0;
-        }
-        if (carry !== 0) {
-          throw new Error("Non-zero carry");
-        }
-        length2 = i2;
-        pbegin++;
-      }
-      var it2 = size - length2;
-      while (it2 !== size && b58[it2] === 0) {
-        it2++;
-      }
-      var str = LEADER.repeat(zeroes);
-      for (; it2 < size; ++it2) {
-        str += ALPHABET.charAt(b58[it2]);
-      }
-      return str;
-    }
-    function decodeUnsafe(source) {
-      if (typeof source !== "string") {
-        throw new TypeError("Expected String");
-      }
-      if (source.length === 0) {
-        return new Uint8Array();
-      }
-      var psz = 0;
-      if (source[psz] === " ") {
-        return;
-      }
-      var zeroes = 0;
-      var length2 = 0;
-      while (source[psz] === LEADER) {
-        zeroes++;
-        psz++;
-      }
-      var size = (source.length - psz) * FACTOR + 1 >>> 0;
-      var b256 = new Uint8Array(size);
-      while (source[psz]) {
-        var carry = BASE_MAP[source.charCodeAt(psz)];
-        if (carry === 255) {
-          return;
-        }
-        var i2 = 0;
-        for (var it3 = size - 1; (carry !== 0 || i2 < length2) && it3 !== -1; it3--, i2++) {
-          carry += BASE * b256[it3] >>> 0;
-          b256[it3] = carry % 256 >>> 0;
-          carry = carry / 256 >>> 0;
-        }
-        if (carry !== 0) {
-          throw new Error("Non-zero carry");
-        }
-        length2 = i2;
-        psz++;
-      }
-      if (source[psz] === " ") {
-        return;
-      }
-      var it4 = size - length2;
-      while (it4 !== size && b256[it4] === 0) {
-        it4++;
-      }
-      var vch = new Uint8Array(zeroes + (size - it4));
-      var j2 = zeroes;
-      while (it4 !== size) {
-        vch[j2++] = b256[it4++];
-      }
-      return vch;
-    }
-    function decode2(string2) {
-      var buffer2 = decodeUnsafe(string2);
-      if (buffer2) {
-        return buffer2;
-      }
-      throw new Error(`Non-${name} character`);
-    }
-    return {
-      encode: encode2,
-      decodeUnsafe,
-      decode: decode2
-    };
-  }
-  var src = base;
-  var _brrp__multiformats_scope_baseX = src;
-  class Encoder {
-    constructor(name, prefix, baseEncode) {
-      this.name = name;
-      this.prefix = prefix;
-      this.baseEncode = baseEncode;
-    }
-    encode(bytes2) {
-      if (bytes2 instanceof Uint8Array) {
-        return `${this.prefix}${this.baseEncode(bytes2)}`;
-      } else {
-        throw Error("Unknown type, must be binary type");
-      }
-    }
-  }
-  class Decoder {
-    constructor(name, prefix, baseDecode) {
-      this.name = name;
-      this.prefix = prefix;
-      if (prefix.codePointAt(0) === void 0) {
-        throw new Error("Invalid prefix character");
-      }
-      this.prefixCodePoint = prefix.codePointAt(0);
-      this.baseDecode = baseDecode;
-    }
-    decode(text) {
-      if (typeof text === "string") {
-        if (text.codePointAt(0) !== this.prefixCodePoint) {
-          throw Error(`Unable to decode multibase string ${JSON.stringify(text)}, ${this.name} decoder only supports inputs prefixed with ${this.prefix}`);
-        }
-        return this.baseDecode(text.slice(this.prefix.length));
-      } else {
-        throw Error("Can only multibase decode strings");
-      }
-    }
-    or(decoder2) {
-      return or(this, decoder2);
-    }
-  }
-  class ComposedDecoder {
-    constructor(decoders) {
-      this.decoders = decoders;
-    }
-    or(decoder2) {
-      return or(this, decoder2);
-    }
-    decode(input) {
-      const prefix = input[0];
-      const decoder2 = this.decoders[prefix];
-      if (decoder2) {
-        return decoder2.decode(input);
-      } else {
-        throw RangeError(`Unable to decode multibase string ${JSON.stringify(input)}, only inputs prefixed with ${Object.keys(this.decoders)} are supported`);
-      }
-    }
-  }
-  const or = (left, right) => new ComposedDecoder({
-    ...left.decoders || { [left.prefix]: left },
-    ...right.decoders || { [right.prefix]: right }
-  });
-  class Codec {
-    constructor(name, prefix, baseEncode, baseDecode) {
-      this.name = name;
-      this.prefix = prefix;
-      this.baseEncode = baseEncode;
-      this.baseDecode = baseDecode;
-      this.encoder = new Encoder(name, prefix, baseEncode);
-      this.decoder = new Decoder(name, prefix, baseDecode);
-    }
-    encode(input) {
-      return this.encoder.encode(input);
-    }
-    decode(input) {
-      return this.decoder.decode(input);
-    }
-  }
-  const from = ({ name, prefix, encode: encode2, decode: decode2 }) => new Codec(name, prefix, encode2, decode2);
-  const baseX = ({ prefix, name, alphabet }) => {
-    const { encode: encode2, decode: decode2 } = _brrp__multiformats_scope_baseX(alphabet, name);
-    return from({
-      prefix,
-      name,
-      encode: encode2,
-      decode: (text) => coerce(decode2(text))
-    });
-  };
-  const decode = (string2, alphabet, bitsPerChar, name) => {
-    const codes = {};
-    for (let i = 0; i < alphabet.length; ++i) {
-      codes[alphabet[i]] = i;
-    }
-    let end = string2.length;
-    while (string2[end - 1] === "=") {
-      --end;
-    }
-    const out = new Uint8Array(end * bitsPerChar / 8 | 0);
-    let bits = 0;
-    let buffer2 = 0;
-    let written = 0;
-    for (let i = 0; i < end; ++i) {
-      const value = codes[string2[i]];
-      if (value === void 0) {
-        throw new SyntaxError(`Non-${name} character`);
-      }
-      buffer2 = buffer2 << bitsPerChar | value;
-      bits += bitsPerChar;
-      if (bits >= 8) {
-        bits -= 8;
-        out[written++] = 255 & buffer2 >> bits;
-      }
-    }
-    if (bits >= bitsPerChar || 255 & buffer2 << 8 - bits) {
-      throw new SyntaxError("Unexpected end of data");
-    }
-    return out;
-  };
-  const encode$1 = (data, alphabet, bitsPerChar) => {
-    const pad = alphabet[alphabet.length - 1] === "=";
-    const mask = (1 << bitsPerChar) - 1;
-    let out = "";
-    let bits = 0;
-    let buffer2 = 0;
-    for (let i = 0; i < data.length; ++i) {
-      buffer2 = buffer2 << 8 | data[i];
-      bits += 8;
-      while (bits > bitsPerChar) {
-        bits -= bitsPerChar;
-        out += alphabet[mask & buffer2 >> bits];
-      }
-    }
-    if (bits) {
-      out += alphabet[mask & buffer2 << bitsPerChar - bits];
-    }
-    if (pad) {
-      while (out.length * bitsPerChar & 7) {
-        out += "=";
-      }
-    }
-    return out;
-  };
-  const rfc4648 = ({ name, prefix, bitsPerChar, alphabet }) => {
-    return from({
-      prefix,
-      name,
-      encode(input) {
-        return encode$1(input, alphabet, bitsPerChar);
-      },
-      decode(input) {
-        return decode(input, alphabet, bitsPerChar, name);
-      }
-    });
-  };
-  const base58btc = baseX({
-    name: "base58btc",
-    prefix: "z",
-    alphabet: "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
-  });
-  baseX({
-    name: "base58flickr",
-    prefix: "Z",
-    alphabet: "123456789abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ"
-  });
-  const base32 = rfc4648({
-    prefix: "b",
-    name: "base32",
-    alphabet: "abcdefghijklmnopqrstuvwxyz234567",
-    bitsPerChar: 5
-  });
-  rfc4648({
-    prefix: "B",
-    name: "base32upper",
-    alphabet: "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567",
-    bitsPerChar: 5
-  });
-  rfc4648({
-    prefix: "c",
-    name: "base32pad",
-    alphabet: "abcdefghijklmnopqrstuvwxyz234567=",
-    bitsPerChar: 5
-  });
-  rfc4648({
-    prefix: "C",
-    name: "base32padupper",
-    alphabet: "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567=",
-    bitsPerChar: 5
-  });
-  rfc4648({
-    prefix: "v",
-    name: "base32hex",
-    alphabet: "0123456789abcdefghijklmnopqrstuv",
-    bitsPerChar: 5
-  });
-  rfc4648({
-    prefix: "V",
-    name: "base32hexupper",
-    alphabet: "0123456789ABCDEFGHIJKLMNOPQRSTUV",
-    bitsPerChar: 5
-  });
-  rfc4648({
-    prefix: "t",
-    name: "base32hexpad",
-    alphabet: "0123456789abcdefghijklmnopqrstuv=",
-    bitsPerChar: 5
-  });
-  rfc4648({
-    prefix: "T",
-    name: "base32hexpadupper",
-    alphabet: "0123456789ABCDEFGHIJKLMNOPQRSTUV=",
-    bitsPerChar: 5
-  });
-  rfc4648({
-    prefix: "h",
-    name: "base32z",
-    alphabet: "ybndrfg8ejkmcpqxot1uwisza345h769",
-    bitsPerChar: 5
-  });
-  class CID {
-    constructor(version2, code2, multihash, bytes2) {
-      this.code = code2;
-      this.version = version2;
-      this.multihash = multihash;
-      this.bytes = bytes2;
-      this.byteOffset = bytes2.byteOffset;
-      this.byteLength = bytes2.byteLength;
-      this.asCID = this;
-      this._baseCache = /* @__PURE__ */ new Map();
-      Object.defineProperties(this, {
-        byteOffset: hidden,
-        byteLength: hidden,
-        code: readonly,
-        version: readonly,
-        multihash: readonly,
-        bytes: readonly,
-        _baseCache: hidden,
-        asCID: hidden
-      });
-    }
-    toV0() {
-      switch (this.version) {
-        case 0: {
-          return this;
-        }
-        default: {
-          const { code: code2, multihash } = this;
-          if (code2 !== DAG_PB_CODE) {
-            throw new Error("Cannot convert a non dag-pb CID to CIDv0");
-          }
-          if (multihash.code !== SHA_256_CODE) {
-            throw new Error("Cannot convert non sha2-256 multihash CID to CIDv0");
-          }
-          return CID.createV0(multihash);
-        }
-      }
-    }
-    toV1() {
-      switch (this.version) {
-        case 0: {
-          const { code: code2, digest } = this.multihash;
-          const multihash = create(code2, digest);
-          return CID.createV1(this.code, multihash);
-        }
-        case 1: {
-          return this;
-        }
-        default: {
-          throw Error(`Can not convert CID version ${this.version} to version 0. This is a bug please report`);
-        }
-      }
-    }
-    equals(other) {
-      return other && this.code === other.code && this.version === other.version && equals(this.multihash, other.multihash);
-    }
-    toString(base2) {
-      const { bytes: bytes2, version: version2, _baseCache } = this;
-      switch (version2) {
-        case 0:
-          return toStringV0(bytes2, _baseCache, base2 || base58btc.encoder);
-        default:
-          return toStringV1(bytes2, _baseCache, base2 || base32.encoder);
-      }
-    }
-    toJSON() {
-      return {
-        code: this.code,
-        version: this.version,
-        hash: this.multihash.bytes
-      };
-    }
-    get [Symbol.toStringTag]() {
-      return "CID";
-    }
-    [Symbol.for("nodejs.util.inspect.custom")]() {
-      return "CID(" + this.toString() + ")";
-    }
-    static isCID(value) {
-      deprecate(/^0\.0/, IS_CID_DEPRECATION);
-      return !!(value && (value[cidSymbol] || value.asCID === value));
-    }
-    get toBaseEncodedString() {
-      throw new Error("Deprecated, use .toString()");
-    }
-    get codec() {
-      throw new Error('"codec" property is deprecated, use integer "code" property instead');
-    }
-    get buffer() {
-      throw new Error("Deprecated .buffer property, use .bytes to get Uint8Array instead");
-    }
-    get multibaseName() {
-      throw new Error('"multibaseName" property is deprecated');
-    }
-    get prefix() {
-      throw new Error('"prefix" property is deprecated');
-    }
-    static asCID(value) {
-      if (value instanceof CID) {
-        return value;
-      } else if (value != null && value.asCID === value) {
-        const { version: version2, code: code2, multihash, bytes: bytes2 } = value;
-        return new CID(version2, code2, multihash, bytes2 || encodeCID(version2, code2, multihash.bytes));
-      } else if (value != null && value[cidSymbol] === true) {
-        const { version: version2, multihash, code: code2 } = value;
-        const digest = decode$1(multihash);
-        return CID.create(version2, code2, digest);
-      } else {
-        return null;
-      }
-    }
-    static create(version2, code2, digest) {
-      if (typeof code2 !== "number") {
-        throw new Error("String codecs are no longer supported");
-      }
-      switch (version2) {
-        case 0: {
-          if (code2 !== DAG_PB_CODE) {
-            throw new Error(`Version 0 CID must use dag-pb (code: ${DAG_PB_CODE}) block encoding`);
-          } else {
-            return new CID(version2, code2, digest, digest.bytes);
-          }
-        }
-        case 1: {
-          const bytes2 = encodeCID(version2, code2, digest.bytes);
-          return new CID(version2, code2, digest, bytes2);
-        }
-        default: {
-          throw new Error("Invalid version");
-        }
-      }
-    }
-    static createV0(digest) {
-      return CID.create(0, DAG_PB_CODE, digest);
-    }
-    static createV1(code2, digest) {
-      return CID.create(1, code2, digest);
-    }
-    static decode(bytes2) {
-      const [cid2, remainder] = CID.decodeFirst(bytes2);
-      if (remainder.length) {
-        throw new Error("Incorrect length");
-      }
-      return cid2;
-    }
-    static decodeFirst(bytes2) {
-      const specs = CID.inspectBytes(bytes2);
-      const prefixSize = specs.size - specs.multihashSize;
-      const multihashBytes = coerce(bytes2.subarray(prefixSize, prefixSize + specs.multihashSize));
-      if (multihashBytes.byteLength !== specs.multihashSize) {
-        throw new Error("Incorrect length");
-      }
-      const digestBytes = multihashBytes.subarray(specs.multihashSize - specs.digestSize);
-      const digest = new Digest(specs.multihashCode, specs.digestSize, digestBytes, multihashBytes);
-      const cid2 = specs.version === 0 ? CID.createV0(digest) : CID.createV1(specs.codec, digest);
-      return [
-        cid2,
-        bytes2.subarray(specs.size)
-      ];
-    }
-    static inspectBytes(initialBytes) {
-      let offset = 0;
-      const next = () => {
-        const [i, length2] = decode$2(initialBytes.subarray(offset));
-        offset += length2;
-        return i;
-      };
-      let version2 = next();
-      let codec = DAG_PB_CODE;
-      if (version2 === 18) {
-        version2 = 0;
-        offset = 0;
-      } else if (version2 === 1) {
-        codec = next();
-      }
-      if (version2 !== 0 && version2 !== 1) {
-        throw new RangeError(`Invalid CID version ${version2}`);
-      }
-      const prefixSize = offset;
-      const multihashCode = next();
-      const digestSize = next();
-      const size = offset + digestSize;
-      const multihashSize = size - prefixSize;
-      return {
-        version: version2,
-        codec,
-        multihashCode,
-        digestSize,
-        multihashSize,
-        size
-      };
-    }
-    static parse(source, base2) {
-      const [prefix, bytes2] = parseCIDtoBytes(source, base2);
-      const cid2 = CID.decode(bytes2);
-      cid2._baseCache.set(prefix, source);
-      return cid2;
-    }
-  }
-  const parseCIDtoBytes = (source, base2) => {
-    switch (source[0]) {
-      case "Q": {
-        const decoder2 = base2 || base58btc;
-        return [
-          base58btc.prefix,
-          decoder2.decode(`${base58btc.prefix}${source}`)
-        ];
-      }
-      case base58btc.prefix: {
-        const decoder2 = base2 || base58btc;
-        return [
-          base58btc.prefix,
-          decoder2.decode(source)
-        ];
-      }
-      case base32.prefix: {
-        const decoder2 = base2 || base32;
-        return [
-          base32.prefix,
-          decoder2.decode(source)
-        ];
-      }
-      default: {
-        if (base2 == null) {
-          throw Error("To parse non base32 or base58btc encoded CID multibase decoder must be provided");
-        }
-        return [
-          source[0],
-          base2.decode(source)
-        ];
-      }
-    }
-  };
-  const toStringV0 = (bytes2, cache2, base2) => {
-    const { prefix } = base2;
-    if (prefix !== base58btc.prefix) {
-      throw Error(`Cannot string encode V0 in ${base2.name} encoding`);
-    }
-    const cid2 = cache2.get(prefix);
-    if (cid2 == null) {
-      const cid3 = base2.encode(bytes2).slice(1);
-      cache2.set(prefix, cid3);
-      return cid3;
-    } else {
-      return cid2;
-    }
-  };
-  const toStringV1 = (bytes2, cache2, base2) => {
-    const { prefix } = base2;
-    const cid2 = cache2.get(prefix);
-    if (cid2 == null) {
-      const cid3 = base2.encode(bytes2);
-      cache2.set(prefix, cid3);
-      return cid3;
-    } else {
-      return cid2;
-    }
-  };
-  const DAG_PB_CODE = 112;
-  const SHA_256_CODE = 18;
-  const encodeCID = (version2, code2, multihash) => {
-    const codeOffset = encodingLength(version2);
-    const hashOffset = codeOffset + encodingLength(code2);
-    const bytes2 = new Uint8Array(hashOffset + multihash.byteLength);
-    encodeTo(version2, bytes2, 0);
-    encodeTo(code2, bytes2, codeOffset);
-    bytes2.set(multihash, hashOffset);
-    return bytes2;
-  };
-  const cidSymbol = Symbol.for("@ipld/js-cid/CID");
-  const readonly = {
-    writable: false,
-    configurable: false,
-    enumerable: true
-  };
-  const hidden = {
-    writable: false,
-    enumerable: false,
-    configurable: false
-  };
-  const version = "0.0.0-dev";
-  const deprecate = (range, message2) => {
-    if (range.test(version)) {
-      console.warn(message2);
-    } else {
-      throw new Error(message2);
-    }
-  };
-  const IS_CID_DEPRECATION = `CID.isCID(v) is deprecated and will be removed in the next major release.
-Following code pattern:
-
-if (CID.isCID(value)) {
-  doSomethingWithCID(value)
-}
-
-Is replaced with:
-
-const cid = CID.asCID(value)
-if (cid) {
-  // Make sure to use cid instead of value
-  doSomethingWithCID(cid)
-}
-`;
-  const CID_CBOR_TAG = 42;
-  function cidEncoder(obj) {
-    if (obj.asCID !== obj) {
-      return null;
-    }
-    const cid2 = CID.asCID(obj);
-    if (!cid2) {
-      return null;
-    }
-    const bytes2 = new Uint8Array(cid2.bytes.byteLength + 1);
-    bytes2.set(cid2.bytes, 1);
-    return [
-      new Token(Type.tag, CID_CBOR_TAG),
-      new Token(Type.bytes, bytes2)
-    ];
-  }
-  function undefinedEncoder() {
-    throw new Error("`undefined` is not supported by the IPLD Data Model and cannot be encoded");
-  }
-  function numberEncoder(num) {
-    if (Number.isNaN(num)) {
-      throw new Error("`NaN` is not supported by the IPLD Data Model and cannot be encoded");
-    }
-    if (num === Infinity || num === -Infinity) {
-      throw new Error("`Infinity` and `-Infinity` is not supported by the IPLD Data Model and cannot be encoded");
-    }
-    return null;
-  }
-  const encodeOptions = {
-    float64: true,
-    typeEncoders: {
-      Object: cidEncoder,
-      undefined: undefinedEncoder,
-      number: numberEncoder
-    }
-  };
-  const code = 113;
-  const encode = (node) => encode$3(node, encodeOptions);
-  async function recordCid(record) {
-    const bytes2 = encode(jsonToIpld(record));
-    const hash = await sha256.digest(bytes2);
-    return CID$1.createV1(code, hash).toString();
-  }
-  const REASONS = {
-    missingParen: 'missing ")"',
-    emptyText: "empty link text",
-    badScheme: "link must start with http:// or https://",
-    space: "link contains a space",
-    spaceBeforeParen: "remove the space between ] and (",
-    tooManyCards: "only one link per post can have the card",
-    cardWithMedia: "a post with images or video can't have a link card"
-  };
-  const SCHEME = /^https?:\/\//;
-  const LABEL_STOP = /* @__PURE__ */ new Set(["]", "[", "\n"]);
-  const SPACE_THEN_URL = /^[ \t]+\((https?:\/\/)/;
-  function isHighSurrogate(code2) {
-    return code2 >= 55296 && code2 <= 56319;
-  }
-  function isLowSurrogate(code2) {
-    return code2 >= 56320 && code2 <= 57343;
-  }
-  function charBytes(s, i) {
-    const code2 = s.charCodeAt(i);
-    if (code2 < 128) return [1, 1];
-    if (code2 < 2048) return [2, 1];
-    if (isHighSurrogate(code2) && i + 1 < s.length && isLowSurrogate(s.charCodeAt(i + 1))) {
-      return [4, 2];
-    }
-    return [3, 1];
-  }
-  function utf8Length(s) {
-    let bytes2 = 0;
-    for (let i = 0; i < s.length; ) {
-      const [n, units] = charBytes(s, i);
-      bytes2 += n;
-      i += units;
-    }
-    return bytes2;
-  }
-  function byteToIndex(s, byte) {
-    let bytes2 = 0;
-    let i = 0;
-    while (bytes2 < byte && i < s.length) {
-      const [n, units] = charBytes(s, i);
-      bytes2 += n;
-      i += units;
-    }
-    return bytes2 === byte ? i : -1;
-  }
-  function findClosingParen(text, open) {
-    let depth = 0;
-    for (let i = open; i < text.length; i++) {
-      const ch = text[i];
-      if (ch === "\n") return -1;
-      if (ch === "(") depth++;
-      else if (ch === ")") {
-        depth--;
-        if (depth === 0) return i + 1;
-      }
-    }
-    return -1;
-  }
-  function lineEnd(text, from2) {
-    const nl = text.indexOf("\n", from2);
-    return nl === -1 ? text.length : nl;
-  }
-  function cardProblems(links, { hasMedia }) {
-    const cards = links.filter((l) => l.card).length;
-    const reasons = [];
-    if (cards > 1) reasons.push(REASONS.tooManyCards);
-    if (cards > 0 && hasMedia) reasons.push(REASONS.cardWithMedia);
-    return reasons;
-  }
-  function parseMarkdownLinks(text) {
-    const links = [];
-    const problems = [];
-    let i = 0;
-    while (i < text.length) {
-      const open = text.indexOf("[", i);
-      if (open === -1) break;
-      let close = open + 1;
-      while (close < text.length && !LABEL_STOP.has(text[close])) close++;
-      if (close >= text.length) break;
-      if (text[close] !== "]") {
-        i = text[close] === "[" ? close : close + 1;
-        continue;
-      }
-      const label = text.slice(open + 1, close);
-      const after = close + 1;
-      if (text[after] === "(") {
-        const end = findClosingParen(text, after);
-        if (end === -1) {
-          const stop = lineEnd(text, after);
-          problems.push({ start: open, end: stop, reason: REASONS.missingParen });
-          i = stop;
-          continue;
-        }
-        const url = text.slice(after + 1, end - 1);
-        let reason = null;
-        if (label.trim() === "") reason = REASONS.emptyText;
-        else if (!SCHEME.test(url)) reason = REASONS.badScheme;
-        else if (/\s/.test(url)) reason = REASONS.space;
-        if (reason) problems.push({ start: open, end, reason });
-        else {
-          const card = open > 0 && text[open - 1] === "!";
-          links.push({ text: label, url, card, start: card ? open - 1 : open, end });
-        }
-        i = end;
-        continue;
-      }
-      const spaced = SPACE_THEN_URL.exec(text.slice(after));
-      if (spaced) {
-        const paren = after + spaced[0].length - spaced[1].length;
-        problems.push({ start: open, end: paren, reason: REASONS.spaceBeforeParen });
-        i = paren;
-        continue;
-      }
-      i = after;
-    }
-    return { links, problems };
-  }
-  const LINK_FEATURE = "app.bsky.richtext.facet#link";
-  const MISMATCH_ERROR = "Could not match links in the post; nothing was sent.";
-  const REF_ERROR = "Could not update the links between the posts in this thread; nothing was sent.";
-  const TOO_MANY_CARDS_ERROR = `${REASONS.tooManyCards[0].toUpperCase()}${REASONS.tooManyCards.slice(1)}; nothing was sent.`;
-  const CARD_ERROR = "The link card is for a broken copy of a link. Remove the card in the composer and post again (or post it without a card).";
-  const POST_COLLECTION$1 = "app.bsky.feed.post";
-  const ADDED_SCHEME = "https://";
-  const MAX_TRIES = 1024;
-  const MARKUP_CHARS = /\[|\]\(|\)/;
-  const EXTERNAL_EMBED = "app.bsky.embed.external";
-  const RECORD_WITH_MEDIA_EMBED = "app.bsky.embed.recordWithMedia";
-  const PENDING_CID = "";
-  function linkUri(facet) {
-    if (!facet || !facet.index || !Array.isArray(facet.features)) return null;
-    const feature = facet.features.find((f) => f && f.$type === LINK_FEATURE);
-    return feature && typeof feature.uri === "string" ? feature.uri : null;
-  }
-  function insideLabel(text, s) {
-    for (let i = s - 1; i >= 0; i--) {
-      if (text[i] === "[") return true;
-      if (text[i] === "]" || text[i] === "\n") return false;
-    }
-    return false;
-  }
-  function candidateSpan(text, facet) {
-    const uri2 = linkUri(facet);
-    if (uri2 === null) return null;
-    const s = byteToIndex(text, facet.index.byteStart);
-    const e = byteToIndex(text, facet.index.byteEnd);
-    if (s < 0 || e < s) return null;
-    const afterParen = s >= 2 && text.slice(s - 2, s) === "](";
-    if (!afterParen && !insideLabel(text, s) && !MARKUP_CHARS.test(uri2)) return null;
-    const options = [uri2];
-    if (!afterParen && uri2.startsWith(ADDED_SCHEME)) options.push(uri2.slice(ADDED_SCHEME.length));
-    return { facet, s, e, options };
-  }
-  function splice(text, spans) {
-    let out = "";
-    let from2 = 0;
-    const ranges = [];
-    for (const sp of spans) {
-      out += text.slice(from2, sp.s);
-      ranges.push({ start: out.length, end: out.length + sp.raw.length });
-      out += sp.raw;
-      from2 = sp.e;
-    }
-    return { text: out + text.slice(from2), ranges };
-  }
-  function shiftIndex(index2, edits) {
-    let delta = 0;
-    for (const e of edits) {
-      if (index2.byteStart < e.end && index2.byteEnd > e.start) return null;
-      if (e.end <= index2.byteStart) delta += e.len - (e.end - e.start);
-    }
-    return { ...index2, byteStart: index2.byteStart + delta, byteEnd: index2.byteEnd + delta };
-  }
-  function linksMatch(links, wanted) {
-    return links.length === wanted.length && links.every(
-      (l, n) => wanted[n] && l.text === wanted[n].text && l.url === wanted[n].url && Boolean(l.card) === Boolean(wanted[n].card)
-    );
-  }
-  function attempt(text, facets, picked, wanted) {
-    const first = splice(text, picked);
-    const parsedFirst = parseMarkdownLinks(first.text);
-    const regions = [...parsedFirst.links, ...parsedFirst.problems];
-    const kept = picked.filter(
-      (_, i) => regions.some((r) => r.start < first.ranges[i].end && r.end > first.ranges[i].start)
-    );
-    const rebuilt = splice(text, kept);
-    const { links, problems } = parseMarkdownLinks(rebuilt.text);
-    if (problems.length > 0 || !linksMatch(links, wanted)) return null;
-    if (links.length === 0) return kept.length === 0 ? { unchanged: true } : null;
-    const rebuildEdits = kept.map((sp) => ({
-      start: sp.facet.index.byteStart,
-      end: sp.facet.index.byteEnd,
-      len: utf8Length(sp.raw)
-    }));
-    let out = "";
-    let from2 = 0;
-    const stripEdits = [];
-    const newFacets = [];
-    for (const link of links) {
-      out += rebuilt.text.slice(from2, link.start);
-      const at = utf8Length(out);
-      newFacets.push({
-        index: { byteStart: at, byteEnd: at + utf8Length(link.text) },
-        features: [{ $type: LINK_FEATURE, uri: link.url }]
-      });
-      stripEdits.push({
-        start: utf8Length(rebuilt.text.slice(0, link.start)),
-        end: utf8Length(rebuilt.text.slice(0, link.end)),
-        len: utf8Length(link.text)
-      });
-      out += link.text;
-      from2 = link.end;
-    }
-    out += rebuilt.text.slice(from2);
-    const keptFacets = new Set(kept.map((sp) => sp.facet));
-    for (const facet of facets) {
-      if (keptFacets.has(facet)) continue;
-      if (!facet || !facet.index) {
-        newFacets.push(facet);
-        continue;
-      }
-      const mid = shiftIndex(facet.index, rebuildEdits);
-      const index2 = mid && shiftIndex(mid, stripEdits);
-      if (index2) newFacets.push({ ...facet, index: index2 });
-    }
-    newFacets.sort(
-      (a, b) => (a && a.index ? a.index.byteStart : 0) - (b && b.index ? b.index.byteStart : 0)
-    );
-    return { text: out, facets: newFacets };
-  }
-  function cardUri(embed2) {
-    const media = embed2 && embed2.$type === RECORD_WITH_MEDIA_EMBED ? embed2.media : embed2;
-    if (!media || media.$type !== EXTERNAL_EMBED || !media.external) return null;
-    return typeof media.external.uri === "string" ? media.external.uri : null;
-  }
-  function brokenCard(embed2, wanted) {
-    const uri2 = cardUri(embed2);
-    if (uri2 === null || wanted.some((l) => l.url === uri2)) return false;
-    return wanted.some((l) => typeof l.url === "string" && l.url !== "" && uri2.startsWith(l.url));
-  }
-  function rewritePostRecord(record, typed) {
-    const text = record && record.text;
-    const facets = record && Array.isArray(record.facets) ? record.facets : [];
-    const wanted = Array.isArray(typed) ? typed : [];
-    const mismatch = { error: MISMATCH_ERROR };
-    if (typeof text !== "string") return wanted.length === 0 ? { record } : mismatch;
-    const spans = facets.map((facet) => candidateSpan(text, facet)).filter(Boolean).sort((a, b) => a.s - b.s);
-    if (spans.length === 0 && wanted.length === 0) return { record };
-    if (spans.some((sp, i) => i > 0 && sp.s < spans[i - 1].e)) return mismatch;
-    const total = spans.reduce((acc, sp) => acc * sp.options.length, 1);
-    if (total > MAX_TRIES) return mismatch;
-    for (let combo = 0; combo < total; combo++) {
-      let digits = combo;
-      const picked = spans.map((sp) => {
-        const raw = sp.options[digits % sp.options.length];
-        digits = Math.floor(digits / sp.options.length);
-        return { ...sp, raw };
-      });
-      const result = attempt(text, facets, picked, wanted);
-      if (result && result.unchanged) return { record };
-      if (result && !wanted.some((l) => l.card) && brokenCard(record.embed, wanted))
-        return { error: CARD_ERROR };
-      if (result) return { record: { ...record, text: result.text, facets: result.facets } };
-    }
-    return mismatch;
-  }
-  function postRkey(uri2) {
-    const m = /^at:\/\/[^/]+\/app\.bsky\.feed\.post\/([^/?#]+)$/.exec(uri2);
-    return m ? m[1] : null;
-  }
-  function updateRefs(value, rewritten) {
-    if (Array.isArray(value)) {
-      let out2 = value;
-      for (let i = 0; i < value.length; i++) {
-        const r = updateRefs(value[i], rewritten);
-        if (r.error) return r;
-        if (r.value !== value[i]) {
-          if (out2 === value) out2 = value.slice();
-          out2[i] = r.value;
-        }
-      }
-      return { value: out2 };
-    }
-    if (!value || typeof value !== "object") return { value };
-    if (typeof value.uri === "string" && typeof value.cid === "string") {
-      const rkey = postRkey(value.uri);
-      const entry = rkey !== null ? rewritten.get(rkey) : void 0;
-      if (!entry) return { value };
-      if (value.cid !== entry.oldCid) return { error: REF_ERROR };
-      return { value: value.cid === entry.newCid ? value : { ...value, cid: entry.newCid } };
-    }
-    let out = value;
-    for (const key of Object.keys(value)) {
-      const r = updateRefs(value[key], rewritten);
-      if (r.error) return r;
-      if (r.value !== value[key]) {
-        if (out === value) out = { ...value };
-        out[key] = r.value;
-      }
-    }
-    return { value: out };
-  }
-  async function rewriteApplyWrites(body, typedPerPost, { buildCard: buildCard2 } = {}) {
-    let parsed;
-    try {
-      parsed = JSON.parse(body);
-    } catch {
-      return { body };
-    }
-    if (!parsed || !Array.isArray(parsed.writes)) return { body };
-    const posts = parsed.writes.filter(
-      (write) => write && write.collection === POST_COLLECTION$1 && write.value && (!write.$type || write.$type === "com.atproto.repo.applyWrites#create")
-    );
-    const typedFor = (k) => Array.isArray(typedPerPost) && typedPerPost[k] || [];
-    if (posts.some((write, k) => typedFor(k).filter((l) => l && l.card).length > 1)) {
-      return { error: TOO_MANY_CARDS_ERROR };
-    }
-    const cardUrls = posts.map((write, k) => {
-      const link = typedFor(k).find((l) => l && l.card);
-      return link ? link.url : null;
-    });
-    if (cardUrls.some((url, k) => url !== null && embedHasMedia(posts[k].value.embed))) {
-      return { error: CARD_MESSAGES.media };
-    }
-    const oldCids = /* @__PURE__ */ new Map();
-    const pending2 = /* @__PURE__ */ new Map();
-    for (const [k, write] of posts.entries()) {
-      const refs = updateRefs(write.value, pending2);
-      if (refs.error) return { error: refs.error };
-      const result = rewritePostRecord(write.value, typedFor(k));
-      if (result.error) return { error: result.error };
-      const changes = refs.value !== write.value || result.record !== write.value || cardUrls[k] !== null;
-      if (changes && typeof write.rkey === "string") {
-        const oldCid = await recordCid(write.value);
-        oldCids.set(write.rkey, oldCid);
-        pending2.set(write.rkey, { oldCid, newCid: PENDING_CID });
-      }
-    }
-    const cards = /* @__PURE__ */ new Map();
-    for (const url of cardUrls) {
-      if (url === null || cards.has(url)) continue;
-      const failed = { error: CARD_MESSAGES.failed(linkDomain(url)) };
-      cards.set(
-        url,
-        buildCard2 ? Promise.resolve().then(() => buildCard2(url)).then((card) => card || failed).catch(() => failed) : Promise.resolve(failed)
-      );
-    }
-    let changed = false;
-    const rewritten = /* @__PURE__ */ new Map();
-    for (const [k, write] of posts.entries()) {
-      const refs = updateRefs(write.value, rewritten);
-      if (refs.error) return { error: refs.error };
-      const result = rewritePostRecord(refs.value, typedFor(k));
-      if (result.error) return { error: result.error };
-      let record = result.record;
-      if (cardUrls[k] !== null) {
-        const card = await cards.get(cardUrls[k]);
-        if (card.error !== void 0) return { error: card.error };
-        record = { ...record, embed: withCardEmbed(record.embed, card.external) };
-      }
-      if (record !== write.value) {
-        const original = write.value;
-        write.value = record;
-        changed = true;
-        if (typeof write.rkey === "string") {
-          rewritten.set(write.rkey, {
-            oldCid: oldCids.has(write.rkey) ? oldCids.get(write.rkey) : await recordCid(original),
-            newCid: await recordCid(write.value)
-          });
-        }
-      }
-    }
-    return changed ? { body: JSON.stringify(parsed) } : { body };
-  }
-  const THUMB_LIMITS = { maxDimension: 2e3, maxSize: 1e6 };
-  function fitWithin({ width, height }, maxDimension) {
-    if (width <= maxDimension && height <= maxDimension) return { width, height };
-    const scale = Math.min(maxDimension / width, maxDimension / height);
-    return { width: Math.round(width * scale), height: Math.round(height * scale) };
-  }
-  function dataUriSize(dataUri) {
-    return Math.round(3 * dataUri.length / 4);
-  }
-  async function searchQuality(encode2, maxSize) {
-    let lo = 0;
-    let hi = 101;
-    let best = null;
-    while (hi - lo > 1) {
-      const q = Math.round((hi + lo) / 2);
-      const dataUri = await encode2(q / 100);
-      if (dataUriSize(dataUri) < maxSize) {
-        best = dataUri;
-        lo = q;
-      } else {
-        hi = q;
-      }
-    }
-    return best;
-  }
-  async function prepareThumb(blob2, limits = THUMB_LIMITS) {
-    try {
-      const bitmap = await createImageBitmap(blob2);
-      const { width, height } = fitWithin(bitmap, limits.maxDimension);
-      const canvas = document.createElement("canvas");
-      canvas.width = width;
-      canvas.height = height;
-      const context = canvas.getContext("2d");
-      context.fillStyle = "#fff";
-      context.fillRect(0, 0, width, height);
-      context.drawImage(bitmap, 0, 0, width, height);
-      bitmap.close?.();
-      const dataUri = await searchQuality(
-        async (quality) => canvas.toDataURL("image/jpeg", quality),
-        limits.maxSize
-      );
-      return dataUri ? { dataUri, mime: "image/jpeg" } : null;
-    } catch {
-      return null;
-    }
-  }
-  function dataUriToBytes(dataUri) {
-    const binary = atob(dataUri.slice(dataUri.indexOf(",") + 1));
-    const bytes2 = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) bytes2[i] = binary.charCodeAt(i);
-    return bytes2;
-  }
-  const COMPOSER_SELECTOR = "[data-testid=composePostView]";
-  const EDITOR_SELECTOR = ".ProseMirror";
-  const PUBLISH_SELECTOR = "[data-testid=composerPublishBtn]";
-  const MESSAGES = {
-    problems: "Fix the highlighted link markup before posting.",
-    noHook: "Links can't be converted on this page load. Reload the page, or set an app password in Settings to post them."
-  };
-  const STRIP_CLASS = "bsky-nav-md-preview";
-  const ATTENTION_CLASS = "bsky-nav-md-attention";
-  const ATTENTION_MS = 1200;
-  const CARD_TITLE = "Use this link for the card";
-  const UNCARD_TITLE = "Stop using this link for the card";
-  const WRAPPER_DEPTH = 3;
-  function isTrailingBreak(node) {
-    return typeof node.className === "string" && node.className.includes("ProseMirror-trailingBreak");
-  }
-  function inlineText(node) {
-    if (node.nodeName === "BR") return isTrailingBreak(node) ? "" : "\n";
-    if (node.nodeName === "#text") return node.textContent || "";
-    const children = node.childNodes || [];
-    if (children.length === 0) return node.textContent || "";
-    let out = "";
-    for (const child of children) out += inlineText(child);
-    return out;
-  }
-  function editorText(editorEl) {
-    const lines = [];
-    for (const child of editorEl.childNodes || []) {
-      if (child.nodeName === "#text") {
-        if ((child.textContent || "").trim() !== "") lines.push(child.textContent);
-        continue;
-      }
-      if (child.nodeName === "#comment") continue;
-      lines.push(inlineText(child));
-    }
-    return lines.join("\n");
-  }
-  function walkText(editorEl, visit) {
-    let pos = 0;
-    const inline2 = (node) => {
-      if (node.nodeName === "BR") {
-        if (!isTrailingBreak(node)) pos += 1;
-        return;
-      }
-      if (node.nodeName === "#text") {
-        visit(node, pos);
-        pos += (node.textContent || "").length;
-        return;
-      }
-      const children = node.childNodes || [];
-      if (children.length === 0) pos += (node.textContent || "").length;
-      for (const child of children) inline2(child);
-    };
-    let first = true;
-    for (const child of editorEl.childNodes || []) {
-      if (child.nodeName === "#comment") continue;
-      if (child.nodeName === "#text" && (child.textContent || "").trim() === "") continue;
-      if (!first) pos += 1;
-      first = false;
-      inline2(child);
-    }
-    return pos;
-  }
-  function textPosition(editorEl, index2) {
-    let found = null;
-    let last = null;
-    walkText(editorEl, (node, start) => {
-      const end = start + (node.textContent || "").length;
-      if (!found && index2 >= start && index2 < end) found = { node, offset: index2 - start };
-      if (index2 === end) last = { node, offset: index2 - start };
-    });
-    return found || last;
-  }
-  function cardToggleEdits(links, n) {
-    const target2 = links[n];
-    if (!target2) return [];
-    const edits = [];
-    if (target2.card) edits.push({ index: target2.start, remove: true });
-    else {
-      edits.push({ index: target2.start, remove: false });
-      links.forEach((link, i) => {
-        if (i !== n && link.card) edits.push({ index: link.start, remove: true });
-      });
-    }
-    return edits.sort((a, b) => b.index - a.index);
-  }
-  function sendDecision({ problems, hasMarkup, hook, backupAvailable: backupAvailable2 }) {
-    if (problems > 0) return "block-problems";
-    if (!hasMarkup) return "send";
-    if (hook === "active") return "send";
-    if (backupAvailable2) return "backup";
-    return "block-no-hook";
-  }
-  function span(doc, className, text) {
-    const node = doc.createElement("span");
-    node.className = className;
-    node.textContent = text;
-    return node;
-  }
-  function renderPreview(doc, body, text, parsed) {
-    const pieces = [
-      ...parsed.links.map((l, n) => ({ ...l, n, kind: "link" })),
-      ...parsed.problems.map((p) => ({ ...p, kind: "problem" }))
-    ].sort((a, b) => a.start - b.start);
-    body.replaceChildren();
-    let pos = 0;
-    for (const piece of pieces) {
-      if (piece.start > pos) body.append(doc.createTextNode(text.slice(pos, piece.start)));
-      if (piece.kind === "link") {
-        const link = span(
-          doc,
-          piece.card ? "bsky-nav-md-link bsky-nav-md-card-link" : "bsky-nav-md-link",
-          piece.text
-        );
-        link.title = `${piece.card ? UNCARD_TITLE : CARD_TITLE}
-${piece.url}`;
-        link.setAttribute("role", "button");
-        link.tabIndex = 0;
-        link.dataset.link = String(piece.n);
-        body.append(link, span(doc, "bsky-nav-md-domain", ` (${linkDomain(piece.url)})`));
-      } else {
-        body.append(
-          span(doc, "bsky-nav-md-problem", text.slice(piece.start, piece.end)),
-          span(doc, "bsky-nav-md-reason", piece.reason)
-        );
-      }
-      pos = piece.end;
-    }
-    if (pos < text.length) body.append(doc.createTextNode(text.slice(pos)));
-  }
-  function renderCardLine(doc, line, links, reasons) {
-    const cards = links.filter((l) => l.card);
-    if (reasons.length > 0) {
-      line.replaceChildren(...reasons.map((r) => span(doc, "bsky-nav-md-reason", r)));
-      line.hidden = false;
-    } else if (cards.length === 1) {
-      line.replaceChildren(doc.createTextNode(`Card: ${linkDomain(cards[0].url)}`));
-      line.hidden = false;
-    } else {
-      line.replaceChildren();
-      line.hidden = true;
-    }
-  }
-  function startMarkdownComposer({ config: config2, getTypedLinks, backup, hasMedia } = {}) {
-    const doc = document;
-    const win = window;
-    const tracked = /* @__PURE__ */ new Map();
-    let scanQueued = false;
-    function enabled() {
-      try {
-        return config2?.get("markdownLinks") !== false;
-      } catch {
-        return true;
-      }
-    }
-    function composerEditors() {
-      const composer = doc.querySelector(COMPOSER_SELECTOR);
-      return composer ? Array.from(composer.querySelectorAll(EDITOR_SELECTOR)) : [];
-    }
-    function stripAnchor(editor) {
-      let node = editor;
-      for (let i = 0; i < WRAPPER_DEPTH && node.parentElement; i++) node = node.parentElement;
-      return node;
-    }
-    function createStrip() {
-      const strip = doc.createElement("div");
-      strip.className = STRIP_CLASS;
-      strip.hidden = true;
-      const label = doc.createElement("div");
-      label.className = "bsky-nav-md-label";
-      label.textContent = "Posts as";
-      const body = doc.createElement("div");
-      body.className = "bsky-nav-md-body";
-      const cardLine = doc.createElement("div");
-      cardLine.className = "bsky-nav-md-card";
-      cardLine.hidden = true;
-      const message2 = doc.createElement("div");
-      message2.className = "bsky-nav-md-message";
-      message2.setAttribute("aria-live", "polite");
-      message2.hidden = true;
-      strip.append(label, body, cardLine, message2);
-      return { strip, body, cardLine, message: message2 };
-    }
-    function editorMedia(editor) {
-      try {
-        return Boolean(hasMedia?.(editor));
-      } catch {
-        return false;
-      }
-    }
-    function update(entry) {
-      const text = editorText(entry.editor);
-      const media = editorMedia(entry.editor);
-      if (text === entry.text && media === entry.media) return;
-      entry.text = text;
-      entry.media = media;
-      entry.parsed = parseMarkdownLinks(text);
-      const { links, problems } = entry.parsed;
-      entry.cardReasons = cardProblems(links, { hasMedia: media });
-      entry.message.hidden = true;
-      entry.message.textContent = "";
-      if (links.length === 0 && problems.length === 0) {
-        entry.strip.hidden = true;
-        entry.body.replaceChildren();
-        renderCardLine(doc, entry.cardLine, [], []);
-        return;
-      }
-      renderPreview(doc, entry.body, text, entry.parsed);
-      renderCardLine(doc, entry.cardLine, links, entry.cardReasons);
-      entry.strip.hidden = false;
-    }
-    function applyEdits(editor, edits) {
-      const selection = win.getSelection();
-      if (!selection) return;
-      editor.focus({ preventScroll: true });
-      for (const edit of edits) {
-        const expected = edit.remove ? "!" : "[";
-        if (editorText(editor)[edit.index] !== expected) return;
-        const pos = textPosition(editor, edit.index);
-        if (!pos) return;
-        const range = doc.createRange();
-        range.setStart(pos.node, pos.offset);
-        if (edit.remove) range.setEnd(pos.node, pos.offset + 1);
-        else range.collapse(true);
-        selection.removeAllRanges();
-        selection.addRange(range);
-        if (edit.remove) doc.execCommand("delete");
-        else doc.execCommand("insertText", false, "!");
-      }
-    }
-    function toggleCard(entry, target2) {
-      const link = target2?.closest?.(".bsky-nav-md-link");
-      if (!link || !entry.body.contains(link)) return false;
-      update(entry);
-      const edits = cardToggleEdits(entry.parsed.links, Number(link.dataset.link));
-      if (edits.length > 0) applyEdits(entry.editor, edits);
-      return true;
-    }
-    function untrack(editor) {
-      const entry = tracked.get(editor);
-      if (!entry) return;
-      entry.observer.disconnect();
-      editor.removeEventListener("input", entry.onInput);
-      entry.body.removeEventListener("click", entry.onClick);
-      entry.body.removeEventListener("keydown", entry.onKeydown);
-      entry.strip.remove();
-      tracked.delete(editor);
-    }
-    function track(editor) {
-      const parts = createStrip();
-      const entry = {
-        editor,
-        ...parts,
-        text: null,
-        media: false,
-        parsed: { links: [], problems: [] },
-        cardReasons: []
-      };
-      let queued = false;
-      const schedule = () => {
-        if (queued) return;
-        queued = true;
-        win.requestAnimationFrame(() => {
-          queued = false;
-          if (tracked.get(editor) === entry) update(entry);
-        });
-      };
-      entry.onInput = schedule;
-      entry.observer = new MutationObserver(schedule);
-      entry.observer.observe(editor, { childList: true, characterData: true, subtree: true });
-      editor.addEventListener("input", schedule);
-      entry.onClick = (event) => {
-        if (toggleCard(entry, event.target)) event.preventDefault();
-      };
-      entry.onKeydown = (event) => {
-        if (event.key !== "Enter" && event.key !== " ") return;
-        if (event.metaKey || event.ctrlKey || event.altKey) return;
-        if (!toggleCard(entry, event.target)) return;
-        event.preventDefault();
-        event.stopPropagation();
-      };
-      entry.body.addEventListener("click", entry.onClick);
-      entry.body.addEventListener("keydown", entry.onKeydown);
-      tracked.set(editor, entry);
-      stripAnchor(editor).after(entry.strip);
-      update(entry);
-    }
-    function scan() {
-      if (!enabled()) {
-        for (const editor of [...tracked.keys()]) untrack(editor);
-        return;
-      }
-      backup?.composerSeen?.(doc.querySelector(COMPOSER_SELECTOR));
-      const editors = composerEditors();
-      for (const editor of [...tracked.keys()]) {
-        if (!editor.isConnected || !editors.includes(editor)) untrack(editor);
-      }
-      for (const editor of editors) {
-        const entry = tracked.get(editor);
-        if (!entry) track(editor);
-        else {
-          if (!entry.strip.isConnected) stripAnchor(editor).after(entry.strip);
-          update(entry);
-        }
-      }
-    }
-    function scheduleScan() {
-      if (scanQueued) return;
-      scanQueued = true;
-      win.requestAnimationFrame(() => {
-        scanQueued = false;
-        scan();
-      });
-    }
-    function readTypedLinks() {
-      return composerEditors().map(
-        (editor) => parseMarkdownLinks(editorText(editor)).links.map(({ text, url, card }) => ({
-          text,
-          url,
-          card
-        }))
-      );
-    }
-    function showBlocked(entry, message2) {
-      if (!entry) return;
-      entry.message.textContent = message2;
-      entry.message.hidden = false;
-      entry.strip.hidden = false;
-      entry.strip.classList.remove(ATTENTION_CLASS);
-      void entry.strip.offsetWidth;
-      entry.strip.classList.add(ATTENTION_CLASS);
-      clearTimeout(entry.attentionTimer);
-      entry.attentionTimer = setTimeout(
-        () => entry.strip.classList.remove(ATTENTION_CLASS),
-        ATTENTION_MS
-      );
-      entry.strip.scrollIntoView({ block: "nearest", behavior: "smooth" });
-      if (doc.activeElement !== entry.editor) entry.editor.focus({ preventScroll: true });
-    }
-    function blockSend() {
-      const claimed = backup?.claim?.(doc.querySelector(COMPOSER_SELECTOR));
-      if (claimed) {
-        const editor = composerEditors()[0];
-        if (editor && !tracked.has(editor)) track(editor);
-        showBlocked(editor && tracked.get(editor), claimed);
-        return true;
-      }
-      if (!enabled()) return false;
-      const entries = composerEditors().map((editor) => {
-        if (!tracked.has(editor)) track(editor);
-        const entry = tracked.get(editor);
-        update(entry);
-        return entry;
-      });
-      const problemCount = (e) => e.parsed.problems.length + e.cardReasons.length;
-      const problems = entries.reduce((n, e) => n + problemCount(e), 0);
-      const hasMarkup = entries.some((e) => e.parsed.links.length > 0);
-      const decision = sendDecision({
-        problems,
-        hasMarkup,
-        hook: hookStatus(doc),
-        backupAvailable: Boolean(backup?.available?.())
-      });
-      if (decision === "send") return false;
-      if (decision === "block-problems") {
-        showBlocked(
-          entries.find((e) => problemCount(e) > 0),
-          MESSAGES.problems
-        );
-      } else if (decision === "backup") {
-        backup.post({
-          composer: doc.querySelector(COMPOSER_SELECTOR),
-          editors: entries.map((e) => e.editor)
-        });
-      } else {
-        showBlocked(
-          entries.find((e) => e.parsed.links.length > 0),
-          backup?.blockMessage?.() || MESSAGES.noHook
-        );
-      }
-      return true;
-    }
-    function stop(event) {
-      event.preventDefault();
-      event.stopImmediatePropagation();
-    }
-    function insideComposer(target2) {
-      const dialog = target2?.closest?.("[role=dialog]");
-      return Boolean(dialog && dialog.querySelector(COMPOSER_SELECTOR));
-    }
-    win.addEventListener(
-      "click",
-      (event) => {
-        if (!event.target?.closest?.(PUBLISH_SELECTOR)) return;
-        if (blockSend()) stop(event);
-      },
-      true
-    );
-    win.addEventListener(
-      "keydown",
-      (event) => {
-        if (event.key !== "Enter" && event.key !== " ") return;
-        const target2 = event.target;
-        const onPublish = Boolean(target2?.closest?.(PUBLISH_SELECTOR));
-        const submitKey = event.key === "Enter" && (event.metaKey || event.ctrlKey);
-        if (!onPublish && !(submitKey && insideComposer(target2))) return;
-        if (blockSend()) stop(event);
-      },
-      true
-    );
-    new MutationObserver(scheduleScan).observe(doc.body, { childList: true, subtree: true });
-    scheduleScan();
-    return {
-      typedLinksPerPost() {
-        return getTypedLinks ? getTypedLinks() : readTypedLinks();
-      },
-      // Applies a settings change without a reload.
-      refresh() {
-        scan();
-      }
-    };
-  }
-  const BACKUP_MESSAGES = {
-    posted: "Posted with links (sent by Bluesky Navigator)",
-    failed: "Couldn't post: ",
-    unconfirmed: "Couldn't confirm the post was sent. Check your profile before trying again.",
-    alreadyPosted: "This post was already sent. Close the composer.",
-    targetMissing: "Couldn't find the post this replies to or quotes.",
-    posting: "Posting with Bluesky Navigator\u2026",
-    wrongAccount: "The app password in Settings belongs to a different account than the one signed in to Bluesky, so this post was not sent.",
-    unknownAccount: "Couldn't confirm which account is signed in to Bluesky, so this post was not sent."
-  };
-  const POST_COLLECTION = "app.bsky.feed.post";
-  const INTENT_MAX_AGE_MS = 1e4;
-  const ITEM_SELECTOR = '[data-testid^="feedItem-by-"], [data-testid^="postThreadItem-by-"]';
-  const ITEM_TESTID = /^(?:feedItem|postThreadItem)-by-(.+)$/;
-  const REPLY_BUTTON_SELECTOR = "[data-testid=replyBtn], button[aria-label^='Reply']";
-  const REPOST_BUTTON_SELECTOR = "[data-testid=repostBtn], button[aria-label^='Repost']";
-  const QUOTE_MENU_SELECTOR = "[data-testid=repostDropdownQuoteBtn], div[aria-label^='Quote'][role='menuitem']";
-  const QUOTE_DISABLED = /disabled/i;
-  const GATE_BUTTON_SELECTOR = "[data-testid=openReplyGateButton]";
-  const GATE_DEFAULT_LABELS = /* @__PURE__ */ new Set([
-    "anyone can interact",
-    "anybody can interact",
-    "everybody can interact",
-    "everyone can interact"
-  ]);
-  const AVATAR_SELECTOR = "[data-testid=userAvatarImage], [data-testid=userAvatarFallback]";
-  const POST_EMBED_SELECTOR = "[aria-label^='Post by']";
-  const TIMESTAMP_LINK_SELECTOR = 'a[href^="/profile/"][data-tooltip*=" at "]';
-  const EMBED_SELECTOR = `[aria-label^='Post by'], [data-testid="contentHider-embed"]`;
-  const POST_PATH = /\/profile\/([^/?#]+)\/post\/([^/?#]+)/;
-  const MEDIA_LABEL = /^(remove|edit) (image|video|gif)/i;
-  const GIF_SRC = /(^|\/\/)([tk]\.gifs\.bsky\.app|static\.klipy\.com|media\.tenor\.com|[^/]*\.giphy\.com)\//i;
-  const LOCAL_SRC = /^(blob|data|file):/i;
-  const LINK_CARD_SELECTOR = "a[role=link][href]";
-  const CANCEL_SELECTOR = "[data-testid=composerDiscardButton]";
-  const DISCARD_TEXT = /^(discard|discard draft|don't save|do not save|delete draft)$/i;
-  const DISCARD_WAIT_MS = 2e3;
-  const POLL_MS = 50;
-  const TOAST_MS = 4e3;
-  const ERROR_TOAST_MS = 8e3;
-  function overlaps(a, b) {
-    return a.index.byteStart < b.index.byteEnd && a.index.byteEnd > b.index.byteStart;
-  }
-  function byStart(a, b) {
-    return a.index.byteStart - b.index.byteStart;
-  }
-  function buildBackupRecord({ text, links, langs, reply, quote, now }) {
-    let out = "";
-    let from2 = 0;
-    const facets = [];
-    for (const link of [...links || []].sort((a, b) => a.start - b.start)) {
-      out += text.slice(from2, link.start);
-      const byteStart = utf8Length(out);
-      out += link.text;
-      facets.push({
-        index: { byteStart, byteEnd: utf8Length(out) },
-        features: [{ $type: LINK_FEATURE, uri: link.url }]
-      });
-      from2 = link.end;
-    }
-    out += text.slice(from2);
-    const trimmed = out.trimEnd();
-    const max = utf8Length(trimmed);
-    const kept = facets.map((f) => ({ ...f, index: { ...f.index, byteEnd: Math.min(f.index.byteEnd, max) } })).filter((f) => f.index.byteEnd > f.index.byteStart);
-    const record = { $type: POST_COLLECTION, text: trimmed };
-    if (kept.length > 0) record.facets = kept;
-    if (Array.isArray(langs) && langs.length > 0) record.langs = [...langs];
-    if (reply) record.reply = { root: { ...reply.root }, parent: { ...reply.parent } };
-    if (quote) record.embed = { $type: "app.bsky.embed.record", record: { ...quote } };
-    record.createdAt = now;
-    return record;
-  }
-  function mergeDetectedFacets(record, detected) {
-    if (!Array.isArray(detected) || detected.length === 0) return record;
-    const own = Array.isArray(record.facets) ? record.facets : [];
-    const added = detected.filter((d) => d && d.index && !own.some((f) => f.index && overlaps(d, f)));
-    if (added.length === 0) return record;
-    return { ...record, facets: [...own, ...added].sort(byStart) };
-  }
-  function bskyAccountDid(stored) {
-    try {
-      const did2 = JSON.parse(stored)?.session?.currentAccount?.did;
-      return typeof did2 === "string" && did2.startsWith("did:") ? did2 : null;
-    } catch {
-      return null;
-    }
-  }
-  function accountCheck({ bskyDid, apiDid, loggedIn = false }) {
-    if (!bskyDid) return "unknown";
-    if (!apiDid) return loggedIn ? "unknown" : "ok";
-    return apiDid === bskyDid ? "ok" : "mismatch";
-  }
-  function claimMessage({ busy, posted }) {
-    if (posted) return BACKUP_MESSAGES.alreadyPosted;
-    if (busy) return BACKUP_MESSAGES.posting;
-    return null;
-  }
-  function backupAvailable({
-    hasApi,
-    editorCount,
-    hasMedia,
-    kind,
-    target: target2,
-    account,
-    interactionDefault
-  }) {
-    if (!hasApi || editorCount !== 1 || hasMedia) return false;
-    if (account !== "ok") return false;
-    if (interactionDefault !== true) return false;
-    if (kind === "post") return target2 === null || target2 === void 0;
-    return Boolean(target2 && target2.kind === kind && target2.ref);
-  }
-  function interactionIsDefault({ kind, gateLabels }) {
-    if (gateLabels === null || gateLabels === void 0) return kind === "reply";
-    return gateLabels.some(
-      (l) => GATE_DEFAULT_LABELS.has(
-        String(l || "").trim().replace(/\s+/g, " ").toLowerCase()
-      )
-    );
-  }
-  function composerKindFrom({ publishLabel, labels, embedsPost = false }) {
-    if (/reply/i.test(publishLabel || "")) return "reply";
-    if (embedsPost) return "quote";
-    if ((labels || []).some((l) => /quote/i.test(l))) return "quote";
-    return "post";
-  }
-  function embedsPostFrom({ avatarCount, editorCount, postEmbedCount }) {
-    return postEmbedCount > 0 || avatarCount > editorCount;
-  }
-  function failureMessage({ error, sent }) {
-    const status = Number(error?.status);
-    if (!sent || status >= 400 && status < 500) {
-      return `${BACKUP_MESSAGES.failed}${error?.message || error}`;
-    }
-    return BACKUP_MESSAGES.unconfirmed;
-  }
-  function hasMediaFrom({ imgSrcs, videoCount, labels }) {
-    if (videoCount > 0) return true;
-    if ((imgSrcs || []).some((src2) => LOCAL_SRC.test(src2) || GIF_SRC.test(src2))) return true;
-    return (labels || []).some((l) => MEDIA_LABEL.test(l));
-  }
-  function matchPostPath(href) {
-    const m = POST_PATH.exec(href || "");
-    return m ? { handle: decodeURIComponent(m[1]), rkey: decodeURIComponent(m[2]) } : null;
-  }
-  function distinctRefs(refs) {
-    const seen = /* @__PURE__ */ new Map();
-    for (const ref of refs) if (!seen.has(ref.rkey)) seen.set(ref.rkey, ref);
-    return [...seen.values()];
-  }
-  function postRefForItem(item, pathname) {
-    const testid = item.getAttribute("data-testid") || "";
-    const m = ITEM_TESTID.exec(testid);
-    if (!m) return null;
-    const author = m[1].toLowerCase();
-    const byAuthor = (ref) => Boolean(ref) && ref.handle.toLowerCase() === author;
-    const inEmbed = (a) => {
-      const container = a.closest(EMBED_SELECTOR);
-      return Boolean(container) && container !== item && item.contains(container);
-    };
-    const own = Array.from(item.querySelectorAll("a[href*='/post/']")).filter((a) => !inEmbed(a)).map((a) => ({ a, ref: matchPostPath(a.getAttribute("href")) })).filter(({ ref }) => byAuthor(ref));
-    const stamped = distinctRefs(
-      own.filter(({ a }) => a.matches(TIMESTAMP_LINK_SELECTOR)).map((x) => x.ref)
-    );
-    if (stamped.length === 1) return stamped[0];
-    if (stamped.length > 1) return null;
-    const plain = distinctRefs(own.map((x) => x.ref));
-    const page = testid.startsWith("postThreadItem-") ? matchPostPath(pathname) : null;
-    if (byAuthor(page)) {
-      return plain.every((ref) => ref.rkey === page.rkey) ? page : null;
-    }
-    return plain.length === 1 ? plain[0] : null;
-  }
-  function postLanguages({ stored, navigatorLanguage }) {
-    try {
-      const value = JSON.parse(stored)?.languagePrefs?.postLanguage;
-      if (typeof value === "string") {
-        const langs = value.split(",").map((s) => s.trim()).filter(Boolean);
-        if (langs.length > 0) return langs;
-      }
-    } catch {
-    }
-    const primary = (navigatorLanguage || "").split("-")[0];
-    return primary ? [primary] : [];
-  }
-  function createTargetTracker({ now = Date.now, maxAgeMs = INTENT_MAX_AGE_MS } = {}) {
-    let intent = null;
-    let repostMenu2 = null;
-    const bound = /* @__PURE__ */ new WeakMap();
-    const recent = (x) => Boolean(x) && now() - x.at <= maxAgeMs;
-    return {
-      noteReply(ref) {
-        intent = { kind: "reply", ref: ref || null, at: now() };
-      },
-      noteRepostMenu(ref) {
-        repostMenu2 = { ref: ref || null, at: now() };
-      },
-      noteQuote() {
-        if (recent(repostMenu2)) intent = { kind: "quote", ref: repostMenu2.ref, at: now() };
-        repostMenu2 = null;
-      },
-      composerSeen(composer) {
-        if (!composer || bound.has(composer)) return;
-        bound.set(composer, recent(intent) ? { kind: intent.kind, ref: intent.ref } : null);
-        intent = null;
-      },
-      targetFor(composer) {
-        return composer && bound.get(composer) || null;
-      }
-    };
-  }
-  function ariaLabels(root) {
-    return Array.from(root.querySelectorAll("[aria-label]")).map(
-      (el) => el.getAttribute("aria-label") || ""
-    );
-  }
-  function composerScope(composer) {
-    return composer.closest("[role=dialog]") || composer;
-  }
-  function composerKind(composer) {
-    const scope = composerScope(composer);
-    const publish = scope.querySelector(PUBLISH_SELECTOR);
-    const publishLabel = publish ? `${publish.getAttribute("aria-label") || ""} ${publish.textContent || ""}` : "";
-    return composerKindFrom({
-      publishLabel,
-      labels: ariaLabels(scope),
-      embedsPost: embedsPostFrom({
-        avatarCount: scope.querySelectorAll(AVATAR_SELECTOR).length,
-        editorCount: scope.querySelectorAll(EDITOR_SELECTOR).length,
-        postEmbedCount: scope.querySelectorAll(POST_EMBED_SELECTOR).length
-      })
-    });
-  }
-  function composerGateLabels(composer) {
-    const gate = composerScope(composer).querySelector(GATE_BUTTON_SELECTOR);
-    if (!gate) return null;
-    return [gate.getAttribute("aria-label") || "", gate.textContent || ""];
-  }
-  function isOwnMedia(el, root) {
-    if (el.closest(POST_EMBED_SELECTOR) || el.closest(LINK_CARD_SELECTOR)) return false;
-    for (let node = el.parentElement; node && node !== root; node = node.parentElement) {
-      if (node.querySelectorAll(EDITOR_SELECTOR).length > 0) return true;
-      if (node.querySelectorAll(AVATAR_SELECTOR).length > 0) return false;
-    }
-    return true;
-  }
-  function mediaWithin(root) {
-    const own = (selector) => Array.from(root.querySelectorAll(selector)).filter((el) => isOwnMedia(el, root));
-    return hasMediaFrom({
-      imgSrcs: own("img").map((img) => img.getAttribute("src") || ""),
-      videoCount: own("video").length,
-      labels: own("[aria-label]").map((el) => el.getAttribute("aria-label") || "")
-    });
-  }
-  function composerHasMedia(composer) {
-    return mediaWithin(composer);
-  }
-  function postContainer(editor) {
-    let container = editor;
-    for (let node = editor.parentElement; node; node = node.parentElement) {
-      if (node.querySelectorAll(EDITOR_SELECTOR).length !== 1) break;
-      container = node;
-      if (node.matches(COMPOSER_SELECTOR)) break;
-    }
-    return container;
-  }
-  function editorHasMedia(editor) {
-    return mediaWithin(postContainer(editor));
-  }
-  function refForElement(el, pathname) {
-    const item = el.closest(ITEM_SELECTOR);
-    return item ? postRefForItem(item, pathname) : null;
-  }
-  function wait(ms) {
-    return new Promise((resolve) => setTimeout(resolve, ms));
-  }
-  async function waitFor(find, timeoutMs) {
-    const deadline = Date.now() + timeoutMs;
-    for (; ; ) {
-      const found = find();
-      if (found || Date.now() >= deadline) return found || null;
-      await wait(POLL_MS);
-    }
-  }
-  function buttonText(el) {
-    return (el.getAttribute("aria-label") || el.textContent || "").trim();
-  }
-  function showMessageToast(doc, message2, { error = false } = {}) {
-    const toast = doc.createElement("div");
-    toast.className = "sync-toast";
-    toast.setAttribute("role", error ? "alert" : "status");
-    toast.textContent = message2;
-    doc.body.appendChild(toast);
-    setTimeout(
-      () => {
-        toast.classList.add("sync-toast-hiding");
-        setTimeout(() => toast.remove(), 300);
-      },
-      error ? ERROR_TOAST_MS : TOAST_MS
-    );
-  }
-  async function sendBackupRecord({
-    text,
-    links,
-    langs,
-    reply,
-    quote,
-    now,
-    buildCard: makeCard,
-    detectFacets: detectFacets2,
-    createPost,
-    notify: notify2,
-    onSending
-  }) {
-    let external;
-    const cardLink = links.find((link) => link.card);
-    if (cardLink) {
-      const card = await makeCard(cardLink.url);
-      if (card.error) {
-        notify2(card.error, { error: true });
-        return false;
-      }
-      external = card.external;
-    }
-    const record = buildBackupRecord({ text, links, langs, reply, quote, now: now() });
-    if (external) record.embed = withCardEmbed(record.embed, external);
-    const finalRecord = mergeDetectedFacets(record, await detectFacets2(record.text));
-    if (onSending) onSending();
-    await createPost(finalRecord);
-    return true;
-  }
-  function startBackupPoster({ getApi: getApi2, toast } = {}) {
-    const doc = document;
-    const win = window;
-    const tracker = createTargetTracker();
-    const posted = /* @__PURE__ */ new WeakSet();
-    const notify2 = toast || ((message2, options) => showMessageToast(doc, message2, options));
-    let busy = false;
-    win.addEventListener(
-      "click",
-      (event) => {
-        const target2 = event.target;
-        if (!target2 || typeof target2.closest !== "function") return;
-        const reply = target2.closest(REPLY_BUTTON_SELECTOR);
-        if (reply) {
-          if (reply.closest(ITEM_SELECTOR))
-            tracker.noteReply(refForElement(reply, win.location.pathname));
-          return;
-        }
-        const repost = target2.closest(REPOST_BUTTON_SELECTOR);
-        if (repost) {
-          if (repost.closest(ITEM_SELECTOR)) {
-            tracker.noteRepostMenu(refForElement(repost, win.location.pathname));
-          }
-          return;
-        }
-        const quote = target2.closest(QUOTE_MENU_SELECTOR);
-        if (quote && !QUOTE_DISABLED.test(`${quote.getAttribute("aria-label") || ""} ${quote.textContent || ""}`)) {
-          tracker.noteQuote();
-        }
-      },
-      true
-    );
-    function currentComposer() {
-      return doc.querySelector(COMPOSER_SELECTOR);
-    }
-    function bskyStorage() {
-      try {
-        return win.localStorage.getItem("BSKY_STORAGE");
-      } catch {
-        return null;
-      }
-    }
-    function languages() {
-      return postLanguages({ stored: bskyStorage(), navigatorLanguage: win.navigator?.language });
-    }
-    function account(api, loggedIn) {
-      return accountCheck({
-        bskyDid: bskyAccountDid(bskyStorage()),
-        apiDid: api?.agent?.session?.did,
-        loggedIn
-      });
-    }
-    let unavailableMessage = null;
-    async function resolveTarget(api, ref) {
-      const did2 = ref.handle.startsWith("did:") ? ref.handle : await api.resolveHandleToDid(ref.handle);
-      if (!did2) throw new Error(BACKUP_MESSAGES.targetMissing);
-      const uri2 = `at://${did2}/${POST_COLLECTION}/${ref.rkey}`;
-      const { data } = await api.agent.getPosts({ uris: [uri2] });
-      const post = data?.posts?.[0];
-      if (!post || !post.uri || !post.cid) throw new Error(BACKUP_MESSAGES.targetMissing);
-      const parent = { uri: post.uri, cid: post.cid };
-      const root = post.record?.reply?.root;
-      return {
-        parent,
-        root: root && root.uri && root.cid ? { uri: root.uri, cid: root.cid } : parent
-      };
-    }
-    async function closeComposer(composer) {
-      const scope = composerScope(composer);
-      const cancel = scope.querySelector(CANCEL_SELECTOR) || Array.from(scope.querySelectorAll("button, [role=button]")).find(
-        (b) => /^cancel$/i.test(buttonText(b))
-      );
-      if (!cancel) return false;
-      cancel.click();
-      const discard = await waitFor(
-        () => Array.from(doc.querySelectorAll("button, [role=button]")).find(
-          (b) => !composer.contains(b) && DISCARD_TEXT.test(buttonText(b))
-        ),
-        DISCARD_WAIT_MS
-      );
-      if (!discard) return false;
-      discard.click();
-      return true;
-    }
-    return {
-      available() {
-        unavailableMessage = null;
-        const composer = currentComposer();
-        if (!composer) return false;
-        tracker.composerSeen(composer);
-        const api = getApi2 && getApi2();
-        const accountState = api ? account(api, false) : "unknown";
-        const kind = composerKind(composer);
-        const ok = backupAvailable({
-          hasApi: Boolean(api),
-          editorCount: composer.querySelectorAll(EDITOR_SELECTOR).length,
-          hasMedia: composerHasMedia(composer),
-          kind,
-          target: tracker.targetFor(composer),
-          account: accountState,
-          interactionDefault: interactionIsDefault({
-            kind,
-            gateLabels: composerGateLabels(composer)
-          })
-        });
-        if (!ok && api && accountState !== "ok") {
-          unavailableMessage = accountState === "mismatch" ? BACKUP_MESSAGES.wrongAccount : BACKUP_MESSAGES.unknownAccount;
-        }
-        return ok;
-      },
-      // Why backup can't be used here, when it is something other than the usual reasons.
-      blockMessage() {
-        return unavailableMessage;
-      },
-      // Non-null while this composer belongs to backup posting: every send from it is stopped.
-      claim(composer) {
-        return claimMessage({ busy, posted: Boolean(composer) && posted.has(composer) });
-      },
-      composerSeen(composer) {
-        tracker.composerSeen(composer);
-      },
-      async post({ composer, editors }) {
-        if (busy || !composer || !editors || editors.length !== 1) return false;
-        if (posted.has(composer)) {
-          notify2(BACKUP_MESSAGES.alreadyPosted, { error: true });
-          return false;
-        }
-        const api = getApi2 && getApi2();
-        if (!api) return false;
-        busy = true;
-        let sent = false;
-        try {
-          if (!api.agent.session) await api.login();
-          const accountState = account(api, true);
-          if (accountState !== "ok") {
-            notify2(
-              accountState === "mismatch" ? BACKUP_MESSAGES.wrongAccount : BACKUP_MESSAGES.unknownAccount,
-              { error: true }
-            );
-            return false;
-          }
-          const text = editorText(editors[0]);
-          const { links, problems } = parseMarkdownLinks(text);
-          if (problems.length > 0 || links.length === 0) return false;
-          const target2 = tracker.targetFor(composer);
-          let reply;
-          let quote;
-          if (target2) {
-            const refs = await resolveTarget(api, target2.ref);
-            if (target2.kind === "reply") reply = refs;
-            else quote = refs.parent;
-          }
-          const created = await sendBackupRecord({
-            text,
-            links,
-            langs: languages(),
-            reply,
-            quote,
-            now: () => (/* @__PURE__ */ new Date()).toISOString(),
-            buildCard: (url) => buildCard(url, {
-              fetch: (...args) => window.fetch(...args),
-              prepareThumb,
-              // Never rejects: buildCard treats a 401/403 status as a failed card.
-              uploadBlob: (dataUri, mime) => api.uploadBlob(dataUriToBytes(dataUri), mime).then(
-                (blob2) => ({ blob: blob2 }),
-                (e) => ({ error: String(e?.message || e), status: Number(e?.status) || 0 })
-              )
-            }),
-            detectFacets: async (recordText) => {
-              const rt = new RichText({ text: recordText });
-              await rt.detectFacets(api.agent);
-              return rt.facets;
-            },
-            createPost: (record) => api.createPost(record),
-            notify: notify2,
-            onSending: () => {
-              sent = true;
-            }
-          });
-          if (!created) return false;
-          posted.add(composer);
-          notify2(BACKUP_MESSAGES.posted);
-          try {
-            await closeComposer(composer);
-          } catch (error) {
-            console.warn("[bluesky-navigator] Could not close the composer after posting", error);
-          }
-          return true;
-        } catch (error) {
-          notify2(failureMessage({ error, sent }), { error: true });
-          return false;
-        } finally {
-          busy = false;
-        }
-      }
     };
   }
   class LoadMoreSentinelRegistry {
@@ -94849,6 +95138,8 @@ ${piece.url}`;
         intervalMs: watchIntervalMs(config),
         follow: watchFollow(config),
         selfDid: () => api?.agent?.session?.did ?? null,
+        // What markSeen cleared, so the thread page can mark those replies new
+        seenBatches: new StorageSeenBatchStore(window.localStorage),
         // Clicking a watch toast marks that thread's replies seen; dismissing it doesn't
         showToasts: (toasts) => {
           for (const t of toasts) {

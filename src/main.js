@@ -51,6 +51,7 @@ import { prepareThumb } from './markdownLinks/thumb.js';
 import { startMarkdownComposer } from './markdownLinks/composer.js';
 import { editorHasMedia, showMessageToast, startBackupPoster } from './markdownLinks/backupPost.js';
 import { LoadMoreSentinelRegistry, pickLoadMoreTarget } from './loadMoreSentinels.js';
+import { bskyModalDialogFor } from './bskyDialog.js';
 
 // Only an explicit `false` turns the feature off; before config loads it counts as enabled.
 function markdownLinksDisabled() {
@@ -1735,6 +1736,25 @@ function startNavigator() {
     }
 
     let tiptapRemovalObserver = null;
+    let dialogRemovalObserver = null;
+
+    /**
+     * Once `dialog` leaves the page, go back to the URL's handler. The focused element goes
+     * with it, and a removed element fires no blur. Focus that has since moved to an input or
+     * another bsky.app dialog keeps the input context.
+     */
+    function leaveInputContextWhenRemoved(dialog) {
+      if (dialogRemovalObserver) dialogRemovalObserver.disconnect();
+      const observer = new MutationObserver(() => {
+        if (document.contains(dialog)) return;
+        observer.disconnect();
+        if (dialogRemovalObserver === observer) dialogRemovalObserver = null;
+        if (bskyModalDialogFor(document.activeElement) || utils.isUserTyping()) return;
+        setContextFromUrl();
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+      dialogRemovalObserver = observer;
+    }
 
     function onFocus(e) {
       const target = e.target;
@@ -1743,6 +1763,16 @@ function startNavigator() {
       }
       // Ignore focus events on our UI elements - don't switch context
       if ($(target).closest('#bsky-navigator-toolbar, .bsky-nav-rules-dropdown').length) {
+        return;
+      }
+      // Focus inside a bsky.app dialog (the composer's padding or toolbar, after a click there)
+      // keeps the page's handler off: activating it would act on the feed behind the dialog
+      // (scroll back to its selection, take keys). The editor itself goes through the tiptap
+      // case below.
+      const dialog = bskyModalDialogFor(target);
+      if (dialog && !$(target).closest('.tiptap').length) {
+        leaveInputContextWhenRemoved(dialog);
+        setContext('input');
         return;
       }
       const targetTagName = target.tagName.toLowerCase();
@@ -1777,6 +1807,9 @@ function startNavigator() {
       if (typeof target.tagName === 'undefined') {
         return false;
       }
+      // Focus moving within a bsky.app dialog (the editor to the dialog itself or a toolbar
+      // button) stays in the input context; onFocus handles where it lands
+      if (bskyModalDialogFor(e.relatedTarget)) return;
       const targetTagName = target.tagName.toLowerCase();
       switch (targetTagName) {
         case 'input':

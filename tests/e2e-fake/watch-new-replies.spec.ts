@@ -445,3 +445,142 @@ test.describe('new replies the thread page leaves out', () => {
     });
   });
 });
+
+// With the sidecar on, ] shows the replies the page leaves out there, without leaving the page.
+for (const style of ['Fixed', 'Inline']) {
+  test.describe(`new replies the thread page leaves out, with the ${style} sidecar`, () => {
+    test.use({ settings: { hoverToFocus: false, showReplySidecar: true, fixedSidecar: style } });
+
+    const FOCUSED = '.sidecar-post.reply-selection-active';
+    const toastWith = (page: Page, message: string) =>
+      page.locator('.sync-toast').filter({ hasText: message });
+
+    /** The new reply in focus: the sidecar's, else the selected item's. */
+    const focused = (page: Page) => async () => {
+      const inSidecar = page.locator(FOCUSED);
+      const text = (await inSidecar.count())
+        ? `sidecar ${await inSidecar.first().textContent()}`
+        : `page ${await selectedText(page)()}`;
+      return `${text.split(' ')[0]} ${text.match(/New reply ([A-Z]\d)/)?.[1]}`;
+    };
+
+    /**
+     * New replies A1-A3 to the first old reply (A1 the most liked, so the page shows it), D1 to
+     * A2, and B1-B2 to the second old reply (B1 shown). Returns their uris by name.
+     */
+    async function openNested(page: Page, fake: Fake) {
+      const feed = new FeedPage(page);
+      await expect.poll(selectedNumber(feed)).toBe(1);
+      const uri = fake.refs.feed[0];
+      const [a, b] = fake.refs.replies[0];
+      // The first old reply comes first on the page
+      fake.world.posts.get(a)!.likeCount = 3000;
+      fake.world.posts.get(b)!.likeCount = 2000;
+      await feed.pressKey('w');
+      await expect.poll(async () => Boolean((await storedWatch(fake, uri))?.baselined)).toBe(true);
+      const author = fake.world.posts.get(uri)!.authorDid;
+      const other = [...fake.world.follows].find((did) => did !== author)!;
+      const uris: Record<string, string> = {};
+      const add = (name: string, replyTo: string, likes: number) => {
+        uris[name] = fake.world.addPost({
+          author: other,
+          createdAt: new Date(NOW_MS + 2 * MINUTE + Object.keys(uris).length * 5_000).toISOString(),
+          text: `New reply ${name}.`,
+          replyTo,
+          timeline: false,
+        });
+        fake.world.posts.get(uris[name])!.likeCount = likes;
+      };
+      add('A1', a, 1000);
+      add('A2', a, 20);
+      add('A3', a, 10);
+      add('D1', uris.A2, 0);
+      add('B1', b, 1000);
+      add('B2', b, 10);
+      const pageNow = await page.evaluate(() => Date.now());
+      await page.clock.fastForward(NOW_MS + 4 * MINUTE - pageNow);
+      await expect(page.locator(TOAST)).toContainText('6 new replies');
+      await page.locator(TOAST).click();
+      await expect(page).toHaveURL(new RegExp(`/post/${rkey(uri)}$`));
+      await expect.poll(focused(page)).toBe('page A1');
+      await page.evaluate(() => {
+        (window as unknown as { __samePage: boolean }).__samePage = true;
+      });
+      return uris;
+    }
+
+    async function press(page: Page, key: string, expected: string) {
+      await page.keyboard.press(key);
+      await expect.poll(focused(page), `after ${key}`).toBe(expected);
+    }
+
+    const samePage = (page: Page) =>
+      page.evaluate(() => (window as unknown as { __samePage?: boolean }).__samePage === true);
+
+    test('] and [ go through all of them, one conversation at a time', async ({ page, fake }) => {
+      const uris = await openNested(page, fake);
+      await press(page, ']', 'sidecar A2');
+      await expect(page.locator(FOCUSED).locator('.bsky-nav-new-reply-pill')).toHaveText('New');
+      await press(page, ']', 'sidecar A3');
+      await press(page, ']', 'sidecar D1');
+      await press(page, ']', 'page B1');
+      await press(page, ']', 'sidecar B2');
+      await page.keyboard.press(']');
+      await expect(toastWith(page, 'No more new replies')).toBeVisible();
+      await expect(page.locator(`[${NEW_ATTR}]`)).toHaveCount(0);
+
+      await press(page, '[', 'page B1');
+      await press(page, '[', 'sidecar D1');
+      await press(page, '[', 'sidecar A3');
+      await press(page, '[', 'sidecar A2');
+      await press(page, '[', 'page A1');
+      await page.keyboard.press('[');
+      await expect(toastWith(page, 'No earlier new replies')).toBeVisible();
+
+      expect(await samePage(page)).toBe(true);
+      await expect
+        .poll(async () => (await readIds(fake)).sort())
+        .toEqual(expect.arrayContaining(Object.values(uris).map(rkey)));
+    });
+
+    test('] pressed quickly ends on the right one', async ({ page, fake }) => {
+      await openNested(page, fake);
+      await press(page, ']', 'sidecar A2');
+      for (let i = 0; i < 4; i++) await page.keyboard.press(']');
+      await expect.poll(focused(page)).toBe('sidecar B2');
+      await page.waitForTimeout(500);
+      expect(await focused(page)()).toBe('sidecar B2');
+      expect(await samePage(page)).toBe(true);
+    });
+
+    test('shows a hidden sidecar, and j there reads the reply it leaves', async ({
+      page,
+      fake,
+    }) => {
+      const uris = await openNested(page, fake);
+      const shown = page.locator(
+        style === 'Fixed' ? '#fixed-sidecar-panel.visible .sidecar-post' : '.sidecar-post:visible'
+      );
+      await expect(shown.first()).toBeVisible();
+      await page.keyboard.press('t');
+      await expect(shown).toHaveCount(0);
+      await press(page, ']', 'sidecar A2');
+      await expect(page.locator(FOCUSED)).toBeVisible();
+      // j within the sidecar moves to A3 and reads A2
+      await press(page, 'j', 'sidecar A3');
+      await expect.poll(() => readIds(fake)).toContain(rkey(uris.A2));
+      expect(await readIds(fake)).not.toContain(rkey(uris.A3));
+      await press(page, ']', 'sidecar D1');
+      expect(await samePage(page)).toBe(true);
+    });
+
+    test('leaves out a reply deleted since', async ({ page, fake }) => {
+      const uris = await openNested(page, fake);
+      fake.world.posts.delete(uris.A3);
+      await page.reload();
+      await expect.poll(focused(page)).toBe('page A1');
+      await press(page, ']', 'sidecar A2');
+      await press(page, ']', 'sidecar D1');
+    });
+  });
+}

@@ -206,7 +206,9 @@ its new replies seen, and the thread page then marks every one of them with a gr
 there are, and `]` / `[` move to the next / previous one (including ones read since arriving),
 stopping at the last / first. Bluesky's thread page leaves out some nested replies (by default it
 shows one response to each nested reply): the message says how many of the new ones aren't on the
-page, and `]` past the last one shown opens the rest, each on its own page. A reply stays marked until you read it: moving off it with `j` / `k` or `]` / `[` marks it read
+page. With **Show replies sidecar** on, `]` / `[` go through those in the sidecar, one conversation
+at a time, without leaving the page (showing the sidecar again if `t` hid it). With it off, or in a
+window too narrow for it, `]` past the last one shown opens the rest, each on its own page. A reply stays marked until you read it: moving off it with `j` / `k` or `]` / `[` marks it read
 (even with **Save post state** off), and `.` toggles it. The new replies are kept with the watch
 for 24 hours and sync with it when remote state sync is on, so after opening the thread on one
 device the same replies show as new on another, minus any already read on either.

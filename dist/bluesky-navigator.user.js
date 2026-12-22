@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        bluesky-navigator
 // @description Adds Vim-like navigation, read/unread post-tracking, and other features to Bluesky
-// @version     1.0.77+718.9667fc31
+// @version     1.0.78+719.ba777671
 // @author      https://bsky.app/profile/tonyc.org
 // @namespace   https://tonyc.org/
 // @match       https://bsky.app/*
@@ -91748,10 +91748,51 @@ ${piece.url}`;
       }
     };
   }
+  function sidecarStops(root, pageIndex, keys, sortOrder) {
+    const stops = [];
+    const walk = (node, anchor, path) => {
+      const own = pageIndex.get(rkeyOfUri(node.post.uri));
+      const onPage = own !== void 0;
+      const here = onPage ? { node, index: own, stops: [] } : anchor;
+      const stack = onPage ? [] : [...path, node];
+      const children = getLevelReplies(node, { sortOrder });
+      if (here) {
+        for (const child of children) {
+          const key = rkeyOfUri(child.post.uri);
+          if (!keys.has(key) || pageIndex.has(key)) continue;
+          here.stops.push({ key, anchorIndex: here.index, anchorNode: here.node, stack });
+        }
+      }
+      let last = onPage ? own : -1;
+      for (const child of children) last = Math.max(last, walk(child, here, stack));
+      if (onPage) stops.push(...here.stops.map((stop) => ({ ...stop, at: last + 0.5 })));
+      return last;
+    };
+    if (root?.post) walk(root, null, []);
+    return stops.sort((a, b) => a.at - b.at || b.anchorIndex - a.anchorIndex);
+  }
+  function threadKeys(root) {
+    const keys = /* @__PURE__ */ new Set();
+    const pending2 = [root];
+    while (pending2.length > 0) {
+      const node = pending2.pop();
+      if (!node?.post) continue;
+      keys.add(rkeyOfUri(node.post.uri));
+      pending2.push(...node.replies || []);
+    }
+    return keys;
+  }
+  function adjacentStop(stops, { key, index: index2 }, direction) {
+    const position = key == null ? -1 : stops.findIndex((stop) => stop.key === key);
+    if (position >= 0) return stops[position + direction];
+    return direction > 0 ? stops.find((stop) => stop.at > index2) : stops.filter((stop) => stop.at < index2).pop();
+  }
   const THREAD_SCREEN_SELECTOR = 'div[data-testid="postThreadScreen"]';
   const REPLY_BUTTON_WAIT_MS = 5e3;
   const NEW_REPLY_FOCUS_WAIT_MS = 5e3;
   const NEW_REPLY_ELSEWHERE_WAIT_MS = 2500;
+  const SIDECAR_JUMP_TRIES = 15;
+  const SIDECAR_JUMP_RETRY_MS = 100;
   const NEW_REPLY_ATTR = "data-bsky-nav-new-reply";
   const NEW_REPLY_PILL_CLASS = "bsky-nav-new-reply-pill";
   function newRepliesLabel(count) {
@@ -91798,6 +91839,9 @@ ${piece.url}`;
       this.visitNewReplyKeys = /* @__PURE__ */ new Set();
       this.newReplyVisit = null;
       this.newReplyFocus = null;
+      this.visitElsewhereKeys = /* @__PURE__ */ new Set();
+      this.newReplyThreads = /* @__PURE__ */ new Map();
+      this.newReplyJump = null;
       window.addEventListener("popstate", () => {
         this.historyNavUrl = window.location.href;
       });
@@ -91907,6 +91951,9 @@ ${piece.url}`;
     startNewReplyVisit({ focus }) {
       this.newReplyKeys = /* @__PURE__ */ new Set();
       this.visitNewReplyKeys = /* @__PURE__ */ new Set();
+      this.visitElsewhereKeys = /* @__PURE__ */ new Set();
+      this.newReplyThreads = /* @__PURE__ */ new Map();
+      this.newReplyJump = null;
       this.newReplyFocus = null;
       clearTimeout(this.newRepliesElsewhereTimeout);
       this.newRepliesElsewhereTimeout = null;
@@ -91958,6 +92005,7 @@ ${piece.url}`;
         if (this.newReplyKeys.size > 0 || el.hasAttribute(NEW_REPLY_ATTR)) this.markNewReply(el);
       });
       this.markNewSidecarReplies(document);
+      if (this.newRepliesElsewhere().length > 0) this.loadNewReplyThreads();
     }
     /** Mark the script's own sidecar copies of new replies. */
     markNewSidecarReplies(root) {
@@ -91997,21 +92045,125 @@ ${piece.url}`;
         (item, i) => this.visitNewReplyKeys.has(this.postIdForItem(item)) && isShown(item) ? i : -1
       ).filter((i) => i >= 0);
     }
+    /** The batches of new replies this page's thread belongs to, by watched post. */
+    pageBatches() {
+      const all = watchService.recentlySeenBatches();
+      const onPage = batchesForPage(all, this.postIdFromUrl());
+      return Object.fromEntries(Object.entries(all).filter(([, batch]) => onPage.includes(batch)));
+    }
+    /** Post id -> index into this.items of the posts shown on the page. */
+    shownItemIndexes() {
+      const indexes = /* @__PURE__ */ new Map();
+      $(this.items || []).get().forEach((item, i) => {
+        const postId = isShown(item) ? this.postIdForItem(item) : null;
+        if (postId && !indexes.has(postId)) indexes.set(postId, i);
+      });
+      return indexes;
+    }
     /**
      * Unread new replies of this page's watched thread that aren't on the page, oldest first.
      * The poller counts every reply under the post, but bsky.app's thread page loads only 10
      * levels with one response to each nested reply (its default view), hides some replies, and
-     * renders long lists as they scroll.
+     * renders long lists as they scroll. Leaves out ones the reply tree no longer has (deleted).
      * @returns {{rkey: string, uri: string}[]}
      */
     newRepliesElsewhere() {
       const urlPostId = this.postIdFromUrl();
-      const onPage = new Set(
-        $(this.items || []).get().filter(isShown).map((item) => this.postIdForItem(item))
+      const onPage = this.shownItemIndexes();
+      const batches = this.pageBatches();
+      const replies = /* @__PURE__ */ new Map();
+      for (const [watchedId, batch] of Object.entries(batches)) {
+        const tree = this.newReplyThreads.get(watchedId);
+        for (const reply of batch.replies) {
+          const gone = tree?.keys && !tree.keys.has(reply.rkey) && Date.parse(batch.at) < tree.loadedAt;
+          if (!gone) replies.set(reply.rkey, reply);
+        }
+      }
+      return newReplyKeys(Object.values(batches)).filter((key) => key !== urlPostId && !onPage.has(key) && !this.isReplyRead(key)).map((key) => replies.get(key)).filter((reply) => reply && postPathOfUri(reply.uri));
+    }
+    /** Whether the sidecar can show new replies here (turned on, and the window is wide enough). */
+    canShowNewRepliesInSidecar() {
+      return Boolean(
+        this.api && this.selectedItem?.length && this.shouldShowSidecar(this.selectedItem)
       );
-      const batches = batchesForPage(watchService.recentlySeenBatches(), urlPostId);
-      const replies = new Map(batches.flatMap((b) => b.replies).map((r) => [r.rkey, r]));
-      return newReplyKeys(batches).filter((key) => key !== urlPostId && !onPage.has(key) && !this.isReplyRead(key)).map((key) => replies.get(key)).filter((reply) => postPathOfUri(reply.uri));
+    }
+    /**
+     * Load the reply trees of this page's watched threads, once per visit: where the replies that
+     * aren't on the page are. Null when there is nothing left to load.
+     * @returns {Promise<void>|null}
+     */
+    loadNewReplyThreads() {
+      if (!this.canShowNewRepliesInSidecar()) return null;
+      const threads = this.newReplyThreads;
+      for (const watchedId of Object.keys(this.pageBatches())) {
+        if (threads.has(watchedId)) continue;
+        const uri2 = atUriForWatch(watchService.getWatch(watchedId) || {});
+        if (!uri2) continue;
+        const entry = { promise: null, thread: null, keys: null, loadedAt: 0 };
+        threads.set(watchedId, entry);
+        entry.promise = this.api.getThread(uri2, { depth: THREAD_DEPTH, parentHeight: 0 }).then((thread) => {
+          if (!thread?.post) return;
+          entry.thread = thread;
+          entry.keys = threadKeys(thread);
+          entry.loadedAt = Date.now();
+        }).catch((error) => {
+          console.warn("[bsky-nav] Failed to load the watched thread:", error);
+        }).finally(() => {
+          entry.promise = null;
+        });
+      }
+      const pending2 = [...threads.values()].map((entry) => entry.promise).filter(Boolean);
+      return pending2.length > 0 ? Promise.all(pending2).then(() => {
+      }) : null;
+    }
+    /**
+     * What ] / [ move through: this visit's new replies, read since or not, in page order. Ones
+     * not on the page come after what the page shows of their conversation (newReplyTour.js); any
+     * the sidecar can't show come last and open on their own page.
+     */
+    newReplyStops() {
+      const stops = this.newReplyIndexes().map((index2) => ({
+        key: this.postIdForItem(this.items[index2]),
+        at: index2,
+        index: index2
+      }));
+      const elsewhere = this.newRepliesElsewhere();
+      elsewhere.forEach((reply) => this.visitElsewhereKeys.add(reply.rkey));
+      const located = /* @__PURE__ */ new Set();
+      if (this.canShowNewRepliesInSidecar()) {
+        const shown = this.shownItemIndexes();
+        const sortOrder = this.config.get("sidecarReplySortOrder");
+        for (const { thread } of this.newReplyThreads.values()) {
+          if (!thread) continue;
+          for (const stop of sidecarStops(thread, shown, this.visitElsewhereKeys, sortOrder)) {
+            if (located.has(stop.key)) continue;
+            located.add(stop.key);
+            stops.push(stop);
+          }
+        }
+        stops.sort((a, b) => a.at - b.at);
+      }
+      for (const reply of elsewhere) {
+        if (!located.has(reply.rkey)) stops.push({ key: reply.rkey, at: Infinity, reply });
+      }
+      return stops;
+    }
+    /** The new reply the focus is on: one opening or focused in the sidecar, else the selection. */
+    currentNewReplyKey() {
+      if (this.newReplyJump) return this.newReplyJump.key;
+      if (this.replyIndex != null) return this.focusedSidecarReplyKey();
+      return this.postIdForItem(this.selectedItem);
+    }
+    /** The post id of the reply focused in the sidecar, or null. */
+    focusedSidecarReplyKey() {
+      if (this.replyIndex == null) return null;
+      return rkeyOfUri(this.getSidecarReplies().eq(this.replyIndex).attr("data-uri"));
+    }
+    /** Mark read a new reply shown in the sidecar only, clearing its mark. */
+    markSidecarReplyRead(postId) {
+      if (!this.isNewReply(postId)) return;
+      this.markPostRead(postId, true);
+      this.markNewReplies();
     }
     /** Say how many unread new replies there are, and how many of them aren't on this page. */
     announceNewReplies(shown, elsewhere) {
@@ -92063,38 +92215,118 @@ ${piece.url}`;
       this.announceNewReplies(count, this.newRepliesElsewhere().length);
     }
     /**
-     * ] / [: select the next (previous) of the replies shown as new on this visit, stopping at
-     * the last (first) one. The new reply being left counts as read, as j / k mark the post they
-     * leave; ] on the last one marks it read too. Past the last one on the page, ] opens the
-     * oldest unread one that isn't on the page (newRepliesElsewhere), if any, on its own page.
+     * ] / [: go to the next (previous) of this visit's new replies (newReplyStops), on the page or
+     * in the sidecar. The new reply being left counts as read, as j / k mark the post they leave.
+     * ] past the last one goes back for any still unread, then stops, reading the last one too;
+     * [ stops at the first.
      * @param {1|-1} direction
      */
     jumpToNewReply(direction) {
-      const indexes = this.newReplyIndexes();
-      const elsewhere = direction > 0 ? this.newRepliesElsewhere() : [];
-      if (indexes.length === 0 && elsewhere.length === 0) {
+      this.newReplyFocus = null;
+      this.newReplyVisit = null;
+      if (this.newRepliesElsewhere().length > 0) {
+        const loading = this.loadNewReplyThreads();
+        if (loading) {
+          if (this.newReplyThreadsWait === this.newReplyThreads) return true;
+          const threads = this.newReplyThreads;
+          this.newReplyThreadsWait = threads;
+          loading.then(() => {
+            if (this.newReplyThreadsWait === threads) this.newReplyThreadsWait = null;
+            if (this.newReplyThreads === threads && this.isActive()) this.jumpToNewReply(direction);
+          });
+          return true;
+        }
+      }
+      const stops = this.newReplyStops();
+      if (stops.length === 0) {
         announceToScreenReader$2("No new replies on this page");
         return false;
       }
-      const current = this.index ?? -1;
-      const target2 = direction > 0 ? indexes.find((i) => i > current) : indexes.filter((i) => i < current).pop();
-      this.newReplyFocus = null;
-      this.newReplyVisit = null;
-      if (target2 === void 0) {
-        if (direction > 0 && indexes.includes(current)) this.markItemRead(current, true);
-        if (elsewhere.length > 0) {
-          this.openNewReplyElsewhere(elsewhere[0]);
-          return true;
-        }
+      const key = this.currentNewReplyKey();
+      const current = stops.find((stop) => stop.key === key);
+      const index2 = this.index ?? -1;
+      let target2 = adjacentStop(stops, { key: current ? key : null, index: index2 }, direction);
+      if (!target2 && direction > 0) {
+        target2 = stops.find((stop) => stop !== current && !this.isReplyRead(stop.key));
+      }
+      if (current && (target2 || direction > 0)) {
+        if (current.index !== void 0) this.markItemRead(current.index, true);
+        else this.markSidecarReplyRead(current.key);
+      }
+      if (!target2) {
         const message2 = direction > 0 ? "No more new replies" : "No earlier new replies";
         showMessageToast(document, message2);
         announceToScreenReader$2(message2);
         return true;
       }
-      if (indexes.includes(current)) this.markItemRead(current, true);
-      this.setIndex(target2, false, true);
-      announceToScreenReader$2(`New reply ${indexes.indexOf(target2) + 1} of ${indexes.length}`);
+      this.newReplyJump = null;
+      if (target2.reply) {
+        this.openNewReplyElsewhere(target2.reply);
+        return true;
+      }
+      announceToScreenReader$2(`New reply ${stops.indexOf(target2) + 1} of ${stops.length}`);
+      if (target2.anchorNode) {
+        this.openNewReplyInSidecar(target2);
+      } else {
+        this.replyIndex = null;
+        this.setIndex(target2.index, false, true);
+      }
       return true;
+    }
+    /**
+     * Show a new reply that isn't on the page in the replies sidecar: select its closest ancestor
+     * on the page, open the sidecar at the reply's level and focus it there. Uses the reply tree
+     * already loaded. If it can't be shown, opens the reply's own page.
+     */
+    async openNewReplyInSidecar(stop) {
+      const jump = { key: stop.key };
+      this.newReplyJump = jump;
+      const item = $(this.items[stop.anchorIndex]);
+      const replyPosition = () => this.getSidecarReplies().get().findIndex((reply2) => rkeyOfUri(reply2.dataset.uri) === stop.key);
+      const isCurrent = () => this.newReplyJump === jump && this.isSelectedPost(item);
+      if (this.config.get("fixedSidecarVisible") === false) {
+        this.config.set("fixedSidecarVisible", true);
+        this.config.save();
+        if (!this.isFixedSidecar()) $("body").removeClass("inline-sidecar-hidden");
+      }
+      if (this.index !== stop.anchorIndex) {
+        this.replyIndex = null;
+        this.setIndex(stop.anchorIndex, false, true, true);
+      }
+      const parent = this.sidecarThread?.post?.uri === stop.anchorNode.post.uri ? this.sidecarThread.parent : void 0;
+      const thread = parent ? { ...stop.anchorNode, parent } : stop.anchorNode;
+      const setLevel = () => {
+        this.setSidecarThread(item, thread).splice(
+          0,
+          Infinity,
+          ...stop.stack.map((node) => ({ node, fromIndex: 0, fromUri: node.post.uri }))
+        );
+      };
+      let shown = false;
+      try {
+        for (let tries = 0; !shown && tries < SIDECAR_JUMP_TRIES; tries++) {
+          if (tries > 0) await new Promise((resolve) => setTimeout(resolve, SIDECAR_JUMP_RETRY_MS));
+          if (!isCurrent()) break;
+          setLevel();
+          const onThisPost = this.getSidecarContainer().is(":visible") && (!this.isFixedSidecar() || this._currentSidecarPostId === this.postIdForItem(item));
+          if (!onThisPost || !await this.renderSidecarLevel()) {
+            await this.showSidecar(item, thread, true);
+          }
+          if (!isCurrent()) break;
+          const index2 = replyPosition();
+          if (index2 >= 0 && this.getSidecarContainer().is(":visible")) {
+            this.focusSidecarReply(index2);
+            shown = true;
+          }
+        }
+      } catch (error) {
+        console.warn("[bsky-nav] Failed to show the new reply in the sidecar:", error);
+      }
+      const abandoned = !isCurrent();
+      if (this.newReplyJump === jump) this.newReplyJump = null;
+      if (shown || abandoned) return;
+      const reply = this.newRepliesElsewhere().find(({ rkey }) => rkey === stop.key);
+      if (reply) this.openNewReplyElsewhere(reply);
     }
     /** Open a new reply that isn't on this page, on its own page (loaded afresh, like a toast). */
     openNewReplyElsewhere(reply) {
@@ -92371,11 +92603,16 @@ ${piece.url}`;
         this._doLoadItems({ preserveSelection: true });
       }
       const item = this.selectedItem;
+      const sidecarReply = this.focusedSidecarReplyKey();
       if (["o", "Enter"].includes(event.key) && !(event.altKey || event.metaKey || event.ctrlKey)) {
         const inner = $(item).find("div[aria-label^='Post by']");
         inner.click();
       }
-      if (super.handleInput(event)) {
+      const handled = super.handleInput(event);
+      if (sidecarReply && ["j", "k"].includes(event.key) && this.focusedSidecarReplyKey() !== sidecarReply) {
+        this.markSidecarReplyRead(sidecarReply);
+      }
+      if (handled) {
         return;
       }
       if (this.isPopupVisible || event.altKey || event.metaKey || event.ctrlKey) {

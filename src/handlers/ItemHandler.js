@@ -981,10 +981,11 @@ export class ItemHandler extends Handler {
     if (value == null) {
       if (this._replyIndex != null) {
         this.getSidecarNavList().clearSelection();
-        $(this.selectedItem).addClass('item-selection-active');
-        $(this.selectedItem).removeClass('item-selection-child-focused');
-        // Restore thread post styling if we're on a thread post
-        if (this._threadIndex != null) {
+        if (this._threadIndex == null) {
+          $(this.selectedItem).addClass('item-selection-active');
+          $(this.selectedItem).removeClass('item-selection-child-focused');
+        } else {
+          // On a thread post: the ring goes back to it, not to the whole item
           const threadPost = this.getThreadNavList().getSelectedItem();
           if (threadPost) {
             $(threadPost).addClass('reply-selection-active');
@@ -8570,6 +8571,14 @@ export class ItemHandler extends Handler {
       $(element).removeClass('item-selection-active');
       $(element).removeClass('item-selection-child-focused');
       $(element).addClass('item-selection-inactive');
+      // Nor does any of its unrolled posts keep the selection. A leftover child-focused class
+      // (the sidecar had focus) would hide the post's ring when it is selected again. Not when
+      // `selected` is left out: that styles an item without deselecting it.
+      if (selected === false) {
+        $(element)
+          .find('.reply-selection-active, .reply-selection-child-focused')
+          .removeClass(['reply-selection-active', 'reply-selection-child-focused']);
+      }
     }
   }
 

@@ -325,6 +325,21 @@ test.describe('replies sidecar after scrolling', () => {
   });
 });
 
+/** What has a ring: 'item' for the thread's item, N for its Nth post. */
+const ringed = (thread: ThreadPage) => () =>
+  thread.unrolledItem.evaluate((item) => {
+    const hasRing = (el: Element | null) => !!el && getComputedStyle(el).outlineStyle === 'solid';
+    const posts = [
+      item.querySelector('.proactive-unroll-root') ??
+        item.querySelector('div[data-testid="contentHider-post"]'),
+      ...item.querySelectorAll('.unrolled-reply'),
+    ];
+    return [
+      ...(hasRing(item) ? ['item'] : []),
+      ...posts.flatMap((post, i) => (hasRing(post) ? [i + 1] : [])),
+    ];
+  });
+
 // The ring marks the selected unrolled post. While the sidecar has focus the post gives its ring
 // up (`.reply-selection-child-focused` hides it), and leaving the thread from there must not
 // leave that behind: the post would show no ring whenever it was selected again.
@@ -336,20 +351,6 @@ test.describe('the focus ring in an unrolled thread', () => {
       .withSelfThread({ length: THREAD_LENGTH, otherReplyAt: 0 }),
     settings: { unrollThreads: true, unrolledPostSelection: true, showReplySidecar: true },
   });
-
-  /** What has a ring: 'item' for the thread's item, N for its Nth post. */
-  const ringed = (thread: ThreadPage) => () =>
-    thread.unrolledItem.evaluate((item) => {
-      const hasRing = (el: Element | null) => !!el && getComputedStyle(el).outlineStyle === 'solid';
-      const posts = [
-        item.querySelector('div[data-testid="contentHider-post"]'),
-        ...item.querySelectorAll('.unrolled-reply'),
-      ];
-      return [
-        ...(hasRing(item) ? ['item'] : []),
-        ...posts.flatMap((post, i) => (hasRing(post) ? [i + 1] : [])),
-      ];
-    });
 
   for (const key of ['J', 'G']) {
     test(`comes back to a post left with ${key} from the sidecar`, async ({ page }) => {
@@ -389,5 +390,76 @@ test.describe('the focus ring in an unrolled thread', () => {
     }
     await expect(thread.unrolledItem).toHaveClass(/item-selection-inactive/);
     await expect.poll(ringed(thread)).toEqual([]);
+  });
+});
+
+// An author answers someone in a conversation they opened, then goes on replying to themselves.
+// bsky.app shows the opening post and the newest two of those replies; with the opening post read
+// and hidden, the script unrolls the replies into the first row left: from that row's own post if
+// it starts them, else with the first one rendered above it (the proactive unroll).
+for (const { length, row } of [
+  { length: 3, row: 'a later post' },
+  { length: 2, row: 'the first post' },
+]) {
+  test.describe(`a thread continued inside a conversation, shown from ${row}`, () => {
+    const world = worldBuilder()
+      .withAccounts()
+      .withFeed(3)
+      .withSelfThread({ length, conversation: true });
+    world.build();
+    const opening = world.refs().conversation[0].split('/').pop()!;
+
+    test.use({
+      world,
+      settings: { unrollThreads: true, unrolledPostSelection: true, hoverToFocus: false },
+      gmValues: {
+        bluesky_state: JSON.stringify({
+          seen: { [opening]: '2026-06-01T15:00:00.000Z' },
+          feedHideRead: true,
+          lastUpdated: '2026-06-01T15:00:00.000Z',
+        }),
+      },
+    });
+
+    test('j and k step through each post, the ring on that post alone', async ({ page }) => {
+      const feed = new FeedPage(page);
+      const thread = new ThreadPage(page);
+      await expect(thread.proactiveRoot).toHaveCount(row === 'a later post' ? 1 : 0);
+      await expect(thread.unrolledPosts).toHaveCount(length - 1);
+      await expect.poll(ringed(thread)).toEqual([1]);
+      for (let n = 2; n <= length; n++) {
+        await feed.pressKey('j');
+        await expect.poll(ringed(thread)).toEqual([n]);
+      }
+      await feed.pressKey('j');
+      await expect(thread.unrolledItem).toHaveClass(/item-selection-inactive/);
+      await expect.poll(ringed(thread)).toEqual([]);
+      // Back in from below: at the last post
+      for (let n = length; n >= 1; n--) {
+        await feed.pressKey('k');
+        await expect.poll(ringed(thread)).toEqual([n]);
+      }
+    });
+  });
+}
+
+test.describe('a thread shown from a later post, without unrolled post selection', () => {
+  test.use({
+    world: worldBuilder().withAccounts().withFeed(3).withSelfThread({ length: THREAD_LENGTH }),
+    settings: { unrollThreads: true, unrolledPostSelection: false, hoverToFocus: false },
+    gmValues: {
+      bluesky_state: JSON.stringify({
+        filter: 'radiator',
+        seen: {},
+        lastUpdated: '2026-06-01T15:00:00.000Z',
+      }),
+    },
+  });
+
+  // The item is one post to j/k, and to the read state: its own, not the thread's first.
+  test('keeps the ring around the whole item', async ({ page }) => {
+    const thread = new ThreadPage(page);
+    await expect(thread.proactiveRoot).toHaveCount(1);
+    await expect.poll(ringed(thread)).toEqual(['item']);
   });
 });

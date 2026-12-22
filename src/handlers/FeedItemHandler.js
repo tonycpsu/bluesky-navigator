@@ -1043,13 +1043,13 @@ export class FeedItemHandler extends ItemHandler {
     this._timeoutClearedHandler = () => this.filterItems();
     window.addEventListener('bsky-nav-timeout-cleared', this._timeoutClearedHandler);
 
-    // Re-filter (debounced) when watches change, so hide-read honors unseen replies
+    // With hide-read on, bring back (debounced) a hidden post when it gets unseen replies
     this._watchChangedFilterHandler = () => {
-      if (!this.state.feedHideRead || !this.watchChangeAffectsFeed()) return;
+      if (!this.state.feedHideRead || !this.watchChangeRevealsPosts()) return;
       clearTimeout(this._watchRefilterTimeout);
       this._watchRefilterTimeout = setTimeout(() => {
         this._watchRefilterTimeout = null;
-        this.filterItems();
+        this.revealWatchedPosts();
       }, 200);
     };
     document.addEventListener(WATCH_CHANGED_EVENT, this._watchChangedFilterHandler);
@@ -1693,7 +1693,7 @@ export class FeedItemHandler extends ItemHandler {
     if (this.state.feedHideRead && this.name !== 'post') {
       const postId = this.postIdForItem($item);
       // A watched post with unseen new replies stays visible even when read
-      if (postId && this.hiddenAsReadNow(postId)) {
+      if (postId && this.hiddenAsReadNow(postId) && !this._keptReadPosts?.has(postId)) {
         return false;
       }
     }
@@ -2004,19 +2004,50 @@ export class FeedItemHandler extends ItemHandler {
     );
   }
 
-  /**
-   * Whether a watch change would flip the hidden state of any loaded read item.
-   * @returns {boolean}
-   */
-  watchChangeAffectsFeed() {
+  /** Read posts of the feed (not ones quoted inside another), with their post ids. */
+  readFeedItems() {
     return $('.item')
       .toArray()
-      .some((item) => {
-        if ($(item).parents('.item').length) return false;
-        const postId = this.postIdForItem($(item));
-        if (!postId || !this.state.seen[postId]) return false;
-        return this.hiddenAsReadNow(postId) !== $(item).hasClass('filtered');
-      });
+      .filter((item) => !$(item).parents('.item').length)
+      .map((item) => ({ item, postId: this.postIdForItem($(item)) }))
+      .filter(({ postId }) => postId && this.state.seen[postId]);
+  }
+
+  /**
+   * Whether a post hidden for being read should show again: its watch has unseen activity. The
+   * other way round doesn't count: posts read since the last filter stay on screen until the
+   * next one, and a watch notification is no reason to take them away.
+   * @returns {boolean}
+   */
+  watchChangeRevealsPosts() {
+    return this.readFeedItems().some(
+      ({ item, postId }) => $(item).hasClass('filtered') && !this.hiddenAsReadNow(postId)
+    );
+  }
+
+  /**
+   * Show the hidden read posts whose watch has unseen activity, leaving the rest of the feed as
+   * it is: read posts still on screen stay, and so do the selection and its place on screen.
+   */
+  revealWatchedPosts() {
+    this._keptReadPosts = new Set(
+      this.readFeedItems()
+        .filter(({ item }) => !$(item).hasClass('filtered'))
+        .map(({ postId }) => postId)
+    );
+    const selected = this.selectedItem?.[0];
+    const top = selected?.getBoundingClientRect().top;
+    try {
+      this.filterItems();
+    } finally {
+      this._keptReadPosts = null;
+    }
+    // Browsers without scroll anchoring (Safari) shift the page when a post shows above
+    requestAnimationFrame(() => {
+      if (!selected?.isConnected || this.selectedItem?.[0] !== selected) return;
+      const shift = selected.getBoundingClientRect().top - top;
+      if (Math.abs(shift) >= 1) window.scrollBy({ top: shift, behavior: 'instant' });
+    });
   }
 
   filterThread(thread) {

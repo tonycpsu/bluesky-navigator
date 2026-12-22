@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        bluesky-navigator
 // @description Adds Vim-like navigation, read/unread post-tracking, and other features to Bluesky
-// @version     1.0.74+715.526b04f0
+// @version     1.0.75+716.71fb9bb7
 // @author      https://bsky.app/profile/tonyc.org
 // @namespace   https://tonyc.org/
 // @match       https://bsky.app/*
@@ -77432,9 +77432,10 @@ ${MENU_HINT}`;
       if (value == null) {
         if (this._replyIndex != null) {
           this.getSidecarNavList().clearSelection();
-          $(this.selectedItem).addClass("item-selection-active");
-          $(this.selectedItem).removeClass("item-selection-child-focused");
-          if (this._threadIndex != null) {
+          if (this._threadIndex == null) {
+            $(this.selectedItem).addClass("item-selection-active");
+            $(this.selectedItem).removeClass("item-selection-child-focused");
+          } else {
             const threadPost = this.getThreadNavList().getSelectedItem();
             if (threadPost) {
               $(threadPost).addClass("reply-selection-active");
@@ -83348,6 +83349,9 @@ ${rule}`;
         $(element).removeClass("item-selection-active");
         $(element).removeClass("item-selection-child-focused");
         $(element).addClass("item-selection-inactive");
+        if (selected === false) {
+          $(element).find(".reply-selection-active, .reply-selection-child-focused").removeClass(["reply-selection-active", "reply-selection-child-focused"]);
+        }
       }
     }
     applyReadStatus(element) {

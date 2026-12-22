@@ -324,3 +324,70 @@ test.describe('replies sidecar after scrolling', () => {
     await expect.poll(async () => (await thread.replies.count()) === (await selected())).toBe(true);
   });
 });
+
+// The ring marks the selected unrolled post. While the sidecar has focus the post gives its ring
+// up (`.reply-selection-child-focused` hides it), and leaving the thread from there must not
+// leave that behind: the post would show no ring whenever it was selected again.
+test.describe('the focus ring in an unrolled thread', () => {
+  test.use({
+    world: worldBuilder()
+      .withAccounts()
+      .withFeed(3)
+      .withSelfThread({ length: THREAD_LENGTH, otherReplyAt: 0 }),
+    settings: { unrollThreads: true, unrolledPostSelection: true, showReplySidecar: true },
+  });
+
+  /** What has a ring: 'item' for the thread's item, N for its Nth post. */
+  const ringed = (thread: ThreadPage) => () =>
+    thread.unrolledItem.evaluate((item) => {
+      const hasRing = (el: Element | null) => !!el && getComputedStyle(el).outlineStyle === 'solid';
+      const posts = [
+        item.querySelector('div[data-testid="contentHider-post"]'),
+        ...item.querySelectorAll('.unrolled-reply'),
+      ];
+      return [
+        ...(hasRing(item) ? ['item'] : []),
+        ...posts.flatMap((post, i) => (hasRing(post) ? [i + 1] : [])),
+      ];
+    });
+
+  for (const key of ['J', 'G']) {
+    test(`comes back to a post left with ${key} from the sidecar`, async ({ page }) => {
+      const feed = new FeedPage(page);
+      const thread = new ThreadPage(page);
+      await expect.poll(ringed(thread)).toEqual([1]);
+      await expect(page.locator('.sidecar-post').first()).toBeVisible();
+      await feed.pressKey('ArrowRight');
+      await expect.poll(ringed(thread)).toEqual([]);
+      await feed.pressKey(key);
+      await expect(thread.unrolledItem).toHaveClass(/item-selection-inactive/);
+      await feed.pressKey('g');
+      await feed.pressKey('g');
+      await expect.poll(ringed(thread)).toEqual([1]);
+    });
+  }
+
+  test('is on the post alone after returning from the sidecar', async ({ page }) => {
+    const feed = new FeedPage(page);
+    const thread = new ThreadPage(page);
+    await expect.poll(ringed(thread)).toEqual([1]);
+    await expect(page.locator('.sidecar-post').first()).toBeVisible();
+    await feed.pressKey('ArrowRight');
+    await expect.poll(ringed(thread)).toEqual([]);
+    await feed.pressKey('ArrowLeft');
+    await expect.poll(ringed(thread)).toEqual([1]);
+  });
+
+  test('leaves the thread with the selection', async ({ page }) => {
+    const feed = new FeedPage(page);
+    const thread = new ThreadPage(page);
+    await expect.poll(ringed(thread)).toEqual([1]);
+    for (let i = 0; i < 10; i++) {
+      if (/item-selection-inactive/.test((await thread.unrolledItem.getAttribute('class')) ?? ''))
+        break;
+      await feed.pressKey('j');
+    }
+    await expect(thread.unrolledItem).toHaveClass(/item-selection-inactive/);
+    await expect.poll(ringed(thread)).toEqual([]);
+  });
+});

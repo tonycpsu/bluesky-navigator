@@ -1,7 +1,7 @@
 {
   "name": "bluesky-navigator",
   "private": true,
-  "version": "1.0.74+715.526b04f0",
+  "version": "1.0.75+716.71fb9bb7",
   "type": "module",
   "scripts": {
     "dev": "vite build --watch --mode development",

@@ -144,7 +144,8 @@ test('opening the thread from the Watched tab marks all three new replies; ] / [
   await expect.poll(selectedText(page)).toContain(NEW_TEXTS[0]);
   await expect(page.locator('.sync-toast').filter({ hasText: '3 new replies' })).toBeVisible();
 
-  // ] cycles forward in page order, wrapping, [ goes back. The fake lists replies oldest first.
+  // ] moves forward in page order and stops at the last new reply; [ goes back and stops at
+  // the first. The fake lists replies oldest first, and arriving selects the oldest.
   const order = await page
     .locator(NEW_ITEM)
     .evaluateAll(
@@ -156,20 +157,30 @@ test('opening the thread from the Watched tab marks all three new replies; ] / [
     const text = await selectedText(page)();
     return order.findIndex((t) => !!t && text.includes(t));
   };
-  const start = await indexOf();
-  expect(start).toBeGreaterThanOrEqual(0);
-  for (let step = 1; step <= 3; step++) {
-    await page.keyboard.press(']');
-    await expect.poll(indexOf).toBe((start + step) % 3);
-  }
-  await page.keyboard.press('[');
-  await expect.poll(indexOf).toBe((start + 2) % 3);
-
-  // Each ] / [ read the new reply it left, so after a full round none is marked any more, but
-  // ] / [ still move through this visit's new replies
-  await expect(page.locator(NEW_ITEM)).toHaveCount(0);
+  await expect.poll(indexOf).toBe(0);
   await page.keyboard.press(']');
-  await expect.poll(indexOf).toBe(start);
+  await expect.poll(indexOf).toBe(1);
+  await page.keyboard.press(']');
+  await expect.poll(indexOf).toBe(2);
+
+  // ] on the last one stays there, says so, and reads it: every new reply has now been read
+  await page.keyboard.press(']');
+  await expect(
+    page.locator('.sync-toast').filter({ hasText: 'No more new replies' })
+  ).toBeVisible();
+  await expect.poll(indexOf).toBe(2);
+  await expect(page.locator(NEW_ITEM)).toHaveCount(0);
+
+  // [ still moves back through this visit's new replies and stops at the first
+  await page.keyboard.press('[');
+  await expect.poll(indexOf).toBe(1);
+  await page.keyboard.press('[');
+  await expect.poll(indexOf).toBe(0);
+  await page.keyboard.press('[');
+  await expect(
+    page.locator('.sync-toast').filter({ hasText: 'No earlier new replies' })
+  ).toBeVisible();
+  await expect.poll(indexOf).toBe(0);
 });
 
 test('the watch toast opens the thread with the three new replies marked', async ({
@@ -274,10 +285,11 @@ test('arriving leaves the focused reply new; leaving it with j reads it and clea
   expect(ids).not.toContain(rkey(newUris[1]));
   expect(ids).not.toContain(rkey(newUris[2]));
 
-  // ] / [ still reach the one just read: it is one of this visit's new replies
+  // ] / [ still reach the one just read: it is one of this visit's new replies. They stop at
+  // the ends, so go back with [ and then forward with ] to cover all three.
   const reached = new Set<string>();
-  for (let step = 0; step < 3; step++) {
-    await page.keyboard.press(']');
+  for (const key of ['[', '[', '[', ']', ']', ']']) {
+    await page.keyboard.press(key);
     await expect
       .poll(async () => page.locator(`${THREAD_ITEM}.item-selection-active`).count())
       .toBe(1);

@@ -357,8 +357,9 @@ export class PostItemHandler extends ItemHandler {
   }
 
   /**
-   * ] / [: select the next (previous) of the replies shown as new on this visit, wrapping
-   * around. The new reply being left counts as read, as j / k mark the post they leave.
+   * ] / [: select the next (previous) of the replies shown as new on this visit, stopping at
+   * the last (first) one. The new reply being left counts as read, as j / k mark the post they
+   * leave; ] on the last one marks it read too, since there is nothing further to move to.
    * @param {1|-1} direction
    */
   jumpToNewReply(direction) {
@@ -370,11 +371,18 @@ export class PostItemHandler extends ItemHandler {
     const current = this.index ?? -1;
     const target =
       direction > 0
-        ? (indexes.find((i) => i > current) ?? indexes[0])
-        : (indexes.filter((i) => i < current).pop() ?? indexes[indexes.length - 1]);
+        ? indexes.find((i) => i > current)
+        : indexes.filter((i) => i < current).pop();
     this.newReplyFocus = null;
     this.newReplyVisit = null;
-    if (target === current) return true;
+    if (target === undefined) {
+      // Past the last (first) new reply: stay put. Leaving the last one with ] still reads it.
+      if (direction > 0 && indexes.includes(current)) this.markItemRead(current, true);
+      const message = direction > 0 ? 'No more new replies' : 'No earlier new replies';
+      showMessageToast(document, message);
+      announceToScreenReader(message);
+      return true;
+    }
     if (indexes.includes(current)) this.markItemRead(current, true);
     this.setIndex(target, false, true);
     announceToScreenReader(`New reply ${indexes.indexOf(target) + 1} of ${indexes.length}`);

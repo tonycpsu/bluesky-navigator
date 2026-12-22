@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        bluesky-navigator
 // @description Adds Vim-like navigation, read/unread post-tracking, and other features to Bluesky
-// @version     1.0.73+714.27ef50f8
+// @version     1.0.74+715.526b04f0
 // @author      https://bsky.app/profile/tonyc.org
 // @namespace   https://tonyc.org/
 // @match       https://bsky.app/*
@@ -91991,8 +91991,9 @@ ${piece.url}`;
       }
     }
     /**
-     * ] / [: select the next (previous) of the replies shown as new on this visit, wrapping
-     * around. The new reply being left counts as read, as j / k mark the post they leave.
+     * ] / [: select the next (previous) of the replies shown as new on this visit, stopping at
+     * the last (first) one. The new reply being left counts as read, as j / k mark the post they
+     * leave; ] on the last one marks it read too, since there is nothing further to move to.
      * @param {1|-1} direction
      */
     jumpToNewReply(direction) {
@@ -92002,10 +92003,16 @@ ${piece.url}`;
         return false;
       }
       const current = this.index ?? -1;
-      const target2 = direction > 0 ? indexes.find((i) => i > current) ?? indexes[0] : indexes.filter((i) => i < current).pop() ?? indexes[indexes.length - 1];
+      const target2 = direction > 0 ? indexes.find((i) => i > current) : indexes.filter((i) => i < current).pop();
       this.newReplyFocus = null;
       this.newReplyVisit = null;
-      if (target2 === current) return true;
+      if (target2 === void 0) {
+        if (direction > 0 && indexes.includes(current)) this.markItemRead(current, true);
+        const message2 = direction > 0 ? "No more new replies" : "No earlier new replies";
+        showMessageToast(document, message2);
+        announceToScreenReader$2(message2);
+        return true;
+      }
       if (indexes.includes(current)) this.markItemRead(current, true);
       this.setIndex(target2, false, true);
       announceToScreenReader$2(`New reply ${indexes.indexOf(target2) + 1} of ${indexes.length}`);

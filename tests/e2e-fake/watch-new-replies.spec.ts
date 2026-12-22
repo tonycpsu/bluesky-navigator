@@ -99,6 +99,8 @@ async function readIds(fake: Fake): Promise<string[]> {
 const newItem = (page: Page, n: number) =>
   page.locator(THREAD_ITEM).filter({ hasText: NEW_TEXTS[n] });
 
+const newItemWith = (page: Page, text: string) => page.locator(NEW_ITEM).filter({ hasText: text });
+
 /** The text of the selected thread item. */
 const selectedText = (page: Page) => async () =>
   page.evaluate(() => document.querySelector('.item-selection-active')?.textContent ?? '');
@@ -353,4 +355,93 @@ test('another device shows the same new replies, minus the ones read on the firs
     WATCHES_KEY
   );
   expect(JSON.parse(phoneWatches).watches[rkey(uri)].seenBatch.replies).toHaveLength(3);
+});
+
+// The poller counts every reply under the watched post, but bsky.app's thread page shows only
+// one response to each nested reply (it asks for branchingFactor=1, below=10): ] opens the
+// others on their own pages.
+test.describe('new replies the thread page leaves out', () => {
+  const text = (n: number) => `Nested new reply number ${n}.`;
+  const toastWith = (page: Page, message: string) =>
+    page.locator('.sync-toast').filter({ hasText: message });
+
+  /**
+   * Watch the first feed post, add four new replies to one of its old replies, and open the
+   * thread from the toast. The page shows only the most liked, number 4.
+   */
+  async function openWithNestedReplies(page: Page, fake: Fake) {
+    const feed = new FeedPage(page);
+    await expect.poll(selectedNumber(feed)).toBe(1);
+    const uri = fake.refs.feed[0];
+    await feed.pressKey('w');
+    await expect.poll(async () => Boolean((await storedWatch(fake, uri))?.baselined)).toBe(true);
+    const author = fake.world.posts.get(uri)!.authorDid;
+    const other = [...fake.world.follows].find((did) => did !== author)!;
+    const uris: string[] = [1, 2, 3, 4].map((n) =>
+      fake.world.addPost({
+        author: other,
+        createdAt: new Date(NOW_MS + 2 * MINUTE + n * 5_000).toISOString(),
+        text: text(n),
+        replyTo: fake.refs.replies[0][0],
+        timeline: false,
+      })
+    );
+    // Sorted by likes: the one shown
+    fake.world.posts.get(uris[3])!.likeCount = 1000;
+    const pageNow = await page.evaluate(() => Date.now());
+    await page.clock.fastForward(NOW_MS + 4 * MINUTE - pageNow);
+    await expect.poll(async () => (await storedWatch(fake, uri))?.unseen?.length).toBe(4);
+    await expect(page.locator(TOAST)).toContainText('4 new replies');
+    await page.locator(TOAST).click();
+    await expect(page).toHaveURL(new RegExp(`/post/${rkey(uri)}$`));
+    await expect.poll(selectedText(page)).toContain(text(4));
+    return uris;
+  }
+
+  /** Press ] and wait for the given new reply's own page, with that reply selected. */
+  async function expectNextPage(page: Page, uri: string, n: number) {
+    await page.keyboard.press(']');
+    await expect(page).toHaveURL(new RegExp(`/post/${rkey(uri)}$`));
+    await expect.poll(selectedText(page)).toContain(text(n));
+  }
+
+  test('] visits every reply the notification counted, then stops', async ({ page, fake }) => {
+    const uris = await openWithNestedReplies(page, fake);
+    await expect(page.locator(NEW_ITEM)).toHaveCount(1);
+    await expect(toastWith(page, '4 new replies · 3 not on this page')).toBeVisible();
+
+    // The rest, oldest first
+    for (const n of [1, 2, 3]) await expectNextPage(page, uris[n - 1], n);
+    await page.keyboard.press(']');
+    await expect(toastWith(page, 'No more new replies')).toBeVisible();
+    expect(page.url()).toContain(rkey(uris[2]));
+    await expect
+      .poll(async () => (await readIds(fake)).sort())
+      .toEqual(expect.arrayContaining(uris.map(rkey)));
+  });
+
+  test.describe('one deleted since', () => {
+    // Its thread request is answered 400, as bsky.app's is
+    test.use({ expectHarnessFailure: 'getPostThreadV2' });
+
+    test('] passes over a new reply deleted since, without coming back to it', async ({
+      page,
+      fake,
+    }) => {
+      const uris = await openWithNestedReplies(page, fake);
+      // Deleted after the poll: its page shows no post
+      fake.world.posts.delete(uris[0]);
+      await page.keyboard.press(']');
+      await expect(page).toHaveURL(new RegExp(`/post/${rkey(uris[0])}$`));
+      await expect(async () => {
+        if (page.url().endsWith(rkey(uris[0]))) await page.keyboard.press(']');
+        await expect(page).toHaveURL(new RegExp(`/post/${rkey(uris[1])}$`), { timeout: 1000 });
+      }).toPass({ timeout: 10_000 });
+      await expect.poll(selectedText(page)).toContain(text(2));
+      await expectNextPage(page, uris[2], 3);
+      await page.keyboard.press(']');
+      await expect(toastWith(page, 'No more new replies')).toBeVisible();
+      expect(page.url()).toContain(rkey(uris[2]));
+    });
+  });
 });

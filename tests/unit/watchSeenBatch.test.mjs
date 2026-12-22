@@ -12,6 +12,7 @@ import {
   newReplyKeys,
   normalizeSeenBatch,
   removeLegacySeenBatches,
+  postPathOfUri,
   rkeyOfUri,
 } from '../../src/watch/seenBatch.js';
 import { WatchService } from '../../src/watch/WatchService.js';
@@ -396,4 +397,13 @@ test('unwatching drops the batch from recentlySeenBatches', () => {
   assert.ok(service.recentlySeenBatches().p1);
   service.unwatch('p1');
   assert.deepEqual(service.recentlySeenBatches(), {});
+});
+
+test('postPathOfUri gives the app path of a post, or null', () => {
+  assert.equal(
+    postPathOfUri('at://did:plc:abc/app.bsky.feed.post/3k2a'),
+    '/profile/did:plc:abc/post/3k2a'
+  );
+  assert.equal(postPathOfUri(''), null);
+  assert.equal(postPathOfUri('at://did:plc:abc/app.bsky.feed.like/3k2a'), null);
 });

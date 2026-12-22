@@ -5,12 +5,14 @@ import { isUserTyping, isModalOpen, announceToScreenReader } from '../utils.js';
 import { TIMESTAMP_LINK_SELECTOR } from '../timestampAge.js';
 import { showMessageToast } from '../markdownLinks/backupPost.js';
 import { watchService, WATCH_CHANGED_EVENT } from '../watch/WatchService.js';
-import { batchesForPage, newReplyKeys, rkeyOfUri } from '../watch/seenBatch.js';
+import { batchesForPage, newReplyKeys, postPathOfUri, rkeyOfUri } from '../watch/seenBatch.js';
 
 const THREAD_SCREEN_SELECTOR = 'div[data-testid="postThreadScreen"]';
 const REPLY_BUTTON_WAIT_MS = 5000;
 /** How long after arriving on a thread its first new reply may still be focused. */
 const NEW_REPLY_FOCUS_WAIT_MS = 5000;
+/** How long after arriving to say that every new reply is on another page, if none renders. */
+const NEW_REPLY_ELSEWHERE_WAIT_MS = 2500;
 /** Set on a thread item (bsky.app's or the sidecar's) that is a new reply of a watched post. */
 export const NEW_REPLY_ATTR = 'data-bsky-nav-new-reply';
 const NEW_REPLY_PILL_CLASS = 'bsky-nav-new-reply-pill';
@@ -101,6 +103,7 @@ export class PostItemHandler extends ItemHandler {
   deactivate() {
     this.stopPinningUrlPost?.();
     this.cancelPendingReplyWait();
+    clearTimeout(this.newRepliesElsewhereTimeout);
     clearTimeout(this.urlChangeLoadTimeout);
     // Leaving post pages (not just focusing the composer)
     if (!this.isActive()) {
@@ -223,6 +226,8 @@ export class PostItemHandler extends ItemHandler {
     this.newReplyKeys = new Set();
     this.visitNewReplyKeys = new Set();
     this.newReplyFocus = null;
+    clearTimeout(this.newRepliesElsewhereTimeout);
+    this.newRepliesElsewhereTimeout = null;
     this.newReplyVisit = focus ? { deadline: Date.now() + NEW_REPLY_FOCUS_WAIT_MS } : null;
     this.refreshNewReplyKeys();
   }
@@ -324,6 +329,51 @@ export class PostItemHandler extends ItemHandler {
   }
 
   /**
+   * Unread new replies of this page's watched thread that aren't on the page, oldest first.
+   * The poller counts every reply under the post, but bsky.app's thread page loads only 10
+   * levels with one response to each nested reply (its default view), hides some replies, and
+   * renders long lists as they scroll.
+   * @returns {{rkey: string, uri: string}[]}
+   */
+  newRepliesElsewhere() {
+    const urlPostId = this.postIdFromUrl();
+    const onPage = new Set(
+      $(this.items || [])
+        .get()
+        .filter(isShown)
+        .map((item) => this.postIdForItem(item))
+    );
+    const batches = batchesForPage(watchService.recentlySeenBatches(), urlPostId);
+    const replies = new Map(batches.flatMap((b) => b.replies).map((r) => [r.rkey, r]));
+    return newReplyKeys(batches)
+      .filter((key) => key !== urlPostId && !onPage.has(key) && !this.isReplyRead(key))
+      .map((key) => replies.get(key))
+      .filter((reply) => postPathOfUri(reply.uri));
+  }
+
+  /** Say how many unread new replies there are, and how many of them aren't on this page. */
+  announceNewReplies(shown, elsewhere) {
+    const total = shown + elsewhere;
+    if (total === 0) return;
+    let message = newRepliesLabel(total);
+    if (elsewhere > 0) message += ` · ${elsewhere} not on this page · ] for the next one`;
+    else if (shown > 1) message += ' · ] / [ to move between them';
+    showMessageToast(document, message);
+  }
+
+  /**
+   * None of the new replies has rendered: if that is still so shortly, say that they are on
+   * other pages (] opens them).
+   */
+  announceNewRepliesElsewhereSoon() {
+    if (this.newRepliesElsewhereTimeout) return;
+    this.newRepliesElsewhereTimeout = setTimeout(() => {
+      if (!this.newReplyFocus || !this.isActive()) return;
+      this.announceNewReplies(0, this.newRepliesElsewhere().length);
+    }, NEW_REPLY_ELSEWHERE_WAIT_MS);
+  }
+
+  /**
    * Right after arriving on a thread through a watch: once the oldest unread new reply
    * renders, select it (without marking anything read) and say how many unread new replies
    * there are. Gives up when the user has moved the selection off the URL post, or after
@@ -343,28 +393,31 @@ export class PostItemHandler extends ItemHandler {
       .filter((key) => !this.isReplyRead(key))
       .map((key) => items.findIndex((item) => this.postIdForItem(item) === key))
       .find((i) => i >= 0 && isShown(items[i]));
-    if (target === undefined) return; // Not rendered yet
+    if (target === undefined) {
+      // Not rendered yet, or not on this page
+      this.announceNewRepliesElsewhereSoon();
+      return;
+    }
     this.newReplyFocus = null;
     this.newReplyVisit = null;
     if (this.postIdForItem(items[target]) !== urlPostId) this.setIndex(target, false, true);
     const count = items.filter(
       (item) => isShown(item) && this.isNewReply(this.postIdForItem(item))
     ).length;
-    if (count > 0) {
-      const hint = count > 1 ? ' · ] / [ to move between them' : '';
-      showMessageToast(document, `${newRepliesLabel(count)}${hint}`);
-    }
+    this.announceNewReplies(count, this.newRepliesElsewhere().length);
   }
 
   /**
    * ] / [: select the next (previous) of the replies shown as new on this visit, stopping at
    * the last (first) one. The new reply being left counts as read, as j / k mark the post they
-   * leave; ] on the last one marks it read too, since there is nothing further to move to.
+   * leave; ] on the last one marks it read too. Past the last one on the page, ] opens the
+   * oldest unread one that isn't on the page (newRepliesElsewhere), if any, on its own page.
    * @param {1|-1} direction
    */
   jumpToNewReply(direction) {
     const indexes = this.newReplyIndexes();
-    if (indexes.length === 0) {
+    const elsewhere = direction > 0 ? this.newRepliesElsewhere() : [];
+    if (indexes.length === 0 && elsewhere.length === 0) {
       announceToScreenReader('No new replies on this page');
       return false;
     }
@@ -378,6 +431,10 @@ export class PostItemHandler extends ItemHandler {
     if (target === undefined) {
       // Past the last (first) new reply: stay put. Leaving the last one with ] still reads it.
       if (direction > 0 && indexes.includes(current)) this.markItemRead(current, true);
+      if (elsewhere.length > 0) {
+        this.openNewReplyElsewhere(elsewhere[0]);
+        return true;
+      }
       const message = direction > 0 ? 'No more new replies' : 'No earlier new replies';
       showMessageToast(document, message);
       announceToScreenReader(message);
@@ -387,6 +444,20 @@ export class PostItemHandler extends ItemHandler {
     this.setIndex(target, false, true);
     announceToScreenReader(`New reply ${indexes.indexOf(target) + 1} of ${indexes.length}`);
     return true;
+  }
+
+  /** Open a new reply that isn't on this page, on its own page (loaded afresh, like a toast). */
+  openNewReplyElsewhere(reply) {
+    // This page's own post is a new reply that never rendered (deleted, or hidden by bsky.app):
+    // count it as read, or ] would keep coming back to it. Asks the service, since
+    // newReplyKeys is only filled once a page's posts load.
+    const urlPostId = this.postIdFromUrl();
+    const newKeys = newReplyKeys(Object.values(watchService.recentlySeenBatches()));
+    if (newKeys.includes(urlPostId) && !this.visitNewReplyKeys.has(urlPostId)) {
+      this.markPostRead(urlPostId, true);
+    }
+    announceToScreenReader('Opening the next new reply');
+    window.location.assign(postPathOfUri(reply.uri));
   }
 
   /**

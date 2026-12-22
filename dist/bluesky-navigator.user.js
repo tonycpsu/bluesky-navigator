@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        bluesky-navigator
 // @description Adds Vim-like navigation, read/unread post-tracking, and other features to Bluesky
-// @version     1.0.75+716.71fb9bb7
+// @version     1.0.76+717.078cc853
 // @author      https://bsky.app/profile/tonyc.org
 // @namespace   https://tonyc.org/
 // @match       https://bsky.app/*
@@ -63899,6 +63899,10 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     const match2 = /^at:\/\/[^/]+\/app\.bsky\.feed\.post\/([^/?#]+)$/.exec(uri2);
     return match2 ? match2[1] : null;
   }
+  function postPathOfUri(uri2) {
+    const rkey = rkeyOfUri(uri2);
+    return rkey ? `/profile/${uri2.split("/")[2]}/post/${rkey}` : null;
+  }
   function cleanReplies(replies) {
     const seen = /* @__PURE__ */ new Set();
     const kept = [];
@@ -91723,6 +91727,7 @@ ${piece.url}`;
   const THREAD_SCREEN_SELECTOR = 'div[data-testid="postThreadScreen"]';
   const REPLY_BUTTON_WAIT_MS = 5e3;
   const NEW_REPLY_FOCUS_WAIT_MS = 5e3;
+  const NEW_REPLY_ELSEWHERE_WAIT_MS = 2500;
   const NEW_REPLY_ATTR = "data-bsky-nav-new-reply";
   const NEW_REPLY_PILL_CLASS = "bsky-nav-new-reply-pill";
   function newRepliesLabel(count) {
@@ -91782,6 +91787,7 @@ ${piece.url}`;
     deactivate() {
       this.stopPinningUrlPost?.();
       this.cancelPendingReplyWait();
+      clearTimeout(this.newRepliesElsewhereTimeout);
       clearTimeout(this.urlChangeLoadTimeout);
       if (!this.isActive()) {
         this.rememberThreadSelection();
@@ -91878,6 +91884,8 @@ ${piece.url}`;
       this.newReplyKeys = /* @__PURE__ */ new Set();
       this.visitNewReplyKeys = /* @__PURE__ */ new Set();
       this.newReplyFocus = null;
+      clearTimeout(this.newRepliesElsewhereTimeout);
+      this.newRepliesElsewhereTimeout = null;
       this.newReplyVisit = focus ? { deadline: Date.now() + NEW_REPLY_FOCUS_WAIT_MS } : null;
       this.refreshNewReplyKeys();
     }
@@ -91966,6 +91974,42 @@ ${piece.url}`;
       ).filter((i) => i >= 0);
     }
     /**
+     * Unread new replies of this page's watched thread that aren't on the page, oldest first.
+     * The poller counts every reply under the post, but bsky.app's thread page loads only 10
+     * levels with one response to each nested reply (its default view), hides some replies, and
+     * renders long lists as they scroll.
+     * @returns {{rkey: string, uri: string}[]}
+     */
+    newRepliesElsewhere() {
+      const urlPostId = this.postIdFromUrl();
+      const onPage = new Set(
+        $(this.items || []).get().filter(isShown).map((item) => this.postIdForItem(item))
+      );
+      const batches = batchesForPage(watchService.recentlySeenBatches(), urlPostId);
+      const replies = new Map(batches.flatMap((b) => b.replies).map((r) => [r.rkey, r]));
+      return newReplyKeys(batches).filter((key) => key !== urlPostId && !onPage.has(key) && !this.isReplyRead(key)).map((key) => replies.get(key)).filter((reply) => postPathOfUri(reply.uri));
+    }
+    /** Say how many unread new replies there are, and how many of them aren't on this page. */
+    announceNewReplies(shown, elsewhere) {
+      const total = shown + elsewhere;
+      if (total === 0) return;
+      let message2 = newRepliesLabel(total);
+      if (elsewhere > 0) message2 += ` \xB7 ${elsewhere} not on this page \xB7 ] for the next one`;
+      else if (shown > 1) message2 += " \xB7 ] / [ to move between them";
+      showMessageToast(document, message2);
+    }
+    /**
+     * None of the new replies has rendered: if that is still so shortly, say that they are on
+     * other pages (] opens them).
+     */
+    announceNewRepliesElsewhereSoon() {
+      if (this.newRepliesElsewhereTimeout) return;
+      this.newRepliesElsewhereTimeout = setTimeout(() => {
+        if (!this.newReplyFocus || !this.isActive()) return;
+        this.announceNewReplies(0, this.newRepliesElsewhere().length);
+      }, NEW_REPLY_ELSEWHERE_WAIT_MS);
+    }
+    /**
      * Right after arriving on a thread through a watch: once the oldest unread new reply
      * renders, select it (without marking anything read) and say how many unread new replies
      * there are. Gives up when the user has moved the selection off the URL post, or after
@@ -91982,27 +92026,29 @@ ${piece.url}`;
       }
       const items = $(this.items).get();
       const target2 = pending2.keys.filter((key) => !this.isReplyRead(key)).map((key) => items.findIndex((item) => this.postIdForItem(item) === key)).find((i) => i >= 0 && isShown(items[i]));
-      if (target2 === void 0) return;
+      if (target2 === void 0) {
+        this.announceNewRepliesElsewhereSoon();
+        return;
+      }
       this.newReplyFocus = null;
       this.newReplyVisit = null;
       if (this.postIdForItem(items[target2]) !== urlPostId) this.setIndex(target2, false, true);
       const count = items.filter(
         (item) => isShown(item) && this.isNewReply(this.postIdForItem(item))
       ).length;
-      if (count > 0) {
-        const hint = count > 1 ? " \xB7 ] / [ to move between them" : "";
-        showMessageToast(document, `${newRepliesLabel(count)}${hint}`);
-      }
+      this.announceNewReplies(count, this.newRepliesElsewhere().length);
     }
     /**
      * ] / [: select the next (previous) of the replies shown as new on this visit, stopping at
      * the last (first) one. The new reply being left counts as read, as j / k mark the post they
-     * leave; ] on the last one marks it read too, since there is nothing further to move to.
+     * leave; ] on the last one marks it read too. Past the last one on the page, ] opens the
+     * oldest unread one that isn't on the page (newRepliesElsewhere), if any, on its own page.
      * @param {1|-1} direction
      */
     jumpToNewReply(direction) {
       const indexes = this.newReplyIndexes();
-      if (indexes.length === 0) {
+      const elsewhere = direction > 0 ? this.newRepliesElsewhere() : [];
+      if (indexes.length === 0 && elsewhere.length === 0) {
         announceToScreenReader$2("No new replies on this page");
         return false;
       }
@@ -92012,6 +92058,10 @@ ${piece.url}`;
       this.newReplyVisit = null;
       if (target2 === void 0) {
         if (direction > 0 && indexes.includes(current)) this.markItemRead(current, true);
+        if (elsewhere.length > 0) {
+          this.openNewReplyElsewhere(elsewhere[0]);
+          return true;
+        }
         const message2 = direction > 0 ? "No more new replies" : "No earlier new replies";
         showMessageToast(document, message2);
         announceToScreenReader$2(message2);
@@ -92021,6 +92071,16 @@ ${piece.url}`;
       this.setIndex(target2, false, true);
       announceToScreenReader$2(`New reply ${indexes.indexOf(target2) + 1} of ${indexes.length}`);
       return true;
+    }
+    /** Open a new reply that isn't on this page, on its own page (loaded afresh, like a toast). */
+    openNewReplyElsewhere(reply) {
+      const urlPostId = this.postIdFromUrl();
+      const newKeys = newReplyKeys(Object.values(watchService.recentlySeenBatches()));
+      if (newKeys.includes(urlPostId) && !this.visitNewReplyKeys.has(urlPostId)) {
+        this.markPostRead(urlPostId, true);
+      }
+      announceToScreenReader$2("Opening the next new reply");
+      window.location.assign(postPathOfUri(reply.uri));
     }
     /**
      * Read and remove the pending reply and quote (see openComposerForRenderedPost); returns the

@@ -41,6 +41,12 @@ export function rkeyOfUri(uri) {
   return match ? match[1] : null;
 }
 
+/** The app path of the post at an at:// URI (`/profile/<did>/post/<rkey>`), or null. */
+export function postPathOfUri(uri) {
+  const rkey = rkeyOfUri(uri);
+  return rkey ? `/profile/${uri.split('/')[2]}/post/${rkey}` : null;
+}
+
 /** Usable batch replies from a list: each rkey once, oldest first, at most MAX_BATCH_REPLIES. */
 function cleanReplies(replies) {
   const seen = new Set();

@@ -87,6 +87,20 @@ test('withSelfThread({ firstInFeed: false }) leaves the first post out of the ti
   assertWorldInvariants(world, 'self-thread, first not in feed');
 });
 
+test('withSelfThread({ conversation: true }) starts the thread inside a conversation', () => {
+  const builder = worldBuilder().withFeed(2).withSelfThread({ length: 2, conversation: true });
+  const world = builder.build();
+  const { conversation, selfThread, feed } = builder.refs();
+  const [opening, answer] = conversation;
+  const authorOf = (uri) => world.posts.get(uri).authorDid;
+  assert.equal(authorOf(opening), authorOf(selfThread[0]));
+  assert.notEqual(authorOf(answer), authorOf(opening));
+  assert.deepEqual(world.posts.get(selfThread[0]).reply, { root: opening, parent: answer });
+  assert.deepEqual(world.posts.get(selfThread[1]).reply, { root: opening, parent: selfThread[0] });
+  assert.deepEqual(uris(timeline(world)), [...selfThread.toReversed(), opening, ...feed]);
+  assertWorldInvariants(world, 'conversation');
+});
+
 test('withSelfThread takes an author, including the demo account', () => {
   const builder = worldBuilder().withSelfThread({ author: 'demo.test', length: 2 });
   const world = builder.build();

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        bluesky-navigator
 // @description Adds Vim-like navigation, read/unread post-tracking, and other features to Bluesky
-// @version     1.0.78+719.ba777671
+// @version     1.0.79+720.c0223478
 // @author      https://bsky.app/profile/tonyc.org
 // @namespace   https://tonyc.org/
 // @match       https://bsky.app/*
@@ -78187,11 +78187,12 @@ ${MENU_HINT}`;
     }
     async unrollThread(item, thread) {
       if (thread.parent && thread.parent.post && thread.parent.post.author.did == thread.post.author.did) {
+        this.enterProactiveThread(item);
         return;
       }
       if (thread.replies.map((r) => r.post && r.post.author.did).includes(thread.post.author.did)) {
         let isRedundant = function(item2, threadIndex2) {
-          return $(item2).data("bsky-navigator-thread-offset") != 0 && $(item2).closest(".thread").attr("data-bsky-navigator-thread-index") == threadIndex2;
+          return item2 !== unrolledItem && $(item2).data("bsky-navigator-thread-offset") != 0 && $(item2).closest(".thread").attr("data-bsky-navigator-thread-index") == threadIndex2;
         };
         const postId = this.postIdForItem(item);
         if (postId) {
@@ -78253,6 +78254,7 @@ ${MENU_HINT}`;
             $(feedItem).closest(".thread").addClass("has-unrolled-duplicate");
           }
         });
+        const unrolledItem = $(item)[0];
         this.items.each((i, item2) => {
           if (isRedundant(item2, threadIndex)) {
             $(item2).addClass("filtered");
@@ -78265,34 +78267,7 @@ ${MENU_HINT}`;
             return true;
           })
         );
-        const currentItem = item;
-        requestAnimationFrame(() => {
-          if (this.selectedItem?.[0] !== currentItem[0]) return;
-          if (this._threadIndex != null) {
-            this.getThreadNavList().updateSelection();
-            return;
-          }
-          const entry = this._threadEntry?.item === currentItem[0] ? this._threadEntry.direction : 0;
-          this._threadEntry = null;
-          const postSelection = this.config.get("unrolledPostSelection");
-          const index2 = postSelection && entry < 0 ? this.unrolledReplies.length : 0;
-          this._threadIndex = index2;
-          $(this.selectedItem).addClass("item-selection-child-focused");
-          $(this.selectedItem).removeClass("item-selection-active");
-          const navList = this.getThreadNavList();
-          navList.setIndexSilent(index2);
-          navList.updateSelection();
-          const scrollContainer = parent[0];
-          if (postSelection && entry && scrollContainer) {
-            scrollContainer.scrollTop = entry < 0 ? scrollContainer.scrollHeight : 0;
-          }
-          if (postSelection) this.updateInfoIndicator();
-          if (index2 > 0) {
-            if (this.isFixedSidecar() && $("#fixed-sidecar-panel").hasClass("visible")) {
-              this.updateSidecarConnector();
-            }
-          }
-        });
+        this.enterUnrolledThread(item, parent);
         const rootPostId = thread.post.uri?.split("/").slice(-1)[0];
         if (rootPostId) {
           const threadPostIds = /* @__PURE__ */ new Set([rootPostId, ...unrolledIds]);
@@ -78306,6 +78281,59 @@ ${MENU_HINT}`;
           });
         }
       }
+    }
+    /**
+     * Show focus on the selected item's unrolled thread: on the first post without scrolling the
+     * page, or, with "Unrolled post selection" on and the thread entered moving up (k), on the
+     * last post with the thread scrolled to its end, so the selection matches what's shown.
+     * @param {jQuery} item - The item holding the thread; nothing happens unless it is selected
+     * @param {jQuery} container - The thread's scroll container
+     */
+    enterUnrolledThread(item, container) {
+      requestAnimationFrame(() => {
+        if (this.selectedItem?.[0] !== item[0]) return;
+        if (this._threadIndex != null) {
+          this.getThreadNavList().updateSelection();
+          this.yieldThreadRingToSidecar();
+          return;
+        }
+        const entry = this._threadEntry?.item === item[0] ? this._threadEntry.direction : 0;
+        this._threadEntry = null;
+        const postSelection = this.config.get("unrolledPostSelection");
+        const index2 = postSelection && entry < 0 ? this.unrolledReplies.length : 0;
+        this._threadIndex = index2;
+        $(this.selectedItem).addClass("item-selection-child-focused");
+        $(this.selectedItem).removeClass("item-selection-active");
+        const navList = this.getThreadNavList();
+        navList.setIndexSilent(index2);
+        navList.updateSelection();
+        this.yieldThreadRingToSidecar();
+        const scrollContainer = container[0];
+        if (postSelection && entry && scrollContainer) {
+          scrollContainer.scrollTop = entry < 0 ? scrollContainer.scrollHeight : 0;
+        }
+        if (postSelection) this.updateInfoIndicator();
+        if (index2 > 0) {
+          if (this.isFixedSidecar() && $("#fixed-sidecar-panel").hasClass("visible")) {
+            this.updateSidecarConnector();
+          }
+        }
+      });
+    }
+    /**
+     * enterUnrolledThread() for an item unrolled from a later post of its thread
+     * (_renderProactiveUnroll), if it is one. Only with "Unrolled post selection" on: without it
+     * the item is read as one post, its own, which is not the thread's first.
+     */
+    enterProactiveThread(item) {
+      const root = $(item).find(".proactive-unroll-root").first();
+      if (!root.length || !this.config.get("unrolledPostSelection")) return;
+      this.enterUnrolledThread($(item), root.parent());
+    }
+    /** While a sidecar reply has the focus, the thread's selected post shows no ring. */
+    yieldThreadRingToSidecar() {
+      if (this._replyIndex == null) return;
+      this.selectedPost.addClass("reply-selection-child-focused").removeClass("reply-selection-active");
     }
     /**
      * Remember the thread the sidecar is about to render (re)fully, and return the drill
@@ -84336,6 +84364,7 @@ ${rule}`;
         this.selfThreadCache[currentPostId] = true;
       }
       this.selfThreadCache[rootPostId] = true;
+      this.enterProactiveThread(item);
     }
     applyThreadIndicatorStyles() {
       $("div.r-1mhb1uw").each((i, el) => {

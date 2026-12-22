@@ -220,6 +220,7 @@ export function worldBuilder() {
         otherReplyAt,
         longText = false,
         minutesAgo,
+        conversation = false,
       } = plan.selfThread;
       if (![...handles, 'demo.test'].includes(author)) {
         throw new Error(`withSelfThread: unknown author "${author}"`);
@@ -248,6 +249,23 @@ export function worldBuilder() {
         );
       }
       refs.selfThread = [];
+      const other = [...handles, 'demo.test'].find((handle) => handle !== author);
+      if (conversation) {
+        const first = minutesAgo ? minutesAgo[0] : 10 + 2 * (length - 1);
+        const opening = world.addPost({
+          author,
+          minutesAgo: first + 4,
+          text: 'Opening post of a conversation.',
+        });
+        const answer = world.addPost({
+          author: other,
+          minutesAgo: first + 2,
+          text: 'An answer from another account.',
+          replyTo: opening,
+          timeline: false,
+        });
+        refs.conversation = [opening, answer];
+      }
       // By default the thread is newer than the feed: posts two minutes apart, the last 10
       // minutes ago. `minutesAgo` places each post itself (e.g. between feed posts).
       for (let i = 0; i < length; i++) {
@@ -257,6 +275,7 @@ export function worldBuilder() {
             minutesAgo: minutesAgo ? minutesAgo[i] : 10 + 2 * (length - 1 - i),
             text: `${threadText(i, longText)} (${i + 1}/${length})`,
             ...(i > 0 && { replyTo: refs.selfThread[i - 1] }),
+            ...(i === 0 && conversation && { replyTo: refs.conversation[1] }),
             ...(i === 0 && !firstInFeed && { timeline: false }),
             ...(i === imageAt && {
               embed: {
@@ -269,7 +288,6 @@ export function worldBuilder() {
       }
       if (otherReplyAt !== undefined) {
         // One minute after the post, before the author's next post two minutes after it
-        const other = [...handles, 'demo.test'].find((handle) => handle !== author);
         refs.selfThreadReplies = world.addReplies(refs.selfThread[otherReplyAt], [
           [nameOf(other), 1, `${REPLY_TEXTS[0]} (reply to the thread)`],
         ]);
@@ -415,7 +433,10 @@ export function worldBuilder() {
      * (in refs as `selfThreadReplies`), out of the timeline. `longText: true` fills each post
      * close to the 300-character limit. `minutesAgo` (one per post, oldest first) places the
      * posts in time instead, e.g. between feed posts (which start 60 minutes ago,
-     * `minutesApart` apart), so the timeline shows them as separate items.
+     * `minutesApart` apart), so the timeline shows them as separate items. `conversation: true`
+     * starts the thread as a reply inside a conversation: `author`'s opening post, another
+     * account's answer to it (out of the timeline), then the thread (both in refs as
+     * `conversation`).
      */
     withSelfThread(opts = {}) {
       if (opts.length !== undefined) requireInteger(opts.length, 'withSelfThread length', 1);

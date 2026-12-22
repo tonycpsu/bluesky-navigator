@@ -1978,6 +1978,9 @@ export class ItemHandler extends Handler {
       thread.parent.post &&
       thread.parent.post.author.did == thread.post.author.did
     ) {
+      // A later post of a thread: nothing to unroll here, but the item may already hold the
+      // whole thread (_renderProactiveUnroll), to be stepped through like any other
+      this.enterProactiveThread(item);
       return;
     }
     if (thread.replies.map((r) => r.post && r.post.author.did).includes(thread.post.author.did)) {
@@ -2051,8 +2054,12 @@ export class ItemHandler extends Handler {
         }
       });
 
+      // The group's rows after its first are taken to be in the unrolled thread. Not the item
+      // that holds it, which can be a later row itself (below a post it continues from)
+      const unrolledItem = $(item)[0];
       function isRedundant(item, threadIndex) {
         return (
+          item !== unrolledItem &&
           $(item).data('bsky-navigator-thread-offset') != 0 &&
           $(item).closest('.thread').attr('data-bsky-navigator-thread-index') == threadIndex
         );
@@ -2070,44 +2077,7 @@ export class ItemHandler extends Handler {
           return true;
         })
       );
-      // Show focus on the first post without scrolling the page, or, with "Unrolled post
-      // selection" on and the thread entered moving up (k), on the last post with the
-      // thread scrolled to its end, so the selection matches what's shown
-      // Use requestAnimationFrame to ensure DOM is fully rendered before applying styles
-      // Also verify item is still selected (could have changed during async operations)
-      const currentItem = item;
-      requestAnimationFrame(() => {
-        if (this.selectedItem?.[0] !== currentItem[0]) return; // Selection changed during async
-        if (this._threadIndex != null) {
-          // Already focused (an earlier unroll of this selection, or the reader has moved
-          // since): keep the place, just restore the highlight the re-render dropped
-          this.getThreadNavList().updateSelection();
-          return;
-        }
-        const entry = this._threadEntry?.item === currentItem[0] ? this._threadEntry.direction : 0;
-        this._threadEntry = null;
-        const postSelection = this.config.get('unrolledPostSelection');
-        const index = postSelection && entry < 0 ? this.unrolledReplies.length : 0;
-        this._threadIndex = index;
-        $(this.selectedItem).addClass('item-selection-child-focused');
-        $(this.selectedItem).removeClass('item-selection-active');
-        const navList = this.getThreadNavList();
-        navList.setIndexSilent(index);
-        navList.updateSelection();
-        // Entered with j/k: start at the end the reader is coming from, as
-        // resetItemInnerScroll() does for a capped post (that only runs with "Fit posts to
-        // screen" on, and the unroll above may have re-rendered the thread since)
-        const scrollContainer = parent[0];
-        if (postSelection && entry && scrollContainer) {
-          scrollContainer.scrollTop = entry < 0 ? scrollContainer.scrollHeight : 0;
-        }
-        if (postSelection) this.updateInfoIndicator();
-        if (index > 0) {
-          if (this.isFixedSidecar() && $('#fixed-sidecar-panel').hasClass('visible')) {
-            this.updateSidecarConnector();
-          }
-        }
-      });
+      this.enterUnrolledThread(item, parent);
 
       // Hide "View full thread" element that follows unrolled threads (it's redundant)
       // Get the root post ID from the unrolled thread
@@ -2130,6 +2100,69 @@ export class ItemHandler extends Handler {
         });
       }
     }
+  }
+
+  /**
+   * Show focus on the selected item's unrolled thread: on the first post without scrolling the
+   * page, or, with "Unrolled post selection" on and the thread entered moving up (k), on the
+   * last post with the thread scrolled to its end, so the selection matches what's shown.
+   * @param {jQuery} item - The item holding the thread; nothing happens unless it is selected
+   * @param {jQuery} container - The thread's scroll container
+   */
+  enterUnrolledThread(item, container) {
+    // Use requestAnimationFrame to ensure DOM is fully rendered before applying styles
+    // Also verify item is still selected (could have changed during async operations)
+    requestAnimationFrame(() => {
+      if (this.selectedItem?.[0] !== item[0]) return; // Selection changed during async
+      if (this._threadIndex != null) {
+        // Already focused (an earlier unroll of this selection, or the reader has moved
+        // since): keep the place, just restore the highlight the re-render dropped
+        this.getThreadNavList().updateSelection();
+        this.yieldThreadRingToSidecar();
+        return;
+      }
+      const entry = this._threadEntry?.item === item[0] ? this._threadEntry.direction : 0;
+      this._threadEntry = null;
+      const postSelection = this.config.get('unrolledPostSelection');
+      const index = postSelection && entry < 0 ? this.unrolledReplies.length : 0;
+      this._threadIndex = index;
+      $(this.selectedItem).addClass('item-selection-child-focused');
+      $(this.selectedItem).removeClass('item-selection-active');
+      const navList = this.getThreadNavList();
+      navList.setIndexSilent(index);
+      navList.updateSelection();
+      this.yieldThreadRingToSidecar();
+      // Entered with j/k: start at the end the reader is coming from, as
+      // resetItemInnerScroll() does for a capped post (that only runs with "Fit posts to
+      // screen" on, and the unroll above may have re-rendered the thread since)
+      const scrollContainer = container[0];
+      if (postSelection && entry && scrollContainer) {
+        scrollContainer.scrollTop = entry < 0 ? scrollContainer.scrollHeight : 0;
+      }
+      if (postSelection) this.updateInfoIndicator();
+      if (index > 0) {
+        if (this.isFixedSidecar() && $('#fixed-sidecar-panel').hasClass('visible')) {
+          this.updateSidecarConnector();
+        }
+      }
+    });
+  }
+
+  /**
+   * enterUnrolledThread() for an item unrolled from a later post of its thread
+   * (_renderProactiveUnroll), if it is one. Only with "Unrolled post selection" on: without it
+   * the item is read as one post, its own, which is not the thread's first.
+   */
+  enterProactiveThread(item) {
+    const root = $(item).find('.proactive-unroll-root').first();
+    if (!root.length || !this.config.get('unrolledPostSelection')) return;
+    this.enterUnrolledThread($(item), root.parent());
+  }
+
+  /** While a sidecar reply has the focus, the thread's selected post shows no ring. */
+  yieldThreadRingToSidecar() {
+    if (this._replyIndex == null) return;
+    this.selectedPost.addClass('reply-selection-child-focused').removeClass('reply-selection-active');
   }
 
   /**
@@ -9957,6 +9990,9 @@ export class ItemHandler extends Handler {
       this.selfThreadCache[currentPostId] = true;
     }
     this.selfThreadCache[rootPostId] = true;
+
+    // Selected before its thread was rendered: step through its posts from here
+    this.enterProactiveThread(item);
   }
 
   applyThreadIndicatorStyles() {

@@ -13,7 +13,7 @@ import { FAKE_NOW, worldBuilder } from '../../tools/fake-bluesky/index.mjs';
 import { test, expect, type Fake } from '../fixtures/fake';
 import { FeedPage } from '../shared/pages/FeedPage';
 import { ShortcutsPage } from '../shared/pages/ShortcutsPage';
-import { selectedNumber } from './helpers';
+import { selectedNumber, visiblePosts } from './helpers';
 
 const BELL = '.bsky-nav-watch-btn';
 const WATCHES_KEY = 'bluesky_navigator_watches';
@@ -225,5 +225,104 @@ test.describe('the Watched tab', () => {
     // Nothing is watched, so nothing is unseen.
     await expect(page.locator('a[aria-label="Notifications"]').first()).toBeVisible();
     await expect(page.locator('.bsky-nav-watch-nav-badge:not([hidden])')).toHaveCount(0);
+  });
+});
+
+// With hide-read on, posts read since the last filter stay on screen until the next one. A watch
+// notification must not trigger that: the posts just read would all vanish at once, as if the
+// feed had reloaded.
+test.describe('a new reply with hide-read on', () => {
+  const FEED = 12;
+  const REPLY = 'A late reply.';
+  const world = () => worldBuilder().withAccounts().withFeed(FEED);
+  const state = (seen: Record<string, string>) => ({
+    bluesky_state: JSON.stringify({
+      filter: '',
+      feedHideRead: true,
+      seen,
+      lastUpdated: '2026-06-01T15:00:00.000Z',
+    }),
+  });
+
+  /** Read on with j until post n is selected. */
+  async function readTo(feed: FeedPage, n: number) {
+    await expect(async () => {
+      if ((await selectedNumber(feed)()) !== n) await feed.pressKey('j');
+      expect(await selectedNumber(feed)()).toBe(n);
+    }).toPass({ intervals: [150] });
+  }
+
+  const selectedTop = (feed: FeedPage) => async () =>
+    Math.round((await feed.selectedPost.boundingBox())!.y);
+
+  test.describe('to a post still on screen', () => {
+    test.use({ world: world(), gmValues: state({}), settings: { hoverToFocus: false } });
+
+    test('leaves the posts just read, the selection and the scroll alone', async ({
+      page,
+      fake,
+    }) => {
+      const feed = await ready(page);
+      await feed.pressKey('w');
+      await expect.poll(watchedIds(fake)).toHaveLength(1);
+      await readTo(feed, 5);
+      const all = Array.from({ length: FEED }, (_, i) => i + 1);
+      await expect.poll(visiblePosts(feed)).toEqual(all);
+      await page.waitForTimeout(500); // the last scroll settles
+      const top = await selectedTop(feed)();
+
+      await replyAndPoll(page, fake, fake.refs.feed[0], REPLY);
+      await expect(page.locator('.bsky-nav-toast[data-toast-kind="watch"]')).toBeVisible();
+      await page.waitForTimeout(600); // past the debounced refilter
+      expect(await visiblePosts(feed)()).toEqual(all);
+      expect(await selectedNumber(feed)()).toBe(5);
+      expect(await selectedTop(feed)()).toBe(top);
+    });
+  });
+
+  test.describe('to a post hidden as read', () => {
+    const [first, second] = world().refs().feed.map(rkey);
+    const at = '2026-06-01T15:00:00.000Z';
+    test.use({
+      world: world(),
+      gmValues: {
+        ...state({ [first]: at, [second]: at }),
+        [WATCHES_KEY]: JSON.stringify({
+          version: 1,
+          watches: {
+            [first]: {
+              postId: first,
+              uri: world().refs().feed[0],
+              url: `/profile/x/post/${first}`,
+              watchedAt: at,
+              lastActivityAt: at,
+              removedAt: null,
+              updatedAt: at,
+              baselined: true,
+              known: [],
+              knownBefore: at,
+              unseen: [],
+            },
+          },
+        }),
+      },
+      settings: { hoverToFocus: false },
+    });
+
+    test('brings back that post only, without moving the selected one', async ({ page, fake }) => {
+      const feed = new FeedPage(page);
+      await expect.poll(selectedNumber(feed)).toBe(3);
+      const rest = Array.from({ length: FEED - 2 }, (_, i) => i + 3);
+      await expect.poll(visiblePosts(feed)).toEqual(rest);
+      await readTo(feed, 6);
+      await page.waitForTimeout(500);
+      const top = await selectedTop(feed)();
+
+      await replyAndPoll(page, fake, fake.refs.feed[0], REPLY);
+      await expect.poll(visiblePosts(feed)).toEqual([1, ...rest]);
+      await page.waitForTimeout(300);
+      expect(await selectedNumber(feed)()).toBe(6);
+      expect(Math.abs((await selectedTop(feed)()) - top)).toBeLessThanOrEqual(1);
+    });
   });
 });

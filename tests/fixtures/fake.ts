@@ -32,6 +32,8 @@
  *   persistGm keep the script's GM values across the tab's page loads (reloads, full
  *             navigations), as a real script manager does; default false: every load starts
  *             again from the seeded values
+ *   sharedGm  share the script's GM values between the tabs of the context (`fake.openTab`), as a
+ *             real script manager does; they last across page loads too. Default false
  *   expectHarnessFailure  for testing the harness itself: the test passes only if the
  *             collected problems include this text (instead of failing because there are any)
  *
@@ -70,6 +72,7 @@ export type FakeOptions = {
   unseenNuxs: string[] | true;
   lateInjection: 'none' | 'first-load' | 'always';
   persistGm: boolean;
+  sharedGm: boolean;
   expectHarnessFailure: string | undefined;
 };
 
@@ -85,6 +88,11 @@ export type Fake = {
   gm: () => Promise<Record<string, unknown>>;
   /** How many times the page has loaded a document so far (the first goto included). */
   pageLoads: () => number;
+  /**
+   * Another tab of the same browser, opened at `path`, once the script has started there. The
+   * tabs' clocks move together. Their GM values are shared only with the `sharedGm` option.
+   */
+  openTab: (path: string) => Promise<Page>;
   /**
    * Another device: a new browser context on the same fake world, logged in as the same
    * account, with its own GM values (the test's settings plus `gmValues`, e.g. records another
@@ -185,6 +193,7 @@ export const test = base.extend<
   unseenNuxs: [[], { option: true }],
   lateInjection: ['none', { option: true }],
   persistGm: [false, { option: true }],
+  sharedGm: [false, { option: true }],
   expectHarnessFailure: [undefined, { option: true }],
 
   sources: [async ({}, use) => use(readSources()), { scope: 'worker' }],
@@ -204,6 +213,7 @@ export const test = base.extend<
       unseenNuxs,
       lateInjection,
       persistGm,
+      sharedGm,
       expectHarnessFailure,
     },
     use,
@@ -267,6 +277,7 @@ export const test = base.extend<
           gmValues: { ...scriptSettings({ overrides: settings }), ...deviceGmValues },
           lateInjection,
           persistGm,
+          sharedGm,
         }),
       });
       return context;
@@ -288,9 +299,13 @@ export const test = base.extend<
       return found;
     };
 
-    const attachScreenshot = async () => {
-      const body = await page.screenshot().catch(() => undefined);
-      if (body) await testInfo.attach('screenshot', { body, contentType: 'image/png' });
+    // Of the test's page and of the tabs it opened beside it
+    const attachScreenshots = async () => {
+      for (const [i, tab] of context.pages().entries()) {
+        const body = await tab.screenshot().catch(() => undefined);
+        const name = tab === page ? 'screenshot' : `screenshot-tab-${i + 1}`;
+        if (body) await testInfo.attach(name, { body, contentType: 'image/png' });
+      }
     };
 
     try {
@@ -309,7 +324,7 @@ export const test = base.extend<
       }
     } catch (error) {
       // A blocked request or a page error usually explains why the page never got ready.
-      await attachScreenshot();
+      await attachScreenshots();
       await Promise.all(contexts.map((c) => c.close()));
       throw new Error(`the page never got ready: ${errorText(error)}\n${problems().join('\n')}`);
     }
@@ -326,6 +341,13 @@ export const test = base.extend<
           page.evaluate(() =>
             (window as unknown as { __fakeGm: { dump(): Record<string, unknown> } }).__fakeGm.dump()
           ),
+        openTab: async (tabPath) => {
+          const tab = await context.newPage();
+          tab.on('pageerror', (error) => pageErrors.push(errorText(error)));
+          await tab.goto(new URL(tabPath, 'https://bsky.app/').href);
+          await tab.locator('#bsky-navigator-global-statusbar').waitFor({ state: 'attached' });
+          return tab;
+        },
         openDevice: async ({ path: devicePath, gmValues: deviceGm = {}, time }) => {
           const now = time ?? (await page.evaluate(() => Date.now()));
           const device = await newContext({ ...gmValues, ...deviceGm }, now);
@@ -343,7 +365,7 @@ export const test = base.extend<
     const found = problems();
     const failing =
       testInfo.status !== testInfo.expectedStatus || (found.length > 0 && !expectHarnessFailure);
-    if (failing) await attachScreenshot();
+    if (failing) await attachScreenshots();
     await Promise.all(contexts.map((c) => c.close()));
     if (expectHarnessFailure !== undefined) {
       if (!found.some((problem) => problem.includes(expectHarnessFailure))) {

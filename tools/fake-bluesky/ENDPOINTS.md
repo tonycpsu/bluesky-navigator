@@ -357,6 +357,7 @@ must either return a `didDoc` that points at itself, or omit `didDoc`.
 | `getLists`                            | `GET app.bsky.graph.getLists` (`actor`, `limit=100`, `cursor`)                          | read  | yes (recon's own call)                         |
 | `getMyFollowDids`                     | `GET app.bsky.graph.getFollows` (`actor` self, `limit=100`, `cursor`)                   | read  | yes (bsky.app's, `limit=10`)                   |
 | `getFollowersCounts`                  | `GET app.bsky.actor.getProfiles` (`actors`, up to 25)                                   | read  | yes                                            |
+| `getProfiles`                         | `GET app.bsky.actor.getProfiles` (`actors`, up to 25)                                   | read  | yes                                            |
 | `getPosts`                            | `GET app.bsky.feed.getPosts` (`uris`, up to 25)                                         | read  | no (bsky.app's own call)                       |
 | `getRepostedBy`                       | `GET app.bsky.feed.getRepostedBy` (`uri`, `limit=100`, `cursor`)                        | read  | no (lexicon)                                   |
 | `getQuotes`                           | `GET app.bsky.feed.getQuotes` (`uri`, `limit=100`, `cursor`)                            | read  | no (lexicon)                                   |
@@ -444,7 +445,15 @@ shows content in the scenes:
 - `tools.ozone.inbox.getUnreadCount` → `{"unreadCounts": {"accountStatus": 0, "reports": 0, "subjects": 0, "total": 0}}`
 - `app.bsky.ageassurance.getState` → `{state: {status: "unknown", access: …}, metadata: {accountCreatedAt}}`, and `app.bsky.ageassurance.getConfig` → `{regions: []}`
 - `app.bsky.unspecced.getConfig` → `{"checkEmailConfirmed": false, "liveNow": [], "topicsEnabled": false}`
-- `app.bsky.unspecced.getTrends` → `{"trends": [], "recIdStr": "0"}`
+- `app.bsky.unspecced.getTrends` → `{"trends": [], "recIdStr": "0"}`, unless the world has
+  trending topics (`withTrends`): then `world.trends` in order (`limit` 10 by default; over 25 is
+  400 `InvalidRequest`, as the real API answers), and `app.bsky.feed.getFeed` for
+  `at://did:plc:qrz3lhbyuxbeilrc6nekdqme/app.bsky.feed.generator/<topic>` pages the topic's posts
+  (`world.topicFeeds`), or answers 400 `UnknownFeed` for a topic with no feed there. As on the
+  real service, posts by accounts the user has muted or blocked (`world.mutes`, `world.blocks`)
+  are left out of a topic's feed, after paging, so nothing in it tells whose they were;
+  `app.bsky.actor.getProfiles` does (`viewer.muted`, `viewer.blocking`). A topic's own page
+  (`getFeedGenerator` for its feed) is not answered
 - `app.bsky.labeler.getServices` → `{"views": []}` (or the default moderation labeler with no labels)
 - `app.bsky.graph.getSuggestedFollowsByActor` → `{"suggestions": [], "recIdStr": "0"}`
 - `app.bsky.draft.getDrafts` → `{"drafts": [], "cursor": ""}`

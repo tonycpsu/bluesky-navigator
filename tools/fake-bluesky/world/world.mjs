@@ -7,6 +7,10 @@ export const WALKTHROUGH_NOW = '2026-06-01T16:00:30.000Z';
 
 const NOW_MS = Date.parse(WALKTHROUGH_NOW);
 const POST_COLLECTION = 'app.bsky.feed.post';
+/** The account behind the real trending topics' feeds. */
+export const TRENDING_DID = 'did:plc:qrz3lhbyuxbeilrc6nekdqme';
+/** A trending topic's feed URI is this followed by its id. */
+export const TOPIC_FEED_PREFIX = `at://${TRENDING_DID}/app.bsky.feed.generator/`;
 
 /** ISO time `minutesAgo` whole minutes (plus the fixed 30 s) before NOW. */
 export function timeAgo(minutesAgo) {
@@ -85,6 +89,16 @@ export class World {
     // `order(timeline)` when given. bsky.app doesn't group a custom feed's posts by thread.
     this.customFeed = null;
     this.follows = new Set();
+    // Muted and blocked DIDs: their profiles say so in `viewer`. Topic feeds leave out their
+    // posts, as Bluesky does; no other answer does.
+    this.mutes = new Set();
+    this.blocks = new Set();
+    // Trending topics (getTrends), in list order: `{id, name, category, description, status,
+    // startedAt}`, and each one's feed, newest first: id -> post URIs. An id with no feed here
+    // answers UnknownFeed. Both are served only once `servesTopics` is true (`withTrends`).
+    this.servesTopics = false;
+    this.trends = [];
+    this.topicFeeds = new Map();
     this.lists = new Map();
     this.notifications = [];
     // Link-card metadata cardyb answers with: url -> {title, description, imageKey?}.

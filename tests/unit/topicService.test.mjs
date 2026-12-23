@@ -1,0 +1,1426 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { TOPICS_CHANGED_EVENT, TopicService, topicService } from '../../src/topics/TopicService.js';
+import { createTopicWatch, listedPosts } from '../../src/topics/topicRecords.js';
+import { topicAdapter } from '../../src/topics/topicRemote.js';
+import { RecordStore } from '../../src/watch/RecordStore.js';
+
+const SEC = 1000;
+const MIN = 60 * SEC;
+const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
+const T0 = Date.parse('2026-12-20T12:00:00.000Z');
+
+const flush = async () => {
+  for (let i = 0; i < 100; i++) await Promise.resolve();
+};
+
+function makeTimers() {
+  let t = T0;
+  let nextId = 1;
+  const queue = [];
+  return {
+    setTimeout(fn, ms) {
+      queue.push({ id: nextId, at: t + ms, fn });
+      return nextId++;
+    },
+    clearTimeout(id) {
+      const i = queue.findIndex((q) => q.id === id);
+      if (i >= 0) queue.splice(i, 1);
+    },
+    now: () => t,
+    async advance(ms) {
+      const end = t + ms;
+      for (;;) {
+        await flush();
+        queue.sort((a, b) => a.at - b.at);
+        if (!queue.length || queue[0].at > end) break;
+        const next = queue.shift();
+        t = Math.max(t, next.at);
+        next.fn();
+      }
+      t = end;
+      await flush();
+    },
+  };
+}
+
+function makeVisibility() {
+  let hidden = false;
+  const callbacks = new Set();
+  return {
+    isHidden: () => hidden,
+    onChange(cb) {
+      callbacks.add(cb);
+      return () => callbacks.delete(cb);
+    },
+    set(value) {
+      hidden = value;
+      // Like the DOM, one removed by an earlier callback isn't called
+      [...callbacks].forEach((cb) => callbacks.has(cb) && cb());
+    },
+  };
+}
+
+/** Remote table that answers selects and applies upserts. */
+function fakeRemote() {
+  const remote = {
+    enabled: true,
+    table: {},
+    selects: [],
+    async queryAll(query) {
+      remote.selects.push(query);
+      if (query === 'SELECT * FROM topicwatch;') return Object.values(remote.table);
+      const ids = [...query.matchAll(/topicwatch:`(\w+)`/g)].map((m) => m[1]);
+      return ids.filter((id) => remote.table[id]).map((id) => remote.table[id]);
+    },
+    async exec(query) {
+      for (const m of query.matchAll(/UPSERT topicwatch:`(\w+)` CONTENT (.*?);(?= UPSERT |$)/g)) {
+        remote.table[m[1]] = JSON.parse(m[2]);
+      }
+    },
+  };
+  return remote;
+}
+
+const iso = (ms) => new Date(ms).toISOString();
+const trend = (topicId, rank = 1, extra = {}) => ({
+  topicId,
+  name: `Topic ${topicId}`,
+  description: '',
+  category: 'other',
+  status: 'trending',
+  link: `/topic/${topicId}`,
+  postCount: 10,
+  rank,
+  ...extra,
+});
+const post = (id, atMs, extra = {}) => ({
+  uri: `at://did:plc:bob/app.bsky.feed.post/${id}`,
+  authorDid: 'did:plc:bob',
+  authorHandle: 'bob.test',
+  authorName: 'Bob',
+  authorAvatar: null,
+  text: `post ${id}`,
+  indexedAt: iso(atMs),
+  likeCount: 0,
+  seenAt: null,
+  reportedAt: null,
+  unfiltered: false,
+  ...extra,
+});
+const uriOf = (id) => post(id, T0).uri;
+const watchedSince = (topicId, ms) => createTopicWatch(trend(topicId), iso(ms));
+const feed = (posts, extra = {}) => ({
+  status: 'ok',
+  posts,
+  hiddenAuthors: [],
+  partial: false,
+  ...extra,
+});
+const deferred = () => {
+  let resolve;
+  const promise = new Promise((r) => (resolve = r));
+  return { promise, resolve };
+};
+
+/**
+ * One tab: the service over a real store and poller, with a fake source. Tabs share `values`
+ * (GM storage), `timers` and `stored` (the saved settings). `tab.trends` and `tab.feeds[id]` (or a function) are what the
+ * source returns; `records` seeds the stored topics. `tab.hidden` are the DIDs muted or blocked,
+ * and `tab.checkAuthors` answers the checks, which `tab.checks` logs.
+ */
+function makeTab({
+  records = [],
+  trends = [],
+  feeds = {},
+  mode = 'login',
+  remote = null,
+  timers = makeTimers(),
+  values = {},
+  stored = {},
+  ...options
+} = {}) {
+  const tab = { timers, values, remote, trends, feeds, toasts: [], changes: 0, requests: [] };
+  tab.loggedIn = true;
+  tab.visibility = makeVisibility();
+  tab.hidden = new Set();
+  tab.checks = [];
+  tab.checkAuthors = async (dids) => dids.filter((did) => tab.hidden.has(did));
+  const getValue = (key, fallback) => values[key] ?? fallback;
+  const setValue = (key, value) => (values[key] = value);
+  tab.store = new RecordStore({ getValue, setValue, remote, timers, adapter: topicAdapter });
+  if (records.length > 0) {
+    const topics = Object.fromEntries(records.map((r) => [r.topicId, r]));
+    values[topicAdapter.gmKey] = JSON.stringify({ version: 1, topics });
+  }
+  const answer = (value) => (typeof value === 'function' ? value() : value);
+  tab.source = {
+    mode,
+    ready: async () => tab.loggedIn,
+    isRateLimited: () => false,
+    async getTrends() {
+      tab.requests.push('trends');
+      return answer(tab.trends);
+    },
+    async getPosts(id) {
+      tab.requests.push(id);
+      return answer(tab.feeds[id] ?? feed([]));
+    },
+    getHiddenAuthors(dids, inTurn) {
+      tab.checks.push(dids);
+      return tab.checkAuthors(dids, inTurn);
+    },
+  };
+  const defaults = {
+    enabled: true,
+    alertsOn: false,
+    filters: { keywords: [], categories: [] },
+    toastsOn: true,
+  };
+  Object.assign(stored, { ...defaults, ...stored, ...options });
+  tab.service = new TopicService();
+  tab.start = () =>
+    tab.service.init({
+      store: tab.store,
+      source: tab.source,
+      ...stored,
+      getSettings: () => stored,
+      showToasts: (toasts) => tab.toasts.push(...toasts),
+      notify: () => tab.changes++,
+      getValue,
+      setValue,
+      timers,
+      visibility: tab.visibility,
+    });
+  tab.configure = (changes) => {
+    Object.assign(stored, changes);
+    tab.service.applyConfig(stored);
+  };
+  tab.topic = (id) => tab.service.getTopics().find((t) => t.topicId === id);
+  tab.reported = (id) => tab.topic(id).posts.filter((p) => p.reportedAt).length;
+  tab.start();
+  return tab;
+}
+
+test('exports the event name and the singleton', () => {
+  assert.equal(TOPICS_CHANGED_EVENT, 'bsky-nav-topics-changed');
+  assert.ok(topicService instanceof TopicService);
+});
+
+// Watching
+
+test('watch checks the topic at once and shows no toast', async () => {
+  const tab = makeTab();
+  await tab.timers.advance(5 * SEC);
+  tab.requests.length = 0;
+  tab.feeds.a = () => feed([post('old', T0 - HOUR), post('p1', tab.timers.now() + 1)]);
+  assert.deepEqual(tab.service.watch(trend('a')), { ok: true });
+  assert.equal(tab.service.isWatched('a'), true);
+  await tab.timers.advance(5 * SEC);
+  assert.deepEqual(tab.requests, ['a']);
+  assert.deepEqual(
+    tab.topic('a').posts.map((p) => p.uri),
+    [uriOf('p1')]
+  );
+  assert.deepEqual(tab.toasts, []);
+});
+
+test('watch says when it is off or the limit is reached', () => {
+  const records = Array.from({ length: 20 }, (_, i) => watchedSince(`t${i}`, T0));
+  const tab = makeTab({ records });
+  assert.deepEqual(tab.service.watch(trend('a')), { ok: false, reason: 'limit' });
+  assert.deepEqual(tab.service.watch(trend('t1')), { ok: true });
+  tab.configure({ enabled: false });
+  assert.deepEqual(tab.service.watch(trend('a')), { ok: false, reason: 'disabled' });
+});
+
+test('unwatch and an immediate rewatch both take effect', () => {
+  const tab = makeTab();
+  tab.service.watch(trend('a'));
+  tab.service.unwatch('a');
+  assert.equal(tab.service.isWatched('a'), false);
+  assert.deepEqual(tab.service.getTopics(), []);
+  tab.service.watch(trend('a'));
+  assert.equal(tab.service.isWatched('a'), true);
+  tab.service.unwatch('a');
+  assert.equal(tab.service.isWatched('a'), false);
+});
+
+test('after a rewatch, a stale copy of the old watch brings nothing back', async () => {
+  const remote = fakeRemote();
+  const tab = makeTab({ remote, records: [watchedSince('a', T0 - 30 * MIN)] });
+  tab.feeds.a = feed([post('old1', T0 - 10 * MIN), post('old2', T0 - 5 * MIN)]);
+  await tab.timers.advance(5 * SEC);
+  const stale = tab.topic('a');
+  assert.equal(stale.posts.length, 2);
+
+  tab.service.unwatch('a');
+  await tab.timers.advance(MIN);
+  tab.service.watch(trend('a'));
+  remote.table.a = stale;
+  await tab.store.pull(['a']);
+  await tab.timers.advance(3 * HOUR);
+  assert.deepEqual(tab.topic('a').posts, []);
+  assert.ok(tab.topic('a').clearedAt);
+  assert.deepEqual(tab.toasts, []);
+});
+
+// Digests of watched topics
+
+test('three topics due in one round give one toast', async () => {
+  const ids = ['a', 'b', 'c'];
+  const tab = makeTab({
+    records: ids.map((id) => watchedSince(id, T0 - 2 * HOUR)),
+    feeds: Object.fromEntries(ids.map((id) => [id, feed([post(id, T0 - MIN)])])),
+  });
+  await tab.timers.advance(MIN);
+  assert.equal(tab.toasts.length, 1);
+  assert.equal(tab.toasts[0].kind, 'topic');
+  for (const id of ids) assert.equal(tab.reported(id), 1);
+  await tab.timers.advance(3 * HOUR);
+  assert.equal(tab.toasts.length, 1);
+});
+
+test('a digest takes along a topic due in 20 minutes, not one due in 40', async () => {
+  const tab = makeTab({
+    records: [
+      watchedSince('a', T0 - 2 * HOUR),
+      watchedSince('b', T0 - 40 * MIN),
+      watchedSince('c', T0 - 20 * MIN),
+    ],
+    feeds: {
+      a: feed([post('a', T0 - MIN)]),
+      b: feed([post('b', T0 - MIN)]),
+      c: feed([post('c', T0 - MIN)]),
+    },
+  });
+  await tab.timers.advance(MIN);
+  assert.equal(tab.toasts.length, 1);
+  assert.deepEqual([tab.reported('a'), tab.reported('b'), tab.reported('c')], [1, 1, 0]);
+});
+
+test('topics that could only join do not start a digest', async () => {
+  const tab = makeTab({
+    records: [watchedSince('b', T0 - 40 * MIN)],
+    feeds: { b: feed([post('b', T0 - MIN)]) },
+  });
+  await tab.timers.advance(MIN);
+  assert.deepEqual(tab.toasts, []);
+  await tab.timers.advance(20 * MIN);
+  assert.equal(tab.toasts.length, 1);
+});
+
+test('every post a digest counts is marked reported, and pushed straight away', async () => {
+  const remote = fakeRemote();
+  const ids = ['a', 'b', 'c', 'd'];
+  const tab = makeTab({
+    remote,
+    records: ids.map((id) => watchedSince(id, T0 - 2 * HOUR)),
+    feeds: Object.fromEntries(
+      ids.map((id) => [id, feed([post(`${id}1`, T0 - MIN), post(`${id}2`, T0 - MIN)])])
+    ),
+  });
+  // The last feed is read at 8.1 s, so the usual 5 s delay would push at 13.1 s
+  await tab.timers.advance(9 * SEC);
+  assert.equal(tab.toasts.length, 1);
+  for (const id of ids) {
+    assert.equal(tab.reported(id), 2);
+    assert.equal(remote.table[id].posts.filter((p) => p.reportedAt).length, 2);
+  }
+});
+
+/** A remote copy of topic `a` whose post another device has reported. */
+function reportedElsewhere() {
+  return {
+    ...watchedSince('a', T0 - 2 * HOUR),
+    baselined: true,
+    lastAlertAt: iso(T0 - 1),
+    known: [{ uri: uriOf('p1'), at: iso(T0 - MIN) }],
+    posts: [post('p1', T0 - MIN, { reportedAt: iso(T0 - 1) })],
+  };
+}
+
+test('posts another device already reported give no toast', async () => {
+  const remote = fakeRemote();
+  remote.table.a = reportedElsewhere();
+  const tab = makeTab({
+    remote,
+    records: [watchedSince('a', T0 - 2 * HOUR)],
+    feeds: { a: feed([post('p1', T0 - MIN)]) },
+  });
+  await tab.timers.advance(MIN);
+  assert.ok(remote.selects.some((q) => q.includes('topicwatch:`a`')));
+  assert.deepEqual(tab.toasts, []);
+  assert.equal(tab.reported('a'), 1);
+});
+
+test('the toast is shown anyway if the remote copy cannot be read', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const remote = fakeRemote();
+  remote.queryAll = async () => {
+    throw new Error('offline');
+  };
+  const tab = makeTab({
+    remote,
+    records: [watchedSince('a', T0 - 2 * HOUR)],
+    feeds: { a: feed([post('p1', T0 - MIN)]) },
+  });
+  await tab.timers.advance(MIN);
+  assert.equal(tab.toasts.length, 1);
+});
+
+test('a digest waits for the first sync, which may bring reports from other devices', async () => {
+  const remote = fakeRemote();
+  const { queryAll } = remote;
+  const loaded = deferred();
+  remote.queryAll = async (query) => {
+    if (query === 'SELECT * FROM topicwatch;') await loaded.promise;
+    return queryAll(query);
+  };
+  const tab = makeTab({
+    remote,
+    records: [watchedSince('a', T0 - 2 * HOUR)],
+    feeds: { a: feed([post('p1', T0 - MIN)]) },
+  });
+  const synced = tab.service.startSync();
+  await tab.timers.advance(8 * SEC);
+  assert.deepEqual(tab.toasts, []);
+  remote.table.a = reportedElsewhere();
+  loaded.resolve();
+  await synced;
+  await tab.timers.advance(MIN);
+  assert.deepEqual(tab.toasts, []);
+  assert.equal(tab.reported('a'), 1);
+});
+
+test('alerts turned off while the remote copy is read show and mark nothing', async () => {
+  const remote = fakeRemote();
+  const reading = deferred();
+  remote.queryAll = () => reading.promise;
+  const tab = makeTab({
+    remote,
+    records: [watchedSince('a', T0 - 2 * HOUR)],
+    feeds: { a: feed([post('p1', T0 - MIN)]) },
+  });
+  await tab.timers.advance(4 * SEC);
+  tab.configure({ toastsOn: false });
+  reading.resolve([]);
+  await flush();
+  assert.deepEqual(tab.toasts, []);
+  assert.equal(tab.reported('a'), 0);
+});
+
+/** Topics `a` and `b`, both due, with the remote read before their digest held up. */
+async function duringPull() {
+  const remote = fakeRemote();
+  const reading = deferred();
+  remote.queryAll = () => reading.promise;
+  const tab = makeTab({
+    remote,
+    records: [watchedSince('a', T0 - 2 * HOUR), watchedSince('b', T0 - 2 * HOUR)],
+    feeds: { a: feed([post('a1', T0 - MIN)]), b: feed([post('b1', T0 - MIN)]) },
+  });
+  await tab.timers.advance(6 * SEC);
+  assert.deepEqual(tab.toasts, []);
+  return { tab, finish: () => reading.resolve([]) };
+}
+
+test('a round that ends during a slow pull does not repeat its digest', async () => {
+  const { tab, finish } = await duringPull();
+  await tab.timers.advance(11 * MIN);
+  finish();
+  await tab.timers.advance(MIN);
+  assert.equal(tab.toasts.length, 1);
+});
+
+test('a topic unwatched during the pull is left out of the digest', async () => {
+  const { tab, finish } = await duringPull();
+  tab.service.unwatch('a');
+  finish();
+  await tab.timers.advance(SEC);
+  assert.equal(tab.toasts.length, 1);
+  assert.equal(tab.toasts[0].openTopicId, 'b');
+  assert.equal(tab.toasts[0].action, "in a topic you're watching");
+  assert.equal(tab.service.isWatched('a'), false);
+});
+
+test('posts listed during the pull are left out of the digest', async () => {
+  const { tab, finish } = await duringPull();
+  tab.service.markListed('a', [uriOf('a1')]);
+  tab.service.markListed('b', [uriOf('b1')]);
+  finish();
+  await tab.timers.advance(SEC);
+  assert.deepEqual(tab.toasts, []);
+});
+
+test('posts already listed are not reported', async () => {
+  const tab = makeTab({
+    records: [watchedSince('a', T0 - 55 * MIN)],
+    feeds: { a: feed([post('p1', T0 - MIN)]) },
+  });
+  await tab.timers.advance(MIN);
+  tab.service.markListed('a', [uriOf('p1')]);
+  const { changes } = tab;
+  tab.service.markListed('a', [uriOf('p1')]);
+  assert.equal(tab.changes, changes);
+  await tab.timers.advance(2 * HOUR);
+  assert.deepEqual(tab.toasts, []);
+  assert.ok(tab.topic('a').posts[0].seenAt);
+});
+
+test('nothing is shown or marked while the page is hidden', async () => {
+  const tab = makeTab({
+    records: [watchedSince('a', T0 - 2 * HOUR)],
+    feeds: {
+      a: () => {
+        tab.visibility.set(true);
+        return feed([post('p1', T0 - MIN)]);
+      },
+    },
+  });
+  await tab.timers.advance(MIN);
+  assert.deepEqual(tab.toasts, []);
+  assert.equal(tab.reported('a'), 0);
+  tab.feeds.a = feed([post('p1', T0 - MIN)]);
+  tab.visibility.set(false);
+  await tab.timers.advance(10 * MIN);
+  assert.equal(tab.toasts.length, 1);
+});
+
+test('with toasts off nothing is shown or marked; turning them on gives one digest', async () => {
+  const tab = makeTab({
+    toastsOn: false,
+    alertsOn: true,
+    filters: { keywords: ['match'], categories: [] },
+    records: [watchedSince('a', T0 - 2 * HOUR)],
+    trends: [trend('x')],
+    feeds: { a: () => feed([post('p1', T0 - MIN), post('p2', tab.timers.now() - 1)]) },
+  });
+  await tab.timers.advance(MIN);
+  tab.trends = [trend('x'), trend('y', 2), trend('z', 3, { name: 'A match' })];
+  await tab.timers.advance(3 * DAY);
+  assert.deepEqual(tab.toasts, []);
+  assert.equal(tab.reported('a'), 0);
+
+  tab.configure({ toastsOn: true });
+  assert.deepEqual(tab.toasts, []);
+  await tab.timers.advance(10 * MIN);
+  assert.equal(tab.toasts.length, 2);
+  assert.equal(tab.toasts.filter((t) => t.openTopicId === 'a').length, 1);
+  const [digest] = tab.toasts.filter((t) => t.openTopicId === null);
+  assert.equal(digest.author, '2 new trending topics');
+  await tab.timers.advance(30 * MIN);
+  assert.equal(tab.toasts.length, 2);
+});
+
+// New trending topics
+
+test('a match toasts in its round; other new topics wait for the hourly digest', async () => {
+  const tab = makeTab({
+    alertsOn: true,
+    filters: { keywords: ['bridge'], categories: [] },
+    trends: [trend('x')],
+  });
+  await tab.timers.advance(MIN);
+  assert.deepEqual(tab.toasts, []);
+  tab.trends = [
+    trend('x'),
+    trend('m', 2, { name: 'Bridge closed' }),
+    trend('n1', 3),
+    trend('n2', 4),
+    trend('n3', 5),
+  ];
+  await tab.timers.advance(10 * MIN);
+  assert.deepEqual(
+    tab.toasts.map((t) => t.author),
+    ['Bridge closed']
+  );
+  await tab.timers.advance(35 * MIN);
+  assert.equal(tab.toasts.length, 1);
+  await tab.timers.advance(20 * MIN);
+  assert.deepEqual(
+    tab.toasts.map((t) => t.author),
+    ['Bridge closed', '3 new trending topics']
+  );
+  await tab.timers.advance(2 * HOUR);
+  assert.equal(tab.toasts.length, 2);
+});
+
+/**
+ * A tab that was hidden while its second round read the trends, with `count` new matches and
+ * one other new topic among them.
+ */
+async function hiddenWithMatches(count = 1, options = {}) {
+  const tab = makeTab({
+    alertsOn: true,
+    filters: { keywords: ['bridge'], categories: [] },
+    trends: [trend('x')],
+    ...options,
+  });
+  await tab.timers.advance(MIN);
+  const matches = Array.from({ length: count }, (_, i) =>
+    trend(`m${i}`, i + 2, { name: `Bridge ${i}` })
+  );
+  tab.trends = () => {
+    tab.visibility.set(true);
+    return [trend('x'), ...matches, trend('n', 9)];
+  };
+  await tab.timers.advance(10 * MIN);
+  assert.deepEqual(tab.toasts, []);
+  tab.trends = [trend('x')];
+  return tab;
+}
+const authors = (tab) => tab.toasts.map((t) => t.author);
+
+test('matches found while hidden are toasted when the page is visible, once', async () => {
+  const tab = await hiddenWithMatches(2);
+  tab.visibility.set(false);
+  await tab.timers.advance(SEC);
+  assert.deepEqual(authors(tab), ['Bridge 0', 'Bridge 1']);
+  tab.visibility.set(true);
+  tab.visibility.set(false);
+  await tab.timers.advance(3 * HOUR);
+  assert.deepEqual(authors(tab), ['Bridge 0', 'Bridge 1', '1 new trending topic']);
+});
+
+test('more than three matches found while hidden make one toast', async () => {
+  const tab = await hiddenWithMatches(4);
+  tab.visibility.set(false);
+  await tab.timers.advance(SEC);
+  assert.deepEqual(authors(tab), ['4 new trending topics match your filters']);
+});
+
+test('a reload shows the matches found while hidden, without waiting for a round', async () => {
+  const { values, timers } = await hiddenWithMatches();
+  const reloaded = makeTab({
+    values,
+    timers,
+    alertsOn: true,
+    filters: { keywords: ['bridge'], categories: [] },
+  });
+  await timers.advance(SEC);
+  assert.deepEqual(authors(reloaded), ['Bridge 0']);
+});
+
+test('two tabs that become visible together show held matches once', async () => {
+  const one = await hiddenWithMatches();
+  const { values, timers } = one;
+  const two = makeTab({ values, timers, alertsOn: true });
+  two.visibility.set(true);
+  await timers.advance(SEC);
+  assert.deepEqual(two.toasts, []);
+  one.visibility.set(false);
+  two.visibility.set(false);
+  await timers.advance(SEC);
+  assert.deepEqual([...authors(one), ...authors(two)], ['Bridge 0']);
+});
+
+test('held matches skip topics watched since', async () => {
+  const tab = await hiddenWithMatches(2);
+  tab.service.watch(trend('m0'));
+  tab.visibility.set(false);
+  await tab.timers.advance(SEC);
+  assert.deepEqual(authors(tab), ['Bridge 1']);
+});
+
+test('matches held for over 24 hours go into the hourly digest', async () => {
+  const tab = await hiddenWithMatches();
+  await tab.timers.advance(25 * HOUR);
+  tab.visibility.set(false);
+  await tab.timers.advance(20 * MIN);
+  // The other new topic is no longer news
+  assert.deepEqual(authors(tab), ['1 new trending topic']);
+});
+
+test('held matches wait for toasts to be turned back on', async () => {
+  const tab = await hiddenWithMatches();
+  tab.configure({ toastsOn: false });
+  tab.visibility.set(false);
+  await tab.timers.advance(MIN);
+  assert.deepEqual(tab.toasts, []);
+  tab.configure({ toastsOn: true });
+  await tab.timers.advance(SEC);
+  assert.deepEqual(authors(tab), ['Bridge 0']);
+});
+
+test('new topics give no toasts when their alerts are off, or for watched ones', async () => {
+  const tab = makeTab({ trends: [trend('x')] });
+  await tab.timers.advance(MIN);
+  tab.trends = [trend('x'), trend('y', 2)];
+  await tab.timers.advance(2 * HOUR);
+  assert.deepEqual(tab.toasts, []);
+
+  tab.configure({ alertsOn: true });
+  tab.trends = [trend('x'), trend('z', 2)];
+  tab.service.watch(trend('z'));
+  await tab.timers.advance(2 * HOUR);
+  assert.deepEqual(tab.toasts, []);
+});
+
+test('"New" means the topic appeared since the list was last opened', async () => {
+  const tab = makeTab({ trends: [trend('x')] });
+  await tab.timers.advance(MIN);
+  assert.equal(tab.service.isNewSinceOpened('x'), false);
+  tab.trends = [trend('x'), trend('y', 2)];
+  await tab.timers.advance(10 * MIN);
+  tab.service.trendsOpened();
+  assert.equal(tab.service.isNewSinceOpened('x'), false);
+  assert.equal(tab.service.isNewSinceOpened('y'), true);
+  assert.equal(tab.service.isNewSinceOpened('unknown'), false);
+  // One that arrives during the visit is new too
+  tab.trends = [trend('x'), trend('y', 2), trend('z', 3)];
+  await tab.timers.advance(10 * MIN);
+  assert.equal(tab.service.isNewSinceOpened('y'), true);
+  assert.equal(tab.service.isNewSinceOpened('z'), true);
+  await tab.timers.advance(31 * MIN);
+  tab.service.trendsOpened();
+  assert.equal(tab.service.isNewSinceOpened('y'), false);
+  assert.equal(tab.service.isNewSinceOpened('z'), true);
+  await tab.timers.advance(31 * MIN);
+  tab.service.trendsOpened();
+  assert.equal(tab.service.isNewSinceOpened('z'), false);
+});
+
+test('opening the list again within 30 minutes, even after a reload, is the same visit', async () => {
+  const first = makeTab({ trends: [trend('x')] });
+  const { timers, values } = first;
+  await timers.advance(MIN);
+  first.service.trendsOpened();
+  await timers.advance(40 * MIN);
+  first.trends = [trend('x'), trend('y', 2)];
+  await timers.advance(10 * MIN);
+  first.service.trendsOpened();
+  assert.equal(first.service.isNewSinceOpened('y'), true);
+  // Each opening moves the 30 minutes along
+  let tab;
+  for (let i = 0; i < 8; i++) {
+    await timers.advance(5 * MIN);
+    tab = makeTab({ timers, values });
+    tab.service.trendsOpened();
+    assert.equal(tab.service.isNewSinceOpened('y'), true);
+  }
+  await timers.advance(31 * MIN);
+  tab.service.trendsOpened();
+  assert.equal(tab.service.isNewSinceOpened('y'), false);
+});
+
+// Topics over time
+
+test('a watched topic that leaves the trending list stays and still reports', async () => {
+  const tab = makeTab({ trends: [trend('a')] });
+  await tab.timers.advance(MIN);
+  tab.service.watch(trend('a'));
+  await tab.timers.advance(MIN);
+  tab.trends = [trend('x')];
+  tab.feeds.a = feed([post('p1', T0 + 5 * MIN)]);
+  await tab.timers.advance(2 * HOUR);
+  assert.ok(tab.topic('a'));
+  assert.equal(tab.toasts.length, 1);
+  assert.equal(tab.toasts[0].openTopicId, 'a');
+});
+
+test('a topic whose feed is gone ends without a toast', async () => {
+  const tab = makeTab({
+    records: [watchedSince('a', T0 - 2 * HOUR)],
+    feeds: { a: feed([], { status: 'gone' }) },
+  });
+  await tab.timers.advance(MIN);
+  assert.ok(tab.topic('a').endedAt);
+  assert.deepEqual(tab.toasts, []);
+});
+
+test('a check that missed a page does not end the topic', async () => {
+  const tab = makeTab({
+    records: [watchedSince('a', T0 - 3 * DAY)],
+    feeds: { a: feed([post('p1', T0 - 2 * DAY)], { partial: true }) },
+  });
+  await tab.timers.advance(MIN);
+  assert.equal(tab.topic('a').endedAt, null);
+});
+
+test('stored posts by an author now muted or blocked disappear', async () => {
+  const tab = makeTab({
+    records: [watchedSince('a', T0 - 30 * MIN)],
+    feeds: { a: feed([post('p1', T0 - MIN)]) },
+  });
+  await tab.timers.advance(MIN);
+  assert.equal(tab.topic('a').posts.length, 1);
+  tab.feeds.a = feed([], { hiddenAuthors: ['did:plc:bob'] });
+  await tab.timers.advance(2 * HOUR);
+  assert.deepEqual(listedPosts(tab.topic('a'), tab.timers.now(), tab.service.postOptions()), []);
+  assert.deepEqual(tab.toasts, []);
+});
+
+/** A post by its own author, `did:plc:<name>`. */
+const postBy = (name, id = name) => post(id, T0 - MIN, { authorDid: `did:plc:${name}` });
+const listed = (tab, id) =>
+  listedPosts(tab.topic(id), tab.timers.now(), tab.service.postOptions()).map((p) => p.uri);
+
+test('an author muted after a post was found is left out of the digest, for good', async () => {
+  const tab = makeTab({
+    records: [watchedSince('a', T0 - 55 * MIN)],
+    feeds: { a: feed([postBy('bob'), postBy('eve')]) },
+  });
+  await tab.timers.advance(MIN);
+  assert.deepEqual(tab.toasts, []);
+  assert.equal(tab.topic('a').posts.length, 2);
+  // Bluesky leaves the posts out of the feed and says nothing about why
+  tab.hidden.add('did:plc:eve');
+  tab.feeds.a = feed([postBy('bob')]);
+  await tab.timers.advance(10 * MIN);
+  assert.deepEqual(
+    tab.toasts.map((t) => t.author),
+    ['Topic a: 1 new post']
+  );
+  assert.deepEqual(tab.checks.flat().sort(), ['did:plc:bob', 'did:plc:eve']);
+  tab.hidden.clear();
+  await tab.timers.advance(5 * HOUR);
+  assert.equal(tab.toasts.length, 1);
+  assert.deepEqual(listed(tab, 'a'), [uriOf('bob')]);
+});
+
+test('no digest is shown if every post left is by a muted author', async () => {
+  const tab = makeTab({
+    records: [watchedSince('a', T0 - 2 * HOUR), watchedSince('b', T0 - 40 * MIN)],
+    feeds: { a: feed([postBy('eve')]), b: feed([postBy('bob')]) },
+  });
+  tab.hidden.add('did:plc:eve');
+  await tab.timers.advance(MIN);
+  // Topic b could only have joined
+  assert.deepEqual(tab.toasts, []);
+  assert.equal(tab.reported('b'), 0);
+});
+
+test('a digest waits until its authors can be checked', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const tab = makeTab({
+    records: [watchedSince('a', T0 - 2 * HOUR)],
+    feeds: { a: feed([postBy('bob')]) },
+  });
+  const { checkAuthors } = tab;
+  tab.checkAuthors = async () => {
+    throw new Error('Bluesky is down');
+  };
+  await tab.timers.advance(5 * MIN);
+  assert.deepEqual(tab.toasts, []);
+  assert.equal(tab.reported('a'), 0);
+  assert.ok(tab.checks.length > 1);
+  tab.checkAuthors = checkAuthors;
+  await tab.timers.advance(MIN);
+  assert.equal(tab.toasts.length, 1);
+});
+
+test('posts that arrive while the authors are checked have theirs checked too', async () => {
+  const answers = [deferred(), deferred()];
+  const tab = makeTab({
+    records: [{ ...watchedSince('a', T0 - 2 * HOUR), baselined: true, posts: [postBy('bob')] }],
+    values: roundJustRun(),
+  });
+  tab.checkAuthors = async () => answers[tab.checks.length - 1].promise;
+  await tab.timers.advance(10 * SEC);
+  assert.deepEqual(tab.checks, [['did:plc:bob']]);
+  tab.service._handleFeed('a', feed([postBy('bob'), postBy('eve')]));
+  answers[0].resolve([]);
+  await flush();
+  assert.deepEqual(tab.checks[1], ['did:plc:eve']);
+  assert.deepEqual(tab.toasts, []);
+  answers[1].resolve(['did:plc:eve']);
+  await flush();
+  assert.equal(tab.toasts.length, 1);
+  assert.equal(tab.toasts[0].author, 'Topic a: 1 new post');
+});
+
+test('listing posts checks their authors, and hides them in every topic', async () => {
+  const tab = makeTab({
+    records: [watchedSince('a', T0 - 10 * MIN), watchedSince('b', T0 - 10 * MIN)],
+    feeds: {
+      a: feed([postBy('bob'), postBy('eve'), postBy('unlisted')]),
+      b: feed([postBy('eve', 'other')]),
+    },
+  });
+  await tab.timers.advance(MIN);
+  tab.hidden.add('did:plc:eve');
+  const answer = deferred();
+  const { checkAuthors } = tab;
+  tab.checkAuthors = async (dids) => {
+    await answer.promise;
+    return checkAuthors(dids);
+  };
+  tab.service.markListed('a', [uriOf('bob'), uriOf('eve')]);
+  assert.deepEqual(listed(tab, 'a').sort(), [uriOf('bob'), uriOf('eve'), uriOf('unlisted')].sort());
+  const { changes } = tab;
+  answer.resolve();
+  await flush();
+  assert.deepEqual(tab.checks, [['did:plc:bob', 'did:plc:eve']]);
+  assert.ok(tab.changes > changes);
+  assert.deepEqual(listed(tab, 'a').sort(), [uriOf('bob'), uriOf('unlisted')].sort());
+  assert.deepEqual(listed(tab, 'b'), []);
+});
+
+// Alerts between rounds
+
+/** A topic found due by an earlier visit, with one unreported post. */
+const dueTopic = (id = 'a') => ({
+  ...watchedSince(id, T0 - 2 * HOUR),
+  baselined: true,
+  lastCheckedAt: iso(T0 - MIN),
+  known: [{ uri: uriOf(id), at: iso(T0 - MIN) }],
+  posts: [post(id, T0 - MIN)],
+});
+/** GM values that say another tab began a round some time ago. */
+const roundRun = (agoMs) => ({
+  bluesky_navigator_topic_round: JSON.stringify({ startedAt: T0 - agoMs, tabId: 'closed' }),
+});
+/** The last round is over, and the next one is due in 8 minutes. */
+const roundJustRun = () => roundRun(2 * MIN);
+
+test('a visit of a second gets the digest that is due, without a round', async () => {
+  const tab = makeTab({ records: [dueTopic()], values: roundJustRun() });
+  await tab.timers.advance(SEC);
+  assert.equal(tab.toasts.length, 1);
+  assert.deepEqual(tab.requests, []);
+  assert.equal(tab.reported('a'), 1);
+});
+
+test('a page that becomes visible shows what is due at once', async () => {
+  const tab = makeTab({ values: roundJustRun() });
+  await tab.timers.advance(SEC);
+  tab.visibility.set(true);
+  tab.store.save({ a: dueTopic() });
+  await tab.timers.advance(2 * MIN);
+  assert.deepEqual(tab.toasts, []);
+  tab.visibility.set(false);
+  await tab.timers.advance(SEC);
+  assert.equal(tab.toasts.length, 1);
+  tab.visibility.set(true);
+  tab.visibility.set(false);
+  await tab.timers.advance(5 * MIN);
+  assert.equal(tab.toasts.length, 1);
+});
+
+test('two visible tabs reaching the minute catch-up together show one digest', async () => {
+  const timers = makeTimers();
+  const values = roundJustRun();
+  const one = makeTab({ timers, values });
+  const two = makeTab({ timers, values });
+  await timers.advance(59 * SEC);
+  one.store.save({ a: dueTopic() });
+  await timers.advance(SEC + 50);
+  // Both have claimed the alerts, and neither has shown any
+  assert.equal(one.toasts.length + two.toasts.length, 0);
+  await timers.advance(50);
+  assert.equal(one.toasts.length + two.toasts.length, 1);
+  await timers.advance(5 * MIN);
+  assert.equal(one.toasts.length + two.toasts.length, 1);
+});
+
+test('a tab whose claim is taken over during a slow pull leaves the digest to the other', async () => {
+  const timers = makeTimers();
+  const values = roundJustRun();
+  const slow = fakeRemote();
+  const reading = deferred();
+  slow.queryAll = () => reading.promise;
+  const one = makeTab({ timers, values, remote: slow, records: [dueTopic()] });
+  await timers.advance(SEC);
+  const two = makeTab({ timers, values });
+  await timers.advance(50);
+  // The second tab has claimed but not shown it yet
+  reading.resolve([]);
+  await flush();
+  assert.equal(one.toasts.length + two.toasts.length, 0);
+  await timers.advance(5 * MIN);
+  assert.deepEqual([one.toasts.length, two.toasts.length], [0, 1]);
+});
+
+test('a round that ends while an alert waits for its claim adds to the same toast', async () => {
+  const tab = makeTab({ values: roundJustRun(), records: [dueTopic()] });
+  await tab.timers.advance(50);
+  tab.service._handleFeed('a', feed([post('late', T0 - MIN)]));
+  tab.service._handleRoundDone();
+  assert.deepEqual(tab.toasts, []);
+  await tab.timers.advance(5 * MIN);
+  assert.deepEqual(
+    tab.toasts.map((t) => t.author),
+    ['Topic a: 2 new posts']
+  );
+});
+
+test('a round that ends while an alert waits for a pull adds its topics to the same toast', async () => {
+  const remote = fakeRemote();
+  const reading = deferred();
+  remote.queryAll = (query) => {
+    remote.selects.push(query);
+    return reading.promise;
+  };
+  const tab = makeTab({
+    remote,
+    records: [dueTopic('a'), watchedSince('b', T0 - 2 * HOUR)],
+    values: roundJustRun(),
+  });
+  await tab.timers.advance(20 * SEC);
+  assert.equal(remote.selects[0], 'SELECT * FROM topicwatch:`a`;');
+  tab.service._handleFeed('b', feed([post('b', T0 - MIN)]));
+  tab.service._handleRoundDone();
+  reading.resolve([]);
+  await tab.timers.advance(5 * MIN);
+  assert.equal(tab.toasts.length, 1);
+  assert.deepEqual([tab.reported('a'), tab.reported('b')], [1, 1]);
+  assert.ok(remote.selects.includes('SELECT * FROM topicwatch:`b`;'));
+});
+
+test('a page hidden while its claim settles shows and marks nothing until it is back', async () => {
+  const tab = makeTab({ values: roundJustRun(), records: [dueTopic()] });
+  await tab.timers.advance(50);
+  tab.visibility.set(true);
+  await tab.timers.advance(5 * MIN);
+  assert.deepEqual(tab.toasts, []);
+  assert.equal(tab.reported('a'), 0);
+  tab.visibility.set(false);
+  await tab.timers.advance(SEC);
+  assert.equal(tab.toasts.length, 1);
+});
+
+test('a page hidden and shown again while its claim settles still shows the digest once', async () => {
+  const tab = makeTab({ values: roundJustRun(), records: [dueTopic()] });
+  await tab.timers.advance(50);
+  tab.visibility.set(true);
+  tab.visibility.set(false);
+  await tab.timers.advance(5 * MIN);
+  assert.equal(tab.toasts.length, 1);
+});
+
+test('an alert asked for during one that then fails runs again at once', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const tab = makeTab({ values: roundJustRun(), records: [dueTopic()] });
+  const { checkAuthors } = tab;
+  let fail;
+  tab.checkAuthors = () => new Promise((_, reject) => (fail = reject));
+  await tab.timers.advance(SEC);
+  assert.equal(tab.checks.length, 1);
+  tab.checkAuthors = checkAuthors;
+  tab.visibility.set(true);
+  tab.visibility.set(false);
+  // As when the page was hidden while a request waited for its turn
+  fail(new Error('No requests can be made now'));
+  await tab.timers.advance(SEC);
+  assert.equal(tab.toasts.length, 1);
+});
+
+for (const outcome of ['settled', 'failed']) {
+  test(`a digest due at start waits until the first sync has ${outcome}`, async (t) => {
+    t.mock.method(console, 'error', () => {});
+    const remote = fakeRemote();
+    const syncing = deferred();
+    const { queryAll } = remote;
+    remote.queryAll = async (query) => {
+      await syncing.promise;
+      if (outcome === 'failed') throw new Error('offline');
+      return queryAll(query);
+    };
+    const tab = makeTab({ remote, values: roundJustRun(), records: [dueTopic()] });
+    tab.service.startSync();
+    await tab.timers.advance(3 * MIN);
+    assert.deepEqual(tab.toasts, []);
+    syncing.resolve();
+    await tab.timers.advance(SEC);
+    assert.equal(tab.toasts.length, 1);
+  });
+}
+
+test('the minute catch-up leaves a running round to make one toast of all its topics', async () => {
+  const ids = Array.from({ length: 18 }, (_, i) => `t${i}`);
+  const values = { ...roundJustRun() };
+  const tab = makeTab({
+    values,
+    records: ids.map((id) => watchedSince(id, T0 - 2 * HOUR)),
+    feeds: Object.fromEntries(ids.map((id) => [id, feed([post(id, T0 - MIN)])])),
+  });
+  // The round begins at 8 min and takes over 36 s; the catch-ups come 30 s into it
+  await tab.timers.advance(7 * MIN + 30 * SEC);
+  tab.visibility.set(true);
+  tab.visibility.set(false);
+  await tab.timers.advance(5 * MIN);
+  assert.equal(tab.toasts.length, 1);
+  assert.equal(tab.requests.length, 19);
+});
+
+// Alerts that wait for a round
+
+/** Topic `a` after 15 hours away: one post stored, two more in the feed. */
+const afterTimeAway = (options = {}) => ({
+  records: [dueTopic()],
+  values: roundRun(15 * HOUR),
+  feeds: { a: feed(['a', 'b', 'c'].map((id) => post(id, T0 - MIN))) },
+  ...options,
+});
+const headlines = (tab) => tab.toasts.map((t) => t.author);
+
+test('after time away, one toast covers the stored posts and those the round finds', async () => {
+  const tab = makeTab({ ...afterTimeAway(), values: roundRun(MIN), feeds: {} });
+  tab.visibility.set(true);
+  await tab.timers.advance(15 * HOUR);
+  const nowMs = tab.timers.now();
+  tab.feeds.a = feed([
+    post('a', T0 - MIN),
+    ...Array.from({ length: 100 }, (_, i) => post(`n${i}`, nowMs - i * MIN)),
+  ]);
+  tab.visibility.set(false);
+  await tab.timers.advance(10 * SEC);
+  assert.deepEqual(headlines(tab), ['Topic a: 101 new posts']);
+  await tab.timers.advance(30 * MIN);
+  assert.equal(tab.toasts.length, 1);
+});
+
+test('a page load with a round due waits for it too', async () => {
+  const tab = makeTab(afterTimeAway());
+  await tab.timers.advance(SEC);
+  assert.deepEqual(tab.toasts, []);
+  await tab.timers.advance(9 * SEC);
+  assert.deepEqual(headlines(tab), ['Topic a: 3 new posts']);
+});
+
+test('a round that takes over 25 seconds holds the stored posts back no longer', async () => {
+  const slow = deferred();
+  const tab = makeTab(afterTimeAway({ trends: () => slow.promise }));
+  await tab.timers.advance(25 * SEC - 1);
+  assert.deepEqual(tab.toasts, []);
+  await tab.timers.advance(200);
+  assert.deepEqual(headlines(tab), ['Topic a: 1 new post']);
+});
+
+for (const [what, spoil] of [
+  ['refused at login', (tab) => (tab.loggedIn = false)],
+  ['stuck at login', (tab) => (tab.source.ready = () => new Promise(() => {}))],
+  ['rate limited', (tab) => (tab.source.isRateLimited = () => true)],
+]) {
+  test(`a round ${what} delays an alert by 25 seconds at most`, async (t) => {
+    t.mock.method(console, 'warn', () => {});
+    const tab = makeTab(afterTimeAway({ records: [] }));
+    spoil(tab);
+    // Checking authors needs the login as well, so what is due here is a new-topics digest
+    tab.configure({ alertsOn: true });
+    const seen = { firstSeenAt: iso(T0 - HOUR), lastSeenAt: iso(T0 - HOUR) };
+    tab.values.bluesky_navigator_topic_memory = JSON.stringify({
+      version: 1,
+      ids: { x: seen },
+      pending: [{ ...trend('x'), at: iso(T0 - HOUR) }],
+      held: [],
+      lastDigestAt: iso(T0 - 2 * HOUR),
+    });
+    await tab.timers.advance(25 * SEC - 1);
+    assert.deepEqual(tab.toasts, []);
+    await tab.timers.advance(200);
+    assert.deepEqual(headlines(tab), ['1 new trending topic']);
+  });
+}
+
+test('a round whose requests all fail does not hold the alert past its end', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const fail = () => {
+    throw new Error('HTTP 502');
+  };
+  const tab = makeTab(afterTimeAway({ trends: fail, feeds: { a: fail } }));
+  await tab.timers.advance(5 * SEC);
+  assert.deepEqual(headlines(tab), ['Topic a: 1 new post']);
+});
+
+test('an alert waits for a round in another tab, until 25 seconds after its start', async () => {
+  const tab = makeTab(afterTimeAway({ values: roundRun(10 * SEC) }));
+  await tab.timers.advance(5 * SEC);
+  // What the other tab finds
+  tab.store.save({ a: { ...dueTopic(), posts: ['a', 'b'].map((id) => post(id, T0 - MIN)) } });
+  await tab.timers.advance(10 * SEC - 1);
+  assert.deepEqual(tab.toasts, []);
+  await tab.timers.advance(200);
+  assert.deepEqual(tab.requests, []);
+  assert.deepEqual(headlines(tab), ['Topic a: 2 new posts']);
+});
+
+test("the minute catch-up waits for another window's round too", async () => {
+  const timers = makeTimers();
+  const values = roundRun(9 * MIN + 5 * SEC);
+  const records = ['a', 'b', 'c', 'd', 'e'].map((id) => watchedSince(id, T0 - 2 * HOUR));
+  const feeds = Object.fromEntries(
+    records.map(({ topicId }) => [topicId, feed([post(topicId, T0 - MIN)])])
+  );
+  const one = makeTab({ timers, values, records, feeds });
+  const two = makeTab({ timers, values, feeds });
+  await timers.advance(5 * MIN);
+  // The round began at 55 s, and both catch-ups came at 60 s, with some topics read
+  assert.equal(one.requests.length + two.requests.length, 6);
+  assert.equal(one.toasts.length + two.toasts.length, 1);
+});
+
+test('a tab hidden during the wait and shown again shows one toast, with everything', async () => {
+  const tab = makeTab(afterTimeAway());
+  await tab.timers.advance(SEC);
+  tab.visibility.set(true);
+  await tab.timers.advance(500);
+  tab.visibility.set(false);
+  await tab.timers.advance(MIN);
+  assert.deepEqual(headlines(tab), ['Topic a: 3 new posts']);
+});
+
+test('a tab hidden before its round could begin waits anew for it once shown again', async () => {
+  const tab = makeTab(afterTimeAway());
+  const { ready } = tab.source;
+  const login = deferred();
+  tab.source.ready = () => login.promise;
+  await tab.timers.advance(5 * SEC);
+  tab.visibility.set(true);
+  await tab.timers.advance(19 * SEC);
+  tab.source.ready = ready;
+  login.resolve(true);
+  await flush();
+  tab.visibility.set(false);
+  // The first wait would end while this round is still reading
+  await tab.timers.advance(MIN);
+  assert.deepEqual(headlines(tab), ['Topic a: 3 new posts']);
+});
+
+test('a tab hidden during the wait for longer shows nothing until it is back', async () => {
+  const tab = makeTab(afterTimeAway());
+  await tab.timers.advance(SEC);
+  tab.visibility.set(true);
+  await tab.timers.advance(HOUR);
+  assert.deepEqual(tab.toasts, []);
+  tab.visibility.set(false);
+  await tab.timers.advance(SEC);
+  assert.deepEqual(tab.toasts, []);
+  await tab.timers.advance(5 * SEC);
+  assert.deepEqual(headlines(tab), ['Topic a: 3 new posts']);
+});
+
+test('a round reads the topics that are due for an alert first', async () => {
+  const records = [
+    ...['b', 'c'].map((id) => watchedSince(id, T0 - 30 * MIN)),
+    { ...dueTopic(), lastCheckedAt: iso(T0 - HOUR) },
+  ];
+  const on = makeTab({ records });
+  await on.timers.advance(MIN);
+  assert.deepEqual(on.requests, ['trends', 'a', 'b', 'c']);
+  const off = makeTab({ records, toastsOn: false });
+  await off.timers.advance(MIN);
+  assert.deepEqual(off.requests, ['trends', 'b', 'c', 'a']);
+});
+
+test('an hourly digest that is due is shown on a short visit; a quiet hour is not used up', async () => {
+  const setup = { alertsOn: true, trends: [trend('x')] };
+  const first = makeTab(setup);
+  const { timers, values } = first;
+  await timers.advance(MIN);
+  first.trends = [trend('x'), trend('y', 2)];
+  await timers.advance(10 * MIN);
+  first.visibility.set(true);
+  await timers.advance(2 * HOUR);
+  const claimRound = () =>
+    (values.bluesky_navigator_topic_round = JSON.stringify({
+      startedAt: timers.now() - 2 * MIN,
+      tabId: 'closed',
+    }));
+  claimRound();
+  const second = makeTab({ ...setup, timers, values });
+  await timers.advance(SEC);
+  assert.deepEqual(
+    second.toasts.map((t) => t.author),
+    ['1 new trending topic']
+  );
+  second.visibility.set(true);
+  await timers.advance(2 * HOUR);
+  // Nothing new yet at the start of this visit, but the round finds a topic
+  const third = makeTab({ ...setup, timers, values, trends: [trend('x'), trend('z', 2)] });
+  await timers.advance(5 * SEC);
+  assert.deepEqual(
+    third.toasts.map((t) => t.author),
+    ['1 new trending topic']
+  );
+});
+
+test('unconfirmed posts are alerted about only without a login', async () => {
+  const unconfirmed = feed([post('p1', T0 - MIN, { unfiltered: true })]);
+  const seed = () => ({
+    records: [watchedSince('a', T0 - 2 * HOUR)],
+    feeds: { a: unconfirmed },
+  });
+  const loggedIn = makeTab(seed());
+  const loggedOut = makeTab({ ...seed(), mode: 'public' });
+  await loggedIn.timers.advance(MIN);
+  await loggedOut.timers.advance(MIN);
+  assert.deepEqual(loggedIn.service.postOptions(), { includeUnfiltered: false });
+  assert.deepEqual(loggedOut.service.postOptions(), { includeUnfiltered: true });
+  assert.equal(loggedIn.toasts.length, 0);
+  assert.equal(loggedOut.toasts.length, 1);
+});
+
+// Settings, status and other tabs
+
+test('turning topics off stops the checks and keeps the records', async () => {
+  const tab = makeTab({ records: [watchedSince('a', T0)] });
+  await tab.timers.advance(MIN);
+  tab.configure({ enabled: false });
+  assert.equal(tab.service.isEnabled(), false);
+  tab.requests.length = 0;
+  await tab.timers.advance(HOUR);
+  assert.deepEqual(tab.requests, []);
+  assert.ok(tab.topic('a'));
+  tab.configure({ enabled: true });
+  await tab.timers.advance(MIN);
+  assert.deepEqual(tab.requests, ['trends', 'a']);
+});
+
+test('answers that arrive after topics are turned off are ignored', async () => {
+  const trends = deferred();
+  const first = makeTab({ alertsOn: true, trends: () => trends.promise });
+  await first.timers.advance(SEC);
+  first.configure({ enabled: false });
+  trends.resolve([trend('x')]);
+  await flush();
+  assert.deepEqual(first.service.getTrends(), []);
+
+  const posts = deferred();
+  const second = makeTab({
+    records: [watchedSince('a', T0 - 2 * HOUR)],
+    feeds: { a: () => posts.promise },
+  });
+  await second.timers.advance(5 * SEC);
+  assert.deepEqual(second.requests, ['trends', 'a']);
+  second.configure({ enabled: false });
+  posts.resolve(feed([post('p1', T0 - MIN)]));
+  await flush();
+  assert.deepEqual(second.topic('a').posts, []);
+  assert.deepEqual(second.toasts, []);
+});
+
+test('status tells a failed login and the public API apart', async () => {
+  const tab = makeTab();
+  tab.loggedIn = false;
+  await tab.timers.advance(MIN);
+  assert.equal(tab.service.status(), 'loginFailed');
+  tab.loggedIn = true;
+  await tab.timers.advance(10 * MIN);
+  assert.equal(tab.service.status(), 'ok');
+  // What a tab with a login stored says nothing about one without
+  assert.equal(makeTab({ mode: 'public', values: tab.values }).service.status(), 'public');
+});
+
+test('two tabs make one toast, and the other tab picks up what was read', async () => {
+  const shared = { timers: makeTimers(), values: {} };
+  const setup = {
+    ...shared,
+    trends: [trend('x')],
+    feeds: { a: feed([post('p1', T0 - MIN)]) },
+  };
+  const one = makeTab({ ...setup, records: [watchedSince('a', T0 - 2 * HOUR)] });
+  const two = makeTab(setup);
+  await shared.timers.advance(MIN);
+  assert.equal(one.toasts.length + two.toasts.length, 1);
+  assert.equal(one.requests.length + two.requests.length, 2);
+  const other = one.requests.length ? two : one;
+  const { changes } = other;
+  other.visibility.set(true);
+  other.visibility.set(false);
+  assert.equal(other.changes, changes + 1);
+  for (const tab of [one, two]) {
+    assert.deepEqual(
+      tab.service.getTrends().map((t) => t.topicId),
+      ['x']
+    );
+    assert.equal(tab.reported('a'), 1);
+  }
+});
+
+/** Two tabs over the same storage and settings. */
+async function twoTabs(options) {
+  const stored = { ...options };
+  const one = makeTab({ stored, trends: [trend('x')] });
+  const { timers, values } = one;
+  await timers.advance(MIN);
+  const two = makeTab({ timers, values, stored, trends: [trend('x')] });
+  return { one, two, timers };
+}
+
+test('a tab follows alerts turned on in another tab', async () => {
+  const { one, two, timers } = await twoTabs();
+  two.configure({ alertsOn: true });
+  two.visibility.set(true);
+  one.trends = [trend('x'), trend('y', 2)];
+  await timers.advance(2 * HOUR);
+  assert.deepEqual(
+    one.toasts.map((t) => t.author),
+    ['1 new trending topic']
+  );
+});
+
+test('a tab follows filters changed in another tab', async () => {
+  const { one, two, timers } = await twoTabs({ alertsOn: true });
+  two.configure({ filters: { keywords: ['bridge'], categories: [] } });
+  two.visibility.set(true);
+  one.trends = [trend('x'), trend('y', 2, { name: 'Bridge closed' })];
+  await timers.advance(11 * MIN);
+  assert.deepEqual(
+    one.toasts.map((t) => t.author),
+    ['Bridge closed']
+  );
+});
+
+test('a tab follows topics turned off, and on again, in another tab', async () => {
+  const { one, two, timers } = await twoTabs();
+  two.configure({ enabled: false });
+  const before = one.requests.length;
+  await timers.advance(HOUR);
+  assert.equal(one.requests.length, before);
+  assert.equal(one.service.isEnabled(), false);
+  assert.deepEqual(one.service.watch(trend('a')), { ok: false, reason: 'disabled' });
+  two.configure({ enabled: true });
+  two.visibility.set(true);
+  await timers.advance(11 * MIN);
+  assert.ok(one.requests.length > before);
+});
+
+test('an answer that arrives after another tab turned topics off is ignored', async () => {
+  const answer = deferred();
+  const stored = {};
+  const tab = makeTab({ stored, trends: () => answer.promise });
+  await tab.timers.advance(SEC);
+  stored.enabled = false;
+  answer.resolve([trend('x')]);
+  await tab.timers.advance(MIN);
+  assert.deepEqual(tab.service.getTrends(), []);
+});
+
+test('a second visible window redraws within a minute of new data, and only then', async () => {
+  const timers = makeTimers();
+  const values = {};
+  const setup = { timers, values, trends: [trend('x')] };
+  const one = makeTab(setup);
+  const two = makeTab(setup);
+  await timers.advance(2 * MIN);
+  const other = one.requests.length > 0 ? two : one;
+  assert.ok(other.changes > 0);
+  const { changes } = other;
+  await timers.advance(5 * MIN);
+  assert.equal(other.changes, changes);
+  const reader = other === one ? two : one;
+  reader.service.watch(trend('x'));
+  await timers.advance(MIN);
+  assert.ok(other.changes > changes);
+  assert.equal(other.service.isWatched('x'), true);
+});
+
+test('a topic id that names an object method is not watched', () => {
+  const tab = makeTab();
+  assert.equal(tab.service.isWatched('constructor'), false);
+  tab.service.unwatch('constructor');
+  tab.service.markListed('constructor', ['x']);
+  assert.deepEqual(tab.service.getTopics(), []);
+});
+
+test('unreadable stored trends load as none', () => {
+  const values = {};
+  makeTab({ values });
+  for (const text of ['{', '[]', '{"version":1,"trends":5}', '{"version":1,"trends":[null,{}]}']) {
+    values.bluesky_navigator_topic_trending = text;
+    assert.deepEqual(makeTab({ values }).service.getTrends(), []);
+  }
+});

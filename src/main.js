@@ -36,8 +36,17 @@ import {
   disableSidecarActions,
   installSidecarActions,
 } from './sidecarActions.js';
-import { watchService, WATCH_CHANGED_EVENT } from './watch/WatchService.js';
+import {
+  watchService,
+  OPEN_WATCHED_TAB_EVENT,
+  WATCH_CHANGED_EVENT,
+} from './watch/WatchService.js';
+import { RecordStore } from './watch/RecordStore.js';
 import { WatchStore } from './watch/WatchStore.js';
+import { topicService, TOPICS_CHANGED_EVENT } from './topics/TopicService.js';
+import { createTopicSource } from './topics/topicFeed.js';
+import { topicAdapter } from './topics/topicRemote.js';
+import { parseFilterList } from './topics/topicTrends.js';
 import { removeLegacySeenBatches } from './watch/seenBatch.js';
 import { postIdFromPath } from './watch/watchCopy.js';
 import { WatchedTab } from './watch/WatchedTab.js';
@@ -436,8 +445,34 @@ function startNavigator() {
     return { reposts: !!config.get('watchReposts'), quotes: !!config.get('watchQuotes') };
   }
 
+  /** The settings the topic service follows, from `config` or anything else with its `get`. */
+  function topicSettings(config) {
+    return {
+      enabled: config.get('trendingTopics'),
+      alertsOn: config.get('topicAlerts'),
+      filters: {
+        keywords: parseFilterList(config.get('topicKeywords')),
+        categories: parseFilterList(config.get('topicCategories')),
+      },
+      toastsOn: config.get('toastNotifications'),
+    };
+  }
+
+  /** The same settings as stored now: `config` misses what other tabs have saved since. */
+  function storedTopicSettings() {
+    const stored = readStoredConfig();
+    return topicSettings({ get: (key) => stored[key] ?? config.defaults[key] });
+  }
+
   // The Watched tab on /notifications; created in onStateInit
   let watchedTab = null;
+
+  /** Offer the Watched tab while it has threads or topics to show. */
+  function syncWatchedTab() {
+    if (config.get('watchThreads') || config.get('trendingTopics')) watchedTab?.start();
+    else watchedTab?.stop();
+  }
+
   // Stops the unseen-replies badge on the Notifications nav link, or null when it is off
   let stopWatchBadge = null;
 
@@ -494,10 +529,9 @@ function startNavigator() {
     });
     // Bells and the hide-read exemption follow the "Watch threads" setting on loaded items
     document.dispatchEvent(new window.CustomEvent(WATCH_CHANGED_EVENT));
-    if (watchedTab) {
-      if (config.get('watchThreads')) watchedTab.start();
-      else watchedTab.stop();
-    }
+    topicService.applyConfig(topicSettings(config));
+    syncWatchedTab();
+    document.dispatchEvent(new window.CustomEvent(TOPICS_CHANGED_EVENT));
     syncWatchBadge();
     syncTimestampAge();
     // Update content width dynamically
@@ -707,6 +741,8 @@ function startNavigator() {
   // Track seen notifications to avoid duplicates
   const seenNotifications = new Set();
   let toastContainer = null;
+  // Whether the container was made for topic toasts in a tab that shows no others
+  let topicToastsOnly = false;
   let notificationPollInterval = null;
   let toastApi = null;
   let lastSeenAt = null;
@@ -740,8 +776,10 @@ function startNavigator() {
 
   /**
    * Create the toast container element
+   * @param {{topicsOnly?: boolean}} [options] - `topicsOnly`: show no other toasts in it
    */
-  function createToastContainer() {
+  function createToastContainer({ topicsOnly = false } = {}) {
+    topicToastsOnly = topicsOnly;
     if (toastContainer) {
       toastContainer.remove();
     }
@@ -768,6 +806,11 @@ function startNavigator() {
     }
   }
 
+  /** Whether a toast is about a watched thread or a topic, not a Bluesky notification. */
+  function isWatchToast(toastEl) {
+    return ['watch', 'topic'].includes(toastEl?.getAttribute('data-toast-kind'));
+  }
+
   /**
    * Dismiss all visible toast notifications and mark ALL notifications as read at API level
    */
@@ -783,8 +826,7 @@ function startNavigator() {
 
     // Watch toasts are not Bluesky notifications: if they were all that was showing,
     // leave the notifications unread
-    const onlyWatchToasts =
-      toasts.length > 0 && toasts.every((toast) => toast.getAttribute('data-toast-kind') === 'watch');
+    const onlyWatchToasts = toasts.length > 0 && toasts.every(isWatchToast);
 
     // Mark ALL notifications as read at API level (uses current timestamp)
     if (toastApi && !onlyWatchToasts) {
@@ -936,6 +978,7 @@ function startNavigator() {
    */
   function showToast(notification) {
     if (!toastContainer || !notification) return;
+    if (topicToastsOnly && notification.kind !== 'topic') return;
 
     const iconSvgs = {
       like: '<svg fill="none" viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M12.489 21.372c8.528-4.78 10.626-10.47 9.022-14.47-.779-1.941-2.414-3.333-4.342-3.763-1.697-.378-3.552.003-5.169 1.287-1.617-1.284-3.472-1.665-5.17-1.287-1.927.43-3.562 1.822-4.34 3.764-1.605 4 .493 9.69 9.021 14.47a1 1 0 0 0 .978 0Z"></path></svg>',
@@ -1011,8 +1054,7 @@ function startNavigator() {
    */
   function removeToast($toast, markAsRead = false) {
     // Watch toasts are not Bluesky notifications, so they never mark those seen
-    const isWatchToast = $toast[0]?.getAttribute('data-toast-kind') === 'watch';
-    if (markAsRead && toastApi && !isWatchToast) {
+    if (markAsRead && toastApi && !isWatchToast($toast[0])) {
       // Use native DOM to get the raw attribute value
       const toastEl = $toast[0];
       const indexedAt = toastEl?.getAttribute('data-indexed-at');
@@ -1279,7 +1321,7 @@ function startNavigator() {
             exec: (query) => stateManager.postRemoteQuery(query),
           }
         : null;
-    const watchStore = new WatchStore({
+    const storage = {
       getValue: GM_getValue,
       setValue: GM_setValue,
       remote,
@@ -1288,7 +1330,8 @@ function startNavigator() {
         clearTimeout: (id) => window.clearTimeout(id),
         now: () => Date.now(),
       },
-    });
+    };
+    const watchStore = new WatchStore(storage);
     watchService.init({
       store: watchStore,
       api,
@@ -1317,8 +1360,38 @@ function startNavigator() {
     watchService.startSync().catch((error) => {
       console.error('Failed to sync watched threads:', error);
     });
-    watchedTab = new WatchedTab({ service: watchService, config });
-    if (config.get('watchThreads')) watchedTab.start();
+    topicService.init({
+      store: new RecordStore({ ...storage, adapter: topicAdapter }),
+      source: createTopicSource({
+        api,
+        fetch: (...args) => window.fetch(...args),
+        timers: storage.timers,
+      }),
+      ...topicSettings(config),
+      getSettings: storedTopicSettings,
+      // Clicking a topic toast opens its topic in the Watched tab, or the trending list
+      showToasts: (toasts) => {
+        // Toasts may have been turned on in another tab, after this one loaded without them
+        if (!toastContainer) createToastContainer({ topicsOnly: true });
+        for (const t of toasts) {
+          const detail = t.openTopicId ? { topicId: t.openTopicId } : { section: 'trending' };
+          showToast({
+            ...t,
+            onClick: () =>
+              document.dispatchEvent(new window.CustomEvent(OPEN_WATCHED_TAB_EVENT, { detail })),
+          });
+        }
+      },
+      notify: () => document.dispatchEvent(new window.CustomEvent(TOPICS_CHANGED_EVENT)),
+      getValue: storage.getValue,
+      setValue: storage.setValue,
+      timers: storage.timers,
+    });
+    topicService.startSync().catch((error) => {
+      console.error('Failed to sync watched topics:', error);
+    });
+    watchedTab = new WatchedTab({ service: watchService, topics: topicService, config });
+    syncWatchedTab();
     syncWatchBadge();
     syncTimestampAge();
     // Ages advance while the page is open

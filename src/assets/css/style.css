@@ -7103,6 +7103,12 @@ html:not([data-bsky-nav-theme="dim"]):not([data-bsky-nav-theme="dark"]) .bsky-na
   text-overflow: ellipsis;
 }
 
+/* A topic toast's first line ends with its count, so it wraps instead of being cut off */
+.bsky-nav-toast[data-toast-kind='topic'] .bsky-nav-toast-author {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .bsky-nav-toast-handle {
   font-size: 13px;
   color: var(--bsky-nav-text-medium);
@@ -7957,6 +7963,196 @@ html[data-bsky-nav-theme="dark"] {
 .bsky-nav-watched-btn:focus-visible {
   outline: var(--bsky-nav-ring-width) solid var(--bsky-nav-accent);
   outline-offset: 1px;
+}
+
+/* Watched topics and the trending list, below the watched threads */
+.bsky-nav-watched-section-heading {
+  margin: 24px 16px 4px;
+  color: var(--bsky-nav-text);
+  font-size: var(--bsky-nav-font-md);
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.bsky-nav-watched-section-empty,
+.bsky-nav-watched-topic-empty {
+  margin: 8px 16px;
+  color: var(--bsky-nav-text-medium);
+  font-size: var(--bsky-nav-font-sm);
+  line-height: 1.45;
+}
+
+.bsky-nav-watched-topic-empty {
+  margin: 8px 0 0;
+}
+
+.bsky-nav-watched-topic-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.bsky-nav-watched-topic-heading {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font: inherit;
+}
+
+.bsky-nav-watched-topic-toggle,
+.bsky-nav-watched-trend-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  min-width: 0;
+  line-height: 1.4;
+}
+
+.bsky-nav-watched-topic-toggle {
+  position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  padding: 4px 0 4px 18px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
+
+.bsky-nav-watched-topic-toggle::before {
+  content: '';
+  position: absolute;
+  top: 0.7em;
+  left: 3px;
+  border: 4px solid transparent;
+  border-left: 6px solid var(--bsky-nav-text-medium);
+}
+
+.bsky-nav-watched-topic-toggle[aria-expanded="true"]::before {
+  transform: rotate(90deg);
+  transform-origin: 3px 4px;
+}
+
+.bsky-nav-watched-topic-name,
+.bsky-nav-watched-trend-link {
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.bsky-nav-watched-topic-toggle:hover .bsky-nav-watched-topic-name,
+.bsky-nav-watched-trend-link:hover {
+  text-decoration: underline;
+}
+
+.bsky-nav-watched-topic-count {
+  flex-shrink: 0;
+  color: var(--bsky-nav-accent);
+  font-size: var(--bsky-nav-font-xs);
+  font-weight: 600;
+}
+
+.bsky-nav-watched-topic-status {
+  color: var(--bsky-nav-text-medium);
+  font-size: var(--bsky-nav-font-xs);
+}
+
+.bsky-nav-watched-topic-bell {
+  flex-shrink: 0;
+  margin: 0;
+  padding: 6px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--bsky-nav-text-medium);
+  line-height: 0;
+  cursor: pointer;
+  transition: background-color var(--transition-duration) var(--bsky-nav-ease);
+}
+
+.bsky-nav-watched-topic-bell:hover {
+  background-color: var(--bsky-nav-bg-muted);
+}
+
+.bsky-nav-watched-topic-bell[aria-pressed="true"] {
+  color: var(--bsky-nav-accent);
+}
+
+.bsky-nav-watched-topic-bell[aria-pressed="true"] .bsky-nav-watched-topic-bell-body {
+  fill: currentColor;
+}
+
+.bsky-nav-watched-topic-toggle:focus-visible,
+.bsky-nav-watched-topic-bell:focus-visible,
+.bsky-nav-watched-topic-page:focus-visible,
+.bsky-nav-watched-trend-link:focus-visible {
+  outline: var(--bsky-nav-ring-width) solid var(--bsky-nav-accent);
+  outline-offset: 1px;
+}
+
+.bsky-nav-watched-topic-likes {
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--bsky-nav-text-low);
+}
+
+/* Seen posts stay listed for a day, dimmed */
+.bsky-nav-watched-topic-post-seen .bsky-nav-watched-reply-name,
+.bsky-nav-watched-topic-post-seen .bsky-nav-watched-reply-handle,
+.bsky-nav-watched-topic-post-seen .bsky-nav-watched-reply-text {
+  color: var(--bsky-nav-text-low);
+}
+
+.bsky-nav-watched-section .bsky-nav-watched-actions {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.bsky-nav-watched-topic-page {
+  color: var(--bsky-nav-accent);
+  font-size: var(--bsky-nav-font-sm);
+  text-decoration: none;
+}
+
+.bsky-nav-watched-topic-page:hover {
+  text-decoration: underline;
+}
+
+.bsky-nav-watched-trend {
+  padding: 6px 16px;
+  border-bottom: 1px solid var(--bsky-nav-border);
+}
+
+.bsky-nav-watched-trend-rank {
+  flex-shrink: 0;
+  min-width: 20px;
+  padding: 4px 0;
+  color: var(--bsky-nav-text-low);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  text-align: right;
+}
+
+.bsky-nav-watched-trend-main {
+  flex: 1;
+  padding: 4px 0;
+}
+
+.bsky-nav-watched-trend-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.bsky-nav-watched-topic-limit {
+  margin: 2px 0 6px 28px;
+  color: var(--bsky-nav-negative-text);
+  font-size: var(--bsky-nav-font-sm);
+  line-height: 1.4;
 }
 
 /* Unseen watched replies on the Notifications nav link. Outlined, and at the 24px icon's

@@ -1,8 +1,22 @@
 // The "Watched" tab on /notifications: a tab next to Bluesky's own notification tabs that
-// lists watched threads and their unseen replies. All DOM work lives here; the list markup
-// comes from watchedList.js.
+// lists watched threads and their unseen replies, then watched topics and the trending list. All
+// DOM work lives here; the markup comes from watchedList.js and topics/topicsPanel.js.
 
 import { waitForElement } from '../utils.js';
+import { TOPICS_CHANGED_EVENT } from '../topics/TopicService.js';
+import {
+  emptyView,
+  morePage,
+  openPage,
+  orderTopics,
+  parseTarget,
+  parseView,
+  serializeView,
+  shownUris,
+  topicsOffHtml,
+  topicsPanelHtml,
+  updateView,
+} from '../topics/topicsPanel.js';
 import { WATCH_CHANGED_EVENT, OPEN_WATCHED_TAB_EVENT } from './WatchService.js';
 import { WATCHED_TAB_URL, activitySummary } from './watchCopy.js';
 import { buildWatchedEntries, watchedPanelHtml } from './watchedList.js';
@@ -43,6 +57,28 @@ const PENDING_OPEN_POLL_MS = 100;
 // While the Watched view is open, how often to check that we're still on /notifications
 // (Bluesky navigates with pushState, which fires no event)
 const LEAVE_CHECK_MS = 500;
+// How long to keep putting the page at a restored or requested position, while the lists and
+// Bluesky's own page are still loading. Any input from the user ends it sooner (a click can come
+// without a pointer or key event, from assistive technology).
+const SCROLL_SETTLE_MS = 5000;
+// Room left above a topic or section brought into view
+const SCROLL_GAP_PX = 8;
+const VIEW_STORAGE_KEY = 'bsky-nav-watched-view';
+const TARGET_STORAGE_KEY = 'bsky-nav-watched-target';
+const USER_INPUT_EVENTS = ['wheel', 'touchstart', 'pointerdown', 'keydown', 'click'];
+// What identifies a control in the panel, and a list row, across redraws
+const CONTROL_ATTRS = [
+  'data-topic-section',
+  'data-topic-id',
+  'data-topic-post',
+  'data-topic-action',
+  'data-post-id',
+  'data-watched-action',
+  'data-watched-kind',
+  'href',
+];
+const ROW_ATTRS = ['data-topic-section', 'data-topic-id', 'data-topic-post'];
+const ROW_SELECTOR = '[data-topic-id], [data-topic-post]';
 
 // Bluesky's own nodes only ever get these data attributes (React leaves attributes it
 // doesn't manage alone, where it may rewrite className): one on the screen while the view
@@ -69,14 +105,27 @@ function safeQuery(root, selector, all = false) {
   }
 }
 
+/** A string naming `el` by its own and its ancestors' `attrs`. */
+function keyOf(el, attrs) {
+  return JSON.stringify(
+    attrs.map((name) => {
+      const value = el.closest(`[${name}]`)?.getAttribute(name) ?? '';
+      // A bell is the same control whether its watch is on or off
+      return name === 'data-topic-action' && value === 'unwatch' ? 'watch' : value;
+    })
+  );
+}
+
 export class WatchedTab {
   /**
    * @param {object} options
    * @param {object} options.service the WatchService
+   * @param {object} [options.topics] the TopicService; without it only threads are shown
    * @param {object} options.config ConfigWrapper
    */
-  constructor({ service, config }) {
+  constructor({ service, topics = null, config }) {
     this.service = service;
+    this.topics = topics;
     this.config = config;
     this.started = false;
     this.active = false;
@@ -92,12 +141,34 @@ export class WatchedTab {
     this.tabWrapEl = null;
     this.tabEl = null;
     this.panelEl = null;
-    // The panel and markup last written by render(), to skip identical rewrites
-    this.renderedPanel = null;
-    this.renderedHtml = null;
+    // The panel's two parts and the markup render() last wrote to each, to skip identical rewrites
+    this.parts = [];
+    // Topics: what is expanded and where the page was, and whether to take that from storage
+    this.view = emptyView();
+    this.restoreView = false;
+    // The topic or section an open request asked for: { topicId } or { section }
+    this.pendingTarget = null;
+    // The position being settled on: { top } or { target }, with its deadline `until`
+    this.scrollGoal = null;
+    // The trend whose watch was just refused, and whether trendsOpened() was called this visit
+    this.limitTopicId = null;
+    this.trendsNoted = false;
 
     this._onWatchChanged = () => this._scheduleRender();
-    this._onOpen = () => this.open();
+    this._onOpen = (event) => this.open(event.detail);
+    this._onScroll = () => {
+      if (this.active && !this.scrollGoal && this._onNotificationsPage()) {
+        this.view.scrollY = window.scrollY;
+      }
+    };
+    this._onUserInput = () => {
+      if (!this.scrollGoal) return;
+      this.scrollGoal = null;
+      this._onScroll();
+    };
+    this._onPageHide = () => {
+      if (this.active) this._saveView();
+    };
     this._onHashChange = () => {
       if (this._onNotificationsPage() && window.location.hash === WATCHED_HASH) this.activate();
     };
@@ -108,6 +179,7 @@ export class WatchedTab {
         this.deactivate();
       } else if (window.location.hash === WATCHED_HASH && !this.active) {
         this.pendingOpen = true;
+        this.restoreView = true;
         this._ensure();
       }
     };
@@ -124,11 +196,19 @@ export class WatchedTab {
     // A full load of /notifications#watched opens the tab once it exists
     if (this._onNotificationsPage() && window.location.hash === WATCHED_HASH) {
       this.pendingOpen = true;
+      this.pendingTarget = this._takeStoredTarget();
+      this.restoreView = !this.pendingTarget;
     }
     document.addEventListener(WATCH_CHANGED_EVENT, this._onWatchChanged);
+    document.addEventListener(TOPICS_CHANGED_EVENT, this._onWatchChanged);
     document.addEventListener(OPEN_WATCHED_TAB_EVENT, this._onOpen);
     window.addEventListener('hashchange', this._onHashChange);
     window.addEventListener('popstate', this._onPopState);
+    window.addEventListener('scroll', this._onScroll, { passive: true });
+    window.addEventListener('pagehide', this._onPageHide);
+    for (const type of USER_INPUT_EVENTS) {
+      window.addEventListener(type, this._onUserInput, { capture: true, passive: true });
+    }
     // Capture phase, never stopped: Bluesky still switches its own tab
     document.addEventListener('click', this._onDocClick, true);
     document.addEventListener('keydown', this._onDocKeydown, true);
@@ -146,9 +226,15 @@ export class WatchedTab {
     this.started = false;
     this.pendingOpen = false;
     document.removeEventListener(WATCH_CHANGED_EVENT, this._onWatchChanged);
+    document.removeEventListener(TOPICS_CHANGED_EVENT, this._onWatchChanged);
     document.removeEventListener(OPEN_WATCHED_TAB_EVENT, this._onOpen);
     window.removeEventListener('hashchange', this._onHashChange);
     window.removeEventListener('popstate', this._onPopState);
+    window.removeEventListener('scroll', this._onScroll);
+    window.removeEventListener('pagehide', this._onPageHide);
+    for (const type of USER_INPUT_EVENTS) {
+      window.removeEventListener(type, this._onUserInput, true);
+    }
     document.removeEventListener('click', this._onDocClick, true);
     document.removeEventListener('keydown', this._onDocKeydown, true);
     this.screenWatcher?.disconnect();
@@ -165,13 +251,18 @@ export class WatchedTab {
     this.tabWrapEl = null;
     this.tabEl = null;
     this.panelEl = null;
+    this.parts = [];
     this.screen = null;
   }
 
   /**
    * Open the Watched tab: here if this is the notifications page, else go there first.
+   * @param {{topicId?: string, section?: 'trending'}|null} [target] a topic to expand, or a
+   *   section, to bring into view
    */
-  open() {
+  open(target = null) {
+    this.pendingTarget = target;
+    this.restoreView = false;
     if (this._onNotificationsPage() && this.screen) {
       this.activate();
       return;
@@ -179,6 +270,7 @@ export class WatchedTab {
     this.pendingOpen = true;
     const link = document.querySelector(NOTIF_SELECTORS.navLink);
     if (!link) {
+      this._storeTarget(target);
       window.location.href = WATCHED_TAB_URL;
       return;
     }
@@ -190,6 +282,7 @@ export class WatchedTab {
       if (!this.pendingOpen || Date.now() - startedAt > PENDING_OPEN_TIMEOUT_MS) {
         // Giving up: a later visit to /notifications must not open Watched by surprise
         this.pendingOpen = false;
+        this.pendingTarget = null;
         this._clearPendingTimer();
         return;
       }
@@ -202,10 +295,17 @@ export class WatchedTab {
     // Cleared first: _ensure() activates a pending open itself
     this.pendingOpen = false;
     if (!this.screen || !this._ensure()) {
+      // Bluesky's tab bar can go while the view stays open; an open request still applies then
+      if (this.active && this.pendingTarget && this._showTopics()) {
+        this._applyTarget();
+        this.render();
+        return;
+      }
       this.pendingOpen = true;
       return;
     }
     this._clearPendingTimer();
+    if (!this.active) this._startVisit();
     this.active = true;
     this._markBluesky();
     this.tabEl.setAttribute('aria-selected', 'true');
@@ -216,6 +316,7 @@ export class WatchedTab {
     });
     this._startLeaveCheck();
     this._updatePanelOffset();
+    this._applyTarget();
     this.render();
     if (window.location.hash !== WATCHED_HASH) {
       window.history.replaceState(window.history.state, '', WATCHED_TAB_URL);
@@ -225,9 +326,14 @@ export class WatchedTab {
   /** Restore Bluesky's own view and drop the #watched hash. */
   deactivate() {
     this.pendingOpen = false;
+    this.pendingTarget = null;
+    this.restoreView = false;
     this._clearPendingTimer();
     this._stopLeaveCheck();
     if (!this.active) return;
+    // Saved first: while the page settles, the view still holds the position it is going to
+    this._saveView();
+    this.scrollGoal = null;
     this.active = false;
     this._unmarkBluesky();
     this.tabEl?.setAttribute('aria-selected', 'false');
@@ -245,24 +351,231 @@ export class WatchedTab {
     }
     this._renderCount();
     if (!this.panelEl || !this.active) return;
+    const showThreads = this._showThreads();
+    const showTopics = this._showTopics();
+    // With threads off, the tab stays if another tab turns topics off, so say why it is empty
+    const noTopics = showThreads ? '' : topicsOffHtml();
+    const html = [
+      showThreads ? this._threadsHtml() : '',
+      showTopics ? this._topicsHtml() : noTopics,
+    ];
+    this.panelEl.setAttribute('aria-label', this._panelLabel());
+    // Rewriting identical markup would only drop focus and text selection
+    const changed = this.parts.filter((part, i) => part.html !== html[i]);
+    if (changed.length === 0) {
+      this.focusAfterRender = null;
+      this._settleScroll();
+      return;
+    }
+    const focused = this.panelEl.contains(document.activeElement)
+      ? keyOf(document.activeElement, CONTROL_ATTRS)
+      : null;
+    const anchors = showTopics ? this._scrollAnchors() : [];
+    this.parts.forEach((part, i) => {
+      if (!changed.includes(part)) return;
+      part.html = html[i];
+      part.el.innerHTML = html[i];
+    });
+    this._restoreFocus(focused);
+    this._holdScroll(anchors);
+    this._settleScroll();
+  }
+
+  // Internals
+
+  _showTopics() {
+    // The service also knows when another browser tab turned topics off
+    return Boolean(this.config.get('trendingTopics') && this.topics?.isEnabled());
+  }
+
+  _showThreads() {
+    // Without topics the tab only runs while threads are on
+    return !this.topics || Boolean(this.config.get('watchThreads'));
+  }
+
+  _panelLabel() {
+    if (!this._showTopics()) return 'Watched threads';
+    return this._showThreads() ? 'Watched threads and topics' : 'Watched topics';
+  }
+
+  _threadsHtml() {
     const entries = buildWatchedEntries(
       this.service.getWatches(),
       Date.now(),
       this.service.defaultKinds?.()
     );
-    const html = watchedPanelHtml({ entries, hasApi: this.service.hasApi() });
-    // Rewriting identical markup would only drop focus and text selection
-    if (this.renderedPanel === this.panelEl && this.renderedHtml === html) {
-      this.focusAfterRender = null;
-      return;
-    }
-    this.panelEl.innerHTML = html;
-    this.renderedPanel = this.panelEl;
-    this.renderedHtml = html;
-    this._restoreFocus();
+    return watchedPanelHtml({ entries, hasApi: this.service.hasApi() });
   }
 
-  // Internals
+  /** Bring the open pages and the topic order up to date, then build the topic sections. */
+  _topicsHtml() {
+    if (!this.trendsNoted) {
+      this.trendsNoted = true;
+      this.topics.trendsOpened();
+    }
+    const nowMs = Date.now();
+    const postOptions = this.topics.postOptions();
+    const topics = this.topics.getTopics();
+    this.view = updateView(this.view, topics, nowMs, postOptions);
+    return topicsPanelHtml({
+      topics: orderTopics(this.view.order, topics),
+      trends: this.topics.getTrends(),
+      expandedIds: this.view.expanded,
+      pages: this.view.pages,
+      status: this.topics.status(),
+      nowMs,
+      isNew: (topicId) => this.topics.isNewSinceOpened(topicId),
+      postOptions,
+      limitTopicId: this.limitTopicId,
+    });
+  }
+
+  /** Start from what was open before Back or a reload, else with every topic collapsed. */
+  _startVisit() {
+    this.view = emptyView();
+    this.limitTopicId = null;
+    this.trendsNoted = false;
+    if (this.restoreView && this._showTopics()) {
+      try {
+        this.view = parseView(window.sessionStorage.getItem(VIEW_STORAGE_KEY));
+      } catch {
+        // Storage can be blocked; the tab just opens fresh
+      }
+      if (this.view.scrollY > 0) this._scrollTo({ top: this.view.scrollY });
+    }
+    this.restoreView = false;
+  }
+
+  _saveView() {
+    if (!this._showTopics()) return;
+    this._onScroll();
+    try {
+      window.sessionStorage.setItem(VIEW_STORAGE_KEY, serializeView(this.view));
+    } catch {
+      // Full or blocked storage only costs Back its place
+    }
+  }
+
+  /** Keep an open request's target for the page load that will show it. */
+  _storeTarget(target) {
+    if (!target) return;
+    try {
+      window.sessionStorage.setItem(TARGET_STORAGE_KEY, JSON.stringify(target));
+    } catch {
+      // The tab still opens, just without going to the topic
+    }
+  }
+
+  _takeStoredTarget() {
+    try {
+      const text = window.sessionStorage.getItem(TARGET_STORAGE_KEY);
+      window.sessionStorage.removeItem(TARGET_STORAGE_KEY);
+      return parseTarget(text);
+    } catch {
+      return null;
+    }
+  }
+
+  /** Do what an open request asked for; render() must follow. */
+  _applyTarget() {
+    const target = this.pendingTarget;
+    this.pendingTarget = null;
+    if (!target || !this._showTopics()) return;
+    if (target.topicId) {
+      if (!this.topics.isWatched(target.topicId)) return;
+      this._expandTopic(target.topicId);
+    }
+    this._scrollTo({ target });
+  }
+
+  _expandTopic(topicId) {
+    const record = this.topics.getTopics().find((t) => t.topicId === topicId);
+    if (!record) return;
+    this.view.expanded.add(topicId);
+    this._showPage(topicId, openPage(record, Date.now(), this.topics.postOptions()));
+  }
+
+  /** Set an expanded topic's page and mark the posts it shows as seen. */
+  _showPage(topicId, page) {
+    this.view.pages.set(topicId, page);
+    this.topics.markListed(topicId, shownUris(page));
+  }
+
+  /** Keep the page at a position until it has settled or the user takes over. */
+  _scrollTo(goal) {
+    this.scrollGoal = { ...goal, until: Date.now() + SCROLL_SETTLE_MS };
+    window.requestAnimationFrame(() => this._settleScroll());
+  }
+
+  _settleScroll() {
+    const goal = this.scrollGoal;
+    if (!goal || !this.active || !this.panelEl) return;
+    if (Date.now() >= goal.until) {
+      this.scrollGoal = null;
+      this._onScroll();
+      return;
+    }
+    const top = goal.target ? this._targetTop(goal.target) : goal.top;
+    if (top === null || Math.abs(window.scrollY - top) < 1) return;
+    window.scrollTo({ top, behavior: 'instant' });
+  }
+
+  /** Where to scroll to put a topic or section just below Bluesky's header, if it is there. */
+  _targetTop({ topicId }) {
+    const el = topicId
+      ? this._toggleFor(topicId)?.closest('[data-topic-id]')
+      : this.panelEl.querySelector('[data-topic-section="trending"]');
+    if (!el) return null;
+    const top = window.scrollY + el.getBoundingClientRect().top - this._headerHeight();
+    return Math.max(0, Math.round(top - SCROLL_GAP_PX));
+  }
+
+  /** The button that expands a watched topic, if it is there. */
+  _toggleFor(topicId) {
+    return [...this.panelEl.querySelectorAll('[data-topic-action="toggle"]')].find(
+      (el) => el.closest('[data-topic-id]').getAttribute('data-topic-id') === topicId
+    );
+  }
+
+  /** The panel's top padding, which is the height of Bluesky's fixed header. */
+  _headerHeight() {
+    return parseFloat(this.panelEl.style.paddingTop) || 0;
+  }
+
+  /**
+   * The topic rows whose place on screen a redraw should keep, best first: the one just acted
+   * on, or the ones in view. Never a thread's: threads change places, and following one would
+   * drag the page along. None at the top of the page, where new posts should show, or after an
+   * action on a thread, which redraws as it does without topics.
+   * @returns {Array<{key: string, top: number}>}
+   */
+  _scrollAnchors() {
+    const action = this.focusAfterRender;
+    if (this.scrollGoal || (action && !action.rowKey)) return [];
+    if (!action && window.scrollY === 0) return [];
+    const headerHeight = this._headerHeight();
+    return this._rows()
+      .map(({ el, key }) => ({ key, top: el.getBoundingClientRect().top }))
+      .filter(({ key, top }) =>
+        action ? key === action.rowKey : top >= headerHeight && top < window.innerHeight
+      );
+  }
+
+  _rows() {
+    return [...this.panelEl.querySelectorAll(ROW_SELECTOR)].map((el) => ({
+      el,
+      key: keyOf(el, ROW_ATTRS),
+    }));
+  }
+
+  _holdScroll(anchors) {
+    if (anchors.length === 0) return;
+    const rows = new Map(this._rows().map(({ el, key }) => [key, el]));
+    const anchor = anchors.find(({ key }) => rows.has(key));
+    if (!anchor) return;
+    const moved = rows.get(anchor.key).getBoundingClientRect().top - anchor.top;
+    if (Math.abs(moved) >= 1) window.scrollBy({ top: moved, behavior: 'instant' });
+  }
 
   _onNotificationsPage() {
     return window.location.pathname === NOTIFICATIONS_PATH;
@@ -279,7 +592,10 @@ export class WatchedTab {
     this.leaveTimer = window.setInterval(() => {
       if (!this._onNotificationsPage()) this.deactivate();
       // The header's height can change without a DOM mutation (resize, font load)
-      else this._updatePanelOffset();
+      else {
+        this._updatePanelOffset();
+        this._settleScroll();
+      }
     }, LEAVE_CHECK_MS);
   }
 
@@ -291,12 +607,17 @@ export class WatchedTab {
   /**
    * After Mark seen / Stop watching re-renders the list, put focus somewhere sensible:
    * the same entry's next button, else the entry now at that position (or the last one),
-   * else the panel itself.
+   * else the panel itself. Any other redraw puts focus back on the control that had it.
+   * @param {string|null} focused the key of the control that had focus
    */
-  _restoreFocus() {
+  _restoreFocus(focused) {
     const target = this.focusAfterRender;
     this.focusAfterRender = null;
-    if (!target || !this.panelEl) return;
+    if (!this.panelEl) return;
+    if (!target || target.controlKey) {
+      this._restoreControlFocus(target, focused);
+      return;
+    }
     const entries = [...this.panelEl.querySelectorAll('[data-post-id]')];
     const same = entries.find((el) => el.getAttribute('data-post-id') === target.postId);
     let el = target.kind
@@ -307,6 +628,35 @@ export class WatchedTab {
       el = next.querySelector('[data-watched-action]');
     }
     (el || this.panelEl).focus();
+  }
+
+  /**
+   * Focus the control a topic action left off at, else the next watched topic, the first trend's
+   * bell or the panel. With no action, focus the control that had focus, if it was replaced; if
+   * it is gone, its topic's toggle or the panel.
+   */
+  _restoreControlFocus(target, focused) {
+    const key = target?.controlKey ?? focused;
+    if (!key || (!target && this.panelEl.contains(document.activeElement))) return;
+    const controls = [...this.panelEl.querySelectorAll('a[href], button, input')];
+    const inPost = (control) =>
+      control.closest('[data-topic-post]')?.getAttribute('data-topic-post') === target.postUri &&
+      control.closest('[data-topic-id]').getAttribute('data-topic-id') === target.topicId;
+    let el = controls.find(
+      target?.postUri ? inPost : (control) => keyOf(control, CONTROL_ATTRS) === key
+    );
+    if (!el && target) {
+      const toggles = this.panelEl.querySelectorAll('[data-topic-action="toggle"]');
+      el =
+        toggles[Math.min(target.index, toggles.length - 1)] ||
+        this.panelEl.querySelector('[data-topic-section="trending"] [data-topic-action]') ||
+        this.panelEl;
+    }
+    if (!el) {
+      const topicId = JSON.parse(focused)[CONTROL_ATTRS.indexOf('data-topic-id')];
+      el = (topicId && this._toggleFor(topicId)) || this.panelEl;
+    }
+    el.focus({ preventScroll: true });
   }
 
   /**
@@ -343,7 +693,12 @@ export class WatchedTab {
     this.screenObserver = null;
     this._unmarkBluesky();
     this.screen = null;
-    this.active = false;
+    if (this.active) {
+      // Inactive first, so that the scroll position of a page without the list isn't saved
+      this.active = false;
+      this._saveView();
+    }
+    this.scrollGoal = null;
     // Another notifications screen may still be mounted
     const other = [...document.querySelectorAll(NOTIF_SELECTORS.screen)].find(
       (el) => el !== screen
@@ -377,6 +732,8 @@ export class WatchedTab {
       if (this.active) {
         this.pendingOpen = false;
         this._clearPendingTimer();
+        this._applyTarget();
+        this.render();
       } else {
         this.activate();
       }
@@ -487,9 +844,12 @@ export class WatchedTab {
     const panel = document.createElement('div');
     panel.className = PANEL_CLASS;
     panel.setAttribute('role', 'tabpanel');
-    panel.setAttribute('aria-label', 'Watched threads');
+    panel.setAttribute('aria-label', this._panelLabel());
     // Focus lands here when an action empties the list
     panel.setAttribute('tabindex', '-1');
+    // Threads, then topics, so that a change to one leaves the other's markup alone
+    this.parts = [0, 1].map(() => ({ el: document.createElement('div'), html: '' }));
+    panel.append(...this.parts.map((part) => part.el));
     panel.addEventListener('click', (event) => this._onPanelClick(event));
     // Middle-click opens a link in a new tab; that counts as opening it too
     panel.addEventListener('auxclick', (event) => {
@@ -499,6 +859,10 @@ export class WatchedTab {
   }
 
   _onPanelClick(event) {
+    if (event.target.closest('[data-topic-section]')) {
+      this._onTopicClick(event);
+      return;
+    }
     const entry = event.target.closest('[data-post-id]');
     if (!entry || !this.panelEl.contains(entry)) return;
     const postId = entry.getAttribute('data-post-id');
@@ -527,10 +891,64 @@ export class WatchedTab {
     if (event.target.closest('a[href]')) this.service.markSeen(postId);
   }
 
+  _onTopicClick(event) {
+    const row = event.target.closest('[data-topic-id]');
+    if (!row || !this.panelEl.contains(row)) return;
+    const topicId = row.getAttribute('data-topic-id');
+    const button = event.target.closest('[data-topic-action]');
+    if (!button) {
+      // Opening a post reads it. It is marked already unless it came in after the topic was
+      // expanded.
+      const post = event.target.closest('a[href]')?.closest('[data-topic-post]');
+      if (post) this.topics.markListed(topicId, [post.getAttribute('data-topic-post')]);
+      return;
+    }
+    if (event.type !== 'click') return;
+    const rows = [...row.parentElement.children];
+    this.focusAfterRender = {
+      topicId,
+      controlKey: keyOf(button, CONTROL_ATTRS),
+      rowKey: keyOf(row, ROW_ATTRS),
+      index: rows.indexOf(row),
+    };
+    this.limitTopicId = null;
+    this._doTopicAction(button.getAttribute('data-topic-action'), topicId);
+    this._saveView();
+    this._scheduleRender();
+  }
+
+  _doTopicAction(action, topicId) {
+    const { view } = this;
+    if (action === 'toggle') {
+      if (view.expanded.has(topicId)) this._collapseTopic(topicId);
+      else this._expandTopic(topicId);
+    } else if (action === 'more') {
+      const page = view.pages.get(topicId);
+      if (!page) return;
+      const next = morePage(page);
+      this._showPage(topicId, next);
+      // The button moves below the posts it adds, so carry on from the first of those
+      this.focusAfterRender.postUri = next.uris[page.shown];
+    } else if (action === 'watch') {
+      const trend = this.topics.getTrends().find((t) => t.topicId === topicId);
+      const result = trend && this.topics.watch(trend);
+      if (result && !result.ok && result.reason === 'limit') this.limitTopicId = topicId;
+    } else if (action === 'unwatch') {
+      this._collapseTopic(topicId);
+      this.topics.unwatch(topicId);
+    }
+  }
+
+  _collapseTopic(topicId) {
+    this.view.expanded.delete(topicId);
+    this.view.pages.delete(topicId);
+  }
+
   _renderCount() {
     const pill = this.tabEl?.querySelector('.bsky-nav-watched-tab-count');
     if (!pill) return;
-    const total = this.service.unseenTotal();
+    // Topics aren't counted: their numbers would swamp the threads'
+    const total = this._showThreads() ? this.service.unseenTotal() : 0;
     pill.textContent = total > 0 ? String(total) : '';
     pill.hidden = total === 0;
     this.tabEl.setAttribute(

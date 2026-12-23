@@ -2,6 +2,7 @@ import { Buffer } from 'node:buffer';
 import { CONSTELLATION_HOST, constellationResponse } from '../fake/constellation.mjs';
 import { SKYLENS_HOST, skylensResponse } from '../fake/skylens.mjs';
 import { imageJpeg } from '../world/images.mjs';
+import { TOPIC_FEED_PREFIX } from '../world/world.mjs';
 
 /**
  * Request routing for the fake Bluesky. Every request the browser makes goes through
@@ -212,7 +213,8 @@ export const NO_LOGIN_IDENTIFIER = 'no-login.test';
 
 /**
  * Error answers (status >= 400) from the fake that a normal run triggers on purpose, as
- * `{nsid, params?, body?, status, why}`. Every other 4xx/5xx answer, and any crash inside the fake, is reported
+ * `{nsid, params?, body?, status, error?, why}` (a param or body value may be a function that tests
+ * the request's; `error` is the answer's error name). Every other 4xx/5xx answer, and any crash inside the fake, is reported
  * through `onFakeError` and fails the scene, so a clip can't silently show something broken.
  * (A 501 for an unknown NSID is not listed: the fake records those itself, in `fake.unknown`.)
  */
@@ -235,16 +237,31 @@ export const EXPECTED_ERRORS = [
     // what the script does without a working login; the fake rejects it as bsky.social would.
     why: "a test of the script's failed API login (scriptSettings identifier NO_LOGIN_IDENTIFIER)",
   },
+  {
+    nsid: 'app.bsky.feed.getFeed',
+    params: { feed: (uri) => uri?.startsWith(TOPIC_FEED_PREFIX) },
+    status: 400,
+    error: 'UnknownFeed',
+    // Bluesky deletes a trending topic's feed some days after the topic ends (UnknownFeed); the
+    // script then ends the topic. A test deletes the feed from `world.topicFeeds`.
+    why: "a trending topic's feed that no longer exists",
+  },
 ];
 
-/** Does `expected` cover this answer? Its `params` and `body` must all match the request's. */
-const isExpectedError = (request, status) =>
+const matchesAll = (wanted, actual) =>
+  Object.entries(wanted ?? {}).every(([key, value]) =>
+    typeof value === 'function' ? value(actual?.[key]) : actual?.[key] === value
+  );
+
+/** Is this answer listed? An entry's `params` and `body` must all match the request's. */
+const isExpectedError = (request, status, error) =>
   EXPECTED_ERRORS.some(
     (e) =>
       e.nsid === request?.nsid &&
       e.status === status &&
-      Object.entries(e.params ?? {}).every(([key, value]) => request.params?.[key] === value) &&
-      Object.entries(e.body ?? {}).every(([key, value]) => request.body?.[key] === value)
+      (e.error === undefined || e.error === error) &&
+      matchesAll(e.params, request.params) &&
+      matchesAll(e.body, request.body)
   );
 
 /**
@@ -298,8 +315,8 @@ export async function installRoutes(
         json: { error: 'InternalServerError', message: String(error?.message || error) },
       });
     };
-    const checked = (parsed, status) => {
-      if (status < 400 || status === 501 || isExpectedError(parsed, status)) return;
+    const checked = (parsed, status, json) => {
+      if (status < 400 || status === 501 || isExpectedError(parsed, status, json?.error)) return;
       onFakeError(`${request.method()} ${url} was answered ${status}`);
     };
     if (kind === 'fake-xrpc') {
@@ -315,7 +332,7 @@ export async function installRoutes(
       } catch (error) {
         return crashed(error);
       }
-      checked(response.parsed, response.answer.status);
+      checked(response.parsed, response.answer.status, response.answer.json);
       return fulfillJson(route, request, response.answer);
     }
     if (kind === 'fake-image') {

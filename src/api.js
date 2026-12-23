@@ -282,6 +282,44 @@ export class BlueskyAPI {
   }
 
   /**
+   * The trending topics (app.bsky.unspecced.getTrends), highest ranked first. No paging.
+   * @param {number} [limit] - 1-25 (default 10)
+   * @returns {Promise<{trends: Object[]}>}
+   */
+  async getTrends(limit) {
+    this.checkRateLimit();
+
+    try {
+      const params = {};
+      if (limit !== undefined) params.limit = limit;
+      const { data } = await this.agent.app.bsky.unspecced.getTrends(params);
+      return data;
+    } catch (error) {
+      this.handleApiError(error);
+    }
+  }
+
+  /**
+   * One page of a feed generator's posts (app.bsky.feed.getFeed), in the feed's own order.
+   * @param {string} uri - The feed generator's at:// URI
+   * @param {{cursor?: string, limit?: number}} [options] - `limit` is 1-100 (default 50)
+   * @returns {Promise<{cursor?: string, feed: Object[]}>}
+   */
+  async getFeed(uri, { cursor, limit } = {}) {
+    this.checkRateLimit();
+
+    try {
+      const params = { feed: uri };
+      if (cursor) params.cursor = cursor;
+      if (limit !== undefined) params.limit = limit;
+      const { data } = await this.agent.app.bsky.feed.getFeed(params);
+      return data;
+    } catch (error) {
+      this.handleApiError(error);
+    }
+  }
+
+  /**
    * Post views for at:// URIs (app.bsky.feed.getPosts, 25 per request). Posts the API doesn't
    * return (deleted, blocked) are left out.
    * @param {string[]} uris - DID-form at:// URIs
@@ -700,6 +738,23 @@ export class BlueskyAPI {
         cursor = data.follows.length ? data.cursor : null;
       } while (cursor);
       return dids;
+    } catch (error) {
+      this.handleApiError(error);
+    }
+  }
+
+  /**
+   * Profiles of up to 25 accounts (one app.bsky.actor.getProfiles call), with what the logged-in
+   * user has muted or blocked in `viewer`. Accounts the API doesn't return are left out.
+   * @param {string[]} actors - DIDs or handles
+   * @returns {Promise<Object[]>}
+   */
+  async getProfiles(actors) {
+    this.checkRateLimit();
+
+    try {
+      const { data } = await this.agent.getProfiles({ actors });
+      return data.profiles;
     } catch (error) {
       this.handleApiError(error);
     }

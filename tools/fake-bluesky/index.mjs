@@ -11,5 +11,12 @@ export {
 export { sessionInitScript, FAKE_PDS } from './browser/session.mjs';
 export { userscriptInitScript, parseHeader } from './browser/userscript.mjs';
 export { scriptSettings } from './browser/settings.mjs';
-export { World, WALKTHROUGH_NOW as FAKE_NOW, timeAgo, facet, textFacets } from './world/world.mjs';
+export {
+  World,
+  WALKTHROUGH_NOW as FAKE_NOW,
+  TRENDING_DID,
+  timeAgo,
+  facet,
+  textFacets,
+} from './world/world.mjs';
 export { worldBuilder } from './world/builders.mjs';

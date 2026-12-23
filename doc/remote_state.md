@@ -118,3 +118,43 @@ also depends on the read state (the `seen` table): reading it on any device
 clears its mark on all of them. If the remote can't be
 loaded at startup, watches work locally and nothing is pushed for the rest of
 the session.
+
+## Watched topics
+
+Watched trending topics sync the same way, through a `topicwatch` table with one
+record per topic: `topicwatch:<topicId>`, where `<topicId>` is Bluesky's id for
+the topic. Ids with characters outside `[a-zA-Z0-9]` are not synced. Each record
+holds (timestamps are ISO strings):
+
+| Field | Meaning |
+| --- | --- |
+| `topicId` | Bluesky's id for the topic |
+| `name`, `category` | The topic's name and category |
+| `watchedAt`, `updatedAt` | When the watch started, and when the record last changed |
+| `removedAt` | Timestamp, or null; set means the watch was stopped |
+| `clearedAt` | When the topic was last stopped before being watched again, or null |
+| `endedAt` | Timestamp, or null; set while the topic has ended (no recent posts, or its feed is gone) |
+| `lastAlertAt` | When a toast last covered the topic, or null |
+| `lastNewestAt` | When the newest post found so far was indexed, or null |
+| `lastCheckedAt` | When the topic was last checked, or null. A change to this field alone is not pushed |
+| `baselined` | False until the first successful check of the topic |
+| `knownBefore` | Timestamp, or null; posts indexed at or before it count as known |
+| `known` | Posts already known, `{uri, at}` (`at` is when the post was indexed), up to 1,000 |
+| `posts` | New posts found since the watch started, up to 200: `{uri, authorDid, authorHandle, authorName, authorAvatar, text, indexedAt, likeCount, seenAt, reportedAt, unfiltered, hidden}`. `seenAt` and `reportedAt` are timestamps or null; `unfiltered` is true until a device with a login confirms the author isn't muted or blocked; `hidden` is true once a device finds the author muted or blocked, and the post is then never shown. A change to `likeCount` or the author's handle, name or avatar alone is not pushed |
+
+Records are merged per topic, with the same page-load sync, debounced pushes and
+30-day tombstones as watched threads. A post seen, reported or hidden on one
+device is so on all of them. When a topic has more than 200 posts, hidden ones
+are dropped first, then the oldest. A topic's row is also read again just before
+a toast about it, so that devices don't repeat each other's toasts; if that read
+fails, the toast is shown anyway and later syncing goes on.
+
+Bluesky leaves posts by muted and blocked accounts out of a topic's feed, so a
+device with a login finds whose stored posts to hide by asking Bluesky about
+their authors, before a toast and when a topic is opened in the Watched tab.
+
+Records are pushed in requests of at most 10 records and 500,000 bytes; a single
+larger record goes alone. Before the first read, the script runs
+`DEFINE TABLE IF NOT EXISTS topicwatch`, because SurrealDB 3.0 and later answer
+a read of a missing table with an error. If that fails, it is logged and the
+read is tried anyway.

@@ -3,7 +3,8 @@ import { Buffer } from 'node:buffer';
 import { test } from 'node:test';
 import { HARMLESS } from '../fake/allowlist.mjs';
 import { KNOWN_NUXS, createFakeBluesky } from '../fake/xrpc.mjs';
-import { WALKTHROUGH_NOW, createWorld } from '../world/world.mjs';
+import { worldBuilder } from '../world/builders.mjs';
+import { TOPIC_FEED_PREFIX, WALKTHROUGH_NOW, createWorld } from '../world/world.mjs';
 
 function setup(extraPosts = 0) {
   const world = createWorld();
@@ -690,4 +691,157 @@ test('getQuotes lists quote posts newest first; addQuote raises the quote count'
     [newer, older]
   );
   assert.equal(res.json.posts[0].record.text, 'Newer quote');
+});
+
+function topicSetup(topics) {
+  const world = worldBuilder().withAccounts(3).withFeed(2).withTrends(topics).build();
+  const fake = createFakeBluesky(world);
+  const call = (nsid, params = {}) => fake.handle({ method: 'GET', nsid, params });
+  const trends = (params) => call('app.bsky.unspecced.getTrends', params).json.trends;
+  const topicFeed = (id, params = {}) =>
+    call('app.bsky.feed.getFeed', { feed: TOPIC_FEED_PREFIX + id, ...params });
+  return { world, fake, call, trends, topicFeed };
+}
+
+const manyTopics = (n) =>
+  Array.from({ length: n }, (_, i) => ({ id: `t${i}`, name: `Topic ${i}`, posts: 1 }));
+
+test('getTrends lists trends in order with their feed link, count and actors', () => {
+  const { trends } = topicSetup([
+    { id: '111', name: 'Comet watch', category: 'science', posts: 4 },
+    { id: '222', name: 'Bake off' },
+  ]);
+  const [first, second] = trends();
+  assert.equal(first.topic, '111');
+  assert.equal(first.displayName, 'Comet watch');
+  assert.equal(first.category, 'science');
+  assert.equal(first.link, '/profile/did:plc:qrz3lhbyuxbeilrc6nekdqme/feed/111');
+  assert.equal(first.postCount, 4);
+  assert.equal(first.status, 'trending');
+  assert.ok(first.description);
+  assert.ok(Date.parse(first.startedAt) < Date.parse(WALKTHROUGH_NOW));
+  assert.ok(first.actors.length > 0);
+  assert.ok(first.actors.every((a) => a.handle.endsWith('.test') && a.avatar));
+  assert.equal(second.topic, '222');
+  assert.equal(second.postCount, 0);
+  assert.deepEqual(second.actors, []);
+});
+
+test('getTrends defaults to 10, respects limit and rejects more than 25', () => {
+  const { call, trends } = topicSetup(manyTopics(30));
+  assert.equal(trends().length, 10);
+  assert.equal(trends({ limit: '3' }).length, 3);
+  assert.equal(trends({ limit: '25' }).length, 25);
+  const tooMany = call('app.bsky.unspecced.getTrends', { limit: '26' });
+  assert.equal(tooMany.status, 400);
+  assert.deepEqual(tooMany.json, {
+    error: 'InvalidRequest',
+    message: 'Invalid app.bsky.unspecced.getTrends params: integer too big (maximum 25, got 26)',
+  });
+});
+
+test('a topic feed pages by up to 100 and leaves the home timeline alone', () => {
+  const { world, topicFeed } = topicSetup([{ id: '111', name: 'Busy', posts: 130 }]);
+  const page1 = topicFeed('111', { limit: '200' }).json;
+  assert.equal(page1.feed.length, 100);
+  const page2 = topicFeed('111', { limit: '100', cursor: page1.cursor }).json;
+  assert.equal(page2.feed.length, 30);
+  assert.equal(page2.cursor, undefined);
+  const posts = [...page1.feed, ...page2.feed].map((item) => item.post);
+  assert.deepEqual(
+    posts.map((p) => p.uri),
+    world.topicFeeds.get('111')
+  );
+  const times = posts.map((p) => Date.parse(p.indexedAt));
+  assert.deepEqual(
+    times,
+    [...times].sort((a, b) => b - a)
+  );
+  assert.equal(world.timeline.length, 2);
+});
+
+test('trends and topic feeds can be edited while running', () => {
+  const { world, trends, topicFeed } = topicSetup([
+    { id: '111', name: 'One', posts: [{ author: 'orla.test', text: 'First', minutesAgo: 9 }] },
+    { id: '222', name: 'Two', posts: 1 },
+  ]);
+  const uri = world.addPost({
+    author: 'tobias.test',
+    text: 'Second',
+    minutesAgo: 1,
+    timeline: false,
+  });
+  world.topicFeeds.get('111').unshift(uri);
+  world.trends.reverse();
+  assert.deepEqual(
+    trends().map((t) => [t.topic, t.postCount]),
+    [
+      ['222', 1],
+      ['111', 2],
+    ]
+  );
+  assert.deepEqual(
+    topicFeed('111').json.feed.map((item) => item.post.record.text),
+    ['Second', 'First']
+  );
+});
+
+test('a removed topic feed answers UnknownFeed', () => {
+  const { world, topicFeed } = topicSetup([{ id: '111', name: 'Gone', posts: 1 }]);
+  world.topicFeeds.delete('111');
+  const res = topicFeed('111');
+  assert.equal(res.status, 400);
+  assert.equal(res.json.error, 'UnknownFeed');
+});
+
+test('a topic feed leaves out muted and blocked authors, and getProfiles says who they are', () => {
+  const { world, call, topicFeed } = topicSetup([
+    {
+      id: '111',
+      name: 'Loud',
+      posts: [
+        { author: 'orla.test', text: 'Muted one' },
+        { author: 'pellmill.test', text: 'Blocked one' },
+        { author: 'tobias.test', text: 'Heard one' },
+      ],
+    },
+  ]);
+  const [muted, blocked, heard] = ['orla.test', 'pellmill.test', 'tobias.test'].map((handle) =>
+    world.resolve(handle)
+  );
+  assert.equal(topicFeed('111').json.feed.length, 3);
+  world.mutes.add(muted);
+  world.blocks.add(blocked);
+  const texts = (page) => page.feed.map((item) => item.post.record.text);
+  assert.deepEqual(texts(topicFeed('111').json), ['Heard one']);
+  // They still count towards a page, as on Bluesky
+  const first = topicFeed('111', { limit: '2' }).json;
+  assert.deepEqual(texts(first), []);
+  assert.deepEqual(texts(topicFeed('111', { limit: '2', cursor: first.cursor }).json), [
+    'Heard one',
+  ]);
+
+  const { profiles } = call('app.bsky.actor.getProfiles', { actors: [muted, blocked, heard] }).json;
+  assert.deepEqual(
+    profiles.map(({ viewer }) => [viewer.muted, Boolean(viewer.blocking)]),
+    [
+      [true, false],
+      [false, true],
+      [false, false],
+    ]
+  );
+});
+
+test('a world without trends answers getTrends and topic feeds with nothing', () => {
+  const { call } = setup();
+  for (const params of [{}, { limit: '26' }]) {
+    assert.deepEqual(call('app.bsky.unspecced.getTrends', params), {
+      status: 200,
+      json: { trends: [], recIdStr: '0' },
+    });
+  }
+  assert.deepEqual(call('app.bsky.feed.getFeed', { feed: `${TOPIC_FEED_PREFIX}111` }), {
+    status: 200,
+    json: { feed: [] },
+  });
 });

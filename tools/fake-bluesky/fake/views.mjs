@@ -17,14 +17,19 @@ function followUri(world, did) {
   return `at://${world.me}/app.bsky.graph.follow/${rkeyFor(`follow:${did}`)}`;
 }
 
+function blockUri(world, did) {
+  return `at://${world.me}/app.bsky.graph.block/${rkeyFor(`block:${did}`)}`;
+}
+
 function viewerState(world, did) {
   const viewer = {
-    muted: false,
+    muted: world.mutes.has(did),
     mutedOnlyReposts: false,
     mutedOnlyQuoteposts: false,
     blockedBy: false,
   };
   if (world.follows.has(did)) viewer.following = followUri(world, did);
+  if (world.blocks.has(did)) viewer.blocking = blockUri(world, did);
   return viewer;
 }
 
@@ -198,7 +203,7 @@ function quoteView(world, uri, state) {
         did: quoted.authorDid,
         viewer: {
           blockedBy: false,
-          blocking: `at://${world.me}/app.bsky.graph.block/${rkeyFor(`block:${quoted.authorDid}`)}`,
+          blocking: blockUri(world, quoted.authorDid),
         },
       },
     };

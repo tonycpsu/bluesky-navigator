@@ -1,0 +1,725 @@
+// The app-wide topic service: ties the store, poller, record logic and toasts for trending
+// topics together. main.js passes in the browser glue. Only the tab that runs a round reads
+// anything, so what it reads is kept in GM storage for the other tabs.
+
+import { PollerTimeouts, REAL_TIMERS, REAL_VISIBILITY } from '../watch/pollerTools.js';
+import { ROUND_INTERVAL_MS, TopicPoller, createRoundClaim } from './TopicPoller.js';
+import { createTabClaim } from './tabClaim.js';
+import { matchToasts, newTopicsToast, topicDigestToast } from './topicCopy.js';
+import {
+  applyTopicFeed,
+  canAddTopic,
+  createTopicWatch,
+  endTopic,
+  hidePostsBy,
+  isDue,
+  isLiveTopic,
+  markPostsSeen,
+  markReported,
+  mergeTopicMaps,
+  removeTopicWatch,
+  sortTopics,
+  unreported,
+} from './topicRecords.js';
+import { TOPIC_WATCHES_GM_KEY } from './topicRemote.js';
+import { holdMatches, noteTrends, takeHeldMatches, takeHourlyDigest } from './topicTrends.js';
+
+/** Dispatched on `document` when the watched topics, the trends or the status change. */
+export const TOPICS_CHANGED_EVENT = 'bsky-nav-topics-changed';
+
+/** GM storage key for the last trends read and the login status: `{version, trends, status}`. */
+const TRENDING_GM_KEY = 'bluesky_navigator_topic_trending';
+/** GM storage key for the remembered topic ids and what waits to be shown (see `noteTrends`). */
+const MEMORY_GM_KEY = 'bluesky_navigator_topic_memory';
+/** GM storage key for the visits to the trending list: `{boundary, lastOpenedAt}` (ISO). */
+const OPENED_GM_KEY = 'bluesky_navigator_topic_opened';
+/** GM storage key for the claim of the tab about to show the held matches. */
+const MATCHES_CLAIM_GM_KEY = 'bluesky_navigator_topic_matches_claim';
+/** GM storage key for the claim of the tab about to show what is due. */
+const ALERT_CLAIM_GM_KEY = 'bluesky_navigator_topic_alert_claim';
+const TRENDING_VERSION = 1;
+
+/** How often a visible tab looks for what other tabs stored. */
+const CATCH_UP_MS = 60 * 1000;
+/** An opening of the trending list this soon after the last one continues the same visit. */
+const VISIT_GAP_MS = 30 * 60 * 1000;
+
+/** The longest that what is due waits for a round, which may add to it. */
+const ROUND_WAIT_MS = 25 * 1000;
+
+/** How early a topic may join another one's toast. */
+const JOIN_MS = 30 * 60 * 1000;
+const NO_FILTERS = { keywords: [], categories: [] };
+
+/** The accounts that posts are by, each once. */
+function authorsOf(posts) {
+  return [...new Set(posts.map((p) => p.authorDid).filter(Boolean))];
+}
+
+export class TopicService {
+  constructor() {
+    this.store = null;
+    this.source = null;
+    this.enabled = false;
+    // Whether topics are on by the settings this tab loaded or saved
+    this.tabEnabled = false;
+    this.alertsOn = false;
+    this.filters = NO_FILTERS;
+    this.toastsOn = false;
+    this.map = {};
+    // The stored text `map` was last read from
+    this.mapText = null;
+    this.poller = null;
+    // Holds the next catch-up with other tabs
+    this.timeouts = null;
+    // Settles once the first remote sync is over
+    this.synced = null;
+    // Whether the alert step is running, and whether to run it (again)
+    this.alerting = false;
+    this.alertWanted = false;
+    // When this page last became visible (ms)
+    this.visibleSince = -Infinity;
+    // `startedAt` of the last round this tab finished
+    this.finishedRoundAt = null;
+    // Topics first seen after this are new for the current visit (ISO), or null
+    this.visitBoundary = null;
+    // The stored topics and trends as of the last `notify`
+    this.notifiedTexts = [];
+    // What `_read` and `_remembered` last worked out, reused until storage changes
+    this.parsed = new Map();
+    this.remembered = null;
+  }
+
+  /**
+   * Load the watched topics and, when enabled, start polling.
+   * @param {object} options
+   * @param {import('../watch/RecordStore.js').RecordStore} options.store with `topicAdapter`
+   * @param {object} options.source from `createTopicSource`
+   * @param {boolean} options.enabled
+   * @param {boolean} options.alertsOn whether to alert about new trending topics
+   * @param {{keywords: string[], categories: string[]}} options.filters
+   * @param {boolean} options.toastsOn
+   * @param {() => {enabled: boolean, alertsOn: boolean, filters: object, toastsOn: boolean}}
+   *   options.getSettings the same four settings as stored now, which another tab may have saved
+   * @param {(toasts: object[]) => void} options.showToasts
+   * @param {() => void} options.notify dispatches TOPICS_CHANGED_EVENT
+   * @param {(key: string, fallback: any) => any} options.getValue GM_getValue
+   * @param {(key: string, value: string) => void} options.setValue GM_setValue
+   * @param {object} [options.timers]
+   * @param {() => number} [options.now]
+   * @param {object} [options.visibility]
+   */
+  init({
+    store,
+    source,
+    enabled,
+    alertsOn,
+    filters,
+    toastsOn,
+    getSettings,
+    showToasts,
+    notify,
+    getValue,
+    setValue,
+    timers = REAL_TIMERS,
+    now = timers.now,
+    visibility = REAL_VISIBILITY,
+  }) {
+    this.store = store;
+    this.source = source;
+    this.getSettings = getSettings;
+    this.showToasts = showToasts;
+    this.notify = notify;
+    this.getValue = getValue;
+    this.setValue = setValue;
+    this.now = now;
+    this.timers = timers;
+    this.visibility = visibility;
+    // Kept in memory only: a duplicated tab would copy sessionStorage
+    const tab = { getValue, setValue, timers, tabId: Math.random().toString(36).slice(2) };
+    this.matchesClaim = createTabClaim({ ...tab, key: MATCHES_CLAIM_GM_KEY });
+    this.alertClaim = createTabClaim({ ...tab, key: ALERT_CLAIM_GM_KEY });
+    this._refresh();
+    this.notifiedTexts = this._storedTexts();
+    this.visitBoundary = this._nextVisitBoundary();
+    this.timeouts = new PollerTimeouts(timers);
+    this.roundClaim = createRoundClaim(tab);
+    this.visibleSince = now();
+    // Other tabs may have read trends and topics while this one was hidden
+    visibility.onChange(() => {
+      // An alert that waits for a round starts over once the page is back
+      this.timeouts.wakeAll();
+      if (visibility.isHidden()) {
+        this.timeouts.unschedule();
+        return;
+      }
+      this.visibleSince = this.now();
+      this._loadSettings();
+      this._refresh();
+      this._changed();
+      this._showMatches();
+      this._alert();
+      this._scheduleCatchUp();
+    });
+    this.poller = new TopicPoller({
+      source,
+      getTopics: () => this._liveTopics(),
+      getDueIds: () => new Set(this.toastsOn ? this._dueTopics().map((r) => r.topicId) : []),
+      onTrends: (trends) => this._handleTrends(trends),
+      onFeed: (topicId, result) => this._handleFeed(topicId, result),
+      onRoundDone: () => this._handleRoundDone(),
+      onStatus: (status) => this._handleStatus(status),
+      claim: this.roundClaim,
+      timers,
+      visibility,
+    });
+    this.applyConfig({ enabled, alertsOn, filters, toastsOn });
+    if (!visibility.isHidden()) this._scheduleCatchUp();
+  }
+
+  /** Apply settings loaded or saved by this tab, starting or stopping the checks. */
+  applyConfig(settings) {
+    this.tabEnabled = Boolean(settings.enabled);
+    this._applySettings(settings);
+    this._showMatches();
+    this._alert();
+  }
+
+  /**
+   * Merge the remote topics into local storage. Alerts wait for this, so that posts another
+   * device has reported aren't reported again.
+   */
+  startSync() {
+    this.synced = this.store.syncRemote().then(() => {
+      if (this._refresh()) this._changed();
+    });
+    return this.synced;
+  }
+
+  // Queries
+
+  isEnabled() {
+    return this.enabled;
+  }
+
+  /**
+   * Whether posts can be read, and how: `loginFailed` if a login is set up but doesn't work,
+   * `public` if none is set up.
+   * @returns {'ok' | 'loginFailed' | 'public'}
+   */
+  status() {
+    if (this.source.mode === 'public') return 'public';
+    return this._trending().status === 'loginFailed' ? 'loginFailed' : 'ok';
+  }
+
+  /** The options for every `topicRecords` and `topicCopy` helper that reads posts. */
+  postOptions() {
+    return { includeUnfiltered: this.source.mode === 'public' };
+  }
+
+  isWatched(topicId) {
+    return isLiveTopic(this._topic(topicId));
+  }
+
+  /** @returns {object[]} the watched topics (TopicWatch[]) in display order */
+  getTopics() {
+    this._refresh();
+    return sortTopics(this.map, this.postOptions());
+  }
+
+  /** @returns {object[]} Trend[] by rank, as last read by any tab */
+  getTrends() {
+    return this._trending().trends;
+  }
+
+  /**
+   * Whether a topic first appeared after the last opening of the trending list before this
+   * visit. The topics on the first list ever read aren't new.
+   * @param {string} topicId
+   * @returns {boolean}
+   */
+  isNewSinceOpened(topicId) {
+    const { ids, firstMs } = this._remembered();
+    const seenMs = Date.parse(ids[topicId]?.firstSeenAt);
+    return seenMs > firstMs && !(seenMs <= Date.parse(this.visitBoundary));
+  }
+
+  // Actions
+
+  /**
+   * Start watching a topic and check it right away.
+   * @param {object} trend Trend
+   * @returns {{ok: true} | {ok: false, reason: 'limit' | 'disabled'}}
+   */
+  watch(trend) {
+    this._loadSettings();
+    if (!this.enabled) return { ok: false, reason: 'disabled' };
+    const { topicId } = trend;
+    this._refresh();
+    if (this.isWatched(topicId)) return { ok: true };
+    if (!canAddTopic(this.map)) return { ok: false, reason: 'limit' };
+    // The merge keeps only a watch that began after the last removal
+    const removedMs = Date.parse(this._topic(topicId)?.removedAt ?? '');
+    const watchedMs = isNaN(removedMs) ? this.now() : Math.max(this.now(), removedMs + 1);
+    const record = createTopicWatch(trend, new Date(watchedMs).toISOString());
+    // Merged with the tombstone, not put in its place, so the record remembers the removal
+    this.map = mergeTopicMaps(this.map, { [topicId]: record });
+    this._commit();
+    this.poller
+      .checkNow(topicId)
+      .catch((error) => console.warn('Topic check failed:', topicId, error));
+    return { ok: true };
+  }
+
+  /** Stop watching a topic (leaves a tombstone so the removal syncs). */
+  unwatch(topicId) {
+    this._refresh();
+    const record = this._topic(topicId);
+    if (!isLiveTopic(record)) return;
+    // Not before the watch began, or the merge would keep the watch
+    const removedMs = Math.max(this.now(), Date.parse(record.watchedAt));
+    this._setTopic(removeTopicWatch(record, new Date(removedMs).toISOString()));
+  }
+
+  /**
+   * Mark the posts now listed for a topic as seen. Those by accounts muted or blocked since they
+   * were found disappear once that is known.
+   * @param {string} topicId
+   * @param {Iterable<string>} uris
+   */
+  markListed(topicId, uris) {
+    this._refresh();
+    const record = this._topic(topicId);
+    if (!isLiveTopic(record)) return;
+    const listed = new Set(uris);
+    const marked = markPostsSeen(record, listed, this._nowIso());
+    if (marked !== record) this._setTopic(marked);
+    this._hidePostsByHidden(authorsOf(marked.posts.filter((p) => listed.has(p.uri)))).catch(
+      (error) => console.warn('Checking the authors of listed posts failed:', error)
+    );
+  }
+
+  /**
+   * Note that the trending list was opened, fixing what is new for this visit. Going back to it
+   * soon after leaving, which can reload the page, continues the visit.
+   */
+  trendsOpened() {
+    this.visitBoundary = this._nextVisitBoundary();
+    const visit = { boundary: this.visitBoundary, lastOpenedAt: this._nowIso() };
+    this._write(OPENED_GM_KEY, visit);
+  }
+
+  // Poller callbacks. They can still come after topics are turned off, here or in another tab,
+  // and do nothing then.
+
+  /** Called before each round's claim, so topics turned off elsewhere stop the round here. */
+  _handleStatus(status) {
+    this._loadSettings();
+    const trending = this._trending();
+    if (!this.enabled || trending.status === status) return;
+    this._write(TRENDING_GM_KEY, { ...trending, status });
+    this._changed();
+  }
+
+  _handleTrends(trends) {
+    this._loadSettings();
+    if (!this.enabled) return;
+    this._write(TRENDING_GM_KEY, { ...this._trending(), trends });
+    this._refresh();
+    const { memory, matches } = noteTrends(this._read(MEMORY_GM_KEY), trends, {
+      nowMs: this.now(),
+      // With toasts off, matches wait with the rest for the hourly digest
+      filters: this.toastsOn ? this.filters : NO_FILTERS,
+      watchedIds: this._watchedIds(),
+      alertsOn: this.alertsOn,
+    });
+    // Stored first, so that matches found while the page is hidden are shown later
+    if (memory) this._write(MEMORY_GM_KEY, holdMatches(memory, matches, this.now()));
+    this._changed();
+    this._showMatches();
+  }
+
+  _handleFeed(topicId, { status, posts, hiddenAuthors, partial }) {
+    this._loadSettings();
+    if (!this.enabled) return;
+    this._refresh();
+    const record = this._topic(topicId);
+    if (!isLiveTopic(record)) return;
+    const nowMs = this.now();
+    this._setTopic(
+      status === 'gone'
+        ? endTopic(record, nowMs)
+        : applyTopicFeed(record, posts, nowMs, { hiddenAuthors, partial })
+    );
+  }
+
+  _handleRoundDone() {
+    const digest = this._newTopicsDigest();
+    // An hour without new topics ends here, after a round, and not in the other alert steps:
+    // topics that the next round finds would have to wait for another hour
+    if (digest && digest.topics.length === 0) this._write(MEMORY_GM_KEY, digest.memory);
+    this.finishedRoundAt = this.roundClaim.lastStartedAt();
+    this.timeouts.wakeAll();
+    this._alert();
+  }
+
+  /** Show the matches being held, if this is a moment for it and no other tab does. */
+  _showMatches() {
+    this._takeMatches()
+      .then((matches) => {
+        if (matches.length > 0) this.showToasts(matchToasts(matches, this.now()));
+      })
+      .catch((error) => console.warn('Topic match alerts failed:', error));
+  }
+
+  /** @returns {Promise<object[]>} Trend[] this tab must show now */
+  async _takeMatches() {
+    // The first sync may bring topics watched elsewhere
+    await this._firstSync();
+    const take = () => {
+      if (!this._canToast() || !this.alertsOn) return null;
+      const before = this._read(MEMORY_GM_KEY);
+      this._refresh();
+      const taken = takeHeldMatches(before, { nowMs: this.now(), watchedIds: this._watchedIds() });
+      return taken.memory === before ? null : taken;
+    };
+    // Two windows can become visible at the same moment
+    if (!take() || !(await this.matchesClaim.take())) return [];
+    const taken = take();
+    if (!taken) return [];
+    this._write(MEMORY_GM_KEY, taken.memory);
+    return taken.matches;
+  }
+
+  /**
+   * Show what is due, if anything: one toast for watched topics and the hourly one for new
+   * topics. Asked for after a round, when the page becomes visible and every minute, so that a
+   * short visit gets them too. One run at a time; asked for during one, it runs again after it.
+   */
+  async _alert() {
+    this.alertWanted = true;
+    if (this.alerting) return;
+    this.alerting = true;
+    try {
+      while (this.alertWanted) {
+        this.alertWanted = false;
+        await this._showDue();
+      }
+    } catch (error) {
+      console.warn('Topic alerts failed:', error);
+    } finally {
+      this.alerting = false;
+    }
+  }
+
+  async _showDue() {
+    const askedMs = this.now();
+    // It may bring posts that another device has reported. If it fails, that is reported where it
+    // was started, and the alerts go out without it.
+    await this._firstSync();
+    if (!this._isAnythingDue()) return;
+    await this._waitForRound(askedMs);
+    if (!this._isAnythingDue() || !(await this.alertClaim.take())) return;
+    const toasts = [await this._takeTopicDigest(), this._takeNewTopicsDigest()].filter(Boolean);
+    if (toasts.length > 0) this.showToasts(toasts);
+  }
+
+  /**
+   * Wait for a round that is due or running, in any tab, to finish: an alert without what it finds
+   * would hold that back until the topic is due again, in 1 to 3 hours. Ends 25 seconds after
+   * `sinceMs` at the latest, so that a short visit during a long round still brings
+   * something, and at once if the page is hidden.
+   */
+  async _waitForRound(sinceMs) {
+    while (this._canToast()) {
+      const nowMs = this.now();
+      const untilMs = Math.min(this._roundExpectedUntil(), sinceMs + ROUND_WAIT_MS);
+      // Before `sinceMs` only if the clock was set back
+      if (nowMs >= untilMs || nowMs < sinceMs) return;
+      await this.timeouts.sleep(untilMs - nowMs);
+    }
+  }
+
+  /**
+   * Until when to expect more from the present round (ms). Tabs share only when a round began, so
+   * one in another tab, or one that can't begin, counts for 25 seconds.
+   */
+  _roundExpectedUntil() {
+    const startedAt = this.roundClaim.lastStartedAt();
+    const dueAt = startedAt === null ? -Infinity : startedAt + ROUND_INTERVAL_MS;
+    if (this.now() >= dueAt) return Math.max(dueAt, this.visibleSince) + ROUND_WAIT_MS;
+    return startedAt === this.finishedRoundAt ? -Infinity : startedAt + ROUND_WAIT_MS;
+  }
+
+  _isAnythingDue() {
+    if (!this._canToast()) return false;
+    this._refresh();
+    return this._dueTopics().length > 0 || this._newTopicsDigest()?.topics.length > 0;
+  }
+
+  /** Whether this tab may show what is due: another one may have taken over the alerts. */
+  _mayAlert() {
+    return this._canToast() && this.alertClaim.isMine();
+  }
+
+  /** @returns {Promise<object|null>} the toast for the due topics, now marked reported */
+  async _takeTopicDigest() {
+    const due = await this._checkedDueTopics();
+    const options = this.postOptions();
+    const toast = topicDigestToast(due, this.now(), options);
+    if (!toast) return null;
+    const nowIso = this._nowIso();
+    this.map = { ...this.map };
+    for (const record of due) {
+      const uris = unreported(record, options).map((p) => p.uri);
+      this.map[record.topicId] = markReported(record, nowIso, { ...options, uris });
+    }
+    this._commit();
+    this.store
+      .pushPending()
+      .catch((error) => console.warn('Failed to push reported topics:', error));
+    return toast;
+  }
+
+  /**
+   * The topics a digest should cover now, once their synced copies have been read and none of
+   * their unreported posts is by an account now muted or blocked. While this waits, rounds and
+   * other tabs can change what is due, so it starts over until nothing is left to check.
+   * @returns {Promise<object[]>} TopicWatch[], none if this tab may not alert or a check fails
+   */
+  async _checkedDueTopics() {
+    const options = this.postOptions();
+    const pulled = new Set();
+    const checked = new Set();
+    for (;;) {
+      if (!this._mayAlert()) return [];
+      if (this._refresh()) this._changed();
+      const due = this._dueTopics();
+      const toPull = due.map((r) => r.topicId).filter((id) => !pulled.has(id));
+      const authors = authorsOf(due.flatMap((r) => unreported(r, options)));
+      const toCheck = authors.filter((did) => !checked.has(did));
+      if (toPull.length > 0) {
+        // Another device may have reported these posts since the last sync
+        await this.store.pull(toPull);
+        toPull.forEach((id) => pulled.add(id));
+      } else if (toCheck.length > 0) {
+        try {
+          await this._hidePostsByHidden(toCheck);
+        } catch (error) {
+          console.warn("Topic digest put off: its posts' authors can't be checked:", error);
+          return [];
+        }
+        toCheck.forEach((did) => checked.add(did));
+      } else {
+        return due;
+      }
+    }
+  }
+
+  /**
+   * Flag the stored posts of those of these authors who are now muted or blocked. Bluesky leaves
+   * their posts out of feeds, so a round doesn't show whose earlier posts to hide.
+   * @param {string[]} dids
+   */
+  async _hidePostsByHidden(dids) {
+    if (dids.length === 0 || !this.enabled) return;
+    const hidden = await this.poller.hiddenAuthors(dids);
+    if (hidden.length === 0 || !this.enabled) return;
+    this._refresh();
+    const nowIso = this._nowIso();
+    const changed = this._liveTopics()
+      .map((record) => [record, hidePostsBy(record, hidden, nowIso)])
+      .filter(([before, after]) => after !== before)
+      .map(([, after]) => [after.topicId, after]);
+    if (changed.length === 0) return;
+    this.map = { ...this.map, ...Object.fromEntries(changed) };
+    this._commit();
+  }
+
+  /** @returns {object|null} the hourly toast for new topics, if its time has come */
+  _takeNewTopicsDigest() {
+    if (!this._mayAlert()) return null;
+    const digest = this._newTopicsDigest();
+    if (!digest || digest.topics.length === 0) return null;
+    this._write(MEMORY_GM_KEY, digest.memory);
+    return newTopicsToast(digest.topics, this.now());
+  }
+
+  /**
+   * The hourly digest of new topics that could be taken now.
+   * @returns {{memory: object, topics: object[]}|null} null if the hour isn't over
+   */
+  _newTopicsDigest() {
+    const before = this._read(MEMORY_GM_KEY);
+    if (!before || !this._canToast() || !this.alertsOn) return null;
+    const digest = takeHourlyDigest(before, this.now(), this._watchedIds());
+    return digest.memory === before ? null : digest;
+  }
+
+  // Internals
+
+  /** Wait until the first remote sync has settled. `init` comes just before `startSync`. */
+  async _firstSync() {
+    await Promise.resolve();
+    await this.synced?.catch(() => {});
+  }
+
+  /** Take on settings, starting or stopping the checks. */
+  _applySettings({ enabled, alertsOn, filters, toastsOn }) {
+    this.enabled = this.tabEnabled && Boolean(enabled);
+    this.alertsOn = Boolean(alertsOn);
+    this.filters = filters ?? NO_FILTERS;
+    this.toastsOn = Boolean(toastsOn);
+    if (this.enabled) this.poller.start();
+    else this.poller.stop();
+  }
+
+  /**
+   * Take on the settings as stored now. Tabs share what they remember about topics, so one with
+   * old settings would lose alerts for the others. Topics turned on elsewhere stay off here if
+   * this tab loaded with them off, as its page doesn't show them.
+   */
+  _loadSettings() {
+    const wasEnabled = this.enabled;
+    this._applySettings(this.getSettings());
+    if (this.enabled !== wasEnabled) this._changed();
+  }
+
+  /** Once a minute while visible, pick up what other tabs read or changed. */
+  _scheduleCatchUp() {
+    this.timeouts.schedule(() => {
+      this._loadSettings();
+      this._refresh();
+      const texts = this._storedTexts();
+      if (texts.some((text, i) => text !== this.notifiedTexts[i])) this._changed();
+      this._showMatches();
+      // The end of a round covers all its topics in one toast
+      if (!this.poller.roundRunning) this._alert();
+      this._scheduleCatchUp();
+    }, CATCH_UP_MS);
+  }
+
+  _storedTexts() {
+    return [TOPIC_WATCHES_GM_KEY, TRENDING_GM_KEY].map((key) => this.getValue(key, null));
+  }
+
+  /** Tell the page that something changed. */
+  _changed() {
+    this.notifiedTexts = this._storedTexts();
+    this.notify();
+  }
+
+  /** The boundary of a visit that begins or continues now (see `trendsOpened`). */
+  _nextVisitBoundary() {
+    const visit = this._read(OPENED_GM_KEY);
+    const sinceMs = this.now() - Date.parse(visit?.lastOpenedAt);
+    const continues = sinceMs >= 0 && sinceMs <= VISIT_GAP_MS;
+    return (continues ? visit.boundary : visit?.lastOpenedAt) ?? null;
+  }
+
+  /**
+   * Whether a toast may be shown now, by the settings as stored now. In a hidden page it would
+   * time out unseen.
+   */
+  _canToast() {
+    this._loadSettings();
+    return this.enabled && this.toastsOn && !this.visibility.isHidden();
+  }
+
+  /** The topics an alert should cover now: if any is due, also those due soon. */
+  _dueTopics() {
+    const nowMs = this.now();
+    const options = this.postOptions();
+    const topics = sortTopics(this.map, options);
+    if (!topics.some((r) => isDue(r, nowMs, 0, options))) return [];
+    return topics.filter((r) => isDue(r, nowMs, JOIN_MS, options));
+  }
+
+  /** The record of a topic, or undefined. */
+  _topic(topicId) {
+    return Object.hasOwn(this.map, topicId) ? this.map[topicId] : undefined;
+  }
+
+  _liveTopics() {
+    return Object.values(this.map).filter(isLiveTopic);
+  }
+
+  _watchedIds() {
+    return new Set(this._liveTopics().map((r) => r.topicId));
+  }
+
+  _nowIso() {
+    return new Date(this.now()).toISOString();
+  }
+
+  _setTopic(record) {
+    this.map = { ...this.map, [record.topicId]: record };
+    this._commit();
+  }
+
+  _commit() {
+    this.map = this.store.save(this.map);
+    this.mapText = this.getValue(TOPIC_WATCHES_GM_KEY, null);
+    this._changed();
+  }
+
+  /**
+   * Pick up what other tabs or a sync stored since this tab last read it.
+   * @returns {boolean} whether there was anything
+   */
+  _refresh() {
+    // The records can be large, so they are merged only when the stored text has changed
+    const text = this.getValue(TOPIC_WATCHES_GM_KEY, null);
+    if (text === this.mapText) return false;
+    this.mapText = text;
+    this.map = mergeTopicMaps(this.store.load(), this.map);
+    return true;
+  }
+
+  /** @returns {{version: number, trends: object[], status: string|undefined}} */
+  _trending() {
+    const stored = this._read(TRENDING_GM_KEY);
+    const trends =
+      stored?.version === TRENDING_VERSION && Array.isArray(stored.trends) ? stored.trends : [];
+    return {
+      version: TRENDING_VERSION,
+      trends: trends.filter((t) => typeof t?.topicId === 'string'),
+      status: stored?.status,
+    };
+  }
+
+  /** The remembered topics by id, and when the first of them was seen (ms). */
+  _remembered() {
+    const memory = this._read(MEMORY_GM_KEY);
+    if (!this.remembered || this.remembered.memory !== memory) {
+      const ids = memory?.ids ?? {};
+      const firstMs = Object.values(ids)
+        .map((seen) => Date.parse(seen?.firstSeenAt))
+        .reduce((first, ms) => (ms < first ? ms : first), Infinity);
+      this.remembered = { memory, ids, firstMs };
+    }
+    return this.remembered;
+  }
+
+  /** Read JSON from GM storage, parsing it again only if it changed. Unreadable is null. */
+  _read(key) {
+    const text = this.getValue(key, null);
+    const last = this.parsed.get(key);
+    if (last && last.text === text) return last.value;
+    let value = null;
+    try {
+      value = JSON.parse(text);
+    } catch {
+      // Treated as if nothing was stored
+    }
+    this.parsed.set(key, { text, value });
+    return value;
+  }
+
+  _write(key, value) {
+    this.setValue(key, JSON.stringify(value));
+  }
+}
+
+/** The app singleton; main.js sets it up and the Watched tab reads it. */
+export const topicService = new TopicService();

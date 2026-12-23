@@ -13,7 +13,7 @@ import {
 import { constellationResponse } from '../fake/constellation.mjs';
 import { skylensResponse } from '../fake/skylens.mjs';
 import { imageJpeg } from '../world/images.mjs';
-import { createWorld } from '../world/world.mjs';
+import { TOPIC_FEED_PREFIX, createWorld } from '../world/world.mjs';
 
 test('classifyRequest sorts URLs by who answers them', () => {
   const cases = {
@@ -285,6 +285,21 @@ test('installRoutes does not report an expected error, but reports the same endp
   await send(`${resolve}someone-else.test`);
   assert.equal(errors.length, 1);
   assert.match(errors[0], /someone-else/);
+});
+
+test('installRoutes expects a missing feed for a trending topic only, and no other error', async () => {
+  let error = 'UnknownFeed';
+  const { send, errors } = await routeWith({
+    handle: () => ({ status: 400, json: { error } }),
+  });
+  const getFeed = 'https://pds.walkthrough.test/xrpc/app.bsky.feed.getFeed?feed=';
+  await send(getFeed + encodeURIComponent(`${TOPIC_FEED_PREFIX}111`));
+  assert.deepEqual(errors, []);
+  await send(getFeed + encodeURIComponent('at://did:plc:x/app.bsky.feed.generator/111'));
+  assert.equal(errors.length, 1);
+  error = 'InvalidRequest';
+  await send(getFeed + encodeURIComponent(`${TOPIC_FEED_PREFIX}111`));
+  assert.equal(errors.length, 2);
 });
 
 test('installRoutes expects the failed login of NO_LOGIN_IDENTIFIER, and only that one', async () => {

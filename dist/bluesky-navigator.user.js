@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        bluesky-navigator
 // @description Adds Vim-like navigation, read/unread post-tracking, and other features to Bluesky
-// @version     1.0.80+721.bfe10171
+// @version     1.0.81+722.5ee56166
 // @author      https://bsky.app/profile/tonyc.org
 // @namespace   https://tonyc.org/
 // @match       https://bsky.app/*
@@ -768,10 +768,10 @@
         const countResult = await this.executeRemoteQuery(
           "SELECT count() FROM seen WHERE timestamp != NONE GROUP ALL;"
         );
-        const count = countResult?.count || 0;
-        if (count <= this.maxEntries) {
+        const count2 = countResult?.count || 0;
+        if (count2 <= this.maxEntries) {
           console.log(
-            `[StateManager] Remote seen entries: ${count}/${this.maxEntries} (no cleanup needed)`
+            `[StateManager] Remote seen entries: ${count2}/${this.maxEntries} (no cleanup needed)`
           );
           return;
         }
@@ -786,7 +786,7 @@
           `DELETE seen WHERE timestamp != NONE AND timestamp <= "${cutoff}";`
         );
         console.log(
-          `[StateManager] Remote cleanup: deleted entries at or before ${cutoff} (${count} \u2192 \u2264${this.maxEntries})`
+          `[StateManager] Remote cleanup: deleted entries at or before ${cutoff} (${count2} \u2192 \u2264${this.maxEntries})`
         );
       } catch (error) {
         console.error("Failed to cleanup remote seen entries:", error);
@@ -5807,13 +5807,13 @@
   function isUint8(val) {
     return Number.isInteger(val) && val >= 0 && val < 256;
   }
-  function isObject$1(input) {
+  function isObject$2(input) {
     return input != null && typeof input === "object";
   }
   const ObjectProto = Object.prototype;
   const ObjectToString = Object.prototype.toString;
   function isPlainObject$2(input) {
-    return isObject$1(input) && isPlainProto(input);
+    return isObject$2(input) && isPlainProto(input);
   }
   function isPlainProto(input) {
     const proto = Object.getPrototypeOf(input);
@@ -6000,14 +6000,14 @@
       return value.bytes != null;
     } else {
       try {
-        if (!isObject$1(value))
+        if (!isObject$2(value))
           return false;
         const val = value;
         if (val.version !== 0 && val.version !== 1)
           return false;
         if (!isUint8(val.code))
           return false;
-        if (!isObject$1(val.multihash))
+        if (!isObject$2(val.multihash))
           return false;
         const mh = val.multihash;
         if (!isUint8(mh.code))
@@ -6191,9 +6191,9 @@
     }
   }
   function countGraphemes(text) {
-    let count = 0;
-    for (let _ of graphemeSegments(text)) count += 1;
-    return count;
+    let count2 = 0;
+    for (let _ of graphemeSegments(text)) count2 += 1;
+    return count2;
   }
   const SEG0 = new Uint8Array(6080), SEG0_MIN = 128, SEG0_MAX = 12287;
   const SEG1 = new Uint8Array(1536), SEG1_MIN = 40960, SEG1_MAX = 44031;
@@ -8492,7 +8492,7 @@
   const jsonStringToLex = (val) => {
     return jsonToLex(JSON.parse(val));
   };
-  function isObject(v) {
+  function isObject$1(v) {
     return v != null && typeof v === "object";
   }
   function is$type($type, id2, hash) {
@@ -8502,10 +8502,10 @@
     );
   }
   function is$typed$2(v, id2, hash) {
-    return isObject(v) && "$type" in v && is$type(v.$type, id2, hash);
+    return isObject$1(v) && "$type" in v && is$type(v.$type, id2, hash);
   }
   function maybe$typed(v, id2, hash) {
-    return isObject(v) && ("$type" in v ? v.$type === void 0 || is$type(v.$type, id2, hash) : true);
+    return isObject$1(v) && ("$type" in v ? v.$type === void 0 || is$type(v.$type, id2, hash) : true);
   }
   function asPredicate(validate2) {
     return function(v) {
@@ -50517,6 +50517,40 @@
       }
     }
     /**
+     * The trending topics (app.bsky.unspecced.getTrends), highest ranked first. No paging.
+     * @param {number} [limit] - 1-25 (default 10)
+     * @returns {Promise<{trends: Object[]}>}
+     */
+    async getTrends(limit) {
+      this.checkRateLimit();
+      try {
+        const params2 = {};
+        if (limit !== void 0) params2.limit = limit;
+        const { data } = await this.agent.app.bsky.unspecced.getTrends(params2);
+        return data;
+      } catch (error) {
+        this.handleApiError(error);
+      }
+    }
+    /**
+     * One page of a feed generator's posts (app.bsky.feed.getFeed), in the feed's own order.
+     * @param {string} uri - The feed generator's at:// URI
+     * @param {{cursor?: string, limit?: number}} [options] - `limit` is 1-100 (default 50)
+     * @returns {Promise<{cursor?: string, feed: Object[]}>}
+     */
+    async getFeed(uri2, { cursor, limit } = {}) {
+      this.checkRateLimit();
+      try {
+        const params2 = { feed: uri2 };
+        if (cursor) params2.cursor = cursor;
+        if (limit !== void 0) params2.limit = limit;
+        const { data } = await this.agent.app.bsky.feed.getFeed(params2);
+        return data;
+      } catch (error) {
+        this.handleApiError(error);
+      }
+    }
+    /**
      * Post views for at:// URIs (app.bsky.feed.getPosts, 25 per request). Posts the API doesn't
      * return (deleted, blocked) are left out.
      * @param {string[]} uris - DID-form at:// URIs
@@ -50898,6 +50932,21 @@
       }
     }
     /**
+     * Profiles of up to 25 accounts (one app.bsky.actor.getProfiles call), with what the logged-in
+     * user has muted or blocked in `viewer`. Accounts the API doesn't return are left out.
+     * @param {string[]} actors - DIDs or handles
+     * @returns {Promise<Object[]>}
+     */
+    async getProfiles(actors) {
+      this.checkRateLimit();
+      try {
+        const { data } = await this.agent.getProfiles({ actors });
+        return data.profiles;
+      } catch (error) {
+        this.handleApiError(error);
+      }
+    }
+    /**
      * Bluesky's follower counts for up to 25 accounts (one app.bsky.actor.getProfiles call),
      * logging in first if needed. Accounts the API doesn't return are left out.
      * @param {string[]} actors - DIDs or handles
@@ -51145,16 +51194,16 @@
   const TIMESTAMP_AGE_PERIODS = ["1 day", "3 days", "1 week", "2 weeks", "1 month"];
   const DEFAULT_TIMESTAMP_AGE_PERIOD = "1 week";
   const OLD_LEVEL = 5;
-  const HOUR_MS$2 = 36e5;
-  const DAY_MS = 24 * HOUR_MS$2;
+  const HOUR_MS$4 = 36e5;
+  const DAY_MS$1 = 24 * HOUR_MS$4;
   const PERIOD_MS = {
-    "1 day": DAY_MS,
-    "3 days": 3 * DAY_MS,
-    "1 week": 7 * DAY_MS,
-    "2 weeks": 14 * DAY_MS,
-    "1 month": 30 * DAY_MS
+    "1 day": DAY_MS$1,
+    "3 days": 3 * DAY_MS$1,
+    "1 week": 7 * DAY_MS$1,
+    "2 weeks": 14 * DAY_MS$1,
+    "1 month": 30 * DAY_MS$1
   };
-  const FIXED_BOUNDS_MS = [HOUR_MS$2, 6 * HOUR_MS$2, DAY_MS];
+  const FIXED_BOUNDS_MS = [HOUR_MS$4, 6 * HOUR_MS$4, DAY_MS$1];
   function periodToMs(option) {
     return PERIOD_MS[option] ?? PERIOD_MS[DEFAULT_TIMESTAMP_AGE_PERIOD];
   }
@@ -51593,6 +51642,35 @@
           default: false,
           help: "New watches also report new quote posts of the post (one extra request when its quote count grows). Change it per post from the watch menu: right-click or long-press the bell, or Alt+w",
           showWhen: { watchThreads: true }
+        },
+        trendingTopics: {
+          label: "Trending topics",
+          type: "checkbox",
+          default: true,
+          help: "List trending topics in the Watched tab on Notifications, where you can watch them for new posts"
+        },
+        topicAlerts: {
+          label: "Alert on new trending topics",
+          type: "checkbox",
+          default: false,
+          help: "Show a toast when a new topic matches the keywords or categories below, and one an hour for the other new topics (needs Toast notifications)",
+          showWhen: { trendingTopics: true }
+        },
+        topicKeywords: {
+          label: "Topic keywords",
+          type: "text",
+          default: "",
+          placeholder: "climate, supreme court",
+          help: "Separate with commas. Matches whole words or phrases in the name or description of a topic",
+          showWhen: { trendingTopics: true, topicAlerts: true }
+        },
+        topicCategories: {
+          label: "Topic categories",
+          type: "text",
+          default: "",
+          placeholder: "politics, science-tech",
+          help: "Separate with commas. Includes politics, entertainment, science-tech, culture, business and other",
+          showWhen: { trendingTopics: true, topicAlerts: true }
         }
       }
     },
@@ -61647,6 +61725,12 @@ html:not([data-bsky-nav-theme="dim"]):not([data-bsky-nav-theme="dark"]) .bsky-na
   text-overflow: ellipsis;
 }
 
+/* A topic toast's first line ends with its count, so it wraps instead of being cut off */
+.bsky-nav-toast[data-toast-kind='topic'] .bsky-nav-toast-author {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .bsky-nav-toast-handle {
   font-size: 13px;
   color: var(--bsky-nav-text-medium);
@@ -62501,6 +62585,196 @@ html[data-bsky-nav-theme="dark"] {
 .bsky-nav-watched-btn:focus-visible {
   outline: var(--bsky-nav-ring-width) solid var(--bsky-nav-accent);
   outline-offset: 1px;
+}
+
+/* Watched topics and the trending list, below the watched threads */
+.bsky-nav-watched-section-heading {
+  margin: 24px 16px 4px;
+  color: var(--bsky-nav-text);
+  font-size: var(--bsky-nav-font-md);
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.bsky-nav-watched-section-empty,
+.bsky-nav-watched-topic-empty {
+  margin: 8px 16px;
+  color: var(--bsky-nav-text-medium);
+  font-size: var(--bsky-nav-font-sm);
+  line-height: 1.45;
+}
+
+.bsky-nav-watched-topic-empty {
+  margin: 8px 0 0;
+}
+
+.bsky-nav-watched-topic-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.bsky-nav-watched-topic-heading {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font: inherit;
+}
+
+.bsky-nav-watched-topic-toggle,
+.bsky-nav-watched-trend-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  min-width: 0;
+  line-height: 1.4;
+}
+
+.bsky-nav-watched-topic-toggle {
+  position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  padding: 4px 0 4px 18px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
+
+.bsky-nav-watched-topic-toggle::before {
+  content: '';
+  position: absolute;
+  top: 0.7em;
+  left: 3px;
+  border: 4px solid transparent;
+  border-left: 6px solid var(--bsky-nav-text-medium);
+}
+
+.bsky-nav-watched-topic-toggle[aria-expanded="true"]::before {
+  transform: rotate(90deg);
+  transform-origin: 3px 4px;
+}
+
+.bsky-nav-watched-topic-name,
+.bsky-nav-watched-trend-link {
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.bsky-nav-watched-topic-toggle:hover .bsky-nav-watched-topic-name,
+.bsky-nav-watched-trend-link:hover {
+  text-decoration: underline;
+}
+
+.bsky-nav-watched-topic-count {
+  flex-shrink: 0;
+  color: var(--bsky-nav-accent);
+  font-size: var(--bsky-nav-font-xs);
+  font-weight: 600;
+}
+
+.bsky-nav-watched-topic-status {
+  color: var(--bsky-nav-text-medium);
+  font-size: var(--bsky-nav-font-xs);
+}
+
+.bsky-nav-watched-topic-bell {
+  flex-shrink: 0;
+  margin: 0;
+  padding: 6px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--bsky-nav-text-medium);
+  line-height: 0;
+  cursor: pointer;
+  transition: background-color var(--transition-duration) var(--bsky-nav-ease);
+}
+
+.bsky-nav-watched-topic-bell:hover {
+  background-color: var(--bsky-nav-bg-muted);
+}
+
+.bsky-nav-watched-topic-bell[aria-pressed="true"] {
+  color: var(--bsky-nav-accent);
+}
+
+.bsky-nav-watched-topic-bell[aria-pressed="true"] .bsky-nav-watched-topic-bell-body {
+  fill: currentColor;
+}
+
+.bsky-nav-watched-topic-toggle:focus-visible,
+.bsky-nav-watched-topic-bell:focus-visible,
+.bsky-nav-watched-topic-page:focus-visible,
+.bsky-nav-watched-trend-link:focus-visible {
+  outline: var(--bsky-nav-ring-width) solid var(--bsky-nav-accent);
+  outline-offset: 1px;
+}
+
+.bsky-nav-watched-topic-likes {
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--bsky-nav-text-low);
+}
+
+/* Seen posts stay listed for a day, dimmed */
+.bsky-nav-watched-topic-post-seen .bsky-nav-watched-reply-name,
+.bsky-nav-watched-topic-post-seen .bsky-nav-watched-reply-handle,
+.bsky-nav-watched-topic-post-seen .bsky-nav-watched-reply-text {
+  color: var(--bsky-nav-text-low);
+}
+
+.bsky-nav-watched-section .bsky-nav-watched-actions {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.bsky-nav-watched-topic-page {
+  color: var(--bsky-nav-accent);
+  font-size: var(--bsky-nav-font-sm);
+  text-decoration: none;
+}
+
+.bsky-nav-watched-topic-page:hover {
+  text-decoration: underline;
+}
+
+.bsky-nav-watched-trend {
+  padding: 6px 16px;
+  border-bottom: 1px solid var(--bsky-nav-border);
+}
+
+.bsky-nav-watched-trend-rank {
+  flex-shrink: 0;
+  min-width: 20px;
+  padding: 4px 0;
+  color: var(--bsky-nav-text-low);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  text-align: right;
+}
+
+.bsky-nav-watched-trend-main {
+  flex: 1;
+  padding: 4px 0;
+}
+
+.bsky-nav-watched-trend-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.bsky-nav-watched-topic-limit {
+  margin: 2px 0 6px 28px;
+  color: var(--bsky-nav-negative-text);
+  font-size: var(--bsky-nav-font-sm);
+  line-height: 1.4;
 }
 
 /* Unseen watched replies on the Notifications nav link. Outlined, and at the 24px icon's
@@ -63898,7 +64172,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     const t = timestamp ? Date.parse(timestamp) : NaN;
     return isNaN(t) ? 0 : t;
   }
-  function laterOf$1(a, b) {
+  function laterOf$2(a, b) {
     if (!a) return b || null;
     if (!b) return a;
     return timeOf$3(b) > timeOf$3(a) ? b : a;
@@ -63919,15 +64193,15 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       kind === "quotes" && state2.knownBefore && item?.indexedAt && item.indexedAt <= state2.knownBefore
     );
   }
-  function needsListing(state2, count) {
-    if (!Number.isFinite(count) || count <= 0) return false;
+  function needsListing(state2, count2) {
+    if (!Number.isFinite(count2) || count2 <= 0) return false;
     if (!state2) return true;
-    return count > (Number.isFinite(state2.count) ? state2.count : 0);
+    return count2 > (Number.isFinite(state2.count) ? state2.count : 0);
   }
-  function stopPaging({ kind, state: state2, page, cursor, found, count }) {
+  function stopPaging({ kind, state: state2, page, cursor, found, count: count2 }) {
     if (!state2 || !cursor || page.length === 0) return true;
     if (page.some((item) => isKnownListed(kind, state2, item))) return true;
-    return found >= count - (Number.isFinite(state2.count) ? state2.count : 0);
+    return found >= count2 - (Number.isFinite(state2.count) ? state2.count : 0);
   }
   function repostInfo(profile, nowIso) {
     return {
@@ -63942,19 +64216,19 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     return known.length > MAX_KNOWN_ENGAGEMENT ? known.slice(-MAX_KNOWN_ENGAGEMENT) : known;
   }
   function applyListing(kind, state2, result, { nowIso, selfDid }) {
-    const count = Number.isFinite(result?.count) ? result.count : 0;
+    const count2 = Number.isFinite(result?.count) ? result.count : 0;
     const listed = [...result?.listed || []].filter((item) => listedKey(kind, item)).reverse();
     if (!state2) {
       const known = capKnown([...new Set(listed.map((item) => listedKey(kind, item)))]);
-      const baseline = { count, known, unseen: [] };
+      const baseline = { count: count2, known, unseen: [] };
       if (kind === "quotes") {
         baseline.knownBefore = result?.more && listed.length > 0 ? listed[0].indexedAt || null : null;
       }
       return { state: baseline, found: [], changed: true };
     }
     if (result?.listed == null) {
-      if (count === state2.count) return { state: state2, found: [], changed: false };
-      return { state: { ...state2, count }, found: [], changed: true };
+      if (count2 === state2.count) return { state: state2, found: [], changed: false };
+      return { state: { ...state2, count: count2 }, found: [], changed: true };
     }
     const seenKeys = /* @__PURE__ */ new Set();
     const found = [];
@@ -63968,12 +64242,12 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       if (selfDid && author === selfDid) continue;
       found.push(kind === "reposts" ? repostInfo(item, nowIso) : postInfo(item));
     }
-    const changed = added.length > 0 || count !== state2.count;
+    const changed = added.length > 0 || count2 !== state2.count;
     if (!changed) return { state: state2, found, changed };
     return {
       state: {
         ...state2,
-        count,
+        count: count2,
         known: capKnown([...state2.known || [], ...added]),
         unseen: [...state2.unseen || [], ...found].slice(-200)
       },
@@ -64023,7 +64297,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       unseen
     };
     if (kind === "quotes") {
-      merged.knownBefore = states.reduce((t, s) => laterOf$1(t, s.knownBefore), null);
+      merged.knownBefore = states.reduce((t, s) => laterOf$2(t, s.knownBefore), null);
     }
     return merged;
   }
@@ -64175,15 +64449,15 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     } catch {
     }
   }
-  const MAX_WATCHES = 50;
-  const MAX_KNOWN_REPLIES = 2e3;
-  const WATCH_EXPIRY_MS = 30 * 24 * 60 * 60 * 1e3;
-  const WATCH_TOMBSTONE_TTL_MS = 30 * 24 * 60 * 60 * 1e3;
   function timeOf(timestamp) {
     const t = timestamp ? Date.parse(timestamp) : NaN;
     return isNaN(t) ? 0 : t;
   }
-  function laterOf(a, b) {
+  const MAX_WATCHES = 50;
+  const MAX_KNOWN_REPLIES = 2e3;
+  const WATCH_EXPIRY_MS = 30 * 24 * 60 * 60 * 1e3;
+  const WATCH_TOMBSTONE_TTL_MS = 30 * 24 * 60 * 60 * 1e3;
+  function laterOf$1(a, b) {
     if (!a) return b || null;
     if (!b) return a;
     return timeOf(b) > timeOf(a) ? b : a;
@@ -64226,7 +64500,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     const keys = Object.keys(value).filter((k) => value[k] !== void 0).sort();
     return `{${keys.map((k) => `${JSON.stringify(k)}:${stableJson(value[k])}`).join(",")}}`;
   }
-  function comparable(record) {
+  function comparable$1(record) {
     if (!record || typeof record !== "object") return stableJson(record);
     const byKey = (x, y) => {
       const a = x?.uri ?? x?.did ?? "";
@@ -64324,7 +64598,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     }
     let knownBefore = record.knownBefore ?? null;
     if (known.length > MAX_KNOWN_REPLIES && replies.length > 0) {
-      for (const r of replies) knownBefore = laterOf(knownBefore, r.indexedAt);
+      for (const r of replies) knownBefore = laterOf$1(knownBefore, r.indexedAt);
       const fetched = new Set(replies.map((r) => r.uri));
       known = [
         ...known.filter((uri2) => !fetched.has(uri2)),
@@ -64365,8 +64639,8 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
   function mergeWatch(a, b) {
     if (!a) return b;
     if (!b) return a;
-    const epoch = laterOf(a.watchedAt, b.watchedAt);
-    const removed = laterOf(a.removedAt, b.removedAt);
+    const epoch = laterOf$1(a.watchedAt, b.watchedAt);
+    const removed = laterOf$1(a.removedAt, b.removedAt);
     if (removed && timeOf(removed) >= timeOf(epoch)) {
       const source = a.removedAt === removed ? a : b;
       return tombstone(source, removed, epoch);
@@ -64403,11 +64677,11 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       authorHandle: newer.authorHandle ?? older.authorHandle ?? null,
       snippet: newer.snippet ?? older.snippet ?? "",
       watchedAt: epoch,
-      updatedAt: laterOf(a.updatedAt, b.updatedAt),
-      lastActivityAt: laterOf(a.lastActivityAt, b.lastActivityAt),
+      updatedAt: laterOf$1(a.updatedAt, b.updatedAt),
+      lastActivityAt: laterOf$1(a.lastActivityAt, b.lastActivityAt),
       removedAt: null,
       baselined: Boolean(a.baselined || b.baselined),
-      knownBefore: laterOf(a.knownBefore, b.knownBefore),
+      knownBefore: laterOf$1(a.knownBefore, b.knownBefore),
       known,
       unseen,
       unavailable: Boolean(a.unavailable || b.unavailable),
@@ -64420,11 +64694,11 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     for (const id2 of ids) result[id2] = mergeWatch(a?.[id2], b?.[id2]);
     return result;
   }
-  function changedIds(before, after) {
+  function changedIds$1(before, after) {
     const changed = /* @__PURE__ */ new Set();
     const ids = /* @__PURE__ */ new Set([...Object.keys(before || {}), ...Object.keys(after || {})]);
     for (const id2 of ids) {
-      if (comparable(before?.[id2]) !== comparable(after?.[id2])) changed.add(id2);
+      if (comparable$1(before?.[id2]) !== comparable$1(after?.[id2])) changed.add(id2);
     }
     return changed;
   }
@@ -64675,23 +64949,14 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     if (!hasApi) title += ` (${NEEDS_LOGIN_MESSAGE})`;
     return { label, title };
   }
-  function navBadgeContent(count, breakdown) {
-    const n = Number.isFinite(count) && count > 0 ? Math.floor(count) : 0;
+  function navBadgeContent(count2, breakdown) {
+    const n = Number.isFinite(count2) && count2 > 0 ? Math.floor(count2) : 0;
     const mixed = n > 0 && breakdown && (breakdown.reposts > 0 || breakdown.quotes > 0);
     return {
       hidden: n === 0,
       text: n === 0 ? "" : n > 99 ? "99+" : String(n),
       label: mixed ? `Watched threads: ${activitySummary(breakdown)}` : `${n} unseen watched replies`
     };
-  }
-  const DEFAULT_INTERVAL_MS = 18e4;
-  const CHECK_GAP_MS = 2e3;
-  const MIN_ROUND_SPACING_MS = 6e4;
-  const LISTING_GAP_MS = 1e3;
-  const postIdOf = (uri2) => uri2.split("/").pop();
-  const NO_OPTIONS = () => ({ reposts: false, quotes: false });
-  function validIntervalMs(ms) {
-    return Number.isFinite(ms) && ms >= MIN_ROUND_SPACING_MS ? ms : DEFAULT_INTERVAL_MS;
   }
   const REAL_TIMERS = {
     setTimeout: (fn, ms) => setTimeout(fn, ms),
@@ -64705,6 +64970,65 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       return () => document.removeEventListener("visibilitychange", cb);
     }
   };
+  class PollerTimeouts {
+    /** @param {{setTimeout: Function, clearTimeout: Function}} timers */
+    constructor(timers) {
+      this.timers = timers;
+      this.runId = null;
+      this.sleepers = /* @__PURE__ */ new Set();
+    }
+    /**
+     * Schedule the next run, in place of any already scheduled.
+     * @param {() => void} run
+     * @param {number} ms
+     */
+    schedule(run, ms) {
+      this.unschedule();
+      this.runId = this.timers.setTimeout(() => {
+        this.runId = null;
+        run();
+      }, ms);
+    }
+    /** Cancel the scheduled run, if any. */
+    unschedule() {
+      if (this.runId !== null) {
+        this.timers.clearTimeout(this.runId);
+        this.runId = null;
+      }
+    }
+    /**
+     * Wait, or until `wakeAll`. Several sleeps can overlap.
+     * @param {number} ms
+     * @returns {Promise<void>}
+     */
+    sleep(ms) {
+      return new Promise((resolve) => {
+        const sleeper = { id: null, resolve: null };
+        sleeper.resolve = () => {
+          this.sleepers.delete(sleeper);
+          resolve();
+        };
+        sleeper.id = this.timers.setTimeout(sleeper.resolve, ms);
+        this.sleepers.add(sleeper);
+      });
+    }
+    /** End every sleep now. */
+    wakeAll() {
+      for (const sleeper of [...this.sleepers]) {
+        this.timers.clearTimeout(sleeper.id);
+        sleeper.resolve();
+      }
+    }
+  }
+  const DEFAULT_INTERVAL_MS = 18e4;
+  const CHECK_GAP_MS = 2e3;
+  const MIN_ROUND_SPACING_MS = 6e4;
+  const LISTING_GAP_MS = 1e3;
+  const postIdOf = (uri2) => uri2.split("/").pop();
+  const NO_OPTIONS = () => ({ reposts: false, quotes: false });
+  function validIntervalMs(ms) {
+    return Number.isFinite(ms) && ms >= MIN_ROUND_SPACING_MS ? ms : DEFAULT_INTERVAL_MS;
+  }
   class WatchPoller {
     constructor({
       api,
@@ -64727,13 +65051,12 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       this.getKinds = getKinds ?? ((record) => resolveKinds(record, this.getOptions()));
       this.intervalMs = validIntervalMs(intervalMs);
       this.timers = timers;
+      this.timeouts = new PollerTimeouts(timers);
       this.visibility = visibility;
       this.started = false;
       this.running = false;
-      this.timerId = null;
       this.unsubscribe = null;
       this.stopRequested = false;
-      this.sleepers = /* @__PURE__ */ new Set();
       this.lastRoundStartedAt = -Infinity;
     }
     start() {
@@ -64746,11 +65069,8 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     stop() {
       this.started = false;
       this.stopRequested = true;
-      this._clearTimer();
-      for (const sleeper of [...this.sleepers]) {
-        this.timers.clearTimeout(sleeper.id);
-        sleeper.resolve();
-      }
+      this.timeouts.unschedule();
+      this.timeouts.wakeAll();
       if (this.unsubscribe) {
         this.unsubscribe();
         this.unsubscribe = null;
@@ -64776,7 +65096,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
             const outcome = await this._checkOne(watches[i]);
             if (outcome === "stop") break;
             if (outcome === "done") checked++;
-            if (i < watches.length - 1) await this._sleep(CHECK_GAP_MS);
+            if (i < watches.length - 1) await this.timeouts.sleep(CHECK_GAP_MS);
             if (this.stopRequested) break;
           }
         } catch (error) {
@@ -64850,24 +65170,24 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       const found = {};
       for (const kind of ENGAGEMENT_KINDS) {
         if (!options[kind]) continue;
-        const count = thread.post?.[COUNT_FIELDS[kind]];
-        if (!Number.isFinite(count)) continue;
-        if (!needsListing(record[kind], count)) {
-          found[kind] = { count, listed: null };
+        const count2 = thread.post?.[COUNT_FIELDS[kind]];
+        if (!Number.isFinite(count2)) continue;
+        if (!needsListing(record[kind], count2)) {
+          found[kind] = { count: count2, listed: null };
           continue;
         }
-        const listing = await this._list(kind, record[kind], uri2, count);
-        if (listing) found[kind] = { count, ...listing };
+        const listing = await this._list(kind, record[kind], uri2, count2);
+        if (listing) found[kind] = { count: count2, ...listing };
       }
       return found;
     }
     /** Page through one kind's listing; null if it failed or the poller had to stop. */
-    async _list(kind, state2, uri2, count) {
+    async _list(kind, state2, uri2, count2) {
       const listed = [];
       let cursor;
       let newFound = 0;
       for (let page = 0; page < MAX_ENGAGEMENT_PAGES; page++) {
-        await this._sleep(LISTING_GAP_MS);
+        await this.timeouts.sleep(LISTING_GAP_MS);
         if (this.stopRequested || this.api.isRateLimited()) return null;
         let data;
         try {
@@ -64883,33 +65203,12 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
         listed.push(...items);
         newFound += items.filter((item) => !isKnownListed(kind, state2, item)).length;
         cursor = data?.cursor;
-        if (stopPaging({ kind, state: state2, page: items, cursor, found: newFound, count })) break;
+        if (stopPaging({ kind, state: state2, page: items, cursor, found: newFound, count: count2 })) break;
       }
       return { listed, more: Boolean(cursor) };
     }
-    _sleep(ms) {
-      return new Promise((resolve) => {
-        const sleeper = { id: null, resolve: null };
-        sleeper.resolve = () => {
-          this.sleepers.delete(sleeper);
-          resolve();
-        };
-        sleeper.id = this.timers.setTimeout(sleeper.resolve, ms);
-        this.sleepers.add(sleeper);
-      });
-    }
-    _clearTimer() {
-      if (this.timerId !== null) {
-        this.timers.clearTimeout(this.timerId);
-        this.timerId = null;
-      }
-    }
     _schedule() {
-      this._clearTimer();
-      this.timerId = this.timers.setTimeout(() => {
-        this.timerId = null;
-        this._tick();
-      }, this.intervalMs);
+      this.timeouts.schedule(() => this._tick(), this.intervalMs);
     }
     async _tick() {
       let skipped;
@@ -64923,9 +65222,9 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     _onVisibilityChange() {
       if (!this.started) return;
       if (this.visibility.isHidden()) {
-        this._clearTimer();
+        this.timeouts.unschedule();
       } else if (this.timers.now() - this.lastRoundStartedAt >= MIN_ROUND_SPACING_MS) {
-        this._clearTimer();
+        this.timeouts.unschedule();
         this._tick();
       } else {
         this._schedule();
@@ -65410,7 +65709,8 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
         } else if (event.key === "?") {
           event.preventDefault();
           this.shortcutOverlay.toggle(this.name);
-        } else if (event.key === "W" && !event.ctrlKey && this.config.get("watchThreads")) {
+        } else if (event.key === "W" && !event.ctrlKey && // The Watched tab is there when it has threads or topics to show
+        (this.config.get("watchThreads") || this.config.get("trendingTopics"))) {
           event.preventDefault();
           document.dispatchEvent(new window.CustomEvent(OPEN_WATCHED_TAB_EVENT));
         }
@@ -65588,15 +65888,15 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       other: "almost {{count}} years"
     }
   };
-  const formatDistance = (token, count, options) => {
+  const formatDistance = (token, count2, options) => {
     let result;
     const tokenValue = formatDistanceLocale[token];
     if (typeof tokenValue === "string") {
       result = tokenValue;
-    } else if (count === 1) {
+    } else if (count2 === 1) {
       result = tokenValue.one;
     } else {
-      result = tokenValue.other.replace("{{count}}", count.toString());
+      result = tokenValue.other.replace("{{count}}", count2.toString());
     }
     if (options?.addSuffix) {
       if (options.comparison && options.comparison > 0) {
@@ -74041,16 +74341,16 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       actionsDisabledReason: actionsDisabledReason2
     };
   }
-  function actionLabel(action, on, count) {
+  function actionLabel(action, on, count2) {
     const noun = action === "like" ? "like" : "repost";
     const verb = action === "like" ? on ? "Unlike" : "Like" : `${on ? "Undo repost" : "Repost"} or quote post`;
-    return `${verb} (${count} ${noun}${count === 1 ? "" : "s"})`;
+    return `${verb} (${count2} ${noun}${count2 === 1 ? "" : "s"})`;
   }
-  function replyLabel(count) {
-    return `Reply (${count} ${count === 1 ? "reply" : "replies"})`;
+  function replyLabel(count2) {
+    return `Reply (${count2} ${count2 === 1 ? "reply" : "replies"})`;
   }
-  function formatCount(count) {
-    return countFormatter.format(Math.max(0, count || 0));
+  function formatCount(count2) {
+    return countFormatter.format(Math.max(0, count2 || 0));
   }
   const ACTION_SELECTOR = "button.sidecar-action[data-action]";
   const COMPOSE_SELECTOR$1 = "button.sidecar-compose[data-compose]";
@@ -74282,9 +74582,9 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     const key = `${action} ${uri2}`;
     if (pending.has(key)) return false;
     const wasOn = actionOn(button2);
-    const count = Number(button2.dataset.count) || 0;
-    const before = { on: wasOn, recordUri: button2.dataset.recordUri || "", count };
-    const after = { on: !wasOn, recordUri: "", count: Math.max(0, count + (wasOn ? -1 : 1)) };
+    const count2 = Number(button2.dataset.count) || 0;
+    const before = { on: wasOn, recordUri: button2.dataset.recordUri || "", count: count2 };
+    const after = { on: !wasOn, recordUri: "", count: Math.max(0, count2 + (wasOn ? -1 : 1)) };
     pending.add(key);
     showState(action, uri2, after, { pending: true, animate: true });
     const focusBefore = document.activeElement;
@@ -74341,12 +74641,12 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       if (pending.has(`${action} ${uri2}`)) continue;
       const button2 = buttonsFor(action, uri2)[0];
       if (!button2 || actionOn(button2) === on) continue;
-      const count = Number(button2.dataset.count) || 0;
+      const count2 = Number(button2.dataset.count) || 0;
       showState(action, uri2, {
         on,
         // bsky.app knows the record; the footer asks the server for it if it needs it
         recordUri: "",
-        count: Math.max(0, count + (on ? 1 : -1))
+        count: Math.max(0, count2 + (on ? 1 : -1))
       });
     }
   }
@@ -74391,8 +74691,8 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
   function focusMenuItem(index2) {
     const menu2 = repostMenu;
     if (!menu2) return;
-    const count = menu2.items.length;
-    menu2.index = (index2 % count + count) % count;
+    const count2 = menu2.items.length;
+    menu2.index = (index2 % count2 + count2) % count2;
     menu2.items.forEach(
       (item, i) => item.classList.toggle("bsky-nav-menu-item-selected", i === menu2.index)
     );
@@ -75606,15 +75906,15 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     handleSidecarClick(e) {
       if (!this.drillHooks || typeof e.target.closest !== "function") return;
       const crumb = e.target.closest(".sidecar-crumb");
-      const count = e.target.closest('.sidecar-post[data-has-replies="true"] .sidecar-drill-marker');
+      const count2 = e.target.closest('.sidecar-post[data-has-replies="true"] .sidecar-drill-marker');
       if (crumb) {
         e.preventDefault();
         e.stopPropagation();
         this.drillHooks.drillUp(Number(crumb.dataset.depth));
-      } else if (count) {
+      } else if (count2) {
         e.preventDefault();
         e.stopPropagation();
-        const index2 = this.getSidecarItems().indexOf(count.closest(".sidecar-post"));
+        const index2 = this.getSidecarItems().indexOf(count2.closest(".sidecar-post"));
         if (index2 >= 0) this.drillHooks.drillIn(index2);
       }
     }
@@ -76403,12 +76703,12 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
   }
   const CONSTELLATION_COUNT_URL = "https://constellation.microcosm.blue/links/count";
   const CONSTELLATION_USER_AGENT = "bluesky-navigator (+https://github.com/tonycpsu/bluesky-navigator; @tonyc.org)";
-  const HOUR_MS$1 = 60 * 60 * 1e3;
+  const HOUR_MS$3 = 60 * 60 * 1e3;
   const BLOCK_COUNT_DEFAULTS = {
     // A count is good for a day
-    ttlMs: 24 * HOUR_MS$1,
+    ttlMs: 24 * HOUR_MS$3,
     // A failed lookup isn't retried for an hour
-    failureTtlMs: HOUR_MS$1,
+    failureTtlMs: HOUR_MS$3,
     // After a 429, a 5xx or a network error, no request at all for this long
     backoffMs: 5 * 60 * 1e3,
     // Requests in flight at once; the rest wait in a queue
@@ -76572,12 +76872,12 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       if (this.backingOff()) return null;
       const response = await this.request(constellationCountUrl(did2, kind));
       const status = response?.status ?? 0;
-      let count = null;
+      let count2 = null;
       let problem = null;
       if (status === 200) {
         try {
           const total = JSON.parse(response.responseText)?.total;
-          if (Number.isFinite(total) && total >= 0) count = total;
+          if (Number.isFinite(total) && total >= 0) count2 = total;
           else problem = "no total in the answer";
         } catch {
           problem = "the answer is not JSON";
@@ -76588,7 +76888,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
           this.backoffUntil = this.now() + this.options.backoffMs;
         }
       }
-      if (count === null) {
+      if (count2 === null) {
         if (!this.warned) {
           this.warned = true;
           console.warn(`[Constellation] couldn't get ${kind} counts (${problem}); will retry later`);
@@ -76597,13 +76897,13 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
         return null;
       }
       this.warned = false;
-      this.store(did2, kind, count, this.options.ttlMs);
-      return count;
+      this.store(did2, kind, count2, this.options.ttlMs);
+      return count2;
     }
-    store(did2, kind, count, ttlMs) {
+    store(did2, kind, count2, ttlMs) {
       const counts = this.cache.get(did2) || {};
       this.cache.delete(did2);
-      counts[kind] = { count, expires: this.now() + ttlMs };
+      counts[kind] = { count: count2, expires: this.now() + ttlMs };
       this.cache.set(did2, counts);
       while (this.cache.size > this.options.maxEntries) {
         this.cache.delete(this.cache.keys().next().value);
@@ -76757,12 +77057,12 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     }
   }
   const followedAccounts = new FollowedAccounts();
-  const HOUR_MS = 60 * 60 * 1e3;
+  const HOUR_MS$2 = 60 * 60 * 1e3;
   const PROFILE_FOLLOWER_DEFAULTS = {
     // A count is good for a day
-    ttlMs: 24 * HOUR_MS,
+    ttlMs: 24 * HOUR_MS$2,
     // A failed lookup (or an account the API didn't return) isn't retried for an hour
-    failureTtlMs: HOUR_MS,
+    failureTtlMs: HOUR_MS$2,
     // DIDs asked for within this long of the first go out in one request
     windowMs: 200,
     // getProfiles takes at most 25 actors
@@ -76850,17 +77150,17 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
         );
       }
       for (const did2 of dids) {
-        const count = counts?.get(did2);
-        const known = Number.isFinite(count) && count >= 0;
-        this.store(did2, known ? count : null, known ? this.options.ttlMs : this.options.failureTtlMs);
+        const count2 = counts?.get(did2);
+        const known = Number.isFinite(count2) && count2 >= 0;
+        this.store(did2, known ? count2 : null, known ? this.options.ttlMs : this.options.failureTtlMs);
         const pending2 = this.pending.get(did2);
         this.pending.delete(did2);
-        pending2?.resolve(known ? count : null);
+        pending2?.resolve(known ? count2 : null);
       }
     }
-    store(did2, count, ttlMs) {
+    store(did2, count2, ttlMs) {
       this.cache.delete(did2);
-      this.cache.set(did2, { count, expires: this.now() + ttlMs });
+      this.cache.set(did2, { count: count2, expires: this.now() + ttlMs });
       while (this.cache.size > this.options.maxEntries) {
         this.cache.delete(this.cache.keys().next().value);
       }
@@ -76933,8 +77233,8 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
   }
   function focusItem(index2) {
     if (!menu) return;
-    const count = menu.items.length;
-    menu.index = (index2 % count + count) % count;
+    const count2 = menu.items.length;
+    menu.index = (index2 % count2 + count2) % count2;
     menu.items.forEach(
       (item, i) => item.classList.toggle("bsky-nav-menu-item-selected", i === menu.index)
     );
@@ -77106,10 +77406,10 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     const icon = document.createElement("span");
     icon.className = ICON_CLASS;
     icon.innerHTML = OUTLINE_BELL_SVG;
-    const count = document.createElement("span");
-    count.className = COUNT_CLASS;
-    count.hidden = true;
-    button2.append(icon, count);
+    const count2 = document.createElement("span");
+    count2.className = COUNT_CLASS;
+    count2.hidden = true;
+    button2.append(icon, count2);
     wrap.append(button2);
     return { wrap, button: button2 };
   }
@@ -77158,10 +77458,10 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     button2.setAttribute("aria-label", spoken);
     button2.title = notices.get(button2)?.message ?? `${title}
 ${MENU_HINT}`;
-    const count = button2.querySelector(`.${COUNT_CLASS}`);
-    if (count) {
-      count.textContent = unseen > 99 ? "99+" : unseen > 0 ? String(unseen) : "";
-      count.hidden = unseen === 0;
+    const count2 = button2.querySelector(`.${COUNT_CLASS}`);
+    if (count2) {
+      count2.textContent = unseen > 99 ? "99+" : unseen > 0 ? String(unseen) : "";
+      count2.hidden = unseen === 0;
     }
   }
   function bellsIn(root) {
@@ -89350,7 +89650,7 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
   } : (size) => {
     return new Uint8Array(size);
   };
-  function compare(b1, b2) {
+  function compare$1(b1, b2) {
     if (isBuffer(b1) && isBuffer(b2)) {
       return b1.compare(b2);
     }
@@ -89626,7 +89926,7 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
     return compareBytes(tokenBytes(tok1), tokenBytes(tok2));
   };
   function compareBytes(b1, b2) {
-    return b1.length < b2.length ? -1 : b1.length > b2.length ? 1 : compare(b1, b2);
+    return b1.length < b2.length ? -1 : b1.length > b2.length ? 1 : compare$1(b1, b2);
   }
   const encodeString = encodeBytes;
   function encodeArray(buf2, token) {
@@ -92434,8 +92734,8 @@ ${piece.url}`;
   const SIDECAR_JUMP_RETRY_MS = 100;
   const NEW_REPLY_ATTR = "data-bsky-nav-new-reply";
   const NEW_REPLY_PILL_CLASS = "bsky-nav-new-reply-pill";
-  function newRepliesLabel(count) {
-    return `${count} new ${count === 1 ? "reply" : "replies"}`;
+  function newRepliesLabel(count2) {
+    return `${count2} new ${count2 === 1 ? "reply" : "replies"}`;
   }
   function setNewReplyMark(element, isNew, anchor) {
     const marked = element.hasAttribute(NEW_REPLY_ATTR);
@@ -92454,7 +92754,7 @@ ${piece.url}`;
     pill.title = "New since you last checked this watched thread, not read yet";
     anchor.after(pill);
   }
-  function isShown(element) {
+  function isShown$1(element) {
     return !!element?.isConnected && element.offsetParent !== null;
   }
   function hasThreadLineAbove(item) {
@@ -92508,7 +92808,7 @@ ${piece.url}`;
       if (!this.leftPostPages) return;
       this.leftPostPages = false;
       const fromHistory = this.historyNavUrl === window.location.href;
-      if (fromHistory && this.postIdFromUrl() === this.threadPostId && isShown(this.selectedItem?.[0])) {
+      if (fromHistory && this.postIdFromUrl() === this.threadPostId && isShown$1(this.selectedItem?.[0])) {
         this.historyNavUrl = null;
         this.takePendingComposer();
         $(this.items).not(this.selectedItem).filter(".item-selection-active").each((i, item) => this.applyItemStyle(item, false));
@@ -92681,7 +92981,7 @@ ${piece.url}`;
     newReplyIndexes() {
       if (!this.items) return [];
       return $(this.items).get().map(
-        (item, i) => this.visitNewReplyKeys.has(this.postIdForItem(item)) && isShown(item) ? i : -1
+        (item, i) => this.visitNewReplyKeys.has(this.postIdForItem(item)) && isShown$1(item) ? i : -1
       ).filter((i) => i >= 0);
     }
     /** The batches of new replies this page's thread belongs to, by watched post. */
@@ -92694,7 +92994,7 @@ ${piece.url}`;
     shownItemIndexes() {
       const indexes = /* @__PURE__ */ new Map();
       $(this.items || []).get().forEach((item, i) => {
-        const postId = isShown(item) ? this.postIdForItem(item) : null;
+        const postId = isShown$1(item) ? this.postIdForItem(item) : null;
         if (postId && !indexes.has(postId)) indexes.set(postId, i);
       });
       return indexes;
@@ -92840,7 +93140,7 @@ ${piece.url}`;
         return;
       }
       const items = $(this.items).get();
-      const target2 = pending2.keys.filter((key) => !this.isReplyRead(key)).map((key) => items.findIndex((item) => this.postIdForItem(item) === key)).find((i) => i >= 0 && isShown(items[i]));
+      const target2 = pending2.keys.filter((key) => !this.isReplyRead(key)).map((key) => items.findIndex((item) => this.postIdForItem(item) === key)).find((i) => i >= 0 && isShown$1(items[i]));
       if (target2 === void 0) {
         this.announceNewRepliesElsewhereSoon();
         return;
@@ -92848,10 +93148,10 @@ ${piece.url}`;
       this.newReplyFocus = null;
       this.newReplyVisit = null;
       if (this.postIdForItem(items[target2]) !== urlPostId) this.setIndex(target2, false, true);
-      const count = items.filter(
-        (item) => isShown(item) && this.isNewReply(this.postIdForItem(item))
+      const count2 = items.filter(
+        (item) => isShown$1(item) && this.isNewReply(this.postIdForItem(item))
       ).length;
-      this.announceNewReplies(count, this.newRepliesElsewhere().length);
+      this.announceNewReplies(count2, this.newRepliesElsewhere().length);
     }
     /**
      * ] / [: go to the next (previous) of this visit's new replies (newReplyStops), on the page or
@@ -93120,7 +93420,7 @@ ${piece.url}`;
       this.historyNavUrl = null;
       this.cancelPendingReplyWait();
       if (fromHistory) this.takePendingComposer();
-      const saved = fromHistory ? this.threadSelections.get(urlPostId)?.find((entry) => isShown(entry.element.deref())) : null;
+      const saved = fromHistory ? this.threadSelections.get(urlPostId)?.find((entry) => isShown$1(entry.element.deref())) : null;
       const kept = !!saved;
       this.historyRestorePostId = kept ? saved.postId : null;
       this.keepHistoryScroll = kept;
@@ -93188,7 +93488,7 @@ ${piece.url}`;
       const replies = [];
       for (let i = anchor + 1; i < items.length; i++) {
         const item = items[i];
-        if (!isShown(item) || item.classList.contains("filtered") || item.closest(".filtered")) {
+        if (!isShown$1(item) || item.classList.contains("filtered") || item.closest(".filtered")) {
           continue;
         }
         replies.push({ i, left: item.getBoundingClientRect().left, item });
@@ -94288,8 +94588,248 @@ ${piece.url}`;
       this.handler = null;
     }
   }
-  function watchRecordId(postId) {
-    return `watch:${postId.replace(/[^a-zA-Z0-9_]/g, "_")}`;
+  const REMOTE_PUSH_DELAY_MS = 5e3;
+  const UPSERT_CHUNK_SIZE = 10;
+  const UPSERT_CHUNK_BYTES = 5e5;
+  const STORAGE_VERSION = 1;
+  function isPlainObject(value) {
+    return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+  }
+  function chunkUpserts(statements, ids) {
+    const encoder2 = new TextEncoder();
+    const chunks = [];
+    let chunk = null;
+    statements.forEach((statement, i) => {
+      const bytes2 = encoder2.encode(statement).length;
+      const fits = chunk && chunk.ids.length < UPSERT_CHUNK_SIZE && chunk.bytes + 1 + bytes2 <= UPSERT_CHUNK_BYTES;
+      if (!fits) {
+        chunk = { ids: [], statements: [], bytes: -1 };
+        chunks.push(chunk);
+      }
+      chunk.ids.push(ids[i]);
+      chunk.statements.push(statement);
+      chunk.bytes += 1 + bytes2;
+    });
+    return chunks;
+  }
+  function recordOf(map, id2) {
+    return Object.hasOwn(map, id2) ? map[id2] : void 0;
+  }
+  class RecordStore {
+    /**
+     * @param {object} options
+     * @param {(key: string, fallback: any) => any} options.getValue GM_getValue
+     * @param {(key: string, value: string) => void} options.setValue GM_setValue
+     * @param {{enabled: boolean, queryAll: (q: string) => Promise<object[]>,
+     *   exec: (q: string) => Promise<any>}|null} options.remote
+     * @param {{setTimeout: Function, clearTimeout: Function, now: () => number}} options.timers
+     * @param {RecordAdapter} options.adapter
+     */
+    constructor({ getValue, setValue, remote, timers, adapter }) {
+      this.getValue = getValue;
+      this.setValue = setValue;
+      this.remote = remote;
+      this.timers = timers;
+      this.adapter = adapter;
+      this.pending = /* @__PURE__ */ new Set();
+      this.pushTimer = null;
+      this.remoteFailed = false;
+      this.syncing = false;
+      this.setup = null;
+    }
+    get remoteActive() {
+      return Boolean(this.remote?.enabled) && !this.remoteFailed;
+    }
+    /**
+     * Read the map from GM storage. Unreadable or wrong-shaped values load as {}.
+     * @returns {object} map of id to record
+     */
+    load() {
+      const { gmKey, mapKey } = this.adapter;
+      let parsed;
+      try {
+        parsed = JSON.parse(this.getValue(gmKey, "{}"));
+      } catch {
+        return {};
+      }
+      if (!isPlainObject(parsed) || parsed.version !== STORAGE_VERSION) return {};
+      if (!isPlainObject(parsed[mapKey])) return {};
+      const map = {};
+      for (const [id2, record] of Object.entries(parsed[mapKey])) {
+        if (isPlainObject(record)) map[id2] = record;
+      }
+      return map;
+    }
+    /** Re-read GM storage, merge `map` into it, prune and write it back. */
+    writeMerged(map) {
+      const { gmKey, mapKey, mergeMaps, prune } = this.adapter;
+      const stored = this.load();
+      const merged = prune(mergeMaps(stored, map), this.timers.now());
+      this.setValue(gmKey, JSON.stringify({ version: STORAGE_VERSION, [mapKey]: merged }));
+      return { stored, merged };
+    }
+    /**
+     * Merge a map into what is stored (another tab may have written since we read),
+     * write it and queue the changed records for a debounced remote push.
+     * @param {object} map
+     * @returns {object} the merged map
+     */
+    save(map) {
+      const { stored, merged } = this.writeMerged(map);
+      if (this.remoteActive) {
+        for (const id2 of this.adapter.changedIds(stored, merged)) {
+          if (recordOf(merged, id2)) this.pending.add(id2);
+        }
+        if (this.pending.size > 0) this.schedulePush();
+      }
+      return merged;
+    }
+    schedulePush() {
+      if (this.pushTimer != null) this.timers.clearTimeout(this.pushTimer);
+      this.pushTimer = this.timers.setTimeout(() => {
+        this.pushTimer = null;
+        return this.pushPending();
+      }, REMOTE_PUSH_DELAY_MS);
+    }
+    /**
+     * Upsert records in chunks (see `chunkUpserts`), one exec each, so one bad record can only
+     * fail its own chunk.
+     * @returns {Promise<string[]>} the ids of the chunks that failed
+     */
+    async upsertInChunks(records) {
+      const { idOf, logNames } = this.adapter;
+      const { statements, skipped } = this.adapter.buildUpserts(records);
+      if (skipped.length > 0) {
+        console.warn(`[${logNames.store}] Skipped invalid ${logNames.one} records:`, skipped);
+      }
+      const skippedSet = new Set(skipped);
+      const ids = records.map(idOf).filter((id2) => !skippedSet.has(id2));
+      const failed = [];
+      for (const chunk of chunkUpserts(statements, ids)) {
+        try {
+          await this.remote.exec(chunk.statements.join(" "));
+        } catch (error) {
+          console.error(
+            `[${logNames.store}] Failed to push ${logNames.many} to remote:`,
+            chunk.ids,
+            error
+          );
+          failed.push(...chunk.ids);
+        }
+      }
+      return failed;
+    }
+    /** Run a select, after the adapter's setup query if this is the first. */
+    async select(query) {
+      const { setupQuery, logNames } = this.adapter;
+      if (setupQuery) {
+        this.setup ??= this.remote.exec(setupQuery).catch((error) => {
+          console.error(`[${logNames.store}] Failed to set up the remote table:`, error);
+        });
+        await this.setup;
+      }
+      return this.remote.queryAll(query);
+    }
+    /**
+     * Merge the remote table into local storage, push the records the remote copy lacks and
+     * delete old remote tombstones. If the remote table can't be loaded, remote pushes stop for
+     * the session; a failed push or cleanup only re-queues the ids. Pushes wait until this
+     * settles.
+     * @returns {Promise<object|null>} the merged map, or null if remote is off or failed
+     */
+    async syncRemote() {
+      if (!this.remoteActive) return null;
+      const { parseRows: parseRows2, buildSelect: buildSelect2, buildCleanup: buildCleanup2, logNames } = this.adapter;
+      this.syncing = true;
+      let remoteMap;
+      try {
+        remoteMap = parseRows2(await this.select(buildSelect2()));
+      } catch (error) {
+        console.error(`[${logNames.store}] Failed to load ${logNames.many} from remote:`, error);
+        this.remoteFailed = true;
+        this.syncing = false;
+        this.pending.clear();
+        if (this.pushTimer != null) this.timers.clearTimeout(this.pushTimer);
+        this.pushTimer = null;
+        return null;
+      }
+      try {
+        const { merged } = this.writeMerged(remoteMap);
+        const changed = [...this.adapter.changedIds(remoteMap, merged)];
+        const toPush = changed.filter((id2) => recordOf(merged, id2));
+        const failed = await this.upsertInChunks(toPush.map((id2) => merged[id2]));
+        for (const id2 of failed) this.pending.add(id2);
+        try {
+          await this.remote.exec(buildCleanup2(this.timers.now()));
+        } catch (error) {
+          console.error(
+            `[${logNames.store}] Failed to clean up remote ${logNames.one} tombstones:`,
+            error
+          );
+        }
+        return merged;
+      } catch (error) {
+        console.error(
+          `[${logNames.store}] Failed to merge remote ${logNames.many} into local storage:`,
+          error
+        );
+        return null;
+      } finally {
+        this.syncing = false;
+        if (this.pending.size > 0) this.schedulePush();
+      }
+    }
+    /**
+     * Push the queued records: read their remote rows, merge, upsert the merged records and
+     * write them back locally. Ids whose push fails stay queued for the next push. Does nothing
+     * while syncRemote is in flight.
+     * @returns {Promise<void>}
+     */
+    async pushPending() {
+      if (!this.remoteActive || this.syncing || this.pending.size === 0) return;
+      const { merge, parseRows: parseRows2, buildSelect: buildSelect2, logNames } = this.adapter;
+      const ids = [...this.pending];
+      this.pending.clear();
+      let merged;
+      try {
+        const query = buildSelect2(ids);
+        if (!query) return;
+        const remoteMap = parseRows2(await this.select(query));
+        const local = this.load();
+        merged = {};
+        for (const id2 of ids) {
+          const record = recordOf(local, id2);
+          if (record) merged[id2] = merge(record, recordOf(remoteMap, id2));
+        }
+        const changed = [...this.adapter.changedIds(remoteMap, merged)];
+        const toPush = changed.filter((id2) => recordOf(merged, id2));
+        const failed = await this.upsertInChunks(toPush.map((id2) => merged[id2]));
+        for (const id2 of failed) this.pending.add(id2);
+      } catch (error) {
+        console.error(`[${logNames.store}] Failed to read ${logNames.many} from remote:`, error);
+        for (const id2 of ids) this.pending.add(id2);
+        return;
+      }
+      this.writeMerged(merged);
+    }
+    /**
+     * Read the remote rows of some records now and merge them into local storage. Pushes nothing,
+     * and a failure doesn't stop later remote requests. Does nothing while syncRemote is in flight.
+     * @param {string[]} ids
+     * @returns {Promise<object|null>} the merged map, or null if nothing could be read
+     */
+    async pull(ids) {
+      if (!this.remoteActive || this.syncing) return null;
+      const { parseRows: parseRows2, buildSelect: buildSelect2, logNames } = this.adapter;
+      const query = buildSelect2(ids);
+      if (!query) return null;
+      try {
+        return this.writeMerged(parseRows2(await this.select(query))).merged;
+      } catch (error) {
+        console.error(`[${logNames.store}] Failed to pull ${logNames.many} from remote:`, error);
+        return null;
+      }
+    }
   }
   function wellFormed(text) {
     if (typeof text.toWellFormed === "function") return text.toWellFormed();
@@ -94304,6 +94844,36 @@ ${piece.url}`;
       (key, value) => typeof value === "string" ? wellFormed(value) : value
     );
   }
+  function recordQueries({ table, idField, isValidId, recordId, tombstoneTtlMs }) {
+    function isValidRecord2(record) {
+      return Boolean(record) && isValidId(record[idField]) && isValidTimestamp(record.watchedAt) && isValidTimestamp(record.updatedAt) && (record.removedAt == null || isValidTimestamp(record.removedAt));
+    }
+    function buildUpserts2(records) {
+      const statements = [];
+      const skipped = [];
+      for (const record of records) {
+        if (!isValidRecord2(record)) {
+          skipped.push(record?.[idField]);
+          continue;
+        }
+        statements.push(`UPSERT ${recordId(record[idField])} CONTENT ${recordJson(record)};`);
+      }
+      return { statements, skipped };
+    }
+    function buildSelect2(ids) {
+      if (ids === void 0) return `SELECT * FROM ${table};`;
+      const recordIds = ids.filter(isValidId).map(recordId);
+      return recordIds.length > 0 ? `SELECT * FROM ${recordIds.join(", ")};` : null;
+    }
+    function buildCleanup2(nowMs) {
+      const cutoff = new Date(nowMs - tombstoneTtlMs).toISOString();
+      return `DELETE ${table} WHERE removedAt != NONE AND removedAt != NULL AND removedAt < "${cutoff}";`;
+    }
+    return { isValidRecord: isValidRecord2, buildUpserts: buildUpserts2, buildSelect: buildSelect2, buildCleanup: buildCleanup2 };
+  }
+  function watchRecordId(postId) {
+    return `watch:${postId.replace(/[^a-zA-Z0-9_]/g, "_")}`;
+  }
   const TIMESTAMP_FIELDS = [
     "watchedAt",
     "updatedAt",
@@ -94317,26 +94887,16 @@ ${piece.url}`;
     const t = Date.parse(value);
     return isNaN(t) ? value : new Date(t).toISOString();
   }
-  function isValidRecord(record) {
-    return Boolean(record) && isValidPostId(record.postId) && isValidTimestamp(record.watchedAt) && isValidTimestamp(record.updatedAt) && (record.removedAt == null || isValidTimestamp(record.removedAt));
-  }
-  function buildWatchUpsertStatements(records) {
-    const statements = [];
-    const skipped = [];
-    for (const record of records) {
-      if (!isValidRecord(record)) {
-        skipped.push(record?.postId);
-        continue;
-      }
-      statements.push(`UPSERT ${watchRecordId(record.postId)} CONTENT ${recordJson(record)};`);
-    }
-    return { statements, skipped };
-  }
-  function buildWatchSelectQuery(postIds) {
-    if (postIds === void 0) return "SELECT * FROM watch;";
-    const ids = postIds.filter(isValidPostId).map(watchRecordId);
-    return ids.length > 0 ? `SELECT * FROM ${ids.join(", ")};` : null;
-  }
+  const queries = recordQueries({
+    table: "watch",
+    idField: "postId",
+    isValidId: isValidPostId,
+    recordId: watchRecordId,
+    tombstoneTtlMs: WATCH_TOMBSTONE_TTL_MS
+  });
+  const buildWatchUpsertStatements = queries.buildUpserts;
+  const buildWatchSelectQuery = queries.buildSelect;
+  const buildWatchCleanupQuery = queries.buildCleanup;
   function parseWatchRows(rows) {
     const map = {};
     for (const row of rows || []) {
@@ -94382,181 +94942,1773 @@ ${piece.url}`;
     }
     return map;
   }
-  function buildWatchCleanupQuery(nowMs) {
-    const cutoff = new Date(nowMs - WATCH_TOMBSTONE_TTL_MS).toISOString();
-    return `DELETE watch WHERE removedAt != NONE AND removedAt != NULL AND removedAt < "${cutoff}";`;
-  }
   const WATCHES_GM_KEY = "bluesky_navigator_watches";
-  const REMOTE_PUSH_DELAY_MS = 5e3;
-  const UPSERT_CHUNK_SIZE = 10;
-  const STORAGE_VERSION = 1;
-  function isPlainObject(value) {
-    return Boolean(value) && typeof value === "object" && !Array.isArray(value);
-  }
-  class WatchStore {
+  const watchAdapter = {
+    gmKey: WATCHES_GM_KEY,
+    mapKey: "watches",
+    logNames: { store: "WatchStore", one: "watch", many: "watches" },
+    idOf: (record) => record.postId,
+    merge: mergeWatch,
+    mergeMaps: mergeWatchMaps,
+    changedIds: changedIds$1,
+    prune: pruneWatches,
+    buildUpserts: buildWatchUpsertStatements,
+    buildSelect: buildWatchSelectQuery,
+    parseRows: parseWatchRows,
+    buildCleanup: buildWatchCleanupQuery
+  };
+  class WatchStore extends RecordStore {
     /**
-     * @param {object} options
-     * @param {(key: string, fallback: any) => any} options.getValue GM_getValue
-     * @param {(key: string, value: string) => void} options.setValue GM_setValue
-     * @param {{enabled: boolean, queryAll: (q: string) => Promise<object[]>,
-     *   exec: (q: string) => Promise<any>}|null} options.remote
-     * @param {{setTimeout: Function, clearTimeout: Function, now: () => number}} options.timers
+     * @param {object} options `getValue`, `setValue`, `remote` and `timers`, as for RecordStore
      */
     constructor({ getValue, setValue, remote, timers }) {
+      super({ getValue, setValue, remote, timers, adapter: watchAdapter });
+    }
+  }
+  const CLAIM_SETTLE_MS = 100;
+  function createTabClaim({ key, getValue, setValue, timers = REAL_TIMERS, tabId }) {
+    function read2() {
+      try {
+        return JSON.parse(getValue(key, "null"));
+      } catch {
+        return null;
+      }
+    }
+    const isMine = () => read2()?.tabId === tabId;
+    async function take() {
+      setValue(key, JSON.stringify({ startedAt: timers.now(), tabId }));
+      await new Promise((resolve) => timers.setTimeout(resolve, CLAIM_SETTLE_MS));
+      return isMine();
+    }
+    return { take, isMine, read: read2 };
+  }
+  const HOUR_MS$1 = 60 * 60 * 1e3;
+  const DAY_MS = 24 * HOUR_MS$1;
+  const MAX_ACTIVE_TOPICS = 20;
+  const MAX_TOPICS = 50;
+  const MAX_KNOWN_POSTS = 1e3;
+  const MAX_TOPIC_POSTS = 200;
+  const BUSY_POSTS_PER_HOUR = 10;
+  const BUSY_DUE_MS = 3 * HOUR_MS$1;
+  const DUE_MS = HOUR_MS$1;
+  const TOPIC_ENDED_MS = DAY_MS;
+  const ENDED_CHECK_MS = HOUR_MS$1;
+  const ENDED_CHECK_FOR_MS = 7 * DAY_MS;
+  const SEEN_LISTED_MS = DAY_MS;
+  const TOPIC_TOMBSTONE_TTL_MS = 30 * DAY_MS;
+  function isoOf(ms) {
+    return new Date(ms).toISOString();
+  }
+  function laterOf(a, b) {
+    if (!a) return b || null;
+    if (!b) return a;
+    const diff = timeOf(b) - timeOf(a);
+    if (diff !== 0) return diff > 0 ? b : a;
+    return b > a ? b : a;
+  }
+  function earlierOf(a, b) {
+    if (!a || !b) return a || b || null;
+    return laterOf(a, b) === a ? b : a;
+  }
+  function knownOf(record) {
+    return Array.isArray(record.known) ? record.known : [];
+  }
+  function postsOf(record) {
+    return Array.isArray(record.posts) ? record.posts : [];
+  }
+  function withLists(record) {
+    if (Array.isArray(record.known) && Array.isArray(record.posts)) return record;
+    return { ...record, known: knownOf(record), posts: postsOf(record) };
+  }
+  function compare(a, b) {
+    return a < b ? -1 : a > b ? 1 : 0;
+  }
+  function newestFirst(atField) {
+    return (a, b) => timeOf(b[atField]) - timeOf(a[atField]) || compare(a.uri, b.uri);
+  }
+  function boundKnown(entries, knownBefore) {
+    const after = (before2) => (entry) => !before2 || timeOf(entry.at) > timeOf(before2);
+    let known = entries.filter(after(knownBefore)).sort(newestFirst("at"));
+    let before = knownBefore;
+    if (known.length > MAX_KNOWN_POSTS) {
+      before = laterOf(before, known[MAX_KNOWN_POSTS].at);
+      known = known.slice(0, MAX_KNOWN_POSTS).filter(after(before));
+    }
+    return { known, knownBefore: before };
+  }
+  function flagHidden(posts, authorDids) {
+    const dids = new Set(authorDids);
+    const flags = (p) => !p.hidden && dids.has(p.authorDid);
+    return posts.some(flags) ? posts.map((p) => flags(p) ? { ...p, hidden: true } : p) : posts;
+  }
+  function boundPosts(posts) {
+    const newest = [...posts].sort(newestFirst("indexedAt"));
+    if (newest.length <= MAX_TOPIC_POSTS) return newest;
+    return [...newest.filter((p) => !p.hidden), ...newest.filter((p) => p.hidden)].slice(0, MAX_TOPIC_POSTS).sort(newestFirst("indexedAt"));
+  }
+  function storedPost(post) {
+    return {
+      uri: post.uri,
+      authorDid: post.authorDid ?? null,
+      authorHandle: post.authorHandle ?? null,
+      authorName: post.authorName ?? null,
+      authorAvatar: post.authorAvatar ?? null,
+      text: post.text ?? "",
+      indexedAt: post.indexedAt,
+      likeCount: post.likeCount ?? 0,
+      seenAt: post.seenAt ?? null,
+      reportedAt: post.reportedAt ?? null,
+      unfiltered: Boolean(post.unfiltered),
+      hidden: Boolean(post.hidden)
+    };
+  }
+  function createTopicWatch(trend, nowIso) {
+    return {
+      topicId: trend.topicId,
+      name: trend.name ?? "",
+      category: trend.category ?? "",
+      watchedAt: nowIso,
+      updatedAt: nowIso,
+      removedAt: null,
+      clearedAt: null,
+      endedAt: null,
+      lastAlertAt: null,
+      lastNewestAt: null,
+      lastCheckedAt: null,
+      baselined: false,
+      knownBefore: null,
+      known: [],
+      posts: []
+    };
+  }
+  function removeTopicWatch(record, nowIso) {
+    return {
+      ...createTopicWatch(record, record.watchedAt),
+      updatedAt: nowIso,
+      removedAt: nowIso
+    };
+  }
+  function isLiveTopic(record) {
+    return Boolean(record) && !record.removedAt;
+  }
+  function isEnded(record) {
+    return Boolean(record?.endedAt);
+  }
+  function applyTopicFeed(record, posts, nowMs, { hiddenAuthors = [], partial = false } = {}) {
+    if (!isLiveTopic(record)) return record;
+    const nowIso = isoOf(nowMs);
+    const knownUris = new Set(knownOf(record).map((k) => k.uri));
+    const stored = new Map(postsOf(record).map((p) => [p.uri, p]));
+    const added = [];
+    let lastNewestAt = record.lastNewestAt;
+    let changed = !record.baselined;
+    for (const post of posts) {
+      lastNewestAt = laterOf(lastNewestAt, post.indexedAt);
+      const old = stored.get(post.uri);
+      if (old) {
+        const unfiltered = old.unfiltered && Boolean(post.unfiltered);
+        if (unfiltered !== old.unfiltered) changed = true;
+        stored.set(post.uri, {
+          ...storedPost(post),
+          seenAt: old.seenAt,
+          reportedAt: old.reportedAt,
+          unfiltered,
+          hidden: Boolean(old.hidden || post.hidden)
+        });
+      }
+      const isKnown = knownUris.has(post.uri) || record.knownBefore && timeOf(post.indexedAt) <= timeOf(record.knownBefore);
+      if (isKnown) continue;
+      knownUris.add(post.uri);
+      added.push({ uri: post.uri, at: post.indexedAt });
+      changed = true;
+      if (!old && timeOf(post.indexedAt) > timeOf(record.watchedAt)) {
+        stored.set(post.uri, storedPost(post));
+      }
+    }
+    const found = [...stored.values()];
+    const kept = flagHidden(found, hiddenAuthors);
+    if (kept !== found) changed = true;
+    const stale = nowMs - timeOf(lastNewestAt ?? record.watchedAt) > TOPIC_ENDED_MS;
+    const settled = record.endedAt && timeOf(lastNewestAt) <= timeOf(record.lastNewestAt);
+    let endedAt = record.endedAt;
+    if (!settled && !stale) endedAt = null;
+    else if (!settled && !partial) endedAt = record.endedAt ?? nowIso;
+    if (endedAt !== record.endedAt) changed = true;
+    return {
+      ...record,
+      ...boundKnown([...knownOf(record), ...added], record.knownBefore),
+      posts: boundPosts(kept),
+      baselined: true,
+      endedAt,
+      lastNewestAt,
+      lastCheckedAt: nowIso,
+      updatedAt: changed ? nowIso : record.updatedAt
+    };
+  }
+  function endTopic(record, nowMs) {
+    if (!isLiveTopic(record)) return record;
+    const nowIso = isoOf(nowMs);
+    return {
+      ...record,
+      endedAt: record.endedAt ?? nowIso,
+      lastCheckedAt: nowIso,
+      updatedAt: record.endedAt ? record.updatedAt : nowIso
+    };
+  }
+  function isBusy(record, nowMs) {
+    const recent = knownOf(record).filter((k) => nowMs - timeOf(k.at) <= HOUR_MS$1);
+    return recent.length >= BUSY_POSTS_PER_HOUR;
+  }
+  function isShown(post, { includeUnfiltered = false } = {}) {
+    return !post.hidden && (includeUnfiltered || !post.unfiltered);
+  }
+  function unreported(record, options) {
+    if (!isLiveTopic(record)) return [];
+    return postsOf(record).filter((p) => !p.seenAt && !p.reportedAt && isShown(p, options));
+  }
+  function isDue(record, nowMs, joinMs = 0, options) {
+    if (unreported(record, options).length === 0) return false;
+    const wait2 = isBusy(record, nowMs) ? BUSY_DUE_MS : DUE_MS;
+    return nowMs - timeOf(record.lastAlertAt ?? record.watchedAt) >= wait2 - joinMs;
+  }
+  function needsCheck(record, nowMs, trendingIds) {
+    if (!isLiveTopic(record)) return false;
+    if (!isEnded(record) || trendingIds.has(record.topicId)) return true;
+    return nowMs - timeOf(record.endedAt) <= ENDED_CHECK_FOR_MS && nowMs - timeOf(record.lastCheckedAt) >= ENDED_CHECK_MS;
+  }
+  function unseenPosts(record, options) {
+    return postsOf(record).filter((p) => !p.seenAt && isShown(p, options)).sort(newestFirst("indexedAt"));
+  }
+  function listedPosts(record, nowMs, options) {
+    const listed = (p) => isEnded(record) || nowMs - timeOf(p.seenAt) <= SEEN_LISTED_MS;
+    const seen = postsOf(record).filter((p) => p.seenAt && isShown(p, options) && listed(p));
+    return [...unseenPosts(record, options), ...seen.sort(newestFirst("indexedAt"))];
+  }
+  function markPostsSeen(record, uris, nowIso) {
+    const wanted = new Set(uris);
+    const marks = (p) => wanted.has(p.uri) && !p.seenAt;
+    if (!postsOf(record).some(marks)) return record;
+    return {
+      ...record,
+      posts: postsOf(record).map((p) => marks(p) ? { ...p, seenAt: nowIso } : p),
+      updatedAt: nowIso
+    };
+  }
+  function hidePostsBy(record, authorDids, nowIso) {
+    const before = postsOf(record);
+    const posts = flagHidden(before, authorDids);
+    return posts === before ? record : { ...record, posts, updatedAt: nowIso };
+  }
+  function markReported(record, nowIso, { uris, includeUnfiltered } = {}) {
+    if (!isLiveTopic(record)) return record;
+    const covered = uris && new Set(uris);
+    const reported = new Set(
+      unreported(record, { includeUnfiltered }).map((p) => p.uri).filter((uri2) => !covered || covered.has(uri2))
+    );
+    return {
+      ...record,
+      posts: postsOf(record).map((p) => reported.has(p.uri) ? { ...p, reportedAt: nowIso } : p),
+      lastAlertAt: nowIso,
+      updatedAt: nowIso
+    };
+  }
+  function mergePost(a, b) {
+    const content = (p) => JSON.stringify([p.text, p.authorHandle, p.authorName, p.authorAvatar]);
+    const order = a.likeCount - b.likeCount || compare(content(a), content(b));
+    return {
+      ...order >= 0 ? a : b,
+      seenAt: earlierOf(a.seenAt, b.seenAt),
+      reportedAt: earlierOf(a.reportedAt, b.reportedAt),
+      unfiltered: a.unfiltered && b.unfiltered,
+      hidden: Boolean(a.hidden || b.hidden)
+    };
+  }
+  function unionByUri(a, b, combine) {
+    const byUri = /* @__PURE__ */ new Map();
+    for (const entry of [...a, ...b]) {
+      const old = byUri.get(entry.uri);
+      byUri.set(entry.uri, old ? combine(old, entry) : entry);
+    }
+    return [...byUri.values()];
+  }
+  function newerValue(a, b, field) {
+    const order = timeOf(a.updatedAt) - timeOf(b.updatedAt) || compare(a[field], b[field]);
+    return order >= 0 ? a[field] : b[field];
+  }
+  function mergeEndedAt(a, b) {
+    const order = timeOf(a.lastNewestAt) - timeOf(b.lastNewestAt);
+    if (order !== 0) return order > 0 ? a.endedAt : b.endedAt;
+    return earlierOf(a.endedAt, b.endedAt);
+  }
+  function mergeTopicWatch(a, b) {
+    if (!a || !b) return a || b ? withLists(a || b) : void 0;
+    const cleared = [a.removedAt, a.clearedAt, b.removedAt, b.clearedAt].reduce(laterOf, null);
+    const survives = (c) => !c.removedAt && (!cleared || timeOf(c.watchedAt) > timeOf(cleared));
+    const names = () => ({
+      topicId: a.topicId,
+      name: newerValue(a, b, "name"),
+      category: newerValue(a, b, "category")
+    });
+    if (!survives(a)) {
+      if (survives(b)) return { ...withLists(b), clearedAt: cleared };
+      return removeTopicWatch({ ...names(), watchedAt: laterOf(a.watchedAt, b.watchedAt) }, cleared);
+    }
+    if (!survives(b)) return { ...withLists(a), clearedAt: cleared };
+    const known = unionByUri(
+      knownOf(a),
+      knownOf(b),
+      (x, y) => laterOf(x.at, y.at) === x.at ? x : y
+    );
+    return {
+      ...names(),
+      watchedAt: laterOf(a.watchedAt, b.watchedAt),
+      clearedAt: cleared,
+      updatedAt: laterOf(a.updatedAt, b.updatedAt),
+      removedAt: null,
+      endedAt: mergeEndedAt(a, b),
+      lastAlertAt: laterOf(a.lastAlertAt, b.lastAlertAt),
+      lastNewestAt: laterOf(a.lastNewestAt, b.lastNewestAt),
+      lastCheckedAt: laterOf(a.lastCheckedAt, b.lastCheckedAt),
+      baselined: a.baselined || b.baselined,
+      ...boundKnown(known, laterOf(a.knownBefore, b.knownBefore)),
+      posts: boundPosts(unionByUri(postsOf(a), postsOf(b), mergePost))
+    };
+  }
+  function mergeTopicMaps(a, b) {
+    const result = {};
+    const ids = /* @__PURE__ */ new Set([...Object.keys(a || {}), ...Object.keys(b || {})]);
+    const own = (map, id2) => map && Object.hasOwn(map, id2) ? map[id2] : void 0;
+    for (const id2 of ids) result[id2] = mergeTopicWatch(own(a, id2), own(b, id2));
+    return result;
+  }
+  function pruneTopics(map, nowMs) {
+    return Object.fromEntries(
+      Object.entries(map || {}).filter(
+        ([, r]) => isLiveTopic(r) || nowMs - timeOf(r.removedAt) <= TOPIC_TOMBSTONE_TTL_MS
+      )
+    );
+  }
+  function canAddTopic(map) {
+    const live = Object.values(map || {}).filter(isLiveTopic);
+    return live.length < MAX_TOPICS && live.filter((r) => !isEnded(r)).length < MAX_ACTIVE_TOPICS;
+  }
+  function sortTopics(map, options) {
+    const hasUnseen = (r) => unseenPosts(r, options).length > 0;
+    return Object.values(map || {}).filter(isLiveTopic).sort(
+      (a, b) => isEnded(a) - isEnded(b) || hasUnseen(b) - hasUnseen(a) || timeOf(b.lastNewestAt) - timeOf(a.lastNewestAt) || compare(a.topicId, b.topicId)
+    );
+  }
+  const ROUND_GM_KEY = "bluesky_navigator_topic_round";
+  const ROUND_INTERVAL_MS = 10 * 60 * 1e3;
+  const REQUEST_GAP_MS = 2e3;
+  const DUE_FIRST_AFTER_MS = 30 * 60 * 1e3;
+  const RETRY_MS = 60 * 1e3;
+  function createRoundClaim({ getValue, setValue, timers = REAL_TIMERS, tabId }) {
+    const { read: read2, take } = createTabClaim({ key: ROUND_GM_KEY, getValue, setValue, timers, tabId });
+    function lastStartedAt() {
+      const startedAt = read2()?.startedAt;
+      return Number.isFinite(startedAt) && startedAt <= timers.now() ? startedAt : null;
+    }
+    async function claim() {
+      const last = lastStartedAt();
+      if (last !== null && timers.now() - last < ROUND_INTERVAL_MS) return false;
+      return take();
+    }
+    return { claim, lastStartedAt };
+  }
+  class TopicPoller {
+    /**
+     * @param {object} options
+     * @param {object} options.source from `createTopicSource`
+     * @param {() => object[]} options.getTopics the watched topics (TopicWatch[])
+     * @param {() => Set<string>} [options.getDueIds] the ids of the topics due for an alert, which
+     *   a round reads first
+     * @param {(trends: object[]) => void} options.onTrends
+     * @param {(topicId: string, result: {status: 'ok' | 'gone', posts: object[],
+     *   hiddenAuthors: string[], partial: boolean}) => void} options.onFeed what the source's
+     *   `getPosts` returned
+     * @param {() => void} options.onRoundDone after a round this tab ran, complete or cut short
+     * @param {(status: 'ok' | 'loginFailed' | 'public') => void} options.onStatus
+     * @param {{claim: () => Promise<boolean>, lastStartedAt: () => number | null}} options.claim
+     *   from `createRoundClaim`
+     * @param {object} [options.timers]
+     * @param {object} [options.visibility]
+     */
+    constructor({
+      source,
+      getTopics,
+      getDueIds = () => /* @__PURE__ */ new Set(),
+      onTrends,
+      onFeed,
+      onRoundDone,
+      onStatus,
+      claim,
+      timers = REAL_TIMERS,
+      visibility = REAL_VISIBILITY
+    }) {
+      this.source = source;
+      this.getTopics = getTopics;
+      this.getDueIds = getDueIds;
+      this.onTrends = onTrends;
+      this.onFeed = onFeed;
+      this.onRoundDone = onRoundDone;
+      this.onStatus = onStatus;
+      this.claim = claim;
+      this.timers = timers;
+      this.timeouts = new PollerTimeouts(timers);
+      this.visibility = visibility;
+      this.started = false;
+      this.roundRunning = false;
+      this.unsubscribe = null;
+      this.epoch = 0;
+      this.queue = Promise.resolve();
+      this.lastRequestAt = -Infinity;
+      this.waiting = { read: 0, check: 0 };
+      this.nextKind = "check";
+      this.loginFailedAt = null;
+      this.trendingIds = /* @__PURE__ */ new Set();
+      this.lastTriedAt = /* @__PURE__ */ new Map();
+    }
+    /** Run a round now if one is due, then every 10 minutes while the page is visible. */
+    start() {
+      if (this.started) return;
+      this.started = true;
+      this.unsubscribe = this.visibility.onChange(() => this._onVisibilityChange());
+      this._tick();
+    }
+    /** Stop polling. A running round makes no more requests. */
+    stop() {
+      this.started = false;
+      this.epoch++;
+      this.timeouts.unschedule();
+      this.timeouts.wakeAll();
+      this.unsubscribe?.();
+      this.unsubscribe = null;
+    }
+    /**
+     * Read the trends and every topic that needs a check, if a round is due and no other tab
+     * takes it.
+     * @returns {Promise<{checked: number, skipped?: string}>}
+     */
+    async runRound() {
+      if (this.roundRunning) return { checked: 0, skipped: "busy" };
+      const blocked = this._blocked(this.epoch);
+      if (blocked) return { checked: 0, skipped: blocked };
+      if (this._msUntilDue() > 0) return { checked: 0, skipped: "notDue" };
+      this.roundRunning = true;
+      try {
+        const { epoch } = this;
+        return await this._inTurn(() => this._round(epoch));
+      } finally {
+        this.roundRunning = false;
+      }
+    }
+    /**
+     * Check one topic without waiting for a round to be due, after any round or check that is
+     * already running. Does nothing while the page is hidden or requests are rate limited.
+     * @param {string} topicId
+     */
+    async checkNow(topicId) {
+      const { epoch } = this;
+      await this._inTurn(async () => {
+        if (this._blocked(epoch) || !await this._ready()) return;
+        if (!await this._gap(epoch)) return;
+        if (this._isWatched(topicId)) await this._checkOne(topicId, epoch);
+      });
+    }
+    /**
+     * Which of these accounts are muted or blocked now. The requests keep the gap to others, and
+     * may come between those of a round, which can take minutes.
+     * @param {string[]} dids
+     * @returns {Promise<string[]>} rejects if that can't be found out now
+     */
+    async hiddenAuthors(dids) {
+      const { epoch } = this;
+      const sinceFailed = this.timers.now() - this.loginFailedAt;
+      const failedLately = this.loginFailedAt !== null && sinceFailed >= 0 && sinceFailed < ROUND_INTERVAL_MS;
+      if (failedLately || !await this._ready()) throw new Error("Not logged in");
+      return this.source.getHiddenAuthors(dids, async (request) => {
+        if (!await this._gap(epoch, "check")) throw new Error("No requests can be made now");
+        try {
+          return await request();
+        } finally {
+          this.lastRequestAt = this.timers.now();
+        }
+      });
+    }
+    async _round(epoch) {
+      if (!await this._ready()) return { checked: 0, skipped: "login" };
+      const blocked = this._blocked(epoch);
+      if (blocked) return { checked: 0, skipped: blocked };
+      if (!await this.claim.claim()) return { checked: 0, skipped: "claimed" };
+      let checked = 0;
+      try {
+        checked = await this._readAll(epoch);
+      } catch (error) {
+        console.warn("Topic round failed:", error);
+      }
+      this._notify("onRoundDone");
+      return { checked };
+    }
+    /** @returns {Promise<number>} how many topics were read */
+    async _readAll(epoch) {
+      if (!await this._gap(epoch)) return 0;
+      if (await this._readTrends() === "stop") return 0;
+      const topics = this._topicsToCheck();
+      let checked = 0;
+      for (const { topicId } of topics) {
+        if (!await this._gap(epoch)) break;
+        if (!this._isWatched(topicId)) continue;
+        const outcome = await this._checkOne(topicId, epoch);
+        if (outcome === "stop") break;
+        if (outcome === "done") checked++;
+      }
+      return checked;
+    }
+    /**
+     * The topics this round should read: those an alert waits for, then those tried longest ago. A
+     * round is often cut short, so one that always read the same topics first might never reach the
+     * others. That is why a due topic goes first only if its last try worked and is a while ago.
+     */
+    _topicsToCheck() {
+      const nowMs = this.timers.now();
+      const watched = this.getTopics().filter(isLiveTopic);
+      const watchedIds = new Set(watched.map((t) => t.topicId));
+      for (const id2 of this.lastTriedAt.keys()) {
+        if (!watchedIds.has(id2)) this.lastTriedAt.delete(id2);
+      }
+      const pastOnly = (ms) => ms <= nowMs ? ms : 0;
+      const triedMs = (t) => Math.max(pastOnly(Date.parse(t.lastCheckedAt)), pastOnly(this.lastTriedAt.get(t.topicId)));
+      const dueIds = this.getDueIds();
+      const failedLast = (t) => pastOnly(this.lastTriedAt.get(t.topicId)) > pastOnly(Date.parse(t.lastCheckedAt));
+      const goesFirst = (t) => dueIds.has(t.topicId) && nowMs - triedMs(t) >= DUE_FIRST_AFTER_MS && !failedLast(t);
+      return watched.filter((t) => needsCheck(t, nowMs, this.trendingIds)).map((topic) => ({ topic, first: goesFirst(topic), triedMs: triedMs(topic) })).sort((a, b) => b.first - a.first || a.triedMs - b.triedMs).map(({ topic }) => topic);
+    }
+    /** @returns {Promise<'done' | 'skip' | 'stop'>} */
+    async _readTrends() {
+      const { outcome, value } = await this._request("trends", () => this.source.getTrends());
+      if (outcome === "done") {
+        this.trendingIds = new Set(value.map((trend) => trend.topicId));
+        this._notify("onTrends", value);
+      }
+      return outcome;
+    }
+    /** @returns {Promise<'done' | 'skip' | 'stop'>} */
+    async _checkOne(topicId, epoch) {
+      this.lastTriedAt.set(topicId, this.timers.now());
+      const sleep = async () => {
+        this.lastRequestAt = this.timers.now();
+        return this._gap(epoch);
+      };
+      const { outcome, value } = await this._request(
+        topicId,
+        () => this.source.getPosts(topicId, sleep)
+      );
+      if (outcome === "done") this._notify("onFeed", topicId, value);
+      return outcome;
+    }
+    /** Run one read; a rate limit or a lost login means the round must stop. */
+    async _request(what, read2) {
+      try {
+        return { outcome: "done", value: await read2() };
+      } catch (error) {
+        if (error?.status === 429 || error?.isRateLimitCooldown || error?.isNotLoggedIn) {
+          return { outcome: "stop" };
+        }
+        console.warn("Topic check failed:", what, error);
+        return { outcome: "skip" };
+      } finally {
+        this.lastRequestAt = this.timers.now();
+      }
+    }
+    async _ready() {
+      const ready = await this.source.ready();
+      this.loginFailedAt = ready ? null : this.timers.now();
+      const okStatus = this.source.mode === "public" ? "public" : "ok";
+      this._notify("onStatus", ready ? okStatus : "loginFailed");
+      return ready;
+    }
+    /** Call a callback; one that throws must not end the round. */
+    _notify(name, ...args) {
+      try {
+        this[name]?.(...args);
+      } catch (error) {
+        console.warn(`Topic ${name} failed:`, error);
+      }
+    }
+    _isWatched(topicId) {
+      return this.getTopics().some((t) => t.topicId === topicId && isLiveTopic(t));
+    }
+    /** Why no request may be made now for work begun in `epoch`, or null. */
+    _blocked(epoch) {
+      if (epoch !== this.epoch) return "stopped";
+      if (this.visibility.isHidden()) return "hidden";
+      if (this.source.isRateLimited()) return "rateLimited";
+      return null;
+    }
+    /**
+     * Wait until 2 s after the last request; false if the next one must not be made. If a feed read
+     * and an author check both wait, they take turns, the check first: a toast depends on it.
+     * @param {number} epoch
+     * @param {'read' | 'check'} [kind]
+     */
+    async _gap(epoch, kind = "read") {
+      const other = kind === "read" ? "check" : "read";
+      this.waiting[kind]++;
+      try {
+        while (!this._blocked(epoch)) {
+          const nowMs = this.timers.now();
+          this.lastRequestAt = Math.min(this.lastRequestAt, nowMs);
+          const wait2 = this.lastRequestAt + REQUEST_GAP_MS - nowMs;
+          const isOthersTurn = this.waiting[other] > 0 && this.nextKind === other;
+          if (wait2 <= 0 && !isOthersTurn) {
+            this.lastRequestAt = nowMs;
+            this.nextKind = other;
+            return true;
+          }
+          await this.timeouts.sleep(wait2 > 0 ? wait2 : REQUEST_GAP_MS);
+        }
+        return false;
+      } finally {
+        this.waiting[kind]--;
+      }
+    }
+    /** Run `work` once everything queued before it has finished. */
+    _inTurn(work) {
+      const result = this.queue.then(work);
+      this.queue = result.catch(() => {
+      });
+      return result;
+    }
+    /** Time until the shared last round is 10 minutes old; 0 or less when a round is due. */
+    _msUntilDue() {
+      const last = this.claim.lastStartedAt();
+      return last === null ? 0 : last + ROUND_INTERVAL_MS - this.timers.now();
+    }
+    _schedule(ms) {
+      this.timeouts.schedule(() => this._tick(), ms);
+    }
+    async _tick() {
+      let skipped;
+      try {
+        ({ skipped } = await this.runRound());
+      } catch (error) {
+        console.warn("Topic round failed:", error);
+      }
+      if (!this.started || this.visibility.isHidden()) return;
+      const untilDue = this._msUntilDue();
+      if (skipped === "login") this._schedule(ROUND_INTERVAL_MS);
+      else this._schedule(untilDue > 0 ? untilDue : RETRY_MS);
+    }
+    _onVisibilityChange() {
+      this.timeouts.unschedule();
+      if (this.visibility.isHidden()) return;
+      const untilDue = this._msUntilDue();
+      if (untilDue > 0) this._schedule(untilDue);
+      else this._tick();
+    }
+  }
+  const DIGEST_TOPICS = 3;
+  const HOURLY_NAMES = 5;
+  const MAX_MATCH_TOASTS = 3;
+  function topicToast({ openTopicId = null, author, action, preview = "", time }) {
+    return {
+      type: "watch",
+      kind: "topic",
+      openTopicId,
+      url: WATCHED_TAB_URL,
+      author,
+      handle: null,
+      avatar: "",
+      action,
+      preview,
+      time,
+      indexedAt: ""
+    };
+  }
+  const count = (n, noun) => `${n} ${noun}${n === 1 ? "" : "s"}`;
+  function nameList(trends, max) {
+    const names = trends.slice(0, max).map((t) => t.name);
+    if (trends.length > max) names.push(`and ${trends.length - max} more`);
+    return names.join(" \xB7 ");
+  }
+  function topicDigestToast(records, nowMs, options) {
+    const topics = records.map((record) => ({ record, posts: unreported(record, options) })).filter(({ posts }) => posts.length > 0);
+    if (topics.length === 0) return null;
+    const lines = topics.slice(0, DIGEST_TOPICS).map(({ record, posts }) => `${record.name}: ${count(posts.length, "new post")}`);
+    if (topics.length > DIGEST_TOPICS) {
+      lines.push(`and ${count(topics.length - DIGEST_TOPICS, "more topic")}`);
+    }
+    const [author, ...others] = lines;
+    const mostLiked = topics[0].posts.filter((p) => p.text?.trim()).sort((a, b) => b.likeCount - a.likeCount)[0];
+    const newest = topics.flatMap(({ posts }) => posts.map((p) => p.indexedAt)).reduce((best, at) => Date.parse(at) > Date.parse(best) ? at : best);
+    return topicToast({
+      openTopicId: topics[0].record.topicId,
+      author,
+      action: others.join(" \xB7 ") || "in a topic you're watching",
+      preview: mostLiked?.text,
+      time: relativeTime(newest, nowMs)
+    });
+  }
+  function matchToasts(trends, nowMs) {
+    const time = relativeTime(new Date(nowMs).toISOString(), nowMs);
+    if (trends.length > MAX_MATCH_TOASTS) {
+      return [
+        topicToast({
+          author: `${trends.length} new trending topics match your filters`,
+          action: nameList(trends, HOURLY_NAMES),
+          time
+        })
+      ];
+    }
+    return trends.map(
+      (trend) => topicToast({
+        author: trend.name,
+        action: "New trending topic matching your filters",
+        preview: trend.description,
+        time
+      })
+    );
+  }
+  function newTopicsToast(trends, nowMs) {
+    if (trends.length === 0) return null;
+    return topicToast({
+      author: count(trends.length, "new trending topic"),
+      action: nameList(
+        [...trends].sort((a, b) => a.rank - b.rank),
+        HOURLY_NAMES
+      ),
+      time: relativeTime(new Date(nowMs).toISOString(), nowMs)
+    });
+  }
+  const TOPIC_WATCHES_GM_KEY = "bluesky_navigator_topic_watches";
+  const TOPIC_ID_RE = /^[a-zA-Z0-9]+$/;
+  function isValidTopicId(topicId) {
+    return typeof topicId === "string" && TOPIC_ID_RE.test(topicId);
+  }
+  function topicRecordId(topicId) {
+    return `topicwatch:\`${topicId}\``;
+  }
+  const { isValidRecord, buildUpserts, buildSelect, buildCleanup } = recordQueries({
+    table: "topicwatch",
+    idField: "topicId",
+    isValidId: isValidTopicId,
+    recordId: topicRecordId,
+    tombstoneTtlMs: TOPIC_TOMBSTONE_TTL_MS
+  });
+  function textOr(value, fallback) {
+    return typeof value === "string" ? value : fallback;
+  }
+  function timeOrNull(value) {
+    return isValidTimestamp(value) ? normalizeTime(value) : null;
+  }
+  function parseKnown(entries) {
+    if (!Array.isArray(entries)) return [];
+    return entries.filter((k) => typeof k?.uri === "string" && isValidTimestamp(k.at)).map((k) => ({ uri: k.uri, at: normalizeTime(k.at) }));
+  }
+  function parsePosts(posts) {
+    if (!Array.isArray(posts)) return [];
+    return posts.filter((p) => typeof p?.uri === "string" && isValidTimestamp(p.indexedAt)).map((p) => ({
+      uri: p.uri,
+      authorDid: textOr(p.authorDid, null),
+      authorHandle: textOr(p.authorHandle, null),
+      authorName: textOr(p.authorName, null),
+      authorAvatar: textOr(p.authorAvatar, null),
+      text: textOr(p.text, ""),
+      indexedAt: normalizeTime(p.indexedAt),
+      likeCount: Number.isFinite(p.likeCount) ? p.likeCount : 0,
+      seenAt: timeOrNull(p.seenAt),
+      reportedAt: timeOrNull(p.reportedAt),
+      unfiltered: Boolean(p.unfiltered),
+      hidden: Boolean(p.hidden)
+    }));
+  }
+  function parseRows(rows) {
+    const map = {};
+    for (const row of rows || []) {
+      if (!isValidRecord(row)) continue;
+      map[row.topicId] = {
+        topicId: row.topicId,
+        name: textOr(row.name, ""),
+        category: textOr(row.category, ""),
+        watchedAt: normalizeTime(row.watchedAt),
+        updatedAt: normalizeTime(row.updatedAt),
+        removedAt: timeOrNull(row.removedAt),
+        clearedAt: timeOrNull(row.clearedAt),
+        endedAt: timeOrNull(row.endedAt),
+        lastAlertAt: timeOrNull(row.lastAlertAt),
+        lastNewestAt: timeOrNull(row.lastNewestAt),
+        lastCheckedAt: timeOrNull(row.lastCheckedAt),
+        baselined: Boolean(row.baselined),
+        knownBefore: timeOrNull(row.knownBefore),
+        known: parseKnown(row.known),
+        posts: parsePosts(row.posts)
+      };
+    }
+    return map;
+  }
+  function sortedByUri(entries) {
+    return [...entries].sort((a, b) => a.uri < b.uri ? -1 : a.uri > b.uri ? 1 : 0);
+  }
+  function comparablePost(post) {
+    return { ...post, likeCount: 0, authorHandle: null, authorName: null, authorAvatar: null };
+  }
+  function comparable(record) {
+    if (!record) return "";
+    const parsed = parseRows([record])[record.topicId];
+    if (!parsed) return JSON.stringify(record);
+    return JSON.stringify({
+      ...parsed,
+      lastCheckedAt: null,
+      known: sortedByUri(parsed.known),
+      posts: sortedByUri(parsed.posts).map(comparablePost)
+    });
+  }
+  function changedIds(before, after) {
+    const ids = /* @__PURE__ */ new Set([...Object.keys(before || {}), ...Object.keys(after || {})]);
+    const textOf = (map, id2) => comparable(map && Object.hasOwn(map, id2) ? map[id2] : void 0);
+    return new Set([...ids].filter((id2) => textOf(before, id2) !== textOf(after, id2)));
+  }
+  const topicAdapter = {
+    gmKey: TOPIC_WATCHES_GM_KEY,
+    // From SurrealDB 3.0 on, selecting from a table that doesn't exist is an error
+    setupQuery: "DEFINE TABLE IF NOT EXISTS topicwatch;",
+    mapKey: "topics",
+    logNames: { store: "TopicStore", one: "topic", many: "topics" },
+    idOf: (record) => record.topicId,
+    merge: mergeTopicWatch,
+    mergeMaps: mergeTopicMaps,
+    changedIds,
+    prune: pruneTopics,
+    buildUpserts,
+    buildSelect,
+    parseRows,
+    buildCleanup
+  };
+  const TRENDING_DID = "did:plc:qrz3lhbyuxbeilrc6nekdqme";
+  const HOUR_MS = 60 * 60 * 1e3;
+  const ID_TTL_MS = 30 * 24 * HOUR_MS;
+  const HELD_TTL_MS = 24 * HOUR_MS;
+  const PENDING_TTL_MS = 24 * HOUR_MS;
+  const MEMORY_VERSION = 1;
+  const SPACELESS = ["Han", "Hiragana", "Katakana", "Thai", "Lao", "Khmer", "Myanmar", "Hangul"].map((script) => `\\p{Script_Extensions=${script}}`).join("");
+  const WORD_CHAR = "[\\p{L}\\p{M}\\p{N}]";
+  const NEIGHBOR = `(?![${SPACELESS}])${WORD_CHAR}`;
+  const NEEDS_EDGE = new RegExp(`^${NEIGHBOR}`, "u");
+  const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+  function isMemory(memory) {
+    return memory?.version === MEMORY_VERSION && isObject(memory.ids) && Array.isArray(memory.pending);
+  }
+  function isWholeTrend(t) {
+    return typeof t?.topicId === "string" && typeof t.name === "string" && Number.isFinite(t.rank);
+  }
+  function pendingEntry(trend, nowMs) {
+    return { ...trend, at: new Date(nowMs).toISOString() };
+  }
+  function pendingTrends(memory, nowMs) {
+    return memory.pending.filter(
+      (t) => isWholeTrend(t) && nowMs - Date.parse(t.at) <= PENDING_TTL_MS
+    );
+  }
+  function heldMatches(memory) {
+    if (!Array.isArray(memory.held)) return [];
+    return memory.held.filter((h) => isWholeTrend(h?.trend) && Number.isFinite(Date.parse(h.at)));
+  }
+  const fold = (text) => text.normalize().replace(/[‘’]/g, "'");
+  function parseTrends(data) {
+    return (data?.trends ?? []).filter((t) => t?.topic).map((t, i) => ({
+      topicId: t.topic,
+      name: t.displayName || t.topic,
+      description: t.description ?? "",
+      category: t.category ?? "",
+      status: t.status ?? "",
+      link: t.link ?? "",
+      postCount: t.postCount ?? 0,
+      rank: i + 1
+    }));
+  }
+  function parseFilterList(text) {
+    return String(text ?? "").split(",").map((part) => part.trim()).filter(Boolean);
+  }
+  function keywordPattern(keyword) {
+    const chars = [...keyword];
+    const source = keyword.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").split(/\s+/).join("\\s+");
+    const before = NEEDS_EDGE.test(chars[0]) ? `(?<!${NEIGHBOR})` : "";
+    const after = NEEDS_EDGE.test(chars[chars.length - 1]) ? `(?!${NEIGHBOR})` : "";
+    return new RegExp(before + source + after, "iu");
+  }
+  function matchesFilters(trend, { keywords = [], categories = [] } = {}) {
+    const category = (trend.category ?? "").toLowerCase();
+    if (category && categories.some((c) => c.toLowerCase() === category)) return true;
+    const texts = [trend.name, trend.description].map((t) => fold(t ?? ""));
+    return keywords.some((keyword) => {
+      const wanted = fold(keyword).trim();
+      if (!wanted) return false;
+      const pattern = keywordPattern(wanted);
+      return texts.some((text) => pattern.test(text));
+    });
+  }
+  function noteTrends(memory, trends, { nowMs, filters, watchedIds, alertsOn }) {
+    const known = isMemory(memory) ? Object.entries(memory.ids).filter(([, seen]) => Number.isFinite(Date.parse(seen?.lastSeenAt))) : [];
+    const first = known.length === 0;
+    if (first && trends.length === 0) return { memory, matches: [] };
+    const nowIso = new Date(nowMs).toISOString();
+    const ids = Object.fromEntries(
+      known.filter(([, seen]) => nowMs - Date.parse(seen.lastSeenAt) <= ID_TTL_MS)
+    );
+    const pending2 = new Map((first ? [] : pendingTrends(memory, nowMs)).map((t) => [t.topicId, t]));
+    const matches = [];
+    for (const trend of trends) {
+      const { topicId } = trend;
+      const isNew = !Object.hasOwn(ids, topicId);
+      ids[topicId] = { firstSeenAt: ids[topicId]?.firstSeenAt ?? nowIso, lastSeenAt: nowIso };
+      if (pending2.has(topicId)) pending2.set(topicId, pendingEntry(trend, nowMs));
+      if (first || !isNew || !alertsOn || watchedIds.has(topicId)) continue;
+      if (matchesFilters(trend, filters)) {
+        matches.push(trend);
+        pending2.delete(topicId);
+      } else {
+        pending2.set(topicId, pendingEntry(trend, nowMs));
+      }
+    }
+    return {
+      memory: {
+        version: MEMORY_VERSION,
+        ids,
+        pending: alertsOn ? [...pending2.values()].filter((t) => !watchedIds.has(t.topicId)) : [],
+        held: first || !alertsOn ? [] : heldMatches(memory),
+        lastDigestAt: first ? nowIso : memory.lastDigestAt
+      },
+      matches
+    };
+  }
+  function holdMatches(memory, matches, nowMs) {
+    const at = new Date(nowMs).toISOString();
+    return { ...memory, held: [...heldMatches(memory), ...matches.map((trend) => ({ trend, at }))] };
+  }
+  function takeHeldMatches(memory, { nowMs, watchedIds }) {
+    const held = isMemory(memory) ? heldMatches(memory) : [];
+    if (held.length === 0) return { memory, matches: [] };
+    const wanted = held.filter(({ trend }) => !watchedIds.has(trend.topicId));
+    const isFresh = ({ at }) => nowMs - Date.parse(at) <= HELD_TTL_MS;
+    const expired = wanted.filter((h) => !isFresh(h)).map(({ trend }) => pendingEntry(trend, nowMs));
+    return {
+      memory: { ...memory, pending: [...memory.pending, ...expired], held: [] },
+      matches: wanted.filter(isFresh).map(({ trend }) => trend)
+    };
+  }
+  function takeHourlyDigest(memory, nowMs, watchedIds = /* @__PURE__ */ new Set()) {
+    const nowIso = new Date(nowMs).toISOString();
+    if (!isMemory(memory)) {
+      return {
+        memory: { version: MEMORY_VERSION, ids: {}, pending: [], lastDigestAt: nowIso },
+        topics: []
+      };
+    }
+    if (nowMs - Date.parse(memory.lastDigestAt) < HOUR_MS) return { memory, topics: [] };
+    return {
+      memory: { ...memory, pending: [], lastDigestAt: nowIso },
+      topics: pendingTrends(memory, nowMs).filter((t) => !watchedIds.has(t.topicId)).sort((a, b) => a.rank - b.rank)
+    };
+  }
+  const TOPICS_CHANGED_EVENT = "bsky-nav-topics-changed";
+  const TRENDING_GM_KEY = "bluesky_navigator_topic_trending";
+  const MEMORY_GM_KEY = "bluesky_navigator_topic_memory";
+  const OPENED_GM_KEY = "bluesky_navigator_topic_opened";
+  const MATCHES_CLAIM_GM_KEY = "bluesky_navigator_topic_matches_claim";
+  const ALERT_CLAIM_GM_KEY = "bluesky_navigator_topic_alert_claim";
+  const TRENDING_VERSION = 1;
+  const CATCH_UP_MS = 60 * 1e3;
+  const VISIT_GAP_MS = 30 * 60 * 1e3;
+  const ROUND_WAIT_MS = 25 * 1e3;
+  const JOIN_MS = 30 * 60 * 1e3;
+  const NO_FILTERS = { keywords: [], categories: [] };
+  function authorsOf(posts) {
+    return [...new Set(posts.map((p) => p.authorDid).filter(Boolean))];
+  }
+  class TopicService {
+    constructor() {
+      this.store = null;
+      this.source = null;
+      this.enabled = false;
+      this.tabEnabled = false;
+      this.alertsOn = false;
+      this.filters = NO_FILTERS;
+      this.toastsOn = false;
+      this.map = {};
+      this.mapText = null;
+      this.poller = null;
+      this.timeouts = null;
+      this.synced = null;
+      this.alerting = false;
+      this.alertWanted = false;
+      this.visibleSince = -Infinity;
+      this.finishedRoundAt = null;
+      this.visitBoundary = null;
+      this.notifiedTexts = [];
+      this.parsed = /* @__PURE__ */ new Map();
+      this.remembered = null;
+    }
+    /**
+     * Load the watched topics and, when enabled, start polling.
+     * @param {object} options
+     * @param {import('../watch/RecordStore.js').RecordStore} options.store with `topicAdapter`
+     * @param {object} options.source from `createTopicSource`
+     * @param {boolean} options.enabled
+     * @param {boolean} options.alertsOn whether to alert about new trending topics
+     * @param {{keywords: string[], categories: string[]}} options.filters
+     * @param {boolean} options.toastsOn
+     * @param {() => {enabled: boolean, alertsOn: boolean, filters: object, toastsOn: boolean}}
+     *   options.getSettings the same four settings as stored now, which another tab may have saved
+     * @param {(toasts: object[]) => void} options.showToasts
+     * @param {() => void} options.notify dispatches TOPICS_CHANGED_EVENT
+     * @param {(key: string, fallback: any) => any} options.getValue GM_getValue
+     * @param {(key: string, value: string) => void} options.setValue GM_setValue
+     * @param {object} [options.timers]
+     * @param {() => number} [options.now]
+     * @param {object} [options.visibility]
+     */
+    init({
+      store,
+      source,
+      enabled,
+      alertsOn,
+      filters,
+      toastsOn,
+      getSettings,
+      showToasts,
+      notify: notify2,
+      getValue,
+      setValue,
+      timers = REAL_TIMERS,
+      now = timers.now,
+      visibility = REAL_VISIBILITY
+    }) {
+      this.store = store;
+      this.source = source;
+      this.getSettings = getSettings;
+      this.showToasts = showToasts;
+      this.notify = notify2;
       this.getValue = getValue;
       this.setValue = setValue;
-      this.remote = remote;
+      this.now = now;
       this.timers = timers;
-      this.pending = /* @__PURE__ */ new Set();
-      this.pushTimer = null;
-      this.remoteFailed = false;
-      this.syncing = false;
-    }
-    get remoteActive() {
-      return Boolean(this.remote?.enabled) && !this.remoteFailed;
-    }
-    /**
-     * Read the watch map from GM storage. Unreadable or wrong-shaped values load as {}.
-     * @returns {object} WatchMap
-     */
-    load() {
-      let parsed;
-      try {
-        parsed = JSON.parse(this.getValue(WATCHES_GM_KEY, "{}"));
-      } catch {
-        return {};
-      }
-      if (!isPlainObject(parsed) || parsed.version !== STORAGE_VERSION) return {};
-      if (!isPlainObject(parsed.watches)) return {};
-      const watches = {};
-      for (const [id2, record] of Object.entries(parsed.watches)) {
-        if (isPlainObject(record)) watches[id2] = record;
-      }
-      return watches;
-    }
-    /** Re-read GM storage, merge `map` into it, prune and write it back. */
-    writeMerged(map) {
-      const stored = this.load();
-      const merged = pruneWatches(mergeWatchMaps(stored, map), this.timers.now());
-      this.setValue(WATCHES_GM_KEY, JSON.stringify({ version: STORAGE_VERSION, watches: merged }));
-      return { stored, merged };
-    }
-    /**
-     * Merge a watch map into what is stored (another tab may have written since we read),
-     * write it and queue the changed records for a debounced remote push.
-     * @param {object} map WatchMap
-     * @returns {object} the merged WatchMap
-     */
-    save(map) {
-      const { stored, merged } = this.writeMerged(map);
-      if (this.remoteActive) {
-        for (const id2 of changedIds(stored, merged)) {
-          if (merged[id2]) this.pending.add(id2);
+      this.visibility = visibility;
+      const tab = { getValue, setValue, timers, tabId: Math.random().toString(36).slice(2) };
+      this.matchesClaim = createTabClaim({ ...tab, key: MATCHES_CLAIM_GM_KEY });
+      this.alertClaim = createTabClaim({ ...tab, key: ALERT_CLAIM_GM_KEY });
+      this._refresh();
+      this.notifiedTexts = this._storedTexts();
+      this.visitBoundary = this._nextVisitBoundary();
+      this.timeouts = new PollerTimeouts(timers);
+      this.roundClaim = createRoundClaim(tab);
+      this.visibleSince = now();
+      visibility.onChange(() => {
+        this.timeouts.wakeAll();
+        if (visibility.isHidden()) {
+          this.timeouts.unschedule();
+          return;
         }
-        if (this.pending.size > 0) this.schedulePush();
-      }
-      return merged;
+        this.visibleSince = this.now();
+        this._loadSettings();
+        this._refresh();
+        this._changed();
+        this._showMatches();
+        this._alert();
+        this._scheduleCatchUp();
+      });
+      this.poller = new TopicPoller({
+        source,
+        getTopics: () => this._liveTopics(),
+        getDueIds: () => new Set(this.toastsOn ? this._dueTopics().map((r) => r.topicId) : []),
+        onTrends: (trends) => this._handleTrends(trends),
+        onFeed: (topicId, result) => this._handleFeed(topicId, result),
+        onRoundDone: () => this._handleRoundDone(),
+        onStatus: (status) => this._handleStatus(status),
+        claim: this.roundClaim,
+        timers,
+        visibility
+      });
+      this.applyConfig({ enabled, alertsOn, filters, toastsOn });
+      if (!visibility.isHidden()) this._scheduleCatchUp();
     }
-    schedulePush() {
-      if (this.pushTimer != null) this.timers.clearTimeout(this.pushTimer);
-      this.pushTimer = this.timers.setTimeout(() => {
-        this.pushTimer = null;
-        return this.pushPending();
-      }, REMOTE_PUSH_DELAY_MS);
-    }
-    /**
-     * Upsert records in chunks of UPSERT_CHUNK_SIZE, one exec each, so one bad record can only
-     * fail its own chunk.
-     * @returns {Promise<string[]>} the ids of the chunks that failed
-     */
-    async upsertInChunks(records) {
-      const { statements, skipped } = buildWatchUpsertStatements(records);
-      if (skipped.length > 0) console.warn("[WatchStore] Skipped invalid watch records:", skipped);
-      const skippedSet = new Set(skipped);
-      const ids = records.map((r) => r.postId).filter((id2) => !skippedSet.has(id2));
-      const failed = [];
-      for (let i = 0; i < statements.length; i += UPSERT_CHUNK_SIZE) {
-        const chunkIds = ids.slice(i, i + UPSERT_CHUNK_SIZE);
-        try {
-          await this.remote.exec(statements.slice(i, i + UPSERT_CHUNK_SIZE).join(" "));
-        } catch (error) {
-          console.error("[WatchStore] Failed to push watches to remote:", chunkIds, error);
-          failed.push(...chunkIds);
-        }
-      }
-      return failed;
+    /** Apply settings loaded or saved by this tab, starting or stopping the checks. */
+    applyConfig(settings) {
+      this.tabEnabled = Boolean(settings.enabled);
+      this._applySettings(settings);
+      this._showMatches();
+      this._alert();
     }
     /**
-     * Merge the remote table into local storage, push the records the remote copy lacks and
-     * delete old remote tombstones. If the remote table can't be loaded, remote pushes stop for
-     * the session; a failed push or cleanup only re-queues the ids. Pushes wait until this
-     * settles.
-     * @returns {Promise<object|null>} the merged WatchMap, or null if remote is off or failed
+     * Merge the remote topics into local storage. Alerts wait for this, so that posts another
+     * device has reported aren't reported again.
      */
-    async syncRemote() {
-      if (!this.remoteActive) return null;
-      this.syncing = true;
-      let remoteMap;
+    startSync() {
+      this.synced = this.store.syncRemote().then(() => {
+        if (this._refresh()) this._changed();
+      });
+      return this.synced;
+    }
+    // Queries
+    isEnabled() {
+      return this.enabled;
+    }
+    /**
+     * Whether posts can be read, and how: `loginFailed` if a login is set up but doesn't work,
+     * `public` if none is set up.
+     * @returns {'ok' | 'loginFailed' | 'public'}
+     */
+    status() {
+      if (this.source.mode === "public") return "public";
+      return this._trending().status === "loginFailed" ? "loginFailed" : "ok";
+    }
+    /** The options for every `topicRecords` and `topicCopy` helper that reads posts. */
+    postOptions() {
+      return { includeUnfiltered: this.source.mode === "public" };
+    }
+    isWatched(topicId) {
+      return isLiveTopic(this._topic(topicId));
+    }
+    /** @returns {object[]} the watched topics (TopicWatch[]) in display order */
+    getTopics() {
+      this._refresh();
+      return sortTopics(this.map, this.postOptions());
+    }
+    /** @returns {object[]} Trend[] by rank, as last read by any tab */
+    getTrends() {
+      return this._trending().trends;
+    }
+    /**
+     * Whether a topic first appeared after the last opening of the trending list before this
+     * visit. The topics on the first list ever read aren't new.
+     * @param {string} topicId
+     * @returns {boolean}
+     */
+    isNewSinceOpened(topicId) {
+      const { ids, firstMs } = this._remembered();
+      const seenMs = Date.parse(ids[topicId]?.firstSeenAt);
+      return seenMs > firstMs && !(seenMs <= Date.parse(this.visitBoundary));
+    }
+    // Actions
+    /**
+     * Start watching a topic and check it right away.
+     * @param {object} trend Trend
+     * @returns {{ok: true} | {ok: false, reason: 'limit' | 'disabled'}}
+     */
+    watch(trend) {
+      this._loadSettings();
+      if (!this.enabled) return { ok: false, reason: "disabled" };
+      const { topicId } = trend;
+      this._refresh();
+      if (this.isWatched(topicId)) return { ok: true };
+      if (!canAddTopic(this.map)) return { ok: false, reason: "limit" };
+      const removedMs = Date.parse(this._topic(topicId)?.removedAt ?? "");
+      const watchedMs = isNaN(removedMs) ? this.now() : Math.max(this.now(), removedMs + 1);
+      const record = createTopicWatch(trend, new Date(watchedMs).toISOString());
+      this.map = mergeTopicMaps(this.map, { [topicId]: record });
+      this._commit();
+      this.poller.checkNow(topicId).catch((error) => console.warn("Topic check failed:", topicId, error));
+      return { ok: true };
+    }
+    /** Stop watching a topic (leaves a tombstone so the removal syncs). */
+    unwatch(topicId) {
+      this._refresh();
+      const record = this._topic(topicId);
+      if (!isLiveTopic(record)) return;
+      const removedMs = Math.max(this.now(), Date.parse(record.watchedAt));
+      this._setTopic(removeTopicWatch(record, new Date(removedMs).toISOString()));
+    }
+    /**
+     * Mark the posts now listed for a topic as seen. Those by accounts muted or blocked since they
+     * were found disappear once that is known.
+     * @param {string} topicId
+     * @param {Iterable<string>} uris
+     */
+    markListed(topicId, uris) {
+      this._refresh();
+      const record = this._topic(topicId);
+      if (!isLiveTopic(record)) return;
+      const listed = new Set(uris);
+      const marked = markPostsSeen(record, listed, this._nowIso());
+      if (marked !== record) this._setTopic(marked);
+      this._hidePostsByHidden(authorsOf(marked.posts.filter((p) => listed.has(p.uri)))).catch(
+        (error) => console.warn("Checking the authors of listed posts failed:", error)
+      );
+    }
+    /**
+     * Note that the trending list was opened, fixing what is new for this visit. Going back to it
+     * soon after leaving, which can reload the page, continues the visit.
+     */
+    trendsOpened() {
+      this.visitBoundary = this._nextVisitBoundary();
+      const visit = { boundary: this.visitBoundary, lastOpenedAt: this._nowIso() };
+      this._write(OPENED_GM_KEY, visit);
+    }
+    // Poller callbacks. They can still come after topics are turned off, here or in another tab,
+    // and do nothing then.
+    /** Called before each round's claim, so topics turned off elsewhere stop the round here. */
+    _handleStatus(status) {
+      this._loadSettings();
+      const trending = this._trending();
+      if (!this.enabled || trending.status === status) return;
+      this._write(TRENDING_GM_KEY, { ...trending, status });
+      this._changed();
+    }
+    _handleTrends(trends) {
+      this._loadSettings();
+      if (!this.enabled) return;
+      this._write(TRENDING_GM_KEY, { ...this._trending(), trends });
+      this._refresh();
+      const { memory, matches } = noteTrends(this._read(MEMORY_GM_KEY), trends, {
+        nowMs: this.now(),
+        // With toasts off, matches wait with the rest for the hourly digest
+        filters: this.toastsOn ? this.filters : NO_FILTERS,
+        watchedIds: this._watchedIds(),
+        alertsOn: this.alertsOn
+      });
+      if (memory) this._write(MEMORY_GM_KEY, holdMatches(memory, matches, this.now()));
+      this._changed();
+      this._showMatches();
+    }
+    _handleFeed(topicId, { status, posts, hiddenAuthors, partial }) {
+      this._loadSettings();
+      if (!this.enabled) return;
+      this._refresh();
+      const record = this._topic(topicId);
+      if (!isLiveTopic(record)) return;
+      const nowMs = this.now();
+      this._setTopic(
+        status === "gone" ? endTopic(record, nowMs) : applyTopicFeed(record, posts, nowMs, { hiddenAuthors, partial })
+      );
+    }
+    _handleRoundDone() {
+      const digest = this._newTopicsDigest();
+      if (digest && digest.topics.length === 0) this._write(MEMORY_GM_KEY, digest.memory);
+      this.finishedRoundAt = this.roundClaim.lastStartedAt();
+      this.timeouts.wakeAll();
+      this._alert();
+    }
+    /** Show the matches being held, if this is a moment for it and no other tab does. */
+    _showMatches() {
+      this._takeMatches().then((matches) => {
+        if (matches.length > 0) this.showToasts(matchToasts(matches, this.now()));
+      }).catch((error) => console.warn("Topic match alerts failed:", error));
+    }
+    /** @returns {Promise<object[]>} Trend[] this tab must show now */
+    async _takeMatches() {
+      await this._firstSync();
+      const take = () => {
+        if (!this._canToast() || !this.alertsOn) return null;
+        const before = this._read(MEMORY_GM_KEY);
+        this._refresh();
+        const taken2 = takeHeldMatches(before, { nowMs: this.now(), watchedIds: this._watchedIds() });
+        return taken2.memory === before ? null : taken2;
+      };
+      if (!take() || !await this.matchesClaim.take()) return [];
+      const taken = take();
+      if (!taken) return [];
+      this._write(MEMORY_GM_KEY, taken.memory);
+      return taken.matches;
+    }
+    /**
+     * Show what is due, if anything: one toast for watched topics and the hourly one for new
+     * topics. Asked for after a round, when the page becomes visible and every minute, so that a
+     * short visit gets them too. One run at a time; asked for during one, it runs again after it.
+     */
+    async _alert() {
+      this.alertWanted = true;
+      if (this.alerting) return;
+      this.alerting = true;
       try {
-        remoteMap = parseWatchRows(await this.remote.queryAll(buildWatchSelectQuery()));
+        while (this.alertWanted) {
+          this.alertWanted = false;
+          await this._showDue();
+        }
       } catch (error) {
-        console.error("[WatchStore] Failed to load watches from remote:", error);
-        this.remoteFailed = true;
-        this.syncing = false;
-        this.pending.clear();
-        if (this.pushTimer != null) this.timers.clearTimeout(this.pushTimer);
-        this.pushTimer = null;
-        return null;
-      }
-      try {
-        const { merged } = this.writeMerged(remoteMap);
-        const toPush = [...changedIds(remoteMap, merged)].filter((id2) => merged[id2]);
-        const failed = await this.upsertInChunks(toPush.map((id2) => merged[id2]));
-        for (const id2 of failed) this.pending.add(id2);
-        try {
-          await this.remote.exec(buildWatchCleanupQuery(this.timers.now()));
-        } catch (error) {
-          console.error("[WatchStore] Failed to clean up remote watch tombstones:", error);
-        }
-        return merged;
-      } catch (error) {
-        console.error("[WatchStore] Failed to merge remote watches into local storage:", error);
-        return null;
+        console.warn("Topic alerts failed:", error);
       } finally {
-        this.syncing = false;
-        if (this.pending.size > 0) this.schedulePush();
+        this.alerting = false;
+      }
+    }
+    async _showDue() {
+      const askedMs = this.now();
+      await this._firstSync();
+      if (!this._isAnythingDue()) return;
+      await this._waitForRound(askedMs);
+      if (!this._isAnythingDue() || !await this.alertClaim.take()) return;
+      const toasts = [await this._takeTopicDigest(), this._takeNewTopicsDigest()].filter(Boolean);
+      if (toasts.length > 0) this.showToasts(toasts);
+    }
+    /**
+     * Wait for a round that is due or running, in any tab, to finish: an alert without what it finds
+     * would hold that back until the topic is due again, in 1 to 3 hours. Ends 25 seconds after
+     * `sinceMs` at the latest, so that a short visit during a long round still brings
+     * something, and at once if the page is hidden.
+     */
+    async _waitForRound(sinceMs) {
+      while (this._canToast()) {
+        const nowMs = this.now();
+        const untilMs = Math.min(this._roundExpectedUntil(), sinceMs + ROUND_WAIT_MS);
+        if (nowMs >= untilMs || nowMs < sinceMs) return;
+        await this.timeouts.sleep(untilMs - nowMs);
       }
     }
     /**
-     * Push the queued records: read their remote rows, merge, upsert the merged records and
-     * write them back locally. Ids whose push fails stay queued for the next push. Does nothing
-     * while syncRemote is in flight.
-     * @returns {Promise<void>}
+     * Until when to expect more from the present round (ms). Tabs share only when a round began, so
+     * one in another tab, or one that can't begin, counts for 25 seconds.
      */
-    async pushPending() {
-      if (!this.remoteActive || this.syncing || this.pending.size === 0) return;
-      const ids = [...this.pending];
-      this.pending.clear();
-      let merged;
-      try {
-        const query = buildWatchSelectQuery(ids);
-        if (!query) return;
-        const remoteMap = parseWatchRows(await this.remote.queryAll(query));
-        const local = this.load();
-        merged = {};
-        for (const id2 of ids) {
-          if (local[id2]) merged[id2] = mergeWatch(local[id2], remoteMap[id2]);
-        }
-        const toPush = [...changedIds(remoteMap, merged)].filter((id2) => merged[id2]);
-        const failed = await this.upsertInChunks(toPush.map((id2) => merged[id2]));
-        for (const id2 of failed) this.pending.add(id2);
-      } catch (error) {
-        console.error("[WatchStore] Failed to read watches from remote:", error);
-        for (const id2 of ids) this.pending.add(id2);
-        return;
-      }
-      this.writeMerged(merged);
+    _roundExpectedUntil() {
+      const startedAt = this.roundClaim.lastStartedAt();
+      const dueAt = startedAt === null ? -Infinity : startedAt + ROUND_INTERVAL_MS;
+      if (this.now() >= dueAt) return Math.max(dueAt, this.visibleSince) + ROUND_WAIT_MS;
+      return startedAt === this.finishedRoundAt ? -Infinity : startedAt + ROUND_WAIT_MS;
     }
+    _isAnythingDue() {
+      if (!this._canToast()) return false;
+      this._refresh();
+      return this._dueTopics().length > 0 || this._newTopicsDigest()?.topics.length > 0;
+    }
+    /** Whether this tab may show what is due: another one may have taken over the alerts. */
+    _mayAlert() {
+      return this._canToast() && this.alertClaim.isMine();
+    }
+    /** @returns {Promise<object|null>} the toast for the due topics, now marked reported */
+    async _takeTopicDigest() {
+      const due = await this._checkedDueTopics();
+      const options = this.postOptions();
+      const toast = topicDigestToast(due, this.now(), options);
+      if (!toast) return null;
+      const nowIso = this._nowIso();
+      this.map = { ...this.map };
+      for (const record of due) {
+        const uris = unreported(record, options).map((p) => p.uri);
+        this.map[record.topicId] = markReported(record, nowIso, { ...options, uris });
+      }
+      this._commit();
+      this.store.pushPending().catch((error) => console.warn("Failed to push reported topics:", error));
+      return toast;
+    }
+    /**
+     * The topics a digest should cover now, once their synced copies have been read and none of
+     * their unreported posts is by an account now muted or blocked. While this waits, rounds and
+     * other tabs can change what is due, so it starts over until nothing is left to check.
+     * @returns {Promise<object[]>} TopicWatch[], none if this tab may not alert or a check fails
+     */
+    async _checkedDueTopics() {
+      const options = this.postOptions();
+      const pulled = /* @__PURE__ */ new Set();
+      const checked = /* @__PURE__ */ new Set();
+      for (; ; ) {
+        if (!this._mayAlert()) return [];
+        if (this._refresh()) this._changed();
+        const due = this._dueTopics();
+        const toPull = due.map((r) => r.topicId).filter((id2) => !pulled.has(id2));
+        const authors = authorsOf(due.flatMap((r) => unreported(r, options)));
+        const toCheck = authors.filter((did2) => !checked.has(did2));
+        if (toPull.length > 0) {
+          await this.store.pull(toPull);
+          toPull.forEach((id2) => pulled.add(id2));
+        } else if (toCheck.length > 0) {
+          try {
+            await this._hidePostsByHidden(toCheck);
+          } catch (error) {
+            console.warn("Topic digest put off: its posts' authors can't be checked:", error);
+            return [];
+          }
+          toCheck.forEach((did2) => checked.add(did2));
+        } else {
+          return due;
+        }
+      }
+    }
+    /**
+     * Flag the stored posts of those of these authors who are now muted or blocked. Bluesky leaves
+     * their posts out of feeds, so a round doesn't show whose earlier posts to hide.
+     * @param {string[]} dids
+     */
+    async _hidePostsByHidden(dids) {
+      if (dids.length === 0 || !this.enabled) return;
+      const hidden2 = await this.poller.hiddenAuthors(dids);
+      if (hidden2.length === 0 || !this.enabled) return;
+      this._refresh();
+      const nowIso = this._nowIso();
+      const changed = this._liveTopics().map((record) => [record, hidePostsBy(record, hidden2, nowIso)]).filter(([before, after]) => after !== before).map(([, after]) => [after.topicId, after]);
+      if (changed.length === 0) return;
+      this.map = { ...this.map, ...Object.fromEntries(changed) };
+      this._commit();
+    }
+    /** @returns {object|null} the hourly toast for new topics, if its time has come */
+    _takeNewTopicsDigest() {
+      if (!this._mayAlert()) return null;
+      const digest = this._newTopicsDigest();
+      if (!digest || digest.topics.length === 0) return null;
+      this._write(MEMORY_GM_KEY, digest.memory);
+      return newTopicsToast(digest.topics, this.now());
+    }
+    /**
+     * The hourly digest of new topics that could be taken now.
+     * @returns {{memory: object, topics: object[]}|null} null if the hour isn't over
+     */
+    _newTopicsDigest() {
+      const before = this._read(MEMORY_GM_KEY);
+      if (!before || !this._canToast() || !this.alertsOn) return null;
+      const digest = takeHourlyDigest(before, this.now(), this._watchedIds());
+      return digest.memory === before ? null : digest;
+    }
+    // Internals
+    /** Wait until the first remote sync has settled. `init` comes just before `startSync`. */
+    async _firstSync() {
+      await Promise.resolve();
+      await this.synced?.catch(() => {
+      });
+    }
+    /** Take on settings, starting or stopping the checks. */
+    _applySettings({ enabled, alertsOn, filters, toastsOn }) {
+      this.enabled = this.tabEnabled && Boolean(enabled);
+      this.alertsOn = Boolean(alertsOn);
+      this.filters = filters ?? NO_FILTERS;
+      this.toastsOn = Boolean(toastsOn);
+      if (this.enabled) this.poller.start();
+      else this.poller.stop();
+    }
+    /**
+     * Take on the settings as stored now. Tabs share what they remember about topics, so one with
+     * old settings would lose alerts for the others. Topics turned on elsewhere stay off here if
+     * this tab loaded with them off, as its page doesn't show them.
+     */
+    _loadSettings() {
+      const wasEnabled = this.enabled;
+      this._applySettings(this.getSettings());
+      if (this.enabled !== wasEnabled) this._changed();
+    }
+    /** Once a minute while visible, pick up what other tabs read or changed. */
+    _scheduleCatchUp() {
+      this.timeouts.schedule(() => {
+        this._loadSettings();
+        this._refresh();
+        const texts = this._storedTexts();
+        if (texts.some((text, i) => text !== this.notifiedTexts[i])) this._changed();
+        this._showMatches();
+        if (!this.poller.roundRunning) this._alert();
+        this._scheduleCatchUp();
+      }, CATCH_UP_MS);
+    }
+    _storedTexts() {
+      return [TOPIC_WATCHES_GM_KEY, TRENDING_GM_KEY].map((key) => this.getValue(key, null));
+    }
+    /** Tell the page that something changed. */
+    _changed() {
+      this.notifiedTexts = this._storedTexts();
+      this.notify();
+    }
+    /** The boundary of a visit that begins or continues now (see `trendsOpened`). */
+    _nextVisitBoundary() {
+      const visit = this._read(OPENED_GM_KEY);
+      const sinceMs = this.now() - Date.parse(visit?.lastOpenedAt);
+      const continues = sinceMs >= 0 && sinceMs <= VISIT_GAP_MS;
+      return (continues ? visit.boundary : visit?.lastOpenedAt) ?? null;
+    }
+    /**
+     * Whether a toast may be shown now, by the settings as stored now. In a hidden page it would
+     * time out unseen.
+     */
+    _canToast() {
+      this._loadSettings();
+      return this.enabled && this.toastsOn && !this.visibility.isHidden();
+    }
+    /** The topics an alert should cover now: if any is due, also those due soon. */
+    _dueTopics() {
+      const nowMs = this.now();
+      const options = this.postOptions();
+      const topics = sortTopics(this.map, options);
+      if (!topics.some((r) => isDue(r, nowMs, 0, options))) return [];
+      return topics.filter((r) => isDue(r, nowMs, JOIN_MS, options));
+    }
+    /** The record of a topic, or undefined. */
+    _topic(topicId) {
+      return Object.hasOwn(this.map, topicId) ? this.map[topicId] : void 0;
+    }
+    _liveTopics() {
+      return Object.values(this.map).filter(isLiveTopic);
+    }
+    _watchedIds() {
+      return new Set(this._liveTopics().map((r) => r.topicId));
+    }
+    _nowIso() {
+      return new Date(this.now()).toISOString();
+    }
+    _setTopic(record) {
+      this.map = { ...this.map, [record.topicId]: record };
+      this._commit();
+    }
+    _commit() {
+      this.map = this.store.save(this.map);
+      this.mapText = this.getValue(TOPIC_WATCHES_GM_KEY, null);
+      this._changed();
+    }
+    /**
+     * Pick up what other tabs or a sync stored since this tab last read it.
+     * @returns {boolean} whether there was anything
+     */
+    _refresh() {
+      const text = this.getValue(TOPIC_WATCHES_GM_KEY, null);
+      if (text === this.mapText) return false;
+      this.mapText = text;
+      this.map = mergeTopicMaps(this.store.load(), this.map);
+      return true;
+    }
+    /** @returns {{version: number, trends: object[], status: string|undefined}} */
+    _trending() {
+      const stored = this._read(TRENDING_GM_KEY);
+      const trends = stored?.version === TRENDING_VERSION && Array.isArray(stored.trends) ? stored.trends : [];
+      return {
+        version: TRENDING_VERSION,
+        trends: trends.filter((t) => typeof t?.topicId === "string"),
+        status: stored?.status
+      };
+    }
+    /** The remembered topics by id, and when the first of them was seen (ms). */
+    _remembered() {
+      const memory = this._read(MEMORY_GM_KEY);
+      if (!this.remembered || this.remembered.memory !== memory) {
+        const ids = memory?.ids ?? {};
+        const firstMs = Object.values(ids).map((seen) => Date.parse(seen?.firstSeenAt)).reduce((first, ms) => ms < first ? ms : first, Infinity);
+        this.remembered = { memory, ids, firstMs };
+      }
+      return this.remembered;
+    }
+    /** Read JSON from GM storage, parsing it again only if it changed. Unreadable is null. */
+    _read(key) {
+      const text = this.getValue(key, null);
+      const last = this.parsed.get(key);
+      if (last && last.text === text) return last.value;
+      let value = null;
+      try {
+        value = JSON.parse(text);
+      } catch {
+      }
+      this.parsed.set(key, { text, value });
+      return value;
+    }
+    _write(key, value) {
+      this.setValue(key, JSON.stringify(value));
+    }
+  }
+  const topicService = new TopicService();
+  const PUBLIC_API = "https://public.api.bsky.app/xrpc/";
+  const TOPIC_FEED_PREFIX = `at://${TRENDING_DID}/app.bsky.feed.generator/`;
+  const TRENDS_LIMIT = 25;
+  const FEED_PAGE_SIZE = 100;
+  const PROFILES_PER_REQUEST = 25;
+  const AUTHOR_TTL_MS = 10 * 60 * 1e3;
+  const PUBLIC_PAUSE_MS = 60 * 1e3;
+  const REQUEST_TIMEOUT_MS = 30 * 1e3;
+  const HIDING_VIEWER_FIELDS = ["muted", "mutedByList", "blocking", "blockingByList", "blockedBy"];
+  const LOGGED_IN_ONLY_LABEL = "!no-unauthenticated";
+  async function withTimeout(timers, request) {
+    let id2;
+    const timeout = new Promise((_, reject) => {
+      id2 = timers.setTimeout(() => reject(new Error("Request timed out")), REQUEST_TIMEOUT_MS);
+    });
+    try {
+      return await Promise.race([request, timeout]);
+    } finally {
+      timers.clearTimeout(id2);
+    }
+  }
+  function loginClient(api, timers) {
+    const requireSession = () => {
+      if (api.agent?.session) return;
+      throw Object.assign(new Error("Not logged in to Bluesky API"), { isNotLoggedIn: true });
+    };
+    return {
+      async ready() {
+        if (api.agent?.session) return true;
+        try {
+          await withTimeout(timers, api.login());
+        } catch (error) {
+          console.warn("Topic login failed:", error);
+          return false;
+        }
+        return Boolean(api.agent?.session);
+      },
+      isRateLimited: () => api.isRateLimited(),
+      async getTrends(limit) {
+        requireSession();
+        return withTimeout(timers, api.getTrends(limit));
+      },
+      async getFeed(uri2, options) {
+        requireSession();
+        return withTimeout(timers, api.getFeed(uri2, options));
+      },
+      async getProfiles(dids) {
+        requireSession();
+        return withTimeout(timers, api.getProfiles(dids));
+      }
+    };
+  }
+  function publicClient(fetch2, timers) {
+    let pausedAt = -Infinity;
+    const isRateLimited = () => {
+      const elapsed = timers.now() - pausedAt;
+      return elapsed >= 0 && elapsed < PUBLIC_PAUSE_MS;
+    };
+    async function send(method, params2) {
+      if (isRateLimited()) {
+        throw Object.assign(new Error("Rate limited"), { status: 429, isRateLimitCooldown: true });
+      }
+      const url = new URL(PUBLIC_API + method);
+      for (const [name, value] of Object.entries(params2)) url.searchParams.set(name, value);
+      const response = await fetch2(url.href, { credentials: "omit" });
+      if (response.ok) return response.json();
+      if (response.status === 429) pausedAt = timers.now();
+      const body = await response.json().catch(() => null);
+      throw Object.assign(new Error(body?.message || `${method} failed: ${response.status}`), {
+        status: response.status,
+        error: body?.error
+      });
+    }
+    const request = (method, params2) => withTimeout(timers, send(method, params2));
+    return {
+      ready: async () => true,
+      isRateLimited,
+      getTrends: (limit) => request("app.bsky.unspecced.getTrends", { limit }),
+      getFeed: (uri2, { cursor, limit }) => request("app.bsky.feed.getFeed", { feed: uri2, limit, ...cursor && { cursor } })
+    };
+  }
+  function isGoneError(error) {
+    return error?.error === "UnknownFeed" || /could not find feed/i.test(error?.message || "");
+  }
+  function isHiding(viewer) {
+    return HIDING_VIEWER_FIELDS.some((field) => viewer?.[field]);
+  }
+  function isQuotePost(post) {
+    const { $type, record } = post.embed ?? {};
+    let quoted = null;
+    if ($type === "app.bsky.embed.record#view") quoted = record;
+    if ($type === "app.bsky.embed.recordWithMedia#view") quoted = record?.record;
+    return Boolean(quoted?.uri?.includes("/app.bsky.feed.post/"));
+  }
+  function isMutedQuote(post) {
+    return Boolean(post.author?.viewer?.mutedOnlyQuoteposts) && isQuotePost(post);
+  }
+  function isLoggedInOnly(post) {
+    return [...post.labels || [], ...post.author?.labels || []].some(
+      (label) => label.val === LOGGED_IN_ONLY_LABEL
+    );
+  }
+  function topicPost(post, unfiltered) {
+    const info = postInfo(post);
+    return {
+      uri: info.uri,
+      authorDid: info.authorDid,
+      authorHandle: info.authorHandle,
+      authorName: info.authorName ?? "",
+      authorAvatar: info.authorAvatar ?? null,
+      text: info.text,
+      indexedAt: info.indexedAt,
+      likeCount: post.likeCount ?? 0,
+      seenAt: null,
+      reportedAt: null,
+      unfiltered
+    };
+  }
+  function filterForLogin(views) {
+    const hiddenAuthors = /* @__PURE__ */ new Set();
+    const posts = [];
+    for (const post of views) {
+      if (isHiding(post.author?.viewer)) hiddenAuthors.add(post.author.did);
+      else if (!isMutedQuote(post)) posts.push(topicPost(post, !post.author?.viewer));
+    }
+    return { posts, hiddenAuthors: [...hiddenAuthors] };
+  }
+  function filterForPublic(views) {
+    const posts = views.filter((post) => !isLoggedInOnly(post)).map((post) => topicPost(post, true));
+    return { posts, hiddenAuthors: [] };
+  }
+  function createTopicSource({ api, fetch: fetch2, timers = REAL_TIMERS }) {
+    const isPublic = !api;
+    const client = isPublic ? publicClient(fetch2, timers) : loginClient(api, timers);
+    const filterViews = isPublic ? filterForPublic : filterForLogin;
+    const authors = /* @__PURE__ */ new Map();
+    function rememberAuthor(did2, viewer) {
+      authors.set(did2, { hidden: isHiding(viewer), at: timers.now() });
+    }
+    function forgetOldAuthors() {
+      for (const [did2, { at }] of authors) {
+        const age = timers.now() - at;
+        if (age < 0 || age > AUTHOR_TTL_MS) authors.delete(did2);
+      }
+    }
+    async function readPage(topicId, cursor) {
+      const data = await client.getFeed(TOPIC_FEED_PREFIX + topicId, {
+        cursor,
+        limit: FEED_PAGE_SIZE
+      });
+      if (!Array.isArray(data?.feed)) throw new Error("Unreadable topic feed");
+      return data;
+    }
+    async function readSecondPage(topicId, cursor, sleep) {
+      if (!await sleep()) return null;
+      try {
+        return (await readPage(topicId, cursor)).feed;
+      } catch (error) {
+        console.warn("Topic feed page 2 failed:", topicId, error);
+        return null;
+      }
+    }
+    return {
+      mode: isPublic ? "public" : "login",
+      ready: client.ready,
+      isRateLimited: client.isRateLimited,
+      getTrends: async () => parseTrends(await client.getTrends(TRENDS_LIMIT)),
+      async getPosts(topicId, sleep) {
+        let first;
+        try {
+          first = await readPage(topicId);
+        } catch (error) {
+          if (isGoneError(error)) {
+            return { status: "gone", posts: [], hiddenAuthors: [], partial: false };
+          }
+          throw error;
+        }
+        const second = first.cursor ? await readSecondPage(topicId, first.cursor, sleep) : [];
+        const views = /* @__PURE__ */ new Map();
+        for (const { post } of [...first.feed, ...second ?? []]) {
+          if (post?.uri) views.set(post.uri, post);
+        }
+        if (!isPublic) {
+          forgetOldAuthors();
+          for (const { author } of views.values()) {
+            if (author?.viewer) rememberAuthor(author.did, author.viewer);
+          }
+        }
+        return { status: "ok", ...filterViews([...views.values()]), partial: second === null };
+      },
+      async getHiddenAuthors(dids, inTurn) {
+        if (isPublic) return [];
+        forgetOldAuthors();
+        const hidden2 = [];
+        const unknown2 = [];
+        for (const did2 of new Set(dids)) {
+          if (!authors.has(did2)) unknown2.push(did2);
+          else if (authors.get(did2).hidden) hidden2.push(did2);
+        }
+        for (let i = 0; i < unknown2.length; i += PROFILES_PER_REQUEST) {
+          const batch = unknown2.slice(i, i + PROFILES_PER_REQUEST);
+          const profiles = await inTurn(() => client.getProfiles(batch));
+          if (!Array.isArray(profiles) || !profiles.every((p) => p?.viewer)) {
+            throw new Error("Unreadable profiles");
+          }
+          const viewers = new Map(profiles.map((p) => [p.did, p.viewer]));
+          for (const did2 of batch) {
+            rememberAuthor(did2, viewers.get(did2));
+            if (isHiding(viewers.get(did2))) hidden2.push(did2);
+          }
+        }
+        return hidden2;
+      }
+    };
   }
   const WATCHED_EMPTY_MESSAGE = "No watched threads. Press w on a post, or click its bell, to watch it for new replies.";
   const SAFE_PATH_BASE = "https://bsky.app";
@@ -94686,6 +96838,228 @@ ${piece.url}`;
     }
     return `${notice}<ul class="bsky-nav-watched-list">${entries.map(entryHtml).join("")}</ul>`;
   }
+  const POSTS_PER_PAGE = 50;
+  const LIMIT_MESSAGE = `You can watch up to ${MAX_ACTIVE_TOPICS} active topics (${MAX_TOPICS} with ended ones). Stop watching one first.`;
+  const TOPICS_EMPTY_MESSAGE = "No watched topics. Click the bell by a trending topic to follow its new posts.";
+  const TOPICS_OFF_MESSAGE = "Trending topics are off in settings.";
+  const TRENDS_EMPTY_MESSAGE = "Trending topics aren't available right now.";
+  const STATUS_NOTICES = {
+    loginFailed: "The app-password login in settings isn't working, so topics aren't being checked for new posts.",
+    public: "Without the app-password login in settings, posts by accounts you've muted or blocked can't be left out."
+  };
+  const TOPIC_FEEDS_PATH = `/profile/${TRENDING_DID}/feed/`;
+  const LIMIT_NOTICE_ID = "bsky-nav-topic-limit";
+  const BELL_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path class="bsky-nav-watched-topic-bell-body" d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9Z"></path><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"></path></svg>';
+  function openPage(record, nowMs, options) {
+    return {
+      uris: listedPosts(record, nowMs, options).map((p) => p.uri),
+      shown: POSTS_PER_PAGE
+    };
+  }
+  function refreshPage(page, record, nowMs, options) {
+    const fresh = openPage(record, nowMs, options);
+    const listed = fresh.uris;
+    const listedSet = new Set(listed);
+    if (!shownUris(page).some((uri2) => listedSet.has(uri2))) return fresh;
+    const known = new Set(page.uris);
+    const added = listed.filter((uri2) => !known.has(uri2));
+    const goneFromShown = shownUris(page).filter((uri2) => !listedSet.has(uri2)).length;
+    return {
+      uris: [...added, ...page.uris.filter((uri2) => listedSet.has(uri2))],
+      shown: page.shown + added.length - goneFromShown
+    };
+  }
+  function morePage(page) {
+    return { ...page, shown: page.shown + POSTS_PER_PAGE };
+  }
+  function shownUris(page) {
+    return page.uris.slice(0, page.shown);
+  }
+  function orderTopics(order, topics) {
+    const byId = new Map(topics.map((t) => [t.topicId, t]));
+    const drawn = new Set(order);
+    return [
+      ...topics.filter((t) => !drawn.has(t.topicId)),
+      ...order.filter((id2) => byId.has(id2)).map((id2) => byId.get(id2))
+    ];
+  }
+  function emptyView() {
+    return { expanded: /* @__PURE__ */ new Set(), pages: /* @__PURE__ */ new Map(), order: [], scrollY: 0 };
+  }
+  function updateView(view, topics, nowMs, options) {
+    const ordered = orderTopics(view.order, topics);
+    const open = ordered.filter((t) => view.expanded.has(t.topicId));
+    const pageOf = (record) => {
+      const page = view.pages.get(record.topicId);
+      return page ? refreshPage(page, record, nowMs, options) : openPage(record, nowMs, options);
+    };
+    return {
+      ...view,
+      expanded: new Set(open.map((t) => t.topicId)),
+      pages: new Map(open.map((t) => [t.topicId, pageOf(t)])),
+      order: ordered.map((t) => t.topicId)
+    };
+  }
+  function serializeView(view) {
+    return JSON.stringify({
+      expanded: [...view.expanded],
+      pages: [...view.pages],
+      order: view.order,
+      scrollY: view.scrollY
+    });
+  }
+  const isStrings = (value) => Array.isArray(value) && value.every((v) => typeof v === "string");
+  const isPageEntry = (entry) => Array.isArray(entry) && typeof entry[0] === "string" && isStrings(entry[1]?.uris) && Number.isInteger(entry[1].shown);
+  function parseView(text) {
+    let data = null;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      return emptyView();
+    }
+    const usable = isStrings(data?.expanded) && isStrings(data.order) && Array.isArray(data.pages) && data.pages.every(isPageEntry) && Number.isFinite(data.scrollY);
+    if (!usable) return emptyView();
+    return {
+      expanded: new Set(data.expanded),
+      pages: new Map(data.pages),
+      order: data.order,
+      scrollY: data.scrollY
+    };
+  }
+  function parseTarget(text) {
+    let data = null;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      return null;
+    }
+    if (typeof data?.topicId === "string") return { topicId: data.topicId };
+    return data?.section === "trending" ? { section: "trending" } : null;
+  }
+  function topicHref(topicId, trend) {
+    return safeAppPath(trend?.link || TOPIC_FEEDS_PATH + topicId);
+  }
+  function bellHtml(name, watched, describedBy = "") {
+    return `
+      <button type="button" class="bsky-nav-watched-topic-bell" data-topic-action="${watched ? "unwatch" : "watch"}"
+        aria-pressed="${watched}" aria-label="${escapeHtml(`Watch ${name}`)}"
+        title="${watched ? "Stop watching" : "Watch for new posts"}"${describedBy}>${BELL_SVG}</button>`;
+  }
+  function postHtml(post, nowMs) {
+    const rkey = post.uri.split("/").pop();
+    const href = safeAppPath(`/profile/${post.authorDid}/post/${rkey}`);
+    const seen = post.seenAt ? " bsky-nav-watched-topic-post-seen" : "";
+    const handle2 = post.authorHandle ? `@${post.authorHandle}` : "";
+    const likes = `${post.likeCount} ${post.likeCount === 1 ? "like" : "likes"}`;
+    return `
+        <li class="bsky-nav-watched-reply${seen}" data-topic-post="${escapeHtml(post.uri)}">
+          <a class="bsky-nav-watched-reply-link" href="${escapeHtml(href)}">
+            <span class="bsky-nav-watched-reply-head">
+              <span class="bsky-nav-watched-reply-name">${escapeHtml(post.authorName || post.authorHandle)}</span>
+              <span class="bsky-nav-watched-reply-handle">${escapeHtml(handle2)}</span>
+              <span class="bsky-nav-watched-reply-time">${escapeHtml(relativeTime(post.indexedAt, nowMs))}</span>
+              <span class="bsky-nav-watched-topic-likes"><span aria-hidden="true">\u2665 ${escapeHtml(post.likeCount)}</span><span class="sr-only">${escapeHtml(likes)}</span></span>
+            </span>
+            <span class="bsky-nav-watched-reply-text">${escapeHtml(post.text)}</span>
+          </a>
+        </li>`;
+  }
+  function topicBodyHtml(record, trend, { page, nowMs }) {
+    const byUri = new Map(record.posts.filter((p) => !p.hidden).map((p) => [p.uri, p]));
+    const shown = shownUris(page).filter((uri2) => byUri.has(uri2));
+    const rest = page.uris.slice(page.shown).filter((uri2) => byUri.has(uri2)).length;
+    const list = shown.length > 0 ? `<ul class="bsky-nav-watched-replies">${shown.map((uri2) => postHtml(byUri.get(uri2), nowMs)).join("")}</ul>` : '<p class="bsky-nav-watched-topic-empty">No new posts.</p>';
+    const more = rest > 0 ? `<button type="button" class="bsky-nav-watched-btn" data-topic-action="more">and ${rest} more</button>` : "";
+    return `
+      ${list}
+      <div class="bsky-nav-watched-actions">
+        ${more}
+        <a class="bsky-nav-watched-topic-page" href="${escapeHtml(topicHref(record.topicId, trend))}">Open topic page \u2192</a>
+      </div>`;
+  }
+  function standing(record, trend, hasTrends) {
+    if (isEnded(record)) return "Ended";
+    if (trend) return trend.status;
+    return hasTrends ? "off the list" : "";
+  }
+  function watchedTopicHtml(record, trend, { expanded, page, hasTrends, nowMs, postOptions }) {
+    const unseen = unseenPosts(record, postOptions).length;
+    const unseenClass = unseen > 0 ? " bsky-nav-watched-entry-unseen" : "";
+    const count2 = unseen > 0 ? `<span class="bsky-nav-watched-topic-count">${unseen} new</span>` : "";
+    const status = standing(record, trend, hasTrends);
+    const body = expanded ? topicBodyHtml(record, trend, { page: page ?? openPage(record, nowMs, postOptions), nowMs }) : "";
+    return `
+    <li class="bsky-nav-watched-entry${unseenClass}" data-topic-id="${escapeHtml(record.topicId)}">
+      <div class="bsky-nav-watched-topic-row">
+        <h3 class="bsky-nav-watched-topic-heading">
+          <button type="button" class="bsky-nav-watched-topic-toggle" data-topic-action="toggle" aria-expanded="${expanded}">
+            <span class="bsky-nav-watched-topic-name">${escapeHtml(record.name)}</span>
+            ${count2}
+            ${status ? `<span class="bsky-nav-watched-topic-status">${escapeHtml(status)}</span>` : ""}
+          </button>
+        </h3>${bellHtml(record.name, true)}
+      </div>${body}
+    </li>`;
+  }
+  function trendHtml(trend, { watched, isNew, limited }) {
+    const describedBy = limited ? ` aria-describedby="${LIMIT_NOTICE_ID}"` : "";
+    const notice = limited ? `<p class="bsky-nav-watched-topic-limit" id="${LIMIT_NOTICE_ID}" role="status">${escapeHtml(LIMIT_MESSAGE)}</p>` : "";
+    return `
+    <li class="bsky-nav-watched-trend" data-topic-id="${escapeHtml(trend.topicId)}">
+      <div class="bsky-nav-watched-topic-row">
+        <span class="bsky-nav-watched-trend-rank">${escapeHtml(trend.rank)}</span>
+        <div class="bsky-nav-watched-trend-main">
+          <a class="bsky-nav-watched-trend-link" href="${escapeHtml(topicHref(trend.topicId, trend))}" title="${escapeHtml(trend.description)}">${escapeHtml(trend.name)}</a>
+          ${isNew ? '<span class="bsky-nav-watched-topic-count">New</span>' : ""}
+          <span class="bsky-nav-watched-topic-status">${escapeHtml(trend.category)}</span>
+        </div>${bellHtml(trend.name, watched, describedBy)}
+      </div>${notice}
+    </li>`;
+  }
+  function sectionHtml(name, heading, body) {
+    const id2 = `bsky-nav-topics-${name}`;
+    return `
+<section class="bsky-nav-watched-section" data-topic-section="${name}" aria-labelledby="${id2}">
+  <h2 class="bsky-nav-watched-section-heading" id="${id2}">${escapeHtml(heading)}</h2>
+  ${body}
+</section>`;
+  }
+  const emptyHtml = (message2) => `<p class="bsky-nav-watched-section-empty">${escapeHtml(message2)}</p>`;
+  const topicsOffHtml = () => emptyHtml(TOPICS_OFF_MESSAGE);
+  function topicsPanelHtml({
+    topics,
+    trends,
+    expandedIds,
+    pages,
+    status,
+    nowMs,
+    isNew,
+    postOptions,
+    limitTopicId = null
+  }) {
+    const trendsById = new Map(trends.map((t) => [t.topicId, t]));
+    const watchedIds = new Set(topics.map((t) => t.topicId));
+    const notice = Object.hasOwn(STATUS_NOTICES, status) ? `<p class="bsky-nav-watched-notice">${escapeHtml(STATUS_NOTICES[status])}</p>` : "";
+    const watchedItems = topics.map(
+      (record) => watchedTopicHtml(record, trendsById.get(record.topicId), {
+        expanded: expandedIds.has(record.topicId),
+        page: pages.get(record.topicId),
+        hasTrends: trends.length > 0,
+        nowMs,
+        postOptions
+      })
+    );
+    const trendItems = trends.map(
+      (trend) => trendHtml(trend, {
+        watched: watchedIds.has(trend.topicId),
+        isNew: isNew(trend.topicId),
+        limited: trend.topicId === limitTopicId
+      })
+    );
+    const watched = watchedItems.length ? `<ul class="bsky-nav-watched-list">${watchedItems.join("")}</ul>` : emptyHtml(TOPICS_EMPTY_MESSAGE);
+    const trending = trendItems.length ? `<ol class="bsky-nav-watched-list">${trendItems.join("")}</ol>` : emptyHtml(TRENDS_EMPTY_MESSAGE);
+    return notice + sectionHtml("watched", "Topics you're watching", watched) + sectionHtml("trending", "Trending now", trending);
+  }
   const NOTIF_SELECTORS = {
     /** The notifications screen root. */
     screen: '[data-testid="notificationsScreen"]',
@@ -94707,6 +97081,23 @@ ${piece.url}`;
   const PENDING_OPEN_TIMEOUT_MS = 5e3;
   const PENDING_OPEN_POLL_MS = 100;
   const LEAVE_CHECK_MS = 500;
+  const SCROLL_SETTLE_MS = 5e3;
+  const SCROLL_GAP_PX = 8;
+  const VIEW_STORAGE_KEY = "bsky-nav-watched-view";
+  const TARGET_STORAGE_KEY = "bsky-nav-watched-target";
+  const USER_INPUT_EVENTS = ["wheel", "touchstart", "pointerdown", "keydown", "click"];
+  const CONTROL_ATTRS = [
+    "data-topic-section",
+    "data-topic-id",
+    "data-topic-post",
+    "data-topic-action",
+    "data-post-id",
+    "data-watched-action",
+    "data-watched-kind",
+    "href"
+  ];
+  const ROW_ATTRS = ["data-topic-section", "data-topic-id", "data-topic-post"];
+  const ROW_SELECTOR = "[data-topic-id], [data-topic-post]";
   const ACTIVE_ATTR = "data-bsky-nav-watched-active";
   const MARK_ATTR = "data-bsky-nav-watched";
   const MARK_HIGHLIGHT = "highlight";
@@ -94725,14 +97116,24 @@ ${piece.url}`;
       return all ? [] : null;
     }
   }
+  function keyOf(el, attrs) {
+    return JSON.stringify(
+      attrs.map((name) => {
+        const value = el.closest(`[${name}]`)?.getAttribute(name) ?? "";
+        return name === "data-topic-action" && value === "unwatch" ? "watch" : value;
+      })
+    );
+  }
   class WatchedTab {
     /**
      * @param {object} options
      * @param {object} options.service the WatchService
+     * @param {object} [options.topics] the TopicService; without it only threads are shown
      * @param {object} options.config ConfigWrapper
      */
-    constructor({ service: service2, config: config2 }) {
+    constructor({ service: service2, topics = null, config: config2 }) {
       this.service = service2;
+      this.topics = topics;
       this.config = config2;
       this.started = false;
       this.active = false;
@@ -94748,10 +97149,28 @@ ${piece.url}`;
       this.tabWrapEl = null;
       this.tabEl = null;
       this.panelEl = null;
-      this.renderedPanel = null;
-      this.renderedHtml = null;
+      this.parts = [];
+      this.view = emptyView();
+      this.restoreView = false;
+      this.pendingTarget = null;
+      this.scrollGoal = null;
+      this.limitTopicId = null;
+      this.trendsNoted = false;
       this._onWatchChanged = () => this._scheduleRender();
-      this._onOpen = () => this.open();
+      this._onOpen = (event) => this.open(event.detail);
+      this._onScroll = () => {
+        if (this.active && !this.scrollGoal && this._onNotificationsPage()) {
+          this.view.scrollY = window.scrollY;
+        }
+      };
+      this._onUserInput = () => {
+        if (!this.scrollGoal) return;
+        this.scrollGoal = null;
+        this._onScroll();
+      };
+      this._onPageHide = () => {
+        if (this.active) this._saveView();
+      };
       this._onHashChange = () => {
         if (this._onNotificationsPage() && window.location.hash === WATCHED_HASH) this.activate();
       };
@@ -94760,6 +97179,7 @@ ${piece.url}`;
           this.deactivate();
         } else if (window.location.hash === WATCHED_HASH && !this.active) {
           this.pendingOpen = true;
+          this.restoreView = true;
           this._ensure();
         }
       };
@@ -94774,11 +97194,19 @@ ${piece.url}`;
       this.started = true;
       if (this._onNotificationsPage() && window.location.hash === WATCHED_HASH) {
         this.pendingOpen = true;
+        this.pendingTarget = this._takeStoredTarget();
+        this.restoreView = !this.pendingTarget;
       }
       document.addEventListener(WATCH_CHANGED_EVENT, this._onWatchChanged);
+      document.addEventListener(TOPICS_CHANGED_EVENT, this._onWatchChanged);
       document.addEventListener(OPEN_WATCHED_TAB_EVENT, this._onOpen);
       window.addEventListener("hashchange", this._onHashChange);
       window.addEventListener("popstate", this._onPopState);
+      window.addEventListener("scroll", this._onScroll, { passive: true });
+      window.addEventListener("pagehide", this._onPageHide);
+      for (const type of USER_INPUT_EVENTS) {
+        window.addEventListener(type, this._onUserInput, { capture: true, passive: true });
+      }
       document.addEventListener("click", this._onDocClick, true);
       document.addEventListener("keydown", this._onDocKeydown, true);
       this.screenWatcher = waitForElement$3(
@@ -94794,9 +97222,15 @@ ${piece.url}`;
       this.started = false;
       this.pendingOpen = false;
       document.removeEventListener(WATCH_CHANGED_EVENT, this._onWatchChanged);
+      document.removeEventListener(TOPICS_CHANGED_EVENT, this._onWatchChanged);
       document.removeEventListener(OPEN_WATCHED_TAB_EVENT, this._onOpen);
       window.removeEventListener("hashchange", this._onHashChange);
       window.removeEventListener("popstate", this._onPopState);
+      window.removeEventListener("scroll", this._onScroll);
+      window.removeEventListener("pagehide", this._onPageHide);
+      for (const type of USER_INPUT_EVENTS) {
+        window.removeEventListener(type, this._onUserInput, true);
+      }
       document.removeEventListener("click", this._onDocClick, true);
       document.removeEventListener("keydown", this._onDocKeydown, true);
       this.screenWatcher?.disconnect();
@@ -94813,12 +97247,17 @@ ${piece.url}`;
       this.tabWrapEl = null;
       this.tabEl = null;
       this.panelEl = null;
+      this.parts = [];
       this.screen = null;
     }
     /**
      * Open the Watched tab: here if this is the notifications page, else go there first.
+     * @param {{topicId?: string, section?: 'trending'}|null} [target] a topic to expand, or a
+     *   section, to bring into view
      */
-    open() {
+    open(target2 = null) {
+      this.pendingTarget = target2;
+      this.restoreView = false;
       if (this._onNotificationsPage() && this.screen) {
         this.activate();
         return;
@@ -94826,6 +97265,7 @@ ${piece.url}`;
       this.pendingOpen = true;
       const link = document.querySelector(NOTIF_SELECTORS.navLink);
       if (!link) {
+        this._storeTarget(target2);
         window.location.href = WATCHED_TAB_URL;
         return;
       }
@@ -94835,6 +97275,7 @@ ${piece.url}`;
       this.pendingTimer = window.setInterval(() => {
         if (!this.pendingOpen || Date.now() - startedAt > PENDING_OPEN_TIMEOUT_MS) {
           this.pendingOpen = false;
+          this.pendingTarget = null;
           this._clearPendingTimer();
           return;
         }
@@ -94845,10 +97286,16 @@ ${piece.url}`;
     activate() {
       this.pendingOpen = false;
       if (!this.screen || !this._ensure()) {
+        if (this.active && this.pendingTarget && this._showTopics()) {
+          this._applyTarget();
+          this.render();
+          return;
+        }
         this.pendingOpen = true;
         return;
       }
       this._clearPendingTimer();
+      if (!this.active) this._startVisit();
       this.active = true;
       this._markBluesky();
       this.tabEl.setAttribute("aria-selected", "true");
@@ -94857,6 +97304,7 @@ ${piece.url}`;
       });
       this._startLeaveCheck();
       this._updatePanelOffset();
+      this._applyTarget();
       this.render();
       if (window.location.hash !== WATCHED_HASH) {
         window.history.replaceState(window.history.state, "", WATCHED_TAB_URL);
@@ -94865,9 +97313,13 @@ ${piece.url}`;
     /** Restore Bluesky's own view and drop the #watched hash. */
     deactivate() {
       this.pendingOpen = false;
+      this.pendingTarget = null;
+      this.restoreView = false;
       this._clearPendingTimer();
       this._stopLeaveCheck();
       if (!this.active) return;
+      this._saveView();
+      this.scrollGoal = null;
       this.active = false;
       this._unmarkBluesky();
       this.tabEl?.setAttribute("aria-selected", "false");
@@ -94884,22 +97336,197 @@ ${piece.url}`;
       }
       this._renderCount();
       if (!this.panelEl || !this.active) return;
+      const showThreads = this._showThreads();
+      const showTopics = this._showTopics();
+      const noTopics = showThreads ? "" : topicsOffHtml();
+      const html = [
+        showThreads ? this._threadsHtml() : "",
+        showTopics ? this._topicsHtml() : noTopics
+      ];
+      this.panelEl.setAttribute("aria-label", this._panelLabel());
+      const changed = this.parts.filter((part, i) => part.html !== html[i]);
+      if (changed.length === 0) {
+        this.focusAfterRender = null;
+        this._settleScroll();
+        return;
+      }
+      const focused = this.panelEl.contains(document.activeElement) ? keyOf(document.activeElement, CONTROL_ATTRS) : null;
+      const anchors = showTopics ? this._scrollAnchors() : [];
+      this.parts.forEach((part, i) => {
+        if (!changed.includes(part)) return;
+        part.html = html[i];
+        part.el.innerHTML = html[i];
+      });
+      this._restoreFocus(focused);
+      this._holdScroll(anchors);
+      this._settleScroll();
+    }
+    // Internals
+    _showTopics() {
+      return Boolean(this.config.get("trendingTopics") && this.topics?.isEnabled());
+    }
+    _showThreads() {
+      return !this.topics || Boolean(this.config.get("watchThreads"));
+    }
+    _panelLabel() {
+      if (!this._showTopics()) return "Watched threads";
+      return this._showThreads() ? "Watched threads and topics" : "Watched topics";
+    }
+    _threadsHtml() {
       const entries = buildWatchedEntries(
         this.service.getWatches(),
         Date.now(),
         this.service.defaultKinds?.()
       );
-      const html = watchedPanelHtml({ entries, hasApi: this.service.hasApi() });
-      if (this.renderedPanel === this.panelEl && this.renderedHtml === html) {
-        this.focusAfterRender = null;
+      return watchedPanelHtml({ entries, hasApi: this.service.hasApi() });
+    }
+    /** Bring the open pages and the topic order up to date, then build the topic sections. */
+    _topicsHtml() {
+      if (!this.trendsNoted) {
+        this.trendsNoted = true;
+        this.topics.trendsOpened();
+      }
+      const nowMs = Date.now();
+      const postOptions = this.topics.postOptions();
+      const topics = this.topics.getTopics();
+      this.view = updateView(this.view, topics, nowMs, postOptions);
+      return topicsPanelHtml({
+        topics: orderTopics(this.view.order, topics),
+        trends: this.topics.getTrends(),
+        expandedIds: this.view.expanded,
+        pages: this.view.pages,
+        status: this.topics.status(),
+        nowMs,
+        isNew: (topicId) => this.topics.isNewSinceOpened(topicId),
+        postOptions,
+        limitTopicId: this.limitTopicId
+      });
+    }
+    /** Start from what was open before Back or a reload, else with every topic collapsed. */
+    _startVisit() {
+      this.view = emptyView();
+      this.limitTopicId = null;
+      this.trendsNoted = false;
+      if (this.restoreView && this._showTopics()) {
+        try {
+          this.view = parseView(window.sessionStorage.getItem(VIEW_STORAGE_KEY));
+        } catch {
+        }
+        if (this.view.scrollY > 0) this._scrollTo({ top: this.view.scrollY });
+      }
+      this.restoreView = false;
+    }
+    _saveView() {
+      if (!this._showTopics()) return;
+      this._onScroll();
+      try {
+        window.sessionStorage.setItem(VIEW_STORAGE_KEY, serializeView(this.view));
+      } catch {
+      }
+    }
+    /** Keep an open request's target for the page load that will show it. */
+    _storeTarget(target2) {
+      if (!target2) return;
+      try {
+        window.sessionStorage.setItem(TARGET_STORAGE_KEY, JSON.stringify(target2));
+      } catch {
+      }
+    }
+    _takeStoredTarget() {
+      try {
+        const text = window.sessionStorage.getItem(TARGET_STORAGE_KEY);
+        window.sessionStorage.removeItem(TARGET_STORAGE_KEY);
+        return parseTarget(text);
+      } catch {
+        return null;
+      }
+    }
+    /** Do what an open request asked for; render() must follow. */
+    _applyTarget() {
+      const target2 = this.pendingTarget;
+      this.pendingTarget = null;
+      if (!target2 || !this._showTopics()) return;
+      if (target2.topicId) {
+        if (!this.topics.isWatched(target2.topicId)) return;
+        this._expandTopic(target2.topicId);
+      }
+      this._scrollTo({ target: target2 });
+    }
+    _expandTopic(topicId) {
+      const record = this.topics.getTopics().find((t) => t.topicId === topicId);
+      if (!record) return;
+      this.view.expanded.add(topicId);
+      this._showPage(topicId, openPage(record, Date.now(), this.topics.postOptions()));
+    }
+    /** Set an expanded topic's page and mark the posts it shows as seen. */
+    _showPage(topicId, page) {
+      this.view.pages.set(topicId, page);
+      this.topics.markListed(topicId, shownUris(page));
+    }
+    /** Keep the page at a position until it has settled or the user takes over. */
+    _scrollTo(goal) {
+      this.scrollGoal = { ...goal, until: Date.now() + SCROLL_SETTLE_MS };
+      window.requestAnimationFrame(() => this._settleScroll());
+    }
+    _settleScroll() {
+      const goal = this.scrollGoal;
+      if (!goal || !this.active || !this.panelEl) return;
+      if (Date.now() >= goal.until) {
+        this.scrollGoal = null;
+        this._onScroll();
         return;
       }
-      this.panelEl.innerHTML = html;
-      this.renderedPanel = this.panelEl;
-      this.renderedHtml = html;
-      this._restoreFocus();
+      const top = goal.target ? this._targetTop(goal.target) : goal.top;
+      if (top === null || Math.abs(window.scrollY - top) < 1) return;
+      window.scrollTo({ top, behavior: "instant" });
     }
-    // Internals
+    /** Where to scroll to put a topic or section just below Bluesky's header, if it is there. */
+    _targetTop({ topicId }) {
+      const el = topicId ? this._toggleFor(topicId)?.closest("[data-topic-id]") : this.panelEl.querySelector('[data-topic-section="trending"]');
+      if (!el) return null;
+      const top = window.scrollY + el.getBoundingClientRect().top - this._headerHeight();
+      return Math.max(0, Math.round(top - SCROLL_GAP_PX));
+    }
+    /** The button that expands a watched topic, if it is there. */
+    _toggleFor(topicId) {
+      return [...this.panelEl.querySelectorAll('[data-topic-action="toggle"]')].find(
+        (el) => el.closest("[data-topic-id]").getAttribute("data-topic-id") === topicId
+      );
+    }
+    /** The panel's top padding, which is the height of Bluesky's fixed header. */
+    _headerHeight() {
+      return parseFloat(this.panelEl.style.paddingTop) || 0;
+    }
+    /**
+     * The topic rows whose place on screen a redraw should keep, best first: the one just acted
+     * on, or the ones in view. Never a thread's: threads change places, and following one would
+     * drag the page along. None at the top of the page, where new posts should show, or after an
+     * action on a thread, which redraws as it does without topics.
+     * @returns {Array<{key: string, top: number}>}
+     */
+    _scrollAnchors() {
+      const action = this.focusAfterRender;
+      if (this.scrollGoal || action && !action.rowKey) return [];
+      if (!action && window.scrollY === 0) return [];
+      const headerHeight = this._headerHeight();
+      return this._rows().map(({ el, key }) => ({ key, top: el.getBoundingClientRect().top })).filter(
+        ({ key, top }) => action ? key === action.rowKey : top >= headerHeight && top < window.innerHeight
+      );
+    }
+    _rows() {
+      return [...this.panelEl.querySelectorAll(ROW_SELECTOR)].map((el) => ({
+        el,
+        key: keyOf(el, ROW_ATTRS)
+      }));
+    }
+    _holdScroll(anchors) {
+      if (anchors.length === 0) return;
+      const rows = new Map(this._rows().map(({ el, key }) => [key, el]));
+      const anchor = anchors.find(({ key }) => rows.has(key));
+      if (!anchor) return;
+      const moved = rows.get(anchor.key).getBoundingClientRect().top - anchor.top;
+      if (Math.abs(moved) >= 1) window.scrollBy({ top: moved, behavior: "instant" });
+    }
     _onNotificationsPage() {
       return window.location.pathname === NOTIFICATIONS_PATH;
     }
@@ -94912,7 +97539,10 @@ ${piece.url}`;
       if (this.leaveTimer) return;
       this.leaveTimer = window.setInterval(() => {
         if (!this._onNotificationsPage()) this.deactivate();
-        else this._updatePanelOffset();
+        else {
+          this._updatePanelOffset();
+          this._settleScroll();
+        }
       }, LEAVE_CHECK_MS);
     }
     _stopLeaveCheck() {
@@ -94922,12 +97552,17 @@ ${piece.url}`;
     /**
      * After Mark seen / Stop watching re-renders the list, put focus somewhere sensible:
      * the same entry's next button, else the entry now at that position (or the last one),
-     * else the panel itself.
+     * else the panel itself. Any other redraw puts focus back on the control that had it.
+     * @param {string|null} focused the key of the control that had focus
      */
-    _restoreFocus() {
+    _restoreFocus(focused) {
       const target2 = this.focusAfterRender;
       this.focusAfterRender = null;
-      if (!target2 || !this.panelEl) return;
+      if (!this.panelEl) return;
+      if (!target2 || target2.controlKey) {
+        this._restoreControlFocus(target2, focused);
+        return;
+      }
       const entries = [...this.panelEl.querySelectorAll("[data-post-id]")];
       const same = entries.find((el2) => el2.getAttribute("data-post-id") === target2.postId);
       let el = target2.kind ? same?.querySelector(`[data-watched-kind="${target2.kind}"]`) : same?.querySelector('[data-watched-action="unwatch"]');
@@ -94936,6 +97571,29 @@ ${piece.url}`;
         el = next.querySelector("[data-watched-action]");
       }
       (el || this.panelEl).focus();
+    }
+    /**
+     * Focus the control a topic action left off at, else the next watched topic, the first trend's
+     * bell or the panel. With no action, focus the control that had focus, if it was replaced; if
+     * it is gone, its topic's toggle or the panel.
+     */
+    _restoreControlFocus(target2, focused) {
+      const key = target2?.controlKey ?? focused;
+      if (!key || !target2 && this.panelEl.contains(document.activeElement)) return;
+      const controls = [...this.panelEl.querySelectorAll("a[href], button, input")];
+      const inPost = (control) => control.closest("[data-topic-post]")?.getAttribute("data-topic-post") === target2.postUri && control.closest("[data-topic-id]").getAttribute("data-topic-id") === target2.topicId;
+      let el = controls.find(
+        target2?.postUri ? inPost : (control) => keyOf(control, CONTROL_ATTRS) === key
+      );
+      if (!el && target2) {
+        const toggles = this.panelEl.querySelectorAll('[data-topic-action="toggle"]');
+        el = toggles[Math.min(target2.index, toggles.length - 1)] || this.panelEl.querySelector('[data-topic-section="trending"] [data-topic-action]') || this.panelEl;
+      }
+      if (!el) {
+        const topicId = JSON.parse(focused)[CONTROL_ATTRS.indexOf("data-topic-id")];
+        el = topicId && this._toggleFor(topicId) || this.panelEl;
+      }
+      el.focus({ preventScroll: true });
     }
     /**
      * Render after the current event finishes. A link's click marks its watch seen, which
@@ -94968,7 +97626,11 @@ ${piece.url}`;
       this.screenObserver = null;
       this._unmarkBluesky();
       this.screen = null;
-      this.active = false;
+      if (this.active) {
+        this.active = false;
+        this._saveView();
+      }
+      this.scrollGoal = null;
       const other = [...document.querySelectorAll(NOTIF_SELECTORS.screen)].find(
         (el) => el !== screen
       );
@@ -94998,6 +97660,8 @@ ${piece.url}`;
         if (this.active) {
           this.pendingOpen = false;
           this._clearPendingTimer();
+          this._applyTarget();
+          this.render();
         } else {
           this.activate();
         }
@@ -95096,8 +97760,10 @@ ${piece.url}`;
       const panel = document.createElement("div");
       panel.className = PANEL_CLASS;
       panel.setAttribute("role", "tabpanel");
-      panel.setAttribute("aria-label", "Watched threads");
+      panel.setAttribute("aria-label", this._panelLabel());
       panel.setAttribute("tabindex", "-1");
+      this.parts = [0, 1].map(() => ({ el: document.createElement("div"), html: "" }));
+      panel.append(...this.parts.map((part) => part.el));
       panel.addEventListener("click", (event) => this._onPanelClick(event));
       panel.addEventListener("auxclick", (event) => {
         if (event.button === 1) this._onPanelClick(event);
@@ -95105,6 +97771,10 @@ ${piece.url}`;
       return panel;
     }
     _onPanelClick(event) {
+      if (event.target.closest("[data-topic-section]")) {
+        this._onTopicClick(event);
+        return;
+      }
       const entry = event.target.closest("[data-post-id]");
       if (!entry || !this.panelEl.contains(entry)) return;
       const postId = entry.getAttribute("data-post-id");
@@ -95129,10 +97799,57 @@ ${piece.url}`;
       }
       if (event.target.closest("a[href]")) this.service.markSeen(postId);
     }
+    _onTopicClick(event) {
+      const row = event.target.closest("[data-topic-id]");
+      if (!row || !this.panelEl.contains(row)) return;
+      const topicId = row.getAttribute("data-topic-id");
+      const button2 = event.target.closest("[data-topic-action]");
+      if (!button2) {
+        const post = event.target.closest("a[href]")?.closest("[data-topic-post]");
+        if (post) this.topics.markListed(topicId, [post.getAttribute("data-topic-post")]);
+        return;
+      }
+      if (event.type !== "click") return;
+      const rows = [...row.parentElement.children];
+      this.focusAfterRender = {
+        topicId,
+        controlKey: keyOf(button2, CONTROL_ATTRS),
+        rowKey: keyOf(row, ROW_ATTRS),
+        index: rows.indexOf(row)
+      };
+      this.limitTopicId = null;
+      this._doTopicAction(button2.getAttribute("data-topic-action"), topicId);
+      this._saveView();
+      this._scheduleRender();
+    }
+    _doTopicAction(action, topicId) {
+      const { view } = this;
+      if (action === "toggle") {
+        if (view.expanded.has(topicId)) this._collapseTopic(topicId);
+        else this._expandTopic(topicId);
+      } else if (action === "more") {
+        const page = view.pages.get(topicId);
+        if (!page) return;
+        const next = morePage(page);
+        this._showPage(topicId, next);
+        this.focusAfterRender.postUri = next.uris[page.shown];
+      } else if (action === "watch") {
+        const trend = this.topics.getTrends().find((t) => t.topicId === topicId);
+        const result = trend && this.topics.watch(trend);
+        if (result && !result.ok && result.reason === "limit") this.limitTopicId = topicId;
+      } else if (action === "unwatch") {
+        this._collapseTopic(topicId);
+        this.topics.unwatch(topicId);
+      }
+    }
+    _collapseTopic(topicId) {
+      this.view.expanded.delete(topicId);
+      this.view.pages.delete(topicId);
+    }
     _renderCount() {
       const pill = this.tabEl?.querySelector(".bsky-nav-watched-tab-count");
       if (!pill) return;
-      const total = this.service.unseenTotal();
+      const total = this._showThreads() ? this.service.unseenTotal() : 0;
       pill.textContent = total > 0 ? String(total) : "";
       pill.hidden = total === 0;
       this.tabEl.setAttribute(
@@ -95157,7 +97874,7 @@ ${piece.url}`;
     if (wrapper) return wrapper;
     return window.getComputedStyle(link).position === "static" ? null : link;
   }
-  function renderNavBadge(link, count, breakdown) {
+  function renderNavBadge(link, count2, breakdown) {
     const wrapper = iconWrapper(link);
     const badges = link.querySelectorAll(`.${NAV_BADGE_CLASS}`);
     if (!wrapper) {
@@ -95166,7 +97883,7 @@ ${piece.url}`;
     }
     let badge = [...badges].find((b) => b.parentElement === wrapper);
     for (const extra of badges) if (extra !== badge) extra.remove();
-    const content = navBadgeContent(count, breakdown);
+    const content = navBadgeContent(count2, breakdown);
     if (!badge) {
       if (content.hidden) return;
       badge = document.createElement("span");
@@ -95574,7 +98291,26 @@ ${piece.url}`;
     function watchFollow(config2) {
       return { reposts: !!config2.get("watchReposts"), quotes: !!config2.get("watchQuotes") };
     }
+    function topicSettings(config2) {
+      return {
+        enabled: config2.get("trendingTopics"),
+        alertsOn: config2.get("topicAlerts"),
+        filters: {
+          keywords: parseFilterList(config2.get("topicKeywords")),
+          categories: parseFilterList(config2.get("topicCategories"))
+        },
+        toastsOn: config2.get("toastNotifications")
+      };
+    }
+    function storedTopicSettings() {
+      const stored = readStoredConfig();
+      return topicSettings({ get: (key) => stored[key] ?? config.defaults[key] });
+    }
     let watchedTab = null;
+    function syncWatchedTab() {
+      if (config.get("watchThreads") || config.get("trendingTopics")) watchedTab?.start();
+      else watchedTab?.stop();
+    }
     let stopWatchBadge = null;
     function syncWatchBadge() {
       const on = !!config.get("watchThreads");
@@ -95618,10 +98354,9 @@ ${piece.url}`;
         follow: watchFollow(config)
       });
       document.dispatchEvent(new window.CustomEvent(WATCH_CHANGED_EVENT));
-      if (watchedTab) {
-        if (config.get("watchThreads")) watchedTab.start();
-        else watchedTab.stop();
-      }
+      topicService.applyConfig(topicSettings(config));
+      syncWatchedTab();
+      document.dispatchEvent(new window.CustomEvent(TOPICS_CHANGED_EVENT));
       syncWatchBadge();
       syncTimestampAge();
       updateContentWidth();
@@ -95788,6 +98523,7 @@ ${piece.url}`;
     }
     const seenNotifications = /* @__PURE__ */ new Set();
     let toastContainer = null;
+    let topicToastsOnly = false;
     let notificationPollInterval = null;
     let toastApi = null;
     let lastSeenAt = null;
@@ -95806,7 +98542,8 @@ ${piece.url}`;
         }
       }
     }
-    function createToastContainer() {
+    function createToastContainer({ topicsOnly = false } = {}) {
+      topicToastsOnly = topicsOnly;
       if (toastContainer) {
         toastContainer.remove();
       }
@@ -95824,13 +98561,16 @@ ${piece.url}`;
         removeToast($oldest, true);
       }
     }
+    function isWatchToast(toastEl) {
+      return ["watch", "topic"].includes(toastEl?.getAttribute("data-toast-kind"));
+    }
     async function dismissAllToasts() {
       if (!toastContainer) return;
       const toasts = toastContainer.find(".bsky-nav-toast").toArray();
       toasts.forEach((toast) => {
         removeToast($(toast), false);
       });
-      const onlyWatchToasts = toasts.length > 0 && toasts.every((toast) => toast.getAttribute("data-toast-kind") === "watch");
+      const onlyWatchToasts = toasts.length > 0 && toasts.every(isWatchToast);
       if (toastApi && !onlyWatchToasts) {
         try {
           await toastApi.markNotificationsSeen();
@@ -95943,6 +98683,7 @@ ${piece.url}`;
     }
     function showToast2(notification) {
       if (!toastContainer || !notification) return;
+      if (topicToastsOnly && notification.kind !== "topic") return;
       const iconSvgs = {
         like: '<svg fill="none" viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M12.489 21.372c8.528-4.78 10.626-10.47 9.022-14.47-.779-1.941-2.414-3.333-4.342-3.763-1.697-.378-3.552.003-5.169 1.287-1.617-1.284-3.472-1.665-5.17-1.287-1.927.43-3.562 1.822-4.34 3.764-1.605 4 .493 9.69 9.021 14.47a1 1 0 0 0 .978 0Z"></path></svg>',
         repost: '<svg fill="none" viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M17.957 2.293a1 1 0 1 0-1.414 1.414L17.836 5H6a3 3 0 0 0-3 3v3a1 1 0 1 0 2 0V8a1 1 0 0 1 1-1h11.836l-1.293 1.293a1 1 0 0 0 1.414 1.414l2.47-2.47a1.75 1.75 0 0 0 0-2.474l-2.47-2.47ZM20 12a1 1 0 0 1 1 1v3a3 3 0 0 1-3 3H6.164l1.293 1.293a1 1 0 1 1-1.414 1.414l-2.47-2.47a1.75 1.75 0 0 1 0-2.474l2.47-2.47a1 1 0 0 1 1.414 1.414L6.164 17H18a1 1 0 0 0 1-1v-3a1 1 0 0 1 1-1Z"></path></svg>',
@@ -95996,8 +98737,7 @@ ${piece.url}`;
       }
     }
     function removeToast($toast, markAsRead = false) {
-      const isWatchToast = $toast[0]?.getAttribute("data-toast-kind") === "watch";
-      if (markAsRead && toastApi && !isWatchToast) {
+      if (markAsRead && toastApi && !isWatchToast($toast[0])) {
         const toastEl = $toast[0];
         const indexedAt = toastEl?.getAttribute("data-indexed-at");
         if (indexedAt && indexedAt.length > 0) {
@@ -96166,7 +98906,7 @@ ${piece.url}`;
         queryAll: (query) => stateManager2.executeRemoteQueryAll(query),
         exec: (query) => stateManager2.postRemoteQuery(query)
       } : null;
-      const watchStore = new WatchStore({
+      const storage = {
         getValue: GM_getValue,
         setValue: GM_setValue,
         remote,
@@ -96175,7 +98915,8 @@ ${piece.url}`;
           clearTimeout: (id2) => window.clearTimeout(id2),
           now: () => Date.now()
         }
-      });
+      };
+      const watchStore = new WatchStore(storage);
       watchService.init({
         store: watchStore,
         api,
@@ -96202,8 +98943,36 @@ ${piece.url}`;
       watchService.startSync().catch((error) => {
         console.error("Failed to sync watched threads:", error);
       });
-      watchedTab = new WatchedTab({ service: watchService, config });
-      if (config.get("watchThreads")) watchedTab.start();
+      topicService.init({
+        store: new RecordStore({ ...storage, adapter: topicAdapter }),
+        source: createTopicSource({
+          api,
+          fetch: (...args) => window.fetch(...args),
+          timers: storage.timers
+        }),
+        ...topicSettings(config),
+        getSettings: storedTopicSettings,
+        // Clicking a topic toast opens its topic in the Watched tab, or the trending list
+        showToasts: (toasts) => {
+          if (!toastContainer) createToastContainer({ topicsOnly: true });
+          for (const t of toasts) {
+            const detail = t.openTopicId ? { topicId: t.openTopicId } : { section: "trending" };
+            showToast2({
+              ...t,
+              onClick: () => document.dispatchEvent(new window.CustomEvent(OPEN_WATCHED_TAB_EVENT, { detail }))
+            });
+          }
+        },
+        notify: () => document.dispatchEvent(new window.CustomEvent(TOPICS_CHANGED_EVENT)),
+        getValue: storage.getValue,
+        setValue: storage.setValue,
+        timers: storage.timers
+      });
+      topicService.startSync().catch((error) => {
+        console.error("Failed to sync watched topics:", error);
+      });
+      watchedTab = new WatchedTab({ service: watchService, topics: topicService, config });
+      syncWatchedTab();
       syncWatchBadge();
       syncTimestampAge();
       setInterval(refreshTimestampAgesIfOn, 6e4);

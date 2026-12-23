@@ -541,3 +541,19 @@ test('withReplies embeds gives top-level replies the named embeds', () => {
   assert.throws(() => worldBuilder().withReplies(0, 1, { embeds: ['gif'] }), /unknown embed/);
   assert.throws(() => worldBuilder().withReplies(0, 1, { embeds: ['image', 'video'] }), /at most/);
 });
+
+test('withTrends takes posts as a count or a list of specs only', () => {
+  const build = (posts) =>
+    worldBuilder()
+      .withAccounts()
+      .withTrends([{ id: 'a', name: 'A', posts }]);
+  for (const posts of [-1, 1.5, '3', null, {}]) assert.throws(() => build(posts), /posts/);
+  assert.equal(build(3).build().topicFeeds.get('a').length, 3);
+  assert.equal(
+    build([{ text: 'One' }])
+      .build()
+      .topicFeeds.get('a').length,
+    1
+  );
+  assert.equal(build(undefined).build().topicFeeds.get('a').length, 0);
+});

@@ -11,6 +11,7 @@ import {
 } from './engagement.js';
 import { mergeKinds, normalizeKinds, storedKinds } from './watchKinds.js';
 import { batchFromReplies, isActiveBatch, mergeSeenBatch } from './seenBatch.js';
+import { timeOf } from './times.js';
 
 /** Most posts that can be watched at once. */
 export const MAX_WATCHES = 50;
@@ -22,11 +23,6 @@ export const MAX_UNSEEN_REPLIES = 200;
 export const WATCH_EXPIRY_MS = 30 * 24 * 60 * 60 * 1000;
 /** How long a tombstone is kept so removals propagate before it is deleted. */
 export const WATCH_TOMBSTONE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
-
-function timeOf(timestamp) {
-  const t = timestamp ? Date.parse(timestamp) : NaN;
-  return isNaN(t) ? 0 : t;
-}
 
 /** The later of two ISO timestamps (either may be null). */
 function laterOf(a, b) {

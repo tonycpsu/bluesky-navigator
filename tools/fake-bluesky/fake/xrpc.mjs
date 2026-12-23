@@ -1,6 +1,6 @@
 import { Buffer } from 'node:buffer';
 import { blobCidFor, cidFor, rkeyFor, tidFor } from '../world/ids.mjs';
-import { WALKTHROUGH_NOW } from '../world/world.mjs';
+import { TOPIC_FEED_PREFIX, TRENDING_DID, WALKTHROUGH_NOW } from '../world/world.mjs';
 import { HARMLESS, harmlessBody } from './allowlist.mjs';
 import {
   feedViewPost,
@@ -15,6 +15,9 @@ const PDS_DID = 'did:web:fake.pds.test';
 const NOW_SECONDS = Math.floor(Date.parse(WALKTHROUGH_NOW) / 1000);
 const TEN_YEARS = 10 * 365 * 24 * 3600;
 const DEFAULT_PAGE = 30;
+const DEFAULT_TRENDS = 10;
+const MAX_TRENDS = 25;
+const TRENDS = 'app.bsky.unspecced.getTrends';
 const FOLLOW = 'app.bsky.graph.follow';
 const LIKE = 'app.bsky.feed.like';
 const REPOST = 'app.bsky.feed.repost';
@@ -325,7 +328,49 @@ export function createFakeBluesky(world, options = {}) {
     return ok({ view: generatorView(), isOnline: true, isValid: true });
   }
 
+  /** A trend as getTrends lists it; its count and actors come from its feed. */
+  function trendView(trend) {
+    const uris = (world.topicFeeds.get(trend.id) ?? []).filter((uri) => world.posts.has(uri));
+    const authors = [...new Set(uris.map((uri) => world.posts.get(uri).authorDid))];
+    return {
+      topic: trend.id,
+      displayName: trend.name,
+      description: trend.description,
+      link: `/profile/${TRENDING_DID}/feed/${trend.id}`,
+      startedAt: trend.startedAt,
+      postCount: uris.length,
+      status: trend.status,
+      category: trend.category,
+      actors: authors.slice(0, 5).map((did) => profileViewBasic(world, did)),
+    };
+  }
+
+  function getTrends(params) {
+    if (!world.servesTopics) return ok(harmlessBody(TRENDS));
+    const limit = Number(first(params.limit) ?? DEFAULT_TRENDS);
+    if (limit > MAX_TRENDS) {
+      throw bad(`Invalid ${TRENDS} params: integer too big (maximum ${MAX_TRENDS}, got ${limit})`);
+    }
+    return ok({ trends: world.trends.slice(0, limit).map(trendView), recIdStr: '0' });
+  }
+
+  function getTopicFeed(params) {
+    const uri = first(params.feed);
+    const uris = world.topicFeeds.get(uri.slice(TOPIC_FEED_PREFIX.length));
+    if (!uris) throw bad(`Feed not found: ${uri}`, 'UnknownFeed');
+    const page = feedPage(
+      uris.filter((post) => world.posts.has(post)),
+      params
+    );
+    // Left out after paging, as Bluesky does, so a page can be short
+    const isHidden = ({ did }) => world.mutes.has(did) || world.blocks.has(did);
+    return ok({ ...page, feed: page.feed.filter(({ post }) => !isHidden(post.author)) });
+  }
+
   function getFeed(params) {
+    if (world.servesTopics && first(params.feed)?.startsWith(TOPIC_FEED_PREFIX)) {
+      return getTopicFeed(params);
+    }
     const feed = world.customFeed;
     if (!feed || first(params.feed) !== feed.uri) return ok(harmlessBody('app.bsky.feed.getFeed'));
     const entries = feed.order ? feed.order([...world.timeline]) : world.timeline;
@@ -908,6 +953,7 @@ export function createFakeBluesky(world, options = {}) {
     'app.bsky.feed.getRepostedBy': ({ params }) => getRepostedBy(params),
     'app.bsky.feed.getQuotes': ({ params }) => getQuotes(params),
     'app.bsky.unspecced.getPostThreadV2': ({ params }) => getPostThreadV2(params),
+    [TRENDS]: ({ params }) => getTrends(params),
     'app.bsky.graph.getFollows': ({ params }) => getFollows(params),
     'app.bsky.graph.getLists': ({ params }) => getLists(params),
     'app.bsky.graph.getList': ({ params }) => getList(params),

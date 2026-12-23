@@ -215,6 +215,28 @@ device the same replies show as new on another, minus any already read on either
 
 [▶ Watch the clip](https://tonycpsu.github.io/bluesky-navigator/#ages-watch)
 
+### Watching trending topics
+
+The Watched tab on Notifications (`W`) also lists Bluesky's 25 trending topics under **Trending
+now**. Click a topic's bell to watch it: it moves into **Topics you're watching** as well, and stays
+there until you stop watching it (click the bell again), even after it drops off the trending list.
+Expand a watched topic to read its new posts, newest first, and click one to open its thread; the
+posts listed are marked seen and stay, dimmed, for 24 hours. New posts arrive as a digest toast,
+never one toast per post: about every 3 hours for a busy topic (10 or more posts in the last hour)
+and about hourly otherwise, counted from when you started watching. Topics due around the same time
+share a toast. A topic with no new posts for 24 hours is marked **Ended**; it keeps its posts, is
+still checked hourly for a week and whenever it trends again, and resumes if new posts appear. You
+can watch up to 20 active topics, and 50 including ended ones.
+
+Uses **Trending topics** (Notifications settings, on by default). **Alert on new trending topics**
+(off by default) shows a toast when a topic new to the list matches **Topic keywords** (whole words
+or phrases in its name or description) or **Topic categories**, both comma-separated; more than
+three matches at once share one toast, and the other new topics are collected into one toast an
+hour. Topic toasts need **Toast notifications**. Topics are checked every 10 minutes while a Bluesky
+tab is visible, and watched topics sync between devices when remote state sync is on. No App
+Password is needed, but without one (AT Protocol settings), posts by accounts you've muted or
+blocked can't be left out; with one that isn't working, topics aren't checked for new posts.
+
 ### Author timeouts
 
 `!` on a post opens the timeout popup: pick how long (1 hour to 30 days) and confirm, and the
@@ -380,6 +402,7 @@ post, or profile).
  | Alt+f        | open feeds page                                    |
  | Alt+l        | open lists page                                    |
  | Alt+p        | open profile page                                  |
+ | W            | open the Watched tab (watched threads and topics)  |
  | Alt+,        | open settings page                                 |
  | Alt+.        | open Bluesky Navigator config panel                |
  | x            | dismiss oldest toast notification                  |

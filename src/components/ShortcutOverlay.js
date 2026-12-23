@@ -65,7 +65,7 @@ const SHORTCUTS = {
       { keys: ['w'], description: 'Watch/unwatch thread for new replies' },
       { keys: ['Alt+w'], description: 'Watch menu: choose replies, reposts, quotes' },
       { keys: ['i'], description: 'Open first link' },
-      { keys: ['m'], description: 'Toggle media/video' },
+      { keys: ['m'], description: "View media or link preview (an unrolled thread's too) / play video" },
       { keys: ['c'], description: 'Screenshot to clipboard' },
       { keys: ['C'], description: 'Clean screenshot (no styling)' },
       { keys: ['Alt+c'], description: 'Screenshot the whole thread' },

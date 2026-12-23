@@ -29,6 +29,13 @@ import {
   toggleSidecarAction,
 } from '../sidecarActions.js';
 import { planUnrolledPostScroll } from './unrollScroll.js';
+import {
+  firstMediaOf,
+  imageKeyOfUrl,
+  linkMediaFromCard,
+  nativeViewerCovers,
+  threadMedia,
+} from './threadMedia.js';
 import { chooseCaptureColumns, chooseCapturePixelRatio } from './captureLayout.js';
 import {
   getLevelReplies,
@@ -46,6 +53,7 @@ import {
 import { GestureHandler } from '../components/GestureHandler.js';
 import { BottomSheet } from '../components/BottomSheet.js';
 import { PostViewModal } from '../components/PostViewModal.js';
+import { MediaViewer } from '../components/MediaViewer.js';
 import { JumpButton } from '../components/JumpButton.js';
 import { NavigableList } from '../utils/NavigableList.js';
 import { isDarkTheme, getThemeBackground } from '../theme.js';
@@ -157,6 +165,8 @@ export class ItemHandler extends Handler {
     this.scrollTop = 0;
     this.scrollDirection = 0;
     this.selfThreadCache = {}; // Cache for API-detected self-threads (postId -> true)
+    // Item element -> the posts (API views) of the thread unrolled into it
+    this.unrolledThreads = new WeakMap();
     this.unrolledPostIds = new Set(); // Track post IDs shown in unrolled threads
     // Feed items hidden up front as self-replies an earlier item's unrolled thread will show
     // (FeedItemHandler, selfReplyPrehide.js): post uri -> uri of the post whose item unrolls it
@@ -413,6 +423,7 @@ export class ItemHandler extends Handler {
     if (this.observer) this.observer.disconnect();
     if (this.popupObserver) this.popupObserver.disconnect();
     if (this.hoverCardObserver) this.hoverCardObserver.disconnect();
+    this.mediaViewer?.hide();
     this.stopWatchingMediaLightbox();
     if (this.intersectionObserver) this.intersectionObserver.disconnect();
     this.disableFooterObserver();
@@ -2042,6 +2053,7 @@ export class ItemHandler extends Handler {
         div.append(reply);
       });
       this._markUnrollContainer(item, parent);
+      this.unrolledThreads.set($(item)[0], unrolledPosts);
       this.onSelfThreadUnrolled(item, unrolledPosts);
       const threadIndex = $(item).closest('.thread').attr('data-bsky-navigator-thread-index');
 
@@ -3111,15 +3123,45 @@ export class ItemHandler extends Handler {
     $(item).find("div[aria-label^='Post by']").click();
   }
 
+  /**
+   * Open the first link of the post: in an unrolled thread, of the selected post. The script's
+   * images are links too, but `m` is for those.
+   */
   openFirstLink(item) {
-    const link = $(item).find(constants.LINK_SELECTOR);
-    if (link.length) {
-      link[0].click();
+    const post =
+      this._threadIndex != null && this.config.get('unrolledPostSelection')
+        ? this.getPostForThreadIndex(this._threadIndex)
+        : $(item);
+    const link = post.find(constants.LINK_SELECTOR).not('.sidecar-embed-image')[0];
+    if (!link) return;
+    if (link.closest(RENDERED_IN_ITEM_SELECTOR)) {
+      // The item around the script's posts would open its own post on the click
+      link.addEventListener('click', (event) => event.stopPropagation(), { once: true });
     }
+    link.click();
   }
 
   toggleMedia(item, event) {
-    const media = $(item).find("img[src*='feed_thumbnail']");
+    if (this.openThreadMedia(item)) return;
+
+    // bsky.app's own images: the script's (an unrolled thread's other posts) are handled above
+    const media = $(item)
+      .find("img[src*='feed_thumbnail']")
+      .filter((_, img) => !img.closest(RENDERED_IN_ITEM_SELECTOR));
+    // A link card's preview is shown here too, not its page in a browser tab (`i` opens that)
+    const card = media[0]?.closest('a[target="_blank"]');
+    const preview =
+      card &&
+      linkMediaFromCard({
+        href: card.href,
+        label: card.getAttribute('aria-label'),
+        texts: [...card.querySelectorAll('div[dir="auto"]')].map((el) => el.textContent),
+        thumb: media[0].src,
+      });
+    if (preview) {
+      this.showMediaViewer([preview], 0);
+      return;
+    }
     if (media.length > 0) {
       // Opens bsky.app's lightbox; watchMediaLightbox hides the sidecar while it's open
       media[0].click();
@@ -3140,6 +3182,83 @@ export class ItemHandler extends Handler {
         this.restoreThreadContextAfterMedia();
       }
     }
+  }
+
+  /**
+   * The media of the thread unrolled into an item, or null when none is (any more).
+   * @returns {Array<Object>|null} See threadMedia()
+   */
+  threadMediaForItem(item) {
+    const el = $(item)[0];
+    const posts = el && this.unrolledThreads.get(el);
+    return posts && el.querySelector('.unrolled-reply') ? threadMedia(posts) : null;
+  }
+
+  /**
+   * Show the media of the selected item's unrolled thread, from the selected post's first.
+   * @returns {boolean} False when it isn't for the media viewer: no unrolled thread, or media
+   *   bsky.app shows itself. True for a post without media, which there is nothing to show for.
+   */
+  openThreadMedia(item) {
+    const media = this.threadMediaForItem(item);
+    if (!media) return false;
+    const postIndex = this.config.get('unrolledPostSelection') ? this._threadIndex : null;
+    const start = firstMediaOf(media, postIndex);
+    const nativeFirst = !$(item).find('.proactive-unroll-root').length;
+    if (start < 0) return !(nativeFirst && !postIndex);
+    if (nativeFirst && nativeViewerCovers(media, start)) return false;
+    this.showMediaViewer(media, start);
+    return true;
+  }
+
+  /**
+   * Show the media of an unrolled thread from the image clicked in it. (A video's link goes to
+   * its post, which plays it, and a link card to its page.)
+   * @param {Element} target - What was clicked
+   * @returns {boolean} False when it isn't a thread's own media, or bsky.app shows it itself
+   */
+  openThreadMediaAt(target) {
+    const rendered = target.closest('a.sidecar-embed-image');
+    const native = rendered ? null : this.nativeImageAt(target);
+    if (!rendered && !native) return false;
+    const item = target.closest('.item');
+    const media = this.threadMediaForItem(item);
+    if (!media) return false;
+
+    if (native) {
+      const key = imageKeyOfUrl(native.src);
+      const start = media.findIndex(
+        (entry) =>
+          entry.kind === 'image' && entry.postIndex === 0 && key && imageKeyOfUrl(entry.thumb) === key
+      );
+      if (start < 0 || nativeViewerCovers(media, start)) return false;
+      this.showMediaViewer(media, start);
+      return true;
+    }
+
+    const post = rendered.closest('.unrolled-reply, .proactive-unroll-root');
+    if (!post) return false;
+    const postIndex = post.matches('.proactive-unroll-root')
+      ? 0
+      : [...item.querySelectorAll('.unrolled-reply')].indexOf(post) + 1;
+    const first = firstMediaOf(media, postIndex);
+    if (first < 0) return false;
+    const imageIndex = [...post.querySelectorAll('a.sidecar-embed-image')].indexOf(rendered);
+    this.showMediaViewer(media, first + imageIndex);
+    return true;
+  }
+
+  /** bsky.app's post image a click landed on (the image, or the button around it), or null. */
+  nativeImageAt(target) {
+    const selector = "img[src*='/img/feed_thumbnail/']";
+    if (target.closest(RENDERED_IN_ITEM_SELECTOR)) return null;
+    if (target.matches(selector)) return target;
+    return target.closest('button, [role="button"]')?.querySelector(selector) ?? null;
+  }
+
+  showMediaViewer(media, index) {
+    this.mediaViewer ??= new MediaViewer();
+    this.mediaViewer.show(media, index);
   }
 
   /**
@@ -3349,6 +3468,7 @@ export class ItemHandler extends Handler {
         nativePostFor: (uri) => this.nativePostForUri(uri),
         postIdForNative: (element) => this.postIdForNativeElement(element),
         compose: (kind, post) => this.composeForRenderedPost(kind, post),
+        openMediaAt: (target) => this.openThreadMediaAt(target),
       };
     }
     return this._sidecarActionsHost;
@@ -9972,6 +10092,7 @@ export class ItemHandler extends Handler {
       div.append(reply);
     });
     this._markUnrollContainer(item, parent);
+    this.unrolledThreads.set($(item)[0], unrolledPosts);
 
     // Filter out any other feed items that match unrolled posts
     // (not this item: its own post is among them)

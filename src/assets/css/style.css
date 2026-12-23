@@ -8179,3 +8179,204 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
   white-space: nowrap;
   align-self: center;
 }
+
+/* ==========================================================================
+   Media viewer: an unrolled thread's images, videos and link previews (MediaViewer.js)
+   ========================================================================== */
+
+.bsky-nav-media-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  display: grid;
+  grid-template-rows: 56px minmax(0, 1fr) auto;
+  background-color: rgba(0, 0, 0, 0.92);
+  color: var(--bsky-nav-on-accent);
+  animation: overlayFadeIn var(--animation-duration, 200ms) ease-out;
+}
+
+.media-viewer-position {
+  align-self: center;
+  padding-left: 20px;
+  font-size: var(--bsky-nav-font-sm, 14px);
+  font-variant-numeric: tabular-nums;
+}
+
+.media-viewer-stage {
+  grid-row: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  padding: 0 72px 16px;
+  touch-action: pan-y pinch-zoom;
+}
+
+.media-viewer-media {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.media-viewer-video {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 240px;
+  min-height: 135px;
+  max-width: 100%;
+  max-height: 100%;
+}
+
+.media-viewer-video .media-viewer-media {
+  max-height: calc(100vh - 160px);
+  opacity: 0.7;
+}
+
+.media-viewer-play {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 18px 10px 12px;
+  border-radius: 999px;
+  background: var(--bsky-nav-scrim);
+  color: var(--bsky-nav-on-accent);
+  font-weight: 600;
+}
+
+.media-viewer-stage .media-viewer-link {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: min(640px, 100%);
+  max-height: 100%;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 12px;
+  overflow: hidden;
+  background: #1e1e1e;
+  color: inherit;
+  text-decoration: none;
+}
+
+.media-viewer-stage .media-viewer-link:hover {
+  background: #2c2c2c;
+}
+
+.media-viewer-stage a:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.media-viewer-link .media-viewer-media {
+  flex: 0 1 auto;
+  width: 100%;
+  min-height: 0;
+  max-height: none;
+  object-fit: cover;
+}
+
+.media-viewer-link span {
+  flex-shrink: 0;
+  padding: 0 16px;
+  overflow-wrap: anywhere;
+}
+
+.media-viewer-link-title {
+  margin-top: 12px;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.media-viewer-link .media-viewer-link-description {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  margin-top: 4px;
+  overflow: hidden;
+  line-height: 1.4;
+}
+
+.media-viewer-link-domain {
+  margin: 8px 0 12px;
+  font-size: var(--bsky-nav-font-sm, 14px);
+  opacity: 0.75;
+}
+
+.media-viewer-alt {
+  grid-row: 3;
+  justify-self: center;
+  box-sizing: border-box;
+  max-width: 80ch;
+  max-height: 20vh;
+  overflow-y: auto;
+  padding: 0 20px 20px;
+  font-size: var(--bsky-nav-font-sm, 14px);
+  line-height: 1.4;
+  white-space: pre-wrap;
+}
+
+.media-viewer-alt[hidden],
+.media-viewer-btn[hidden] {
+  display: none;
+}
+
+.media-viewer-btn {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border: none;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.5);
+  color: inherit;
+  cursor: pointer;
+}
+
+.media-viewer-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.media-viewer-btn:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.media-viewer-btn:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.media-viewer-close {
+  top: 6px;
+  right: 14px;
+}
+
+.media-viewer-previous,
+.media-viewer-next {
+  top: calc(50% - 22px);
+}
+
+.media-viewer-previous {
+  left: 14px;
+}
+
+.media-viewer-next {
+  right: 14px;
+}
+
+@media (max-width: 600px) {
+  .media-viewer-stage {
+    padding: 0 0 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bsky-nav-media-viewer {
+    animation: none;
+  }
+}

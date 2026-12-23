@@ -421,22 +421,37 @@ for (const { length, row } of [
       },
     });
 
-    test('j and k step through each post, the ring on that post alone', async ({ page }) => {
+    test('down and up step through each post, the ring on that post alone', async ({ page }) => {
+      // The arrows move as j and k do, without marking posts read: read posts are hidden here, so
+      // a feed reload partway (on a slow machine) would take the thread away
       const feed = new FeedPage(page);
       const thread = new ThreadPage(page);
-      await expect(thread.proactiveRoot).toHaveCount(row === 'a later post' ? 1 : 0);
+      // From the first post, either unroll can come last, depending on timing: both will do
+      if (row === 'a later post') await expect(thread.proactiveRoot).toHaveCount(1);
       await expect(thread.unrolledPosts).toHaveCount(length - 1);
       await expect.poll(ringed(thread)).toEqual([1]);
       for (let n = 2; n <= length; n++) {
-        await feed.pressKey('j');
+        await feed.pressKey('ArrowDown');
         await expect.poll(ringed(thread)).toEqual([n]);
       }
-      await feed.pressKey('j');
+      await feed.pressKey('ArrowDown');
       await expect(thread.unrolledItem).toHaveClass(/item-selection-inactive/);
       await expect.poll(ringed(thread)).toEqual([]);
-      // Back in from below: at the last post
+      // Back in from below: at the last post. Not while the page still scrolls: a press then only
+      // brings the selected post into view
+      let scrollY = -1;
+      await expect
+        .poll(
+          async () => {
+            const before = scrollY;
+            scrollY = await page.evaluate(() => window.scrollY);
+            return scrollY === before;
+          },
+          { intervals: [300] }
+        )
+        .toBe(true);
       for (let n = length; n >= 1; n--) {
-        await feed.pressKey('k');
+        await feed.pressKey('ArrowUp');
         await expect.poll(ringed(thread)).toEqual([n]);
       }
     });

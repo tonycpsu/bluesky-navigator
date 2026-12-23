@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        bluesky-navigator
 // @description Adds Vim-like navigation, read/unread post-tracking, and other features to Bluesky
-// @version     1.0.79+720.c0223478
+// @version     1.0.80+721.bfe10171
 // @author      https://bsky.app/profile/tonyc.org
 // @namespace   https://tonyc.org/
 // @match       https://bsky.app/*
@@ -62723,6 +62723,207 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
   white-space: nowrap;
   align-self: center;
 }
+
+/* ==========================================================================
+   Media viewer: an unrolled thread's images, videos and link previews (MediaViewer.js)
+   ========================================================================== */
+
+.bsky-nav-media-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  display: grid;
+  grid-template-rows: 56px minmax(0, 1fr) auto;
+  background-color: rgba(0, 0, 0, 0.92);
+  color: var(--bsky-nav-on-accent);
+  animation: overlayFadeIn var(--animation-duration, 200ms) ease-out;
+}
+
+.media-viewer-position {
+  align-self: center;
+  padding-left: 20px;
+  font-size: var(--bsky-nav-font-sm, 14px);
+  font-variant-numeric: tabular-nums;
+}
+
+.media-viewer-stage {
+  grid-row: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  padding: 0 72px 16px;
+  touch-action: pan-y pinch-zoom;
+}
+
+.media-viewer-media {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.media-viewer-video {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 240px;
+  min-height: 135px;
+  max-width: 100%;
+  max-height: 100%;
+}
+
+.media-viewer-video .media-viewer-media {
+  max-height: calc(100vh - 160px);
+  opacity: 0.7;
+}
+
+.media-viewer-play {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 18px 10px 12px;
+  border-radius: 999px;
+  background: var(--bsky-nav-scrim);
+  color: var(--bsky-nav-on-accent);
+  font-weight: 600;
+}
+
+.media-viewer-stage .media-viewer-link {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: min(640px, 100%);
+  max-height: 100%;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 12px;
+  overflow: hidden;
+  background: #1e1e1e;
+  color: inherit;
+  text-decoration: none;
+}
+
+.media-viewer-stage .media-viewer-link:hover {
+  background: #2c2c2c;
+}
+
+.media-viewer-stage a:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.media-viewer-link .media-viewer-media {
+  flex: 0 1 auto;
+  width: 100%;
+  min-height: 0;
+  max-height: none;
+  object-fit: cover;
+}
+
+.media-viewer-link span {
+  flex-shrink: 0;
+  padding: 0 16px;
+  overflow-wrap: anywhere;
+}
+
+.media-viewer-link-title {
+  margin-top: 12px;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.media-viewer-link .media-viewer-link-description {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  margin-top: 4px;
+  overflow: hidden;
+  line-height: 1.4;
+}
+
+.media-viewer-link-domain {
+  margin: 8px 0 12px;
+  font-size: var(--bsky-nav-font-sm, 14px);
+  opacity: 0.75;
+}
+
+.media-viewer-alt {
+  grid-row: 3;
+  justify-self: center;
+  box-sizing: border-box;
+  max-width: 80ch;
+  max-height: 20vh;
+  overflow-y: auto;
+  padding: 0 20px 20px;
+  font-size: var(--bsky-nav-font-sm, 14px);
+  line-height: 1.4;
+  white-space: pre-wrap;
+}
+
+.media-viewer-alt[hidden],
+.media-viewer-btn[hidden] {
+  display: none;
+}
+
+.media-viewer-btn {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border: none;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.5);
+  color: inherit;
+  cursor: pointer;
+}
+
+.media-viewer-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.media-viewer-btn:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.media-viewer-btn:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.media-viewer-close {
+  top: 6px;
+  right: 14px;
+}
+
+.media-viewer-previous,
+.media-viewer-next {
+  top: calc(50% - 22px);
+}
+
+.media-viewer-previous {
+  left: 14px;
+}
+
+.media-viewer-next {
+  right: 14px;
+}
+
+@media (max-width: 600px) {
+  .media-viewer-stage {
+    padding: 0 0 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bsky-nav-media-viewer {
+    animation: none;
+  }
+}
 `;
   const sidecarTemplatesHtml = `<script id="sidecar-replies-template" type="text/x-handlebars-template">
   {{#if this.postId}}
@@ -63037,7 +63238,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
         { keys: ["w"], description: "Watch/unwatch thread for new replies" },
         { keys: ["Alt+w"], description: "Watch menu: choose replies, reposts, quotes" },
         { keys: ["i"], description: "Open first link" },
-        { keys: ["m"], description: "Toggle media/video" },
+        { keys: ["m"], description: "View media or link preview (an unrolled thread's too) / play video" },
         { keys: ["c"], description: "Screenshot to clipboard" },
         { keys: ["C"], description: "Clean screenshot (no styling)" },
         { keys: ["Alt+c"], description: "Screenshot the whole thread" },
@@ -63499,18 +63700,18 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
         return;
       }
       if (!this.toggleButton) {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.id = TOGGLE_ID;
-        button.className = "bsky-nav-left-nav-toggle";
-        button.innerHTML = TOGGLE_ICON;
-        button.addEventListener("click", (event) => {
+        const button2 = document.createElement("button");
+        button2.type = "button";
+        button2.id = TOGGLE_ID;
+        button2.className = "bsky-nav-left-nav-toggle";
+        button2.innerHTML = TOGGLE_ICON;
+        button2.addEventListener("click", (event) => {
           event.preventDefault();
           event.stopPropagation();
           this.toggle();
         });
-        document.body.appendChild(button);
-        this.toggleButton = button;
+        document.body.appendChild(button2);
+        this.toggleButton = button2;
       }
       const label = collapsed ? "Expand navigation sidebar" : "Collapse navigation sidebar";
       this.toggleButton.setAttribute("aria-label", label);
@@ -72636,24 +72837,24 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       img.src = url;
     });
   }
-  async function svgToDataURL(svg) {
-    return Promise.resolve().then(() => new XMLSerializer().serializeToString(svg)).then(encodeURIComponent).then((html) => `data:image/svg+xml;charset=utf-8,${html}`);
+  async function svgToDataURL(svg2) {
+    return Promise.resolve().then(() => new XMLSerializer().serializeToString(svg2)).then(encodeURIComponent).then((html) => `data:image/svg+xml;charset=utf-8,${html}`);
   }
   async function nodeToDataURL(node, width, height) {
     const xmlns = "http://www.w3.org/2000/svg";
-    const svg = document.createElementNS(xmlns, "svg");
+    const svg2 = document.createElementNS(xmlns, "svg");
     const foreignObject = document.createElementNS(xmlns, "foreignObject");
-    svg.setAttribute("width", `${width}`);
-    svg.setAttribute("height", `${height}`);
-    svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+    svg2.setAttribute("width", `${width}`);
+    svg2.setAttribute("height", `${height}`);
+    svg2.setAttribute("viewBox", `0 0 ${width} ${height}`);
     foreignObject.setAttribute("width", "100%");
     foreignObject.setAttribute("height", "100%");
     foreignObject.setAttribute("x", "0");
     foreignObject.setAttribute("y", "0");
     foreignObject.setAttribute("externalResourcesRequired", "true");
-    svg.appendChild(foreignObject);
+    svg2.appendChild(foreignObject);
     foreignObject.appendChild(node);
-    return svgToDataURL(svg);
+    return svgToDataURL(svg2);
   }
   const isInstanceOfElement = (node, instance2) => {
     if (node instanceof instance2)
@@ -72932,19 +73133,19 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     const nodes = Object.values(processedDefs);
     if (nodes.length) {
       const ns = "http://www.w3.org/1999/xhtml";
-      const svg = document.createElementNS(ns, "svg");
-      svg.setAttribute("xmlns", ns);
-      svg.style.position = "absolute";
-      svg.style.width = "0";
-      svg.style.height = "0";
-      svg.style.overflow = "hidden";
-      svg.style.display = "none";
+      const svg2 = document.createElementNS(ns, "svg");
+      svg2.setAttribute("xmlns", ns);
+      svg2.style.position = "absolute";
+      svg2.style.width = "0";
+      svg2.style.height = "0";
+      svg2.style.overflow = "hidden";
+      svg2.style.display = "none";
       const defs = document.createElementNS(ns, "defs");
-      svg.appendChild(defs);
+      svg2.appendChild(defs);
       for (let i = 0; i < nodes.length; i++) {
         defs.appendChild(nodes[i]);
       }
-      clone.appendChild(svg);
+      clone.appendChild(svg2);
     }
     return clone;
   }
@@ -73262,8 +73463,8 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
   }
   async function toCanvas(node, options = {}) {
     const { width, height } = getImageSize(node, options);
-    const svg = await toSvg(node, options);
-    const img = await createImage(svg);
+    const svg2 = await toSvg(node, options);
+    const img = await createImage(svg2);
     const canvas = document.createElement("canvas");
     const context = canvas.getContext("2d");
     const ratio = options.pixelRatio || getPixelRatio();
@@ -73673,16 +73874,15 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     const ok = (n) => Number.isFinite(n) && n > 0;
     return ok(width) && ok(height) ? { width, height } : { width: null, height: null };
   }
-  function extractImages(embed2) {
+  function extractAllImages(embed2) {
     const media = mediaOf(embed2);
-    let items = null;
+    let items = [];
     if (Array.isArray(media?.images)) {
       items = media.images;
     } else if (media?.$type === EMBED.gallery && Array.isArray(media.items)) {
       items = media.items.map((img) => ({ ...img, thumb: img.thumbnail, fullsize: img.fullsize }));
     }
-    if (!items) return null;
-    const images = items.map((img) => {
+    return items.map((img) => {
       const thumb = safeHttpUrl(img.thumb);
       if (!thumb) return null;
       return {
@@ -73692,6 +73892,9 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
         ...sizeOf(img.aspectRatio)
       };
     }).filter(Boolean);
+  }
+  function extractImages(embed2) {
+    const images = extractAllImages(embed2);
     if (images.length === 0) return null;
     const shown = images.slice(0, MAX_IMAGES);
     if (shown.length > 1) for (const image of shown) Object.assign(image, sizeOf(null));
@@ -73919,8 +74122,8 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
   function postIdOfUri(uri2) {
     return String(uri2 || "").split("/").pop();
   }
-  function actionOn(button) {
-    return button.dataset.action === "repost" ? button.dataset.on === "true" : button.getAttribute("aria-pressed") === "true";
+  function actionOn(button2) {
+    return button2.dataset.action === "repost" ? button2.dataset.on === "true" : button2.getAttribute("aria-pressed") === "true";
   }
   function buttonsFor(action, uri2) {
     return document.querySelectorAll(
@@ -73929,17 +74132,17 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
   }
   function showState(action, uri2, state2, { pending: busy = false, animate = false } = {}) {
     const spec = ACTIONS[action];
-    for (const button of buttonsFor(action, uri2)) {
+    for (const button2 of buttonsFor(action, uri2)) {
       if (action === "repost") {
-        button.dataset.on = String(state2.on);
+        button2.dataset.on = String(state2.on);
       } else {
-        button.setAttribute("aria-pressed", String(state2.on));
+        button2.setAttribute("aria-pressed", String(state2.on));
       }
-      button.setAttribute("aria-label", actionLabel(action, state2.on, state2.count));
-      button.dataset.recordUri = state2.recordUri;
-      button.dataset.count = String(state2.count);
-      button.classList.toggle("sidecar-action-pending", busy);
-      const icon = button.querySelector(".sidecar-count-icon");
+      button2.setAttribute("aria-label", actionLabel(action, state2.on, state2.count));
+      button2.dataset.recordUri = state2.recordUri;
+      button2.dataset.count = String(state2.count);
+      button2.classList.toggle("sidecar-action-pending", busy);
+      const icon = button2.querySelector(".sidecar-count-icon");
       if (icon) {
         icon.innerHTML = spec.svg[state2.on ? 1 : 0];
         const animation = spec.animation[state2.on ? 1 : 0];
@@ -73948,7 +74151,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
           setTimeout(() => icon.classList.remove(animation), 300);
         }
       }
-      const label = button.querySelector(".sidecar-count-label");
+      const label = button2.querySelector(".sidecar-count-label");
       if (label) label.textContent = formatCount(state2.count);
     }
   }
@@ -73961,9 +74164,9 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     setTimeout(() => toast.remove(), 3e3);
   }
   function disableSidecarActions(reason) {
-    for (const button of document.querySelectorAll(`${ACTION_SELECTOR}[data-action="like"]`)) {
-      button.setAttribute("aria-disabled", "true");
-      button.title = reason;
+    for (const button2 of document.querySelectorAll(`${ACTION_SELECTOR}[data-action="like"]`)) {
+      button2.setAttribute("aria-disabled", "true");
+      button2.title = reason;
     }
   }
   async function waitFor$1(find, timeout = NATIVE_WAIT_MS) {
@@ -73989,8 +74192,8 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true })
     );
   }
-  async function openNativeRepostMenu(button) {
-    nativeClick(button);
+  async function openNativeRepostMenu(button2) {
+    nativeClick(button2);
     const opened = await waitFor$1(
       () => document.querySelector(NATIVE_REPOST_ITEM_SELECTOR) || document.querySelector(NATIVE_QUOTE_ITEM_SELECTOR)
     );
@@ -74001,9 +74204,9 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     };
   }
   async function quoteNativePost(post) {
-    const button = post?.querySelector(NATIVE_REPOST_SELECTOR);
-    if (!button) return false;
-    const menu2 = await openNativeRepostMenu(button);
+    const button2 = post?.querySelector(NATIVE_REPOST_SELECTOR);
+    if (!button2) return false;
+    const menu2 = await openNativeRepostMenu(button2);
     if (!menu2?.quote) {
       closeNativeMenu(menu2?.repost);
       return false;
@@ -74013,14 +74216,14 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
   }
   async function nativeControl(action, post) {
     if (action === "like") {
-      const button2 = post.querySelector(NATIVE_LIKE_SELECTOR);
-      const on2 = nativeLikeOn(button2?.getAttribute("aria-label"));
+      const button3 = post.querySelector(NATIVE_LIKE_SELECTOR);
+      const on2 = nativeLikeOn(button3?.getAttribute("aria-label"));
       if (on2 == null) return null;
       return {
         on: on2,
         // Done when bsky.app shows the new state
         toggle: async () => {
-          nativeClick(button2);
+          nativeClick(button3);
           return !!await waitFor$1(
             () => nativeLikeOn(post.querySelector(NATIVE_LIKE_SELECTOR)?.getAttribute("aria-label")) === !on2
           );
@@ -74029,9 +74232,9 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
         }
       };
     }
-    const button = post.querySelector(NATIVE_REPOST_SELECTOR);
-    if (!button) return null;
-    const menu2 = await openNativeRepostMenu(button);
+    const button2 = post.querySelector(NATIVE_REPOST_SELECTOR);
+    if (!button2) return null;
+    const menu2 = await openNativeRepostMenu(button2);
     const on = nativeRepostOn(menu2?.repost?.getAttribute("aria-label"));
     if (on == null) {
       closeNativeMenu(menu2?.repost || menu2?.quote);
@@ -74066,8 +74269,8 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       }
     }, 0);
   }
-  async function toggleSidecarAction(button) {
-    const { action, uri: uri2, cid: cid2 } = button.dataset;
+  async function toggleSidecarAction(button2) {
+    const { action, uri: uri2, cid: cid2 } = button2.dataset;
     const spec = ACTIONS[action];
     if (!spec || !uri2) return false;
     const api = getApi();
@@ -74078,9 +74281,9 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     }
     const key = `${action} ${uri2}`;
     if (pending.has(key)) return false;
-    const wasOn = actionOn(button);
-    const count = Number(button.dataset.count) || 0;
-    const before = { on: wasOn, recordUri: button.dataset.recordUri || "", count };
+    const wasOn = actionOn(button2);
+    const count = Number(button2.dataset.count) || 0;
+    const before = { on: wasOn, recordUri: button2.dataset.recordUri || "", count };
     const after = { on: !wasOn, recordUri: "", count: Math.max(0, count + (wasOn ? -1 : 1)) };
     pending.add(key);
     showState(action, uri2, after, { pending: true, animate: true });
@@ -74132,13 +74335,13 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
   }
   function mirrorNativeAction(action, postId, on) {
     const uris = new Set(
-      [...document.querySelectorAll(`${ACTION_SELECTOR}[data-action="${action}"]`)].map((button) => button.dataset.uri).filter((uri2) => uri2 && postIdOfUri(uri2) === postId)
+      [...document.querySelectorAll(`${ACTION_SELECTOR}[data-action="${action}"]`)].map((button2) => button2.dataset.uri).filter((uri2) => uri2 && postIdOfUri(uri2) === postId)
     );
     for (const uri2 of uris) {
       if (pending.has(`${action} ${uri2}`)) continue;
-      const button = buttonsFor(action, uri2)[0];
-      if (!button || actionOn(button) === on) continue;
-      const count = Number(button.dataset.count) || 0;
+      const button2 = buttonsFor(action, uri2)[0];
+      if (!button2 || actionOn(button2) === on) continue;
+      const count = Number(button2.dataset.count) || 0;
       showState(action, uri2, {
         on,
         // bsky.app knows the record; the footer asks the server for it if it needs it
@@ -74195,8 +74398,8 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     );
     menu2.items[menu2.index].focus({ preventScroll: true });
   }
-  function positionMenu$1(el, button) {
-    const rect = button.getBoundingClientRect();
+  function positionMenu$1(el, button2) {
+    const rect = button2.getBoundingClientRect();
     const width = el.offsetWidth;
     const height = el.offsetHeight;
     const margin = 8;
@@ -74208,7 +74411,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     el.style.top = `${Math.max(margin, top)}px`;
     el.style.left = `${Math.max(margin, left)}px`;
   }
-  function menuItem(kind, label, svg) {
+  function menuItem(kind, label, svg2) {
     const item = document.createElement("div");
     item.setAttribute("role", "menuitem");
     item.tabIndex = -1;
@@ -74220,14 +74423,14 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     const icon = document.createElement("span");
     icon.className = "bsky-nav-sidecar-repost-menu-icon";
     icon.setAttribute("aria-hidden", "true");
-    icon.innerHTML = svg;
+    icon.innerHTML = svg2;
     item.append(text, icon);
     return item;
   }
-  function openSidecarRepostMenu(button, { returnFocus = button } = {}) {
-    if (!button?.isConnected || button.dataset.action !== "repost") return false;
+  function openSidecarRepostMenu(button2, { returnFocus = button2 } = {}) {
+    if (!button2?.isConnected || button2.dataset.action !== "repost") return false;
     closeSidecarRepostMenu();
-    const on = actionOn(button);
+    const on = actionOn(button2);
     const reason = actionsDisabledReason(getApi());
     const id2 = `bsky-nav-sidecar-repost-menu-${++repostMenuSeq}`;
     const el = document.createElement("div");
@@ -74254,21 +74457,21 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     const quoteItem = menuItem("quote", "Quote post", constants.SIDECAR_SVG_QUOTE);
     el.append(repostItem, quoteItem);
     document.body.appendChild(el);
-    positionMenu$1(el, button);
-    button.setAttribute("aria-controls", id2);
-    button.setAttribute("aria-expanded", "true");
+    positionMenu$1(el, button2);
+    button2.setAttribute("aria-controls", id2);
+    button2.setAttribute("aria-expanded", "true");
     const onOutside = (event) => {
       const target2 = event.target;
-      if (el.contains(target2) || button.contains(target2)) return;
+      if (el.contains(target2) || button2.contains(target2)) return;
       closeSidecarRepostMenu();
     };
     const onScroll = () => {
-      const rect = button.getBoundingClientRect();
-      const gone = !button.isConnected || rect.bottom <= 0 || rect.top >= window.innerHeight || rect.width === 0 && rect.height === 0;
+      const rect = button2.getBoundingClientRect();
+      const gone = !button2.isConnected || rect.bottom <= 0 || rect.top >= window.innerHeight || rect.width === 0 && rect.height === 0;
       if (gone) {
         closeSidecarRepostMenu();
       } else {
-        positionMenu$1(el, button);
+        positionMenu$1(el, button2);
       }
     };
     el.addEventListener("pointermove", (event) => {
@@ -74280,7 +74483,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     window.addEventListener("resize", onScroll);
     repostMenu = {
       el,
-      button,
+      button: button2,
       items: [repostItem, quoteItem],
       index: 0,
       returnFocus,
@@ -74293,14 +74496,14 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
   function activateMenuItem(item, { keyboard }) {
     const menu2 = repostMenu;
     if (!menu2 || item.getAttribute("aria-disabled") === "true") return;
-    let { button } = menu2;
-    if (!button.isConnected) button = buttonsFor("repost", button.dataset.uri)[0] || button;
+    let { button: button2 } = menu2;
+    if (!button2.isConnected) button2 = buttonsFor("repost", button2.dataset.uri)[0] || button2;
     closeSidecarRepostMenu({ focus: keyboard });
     if (item.dataset.item === "repost") {
-      toggleSidecarAction(button);
+      toggleSidecarAction(button2);
       return;
     }
-    const post = button.closest(RENDERED_POST_SELECTOR);
+    const post = button2.closest(RENDERED_POST_SELECTOR);
     if (!post || !host?.compose("quote", post)) notify("Couldn't open the quote dialog");
   }
   function onMenuKeydown(event) {
@@ -74356,24 +74559,30 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       event.stopPropagation();
       return;
     }
-    const button = target2.closest(ACTION_SELECTOR);
-    const compose = button ? null : target2.closest(COMPOSE_SELECTOR$1);
-    if (button || compose) {
+    const button2 = target2.closest(ACTION_SELECTOR);
+    const compose = button2 ? null : target2.closest(COMPOSE_SELECTOR$1);
+    if (button2 || compose) {
       event.preventDefault();
       event.stopPropagation();
-      if (event.detail > 0) (button || compose).blur();
-      if (button?.dataset.action === "repost") {
-        const open = repostMenu?.button === button;
+      if (event.detail > 0) (button2 || compose).blur();
+      if (button2?.dataset.action === "repost") {
+        const open = repostMenu?.button === button2;
         closeSidecarRepostMenu();
-        if (!open) openSidecarRepostMenu(button);
-      } else if (button) {
-        toggleSidecarAction(button);
+        if (!open) openSidecarRepostMenu(button2);
+      } else if (button2) {
+        toggleSidecarAction(button2);
       } else {
         const post = compose.closest(RENDERED_POST_SELECTOR);
         if (!post || !host?.compose(compose.dataset.compose, post)) {
           notify(`Couldn't open the ${compose.dataset.compose} dialog`);
         }
       }
+      return;
+    }
+    const plainClick = !(event.ctrlKey || event.metaKey || event.shiftKey || event.altKey);
+    if (plainClick && !nativeClicking && host?.openMediaAt?.(target2)) {
+      event.preventDefault();
+      event.stopPropagation();
       return;
     }
     if (target2.closest(EMBED_LINK_SELECTOR)) {
@@ -74424,6 +74633,64 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     }
     if (Math.abs(pageDelta) <= TOLERANCE) pageDelta = 0;
     return { containerScrollTop, pageDelta: Math.round(pageDelta) };
+  }
+  function threadMedia(posts) {
+    return posts.flatMap((post, postIndex) => {
+      const common = { postIndex, postCount: posts.length, postUrl: urlForPost(post) };
+      const images = extractAllImages(post.embed);
+      if (images.length) {
+        return images.map(({ thumb, fullsize, alt }, imageIndex) => ({
+          kind: "image",
+          thumb,
+          fullsize,
+          alt,
+          imageIndex,
+          ...common
+        }));
+      }
+      const video = extractVideo(post.embed);
+      if (video) {
+        const { thumbnail, alt } = video;
+        return [{ kind: "video", thumb: thumbnail, fullsize: null, alt, imageIndex: 0, ...common }];
+      }
+      const link = extractExternalLink(post.embed);
+      if (!link?.thumb || !link.uri) return [];
+      return [
+        { kind: "link", thumb: link.thumb, fullsize: null, alt: "", imageIndex: 0, link, ...common }
+      ];
+    });
+  }
+  function firstMediaOf(media, postIndex) {
+    if (postIndex == null) return media.length ? 0 : -1;
+    return media.findIndex((entry) => entry.postIndex === postIndex);
+  }
+  function nativeViewerCovers(media, index2) {
+    const entry = media[index2];
+    if (entry?.postIndex !== 0 || entry.kind === "link") return false;
+    return entry.kind === "video" || media.every((other) => other.postIndex === 0);
+  }
+  function linkMediaFromCard({ href, label, texts, thumb }) {
+    if (!/^https?:/i.test(href)) return null;
+    const domain = new URL(href).hostname.replace(/^www\./, "");
+    const lines = texts.map((text) => text.trim()).filter(Boolean);
+    const title = label?.trim() || lines[0] || domain;
+    const isDomain = (line) => line.replace(/^www\./, "") === domain;
+    const description = lines.find((line) => line !== title && !isDomain(line)) ?? "";
+    return {
+      kind: "link",
+      thumb,
+      fullsize: null,
+      alt: "",
+      postIndex: 0,
+      postCount: 1,
+      imageIndex: 0,
+      postUrl: href,
+      link: { uri: href, title, description, domain }
+    };
+  }
+  function imageKeyOfUrl(url) {
+    const match2 = /\/img\/[^/]+\/plain\/([^/]+)\/([^/@?#]+)/.exec(url || "");
+    return match2 ? `${decodeURIComponent(match2[1])}/${match2[2]}` : null;
   }
   const frameWidth = (columns) => columns * constants.CAPTURE_COLUMN_WIDTH + (columns - 1) * constants.CAPTURE_COLUMN_GAP + 2 * constants.CAPTURE_FRAME_PADDING;
   function chooseCaptureColumns(singleColumnHeight) {
@@ -75585,6 +75852,257 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       }
     }
   }
+  const SWIPE_MIN_PX = 50;
+  const ICON = {
+    close: "M6 6l12 12M18 6L6 18",
+    previous: "M15 5l-7 7 7 7",
+    next: "M9 5l7 7-7 7"
+  };
+  const PLAY_PATH = "M8 5.14v13.72a1 1 0 0 0 1.5.86l11-6.86a1 1 0 0 0 0-1.72l-11-6.86A1 1 0 0 0 8 5.14Z";
+  function svg(path, attrs) {
+    return `<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="${path}" ${attrs}/></svg>`;
+  }
+  function button(className, label, path) {
+    const el = document.createElement("button");
+    el.type = "button";
+    el.className = `media-viewer-btn ${className}`;
+    el.setAttribute("aria-label", label);
+    el.title = label;
+    el.innerHTML = svg(
+      path,
+      'fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"'
+    );
+    return el;
+  }
+  class MediaViewer {
+    constructor() {
+      this.el = null;
+      this.media = [];
+      this.index = 0;
+      this.onKeydown = this.onKeydown.bind(this);
+      this.swallowKey = (event) => event.stopImmediatePropagation();
+    }
+    get visible() {
+      return !!this.el;
+    }
+    /**
+     * @param {Array<Object>} media - See threadMedia()
+     * @param {number} index - Which to show first
+     */
+    show(media, index2) {
+      this.hide();
+      this.media = media;
+      this.previousActiveElement = document.activeElement;
+      this.el = this.create();
+      document.body.appendChild(this.el);
+      this.previousOverflow = document.body.style.overflow;
+      document.body.style.overflow = "hidden";
+      window.addEventListener("keydown", this.onKeydown, true);
+      window.addEventListener("keypress", this.swallowKey, true);
+      window.addEventListener("keyup", this.swallowKey, true);
+      this.go(index2);
+    }
+    hide() {
+      if (!this.el) return;
+      window.removeEventListener("keydown", this.onKeydown, true);
+      window.removeEventListener("keypress", this.swallowKey, true);
+      window.removeEventListener("keyup", this.swallowKey, true);
+      this.el.remove();
+      this.el = null;
+      document.body.style.overflow = this.previousOverflow;
+      const previous = this.previousActiveElement;
+      this.previousActiveElement = null;
+      if (previous?.isConnected && previous !== document.body)
+        previous.focus({ preventScroll: true });
+    }
+    /** Show the media at `index`; past either end, stay. */
+    go(index2) {
+      if (index2 < 0 || index2 >= this.media.length) return;
+      this.index = index2;
+      const entry = this.media[index2];
+      const { kind, alt, link, postIndex, postCount } = entry;
+      this.el.querySelector(".media-viewer-stage").replaceChildren(this.createSlide(entry));
+      const position = [
+        this.media.length > 1 && `${index2 + 1} of ${this.media.length}`,
+        postCount > 1 && `Post ${postIndex + 1}/${postCount}`
+      ].filter(Boolean).join(" \xB7 ");
+      this.el.querySelector(".media-viewer-position").textContent = position;
+      const caption = this.el.querySelector(".media-viewer-alt");
+      caption.textContent = alt;
+      caption.hidden = !alt;
+      const previous = this.el.querySelector(".media-viewer-previous");
+      const next = this.el.querySelector(".media-viewer-next");
+      previous.disabled = index2 === 0;
+      next.disabled = index2 === this.media.length - 1;
+      const focused = document.activeElement;
+      if (![previous, next].includes(focused) || focused.disabled) {
+        const target2 = this.slideLink() ?? this.el.querySelector(".media-viewer-close");
+        target2.focus({ preventScroll: true });
+      }
+      const name = { image: "Image", video: "Video", link: "Link" }[kind];
+      const text = link ? `${link.title}, ${link.domain}` : alt;
+      announceToScreenReader$2([name, position, text].filter(Boolean).join(", "));
+      for (const near of [this.media[index2 + 1], this.media[index2 - 1]]) {
+        if (near?.fullsize) new Image().src = near.fullsize;
+      }
+    }
+    /** The link of a video or link slide, or null on an image. */
+    slideLink() {
+      return this.el.querySelector(".media-viewer-stage a[href]");
+    }
+    createSlide({ kind, thumb, fullsize, alt, postUrl, link: card }) {
+      let img = null;
+      if (thumb) {
+        img = document.createElement("img");
+        img.className = "media-viewer-media";
+        img.alt = alt;
+        img.src = thumb;
+      }
+      if (kind === "image") {
+        const full = new Image();
+        full.onload = () => {
+          img.src = fullsize;
+        };
+        full.src = fullsize;
+        return img;
+      }
+      const link = document.createElement("a");
+      if (kind === "link") {
+        link.className = "media-viewer-link";
+        link.href = card.uri;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.append(img);
+        for (const part of ["title", "description", "domain"]) {
+          if (!card[part]) continue;
+          const line = document.createElement("span");
+          line.className = `media-viewer-link-${part}`;
+          line.textContent = card[part];
+          link.append(line);
+        }
+        return link;
+      }
+      link.className = "media-viewer-video";
+      link.href = postUrl;
+      link.setAttribute(
+        "aria-label",
+        `${alt ? `Video: ${alt}` : "Video"}. Opens the post to play it`
+      );
+      if (img) link.append(img);
+      link.insertAdjacentHTML(
+        "beforeend",
+        `<span class="media-viewer-play">${svg(PLAY_PATH, 'fill="currentColor"')}Open post to play</span>`
+      );
+      return link;
+    }
+    create() {
+      const el = document.createElement("div");
+      el.className = "bsky-nav-media-viewer";
+      el.setAttribute("role", "dialog");
+      el.setAttribute("aria-modal", "true");
+      el.setAttribute("aria-label", "Media viewer");
+      const position = document.createElement("div");
+      position.className = "media-viewer-position";
+      const stage = document.createElement("div");
+      stage.className = "media-viewer-stage";
+      const alt = document.createElement("div");
+      alt.className = "media-viewer-alt";
+      const previous = button("media-viewer-previous", "Previous (left arrow)", ICON.previous);
+      const next = button("media-viewer-next", "Next (right arrow)", ICON.next);
+      if (this.media.length < 2) previous.hidden = next.hidden = true;
+      el.append(
+        position,
+        button("media-viewer-close", "Close (Escape)", ICON.close),
+        stage,
+        previous,
+        next,
+        alt
+      );
+      el.addEventListener("click", (event) => this.onClick(event));
+      this.addSwipe(el);
+      return el;
+    }
+    onClick(event) {
+      event.stopPropagation();
+      const { target: target2 } = event;
+      if (target2.closest(".media-viewer-previous")) this.go(this.index - 1);
+      else if (target2.closest(".media-viewer-next")) this.go(this.index + 1);
+      else if (!target2.closest(".media-viewer-media, .media-viewer-stage a, .media-viewer-alt")) {
+        this.hide();
+      }
+    }
+    addSwipe(el) {
+      let start = null;
+      const on = (type, handle2) => el.addEventListener(
+        type,
+        (event) => {
+          event.stopPropagation();
+          handle2(event);
+        },
+        { passive: true }
+      );
+      on("touchstart", ({ touches }) => {
+        start = touches.length === 1 ? { x: touches[0].clientX, y: touches[0].clientY } : null;
+      });
+      on("touchmove", ({ touches }) => {
+        if (touches.length > 1) start = null;
+      });
+      on("touchcancel", () => {
+        start = null;
+      });
+      on("touchend", ({ changedTouches }) => {
+        if (!start) return;
+        const dx = changedTouches[0].clientX - start.x;
+        const dy = changedTouches[0].clientY - start.y;
+        start = null;
+        if (Math.abs(dx) < SWIPE_MIN_PX || Math.abs(dx) < Math.abs(dy)) return;
+        this.go(this.index + (dx < 0 ? 1 : -1));
+      });
+    }
+    onKeydown(event) {
+      event.stopImmediatePropagation();
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      switch (event.key) {
+        case "ArrowLeft":
+        case "ArrowUp":
+        case "h":
+        case "k":
+          this.go(this.index - 1);
+          break;
+        case "ArrowRight":
+        case "ArrowDown":
+        case "l":
+        case "j":
+          this.go(this.index + 1);
+          break;
+        case "Home":
+          this.go(0);
+          break;
+        case "End":
+          this.go(this.media.length - 1);
+          break;
+        case "i":
+        case "o":
+          if (!event.repeat) this.slideLink()?.click();
+          break;
+        case "Escape":
+        case "m":
+          if (!event.repeat) this.hide();
+          break;
+        case "Tab":
+          this.moveFocus(event.shiftKey ? -1 : 1);
+          break;
+        default:
+          return;
+      }
+      event.preventDefault();
+    }
+    moveFocus(direction) {
+      const stops = [...this.el.querySelectorAll("a[href], button:not([disabled]):not([hidden])")];
+      const at = stops.indexOf(document.activeElement);
+      stops[(at + direction + stops.length) % stops.length].focus();
+    }
+  }
   const BUTTON_ID = "bsky-navigator-jump-button";
   const LONG_PRESS_MS$1 = 500;
   const CLICK_WINDOW_MS = 400;
@@ -75618,24 +76136,24 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     }
     mount() {
       if (this.el) return;
-      const button = document.createElement("button");
-      button.id = BUTTON_ID;
-      button.type = "button";
-      button.setAttribute("aria-label", this.provider.jumpLabel || "Next unread post");
-      button.innerHTML = '<svg class="bsky-nav-jump-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12l7 7 7-7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="bsky-nav-jump-count" aria-hidden="true"></span>';
-      button.hidden = true;
-      button.addEventListener("pointerdown", this.onPointerDown);
-      button.addEventListener("pointerup", this.onPointerUp);
-      button.addEventListener("pointercancel", this.onPointerCancel);
-      button.addEventListener("pointerleave", this.onPointerCancel);
-      button.addEventListener("click", this.onClick);
-      button.addEventListener("contextmenu", (event) => event.preventDefault());
+      const button2 = document.createElement("button");
+      button2.id = BUTTON_ID;
+      button2.type = "button";
+      button2.setAttribute("aria-label", this.provider.jumpLabel || "Next unread post");
+      button2.innerHTML = '<svg class="bsky-nav-jump-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12l7 7 7-7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="bsky-nav-jump-count" aria-hidden="true"></span>';
+      button2.hidden = true;
+      button2.addEventListener("pointerdown", this.onPointerDown);
+      button2.addEventListener("pointerup", this.onPointerUp);
+      button2.addEventListener("pointercancel", this.onPointerCancel);
+      button2.addEventListener("pointerleave", this.onPointerCancel);
+      button2.addEventListener("click", this.onClick);
+      button2.addEventListener("contextmenu", (event) => event.preventDefault());
       for (const type of ["touchstart", "touchend", "touchcancel"]) {
-        button.addEventListener(type, (event) => event.stopPropagation(), { passive: true });
+        button2.addEventListener(type, (event) => event.stopPropagation(), { passive: true });
       }
-      document.body.appendChild(button);
-      this.el = button;
-      this.countEl = button.querySelector(".bsky-nav-jump-count");
+      document.body.appendChild(button2);
+      this.el = button2;
+      this.countEl = button2.querySelector(".bsky-nav-jump-count");
       window.addEventListener("resize", this.scheduleUpdate);
       this.overlayObserver = new MutationObserver(this.scheduleUpdate);
       this.overlayObserver.observe(document.body, { childList: true, subtree: true });
@@ -76559,8 +77077,8 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
   let currentOnMenu = null;
   let longPress = null;
   let longPressed = null;
-  function watchInfoFromButton(button) {
-    const ds = button.dataset;
+  function watchInfoFromButton(button2) {
+    const ds = button2.dataset;
     return {
       postId: ds.postId,
       url: ds.postUrl,
@@ -76569,44 +77087,44 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       snippet: ds.snippet || ""
     };
   }
-  function setInfo(button, info) {
-    button.dataset.postId = info.postId;
-    button.dataset.postUrl = info.url;
-    button.dataset.authorDid = info.authorDid || "";
-    button.dataset.authorHandle = info.authorHandle || "";
-    button.dataset.snippet = info.snippet || "";
+  function setInfo(button2, info) {
+    button2.dataset.postId = info.postId;
+    button2.dataset.postUrl = info.url;
+    button2.dataset.authorDid = info.authorDid || "";
+    button2.dataset.authorHandle = info.authorHandle || "";
+    button2.dataset.snippet = info.snippet || "";
   }
   function createButton() {
     const wrap = document.createElement("div");
     wrap.className = WRAP_CLASS;
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = WATCH_BUTTON_CLASS;
-    button.setAttribute("aria-pressed", "false");
-    button.setAttribute("aria-haspopup", "menu");
-    button.setAttribute("aria-expanded", "false");
+    const button2 = document.createElement("button");
+    button2.type = "button";
+    button2.className = WATCH_BUTTON_CLASS;
+    button2.setAttribute("aria-pressed", "false");
+    button2.setAttribute("aria-haspopup", "menu");
+    button2.setAttribute("aria-expanded", "false");
     const icon = document.createElement("span");
     icon.className = ICON_CLASS;
     icon.innerHTML = OUTLINE_BELL_SVG;
     const count = document.createElement("span");
     count.className = COUNT_CLASS;
     count.hidden = true;
-    button.append(icon, count);
-    wrap.append(button);
-    return { wrap, button };
+    button2.append(icon, count);
+    wrap.append(button2);
+    return { wrap, button: button2 };
   }
   function ensureWatchButton(itemEl, info) {
     if (!itemEl || !info) return null;
     const group = actionGroup(itemEl);
     if (!group) return null;
-    let button = bellInGroup(group);
-    if (!button) {
+    let button2 = bellInGroup(group);
+    if (!button2) {
       const created = createButton();
       group.append(created.wrap);
-      button = created.button;
+      button2 = created.button;
     }
-    setInfo(button, info);
-    return button;
+    setInfo(button2, info);
+    return button2;
   }
   function actionGroup(itemEl) {
     const dropdown = itemEl.querySelector('button[data-testid="postDropdownBtn"]');
@@ -76619,8 +77137,8 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     const group = itemEl ? actionGroup(itemEl) : null;
     return group ? bellInGroup(group) : null;
   }
-  function refreshOne(button) {
-    const postId = button.dataset.postId;
+  function refreshOne(button2) {
+    const postId = button2.dataset.postId;
     const watched = watchService.isWatched(postId);
     const unseen = watched ? watchService.unseenCountFor(postId) : 0;
     const breakdown = watched ? watchService.unseenBreakdownFor(postId) : void 0;
@@ -76631,16 +77149,16 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       breakdown
     });
     const spoken = watchButtonLabel({ watched, unseen, hasApi: true, breakdown }).title;
-    if (button.classList.contains(WATCHED_CLASS) !== watched) {
-      button.classList.toggle(WATCHED_CLASS, watched);
-      const icon = button.querySelector(`.${ICON_CLASS}`);
+    if (button2.classList.contains(WATCHED_CLASS) !== watched) {
+      button2.classList.toggle(WATCHED_CLASS, watched);
+      const icon = button2.querySelector(`.${ICON_CLASS}`);
       if (icon) icon.innerHTML = watched ? FILLED_BELL_SVG : OUTLINE_BELL_SVG;
     }
-    button.setAttribute("aria-pressed", String(watched));
-    button.setAttribute("aria-label", spoken);
-    button.title = notices.get(button)?.message ?? `${title}
+    button2.setAttribute("aria-pressed", String(watched));
+    button2.setAttribute("aria-label", spoken);
+    button2.title = notices.get(button2)?.message ?? `${title}
 ${MENU_HINT}`;
-    const count = button.querySelector(`.${COUNT_CLASS}`);
+    const count = button2.querySelector(`.${COUNT_CLASS}`);
     if (count) {
       count.textContent = unseen > 99 ? "99+" : unseen > 0 ? String(unseen) : "";
       count.hidden = unseen === 0;
@@ -76652,33 +77170,33 @@ ${MENU_HINT}`;
     return bells;
   }
   function refreshWatchButtons(root = document) {
-    for (const button of bellsIn(root)) refreshOne(button);
+    for (const button2 of bellsIn(root)) refreshOne(button2);
   }
   function removeWatchButtons(root = document) {
     for (const wrap of root.querySelectorAll(`.${WRAP_CLASS}`)) wrap.remove();
   }
-  function showWatchButtonNotice(button, message2) {
-    const previous = notices.get(button);
+  function showWatchButtonNotice(button2, message2) {
+    const previous = notices.get(button2);
     if (previous) clearTimeout(previous.timer);
     const timer = setTimeout(() => {
-      notices.delete(button);
-      refreshOne(button);
+      notices.delete(button2);
+      refreshOne(button2);
     }, NOTICE_MS);
-    notices.set(button, { message: message2, timer });
-    refreshOne(button);
+    notices.set(button2, { message: message2, timer });
+    refreshOne(button2);
   }
   function cancelLongPress() {
     if (!longPress) return;
     clearTimeout(longPress.timer);
     longPress = null;
   }
-  function openMenu(button) {
-    if (!currentOnMenu || watchMenuAnchor() === button) return;
-    currentOnMenu(watchInfoFromButton(button), button);
+  function openMenu(button2) {
+    if (!currentOnMenu || watchMenuAnchor() === button2) return;
+    currentOnMenu(watchInfoFromButton(button2), button2);
   }
   function onBellEvent(event) {
-    const button = bellFromTarget(event.target);
-    if (!button) return;
+    const button2 = bellFromTarget(event.target);
+    if (!button2) return;
     event.preventDefault();
     event.stopPropagation();
     if (event.type === "pointerdown") {
@@ -76687,24 +77205,24 @@ ${MENU_HINT}`;
       if (event.button !== 0) return;
       const timer = setTimeout(() => {
         longPress = null;
-        longPressed = button;
-        openMenu(button);
+        longPressed = button2;
+        openMenu(button2);
       }, LONG_PRESS_MS);
-      longPress = { button, timer };
+      longPress = { button: button2, timer };
     } else if (event.type === "contextmenu") {
       cancelLongPress();
-      openMenu(button);
+      openMenu(button2);
     } else if (event.type === "click") {
       cancelLongPress();
-      if (longPressed === button) {
+      if (longPressed === button2) {
         longPressed = null;
         return;
       }
-      if (watchMenuAnchor() === button) {
+      if (watchMenuAnchor() === button2) {
         closeWatchMenu();
         return;
       }
-      currentOnToggle?.(watchInfoFromButton(button), button);
+      currentOnToggle?.(watchInfoFromButton(button2), button2);
     }
   }
   function bellFromTarget(target2) {
@@ -76733,9 +77251,10 @@ ${MENU_HINT}`;
     ".shortcut-overlay",
     ".bottom-sheet",
     ".post-view-modal",
+    ".bsky-nav-media-viewer",
     ".sync-dialog-overlay"
   ].join(", ");
-  const isMediaLightbox = (dialog) => dialog.getAttribute("aria-label") === "Image viewer" || !!dialog.querySelector('img[src*="/img/feed_fullsize/"]');
+  const isMediaLightbox = (dialog) => dialog.matches(".bsky-nav-media-viewer") || dialog.getAttribute("aria-label") === "Image viewer" || !!dialog.querySelector('img[src*="/img/feed_fullsize/"]');
   function bskyModalDialogFor(target2) {
     if (typeof target2?.closest !== "function") return null;
     const dialog = target2.closest(MODAL_DIALOG_SELECTOR);
@@ -76785,6 +77304,7 @@ ${MENU_HINT}`;
       this.scrollTop = 0;
       this.scrollDirection = 0;
       this.selfThreadCache = {};
+      this.unrolledThreads = /* @__PURE__ */ new WeakMap();
       this.unrolledPostIds = /* @__PURE__ */ new Set();
       this._prehiddenSelfReplies = /* @__PURE__ */ new Map();
       this.sidecarThread = null;
@@ -76918,8 +77438,8 @@ ${MENU_HINT}`;
       document.addEventListener("touchcancel", this.onTouchEnd, { passive: true });
       document.addEventListener("scroll", this.onTouchScroll, { passive: true });
       installWatchButtonClicks(
-        (info, button) => this.toggleWatch(info, button),
-        (info, button) => this.openWatchMenu(info, button, button)
+        (info, button2) => this.toggleWatch(info, button2),
+        (info, button2) => this.openWatchMenu(info, button2, button2)
       );
       this.onWatchChanged = () => {
         if (!this.config.get("watchThreads")) {
@@ -76983,6 +77503,7 @@ ${MENU_HINT}`;
       if (this.observer) this.observer.disconnect();
       if (this.popupObserver) this.popupObserver.disconnect();
       if (this.hoverCardObserver) this.hoverCardObserver.disconnect();
+      this.mediaViewer?.hide();
       this.stopWatchingMediaLightbox();
       if (this.intersectionObserver) this.intersectionObserver.disconnect();
       this.disableFooterObserver();
@@ -78245,6 +78766,7 @@ ${MENU_HINT}`;
           div.append(reply);
         });
         this._markUnrollContainer(item, parent);
+        this.unrolledThreads.set($(item)[0], unrolledPosts);
         this.onSelfThreadUnrolled(item, unrolledPosts);
         const threadIndex = $(item).closest(".thread").attr("data-bsky-navigator-thread-index");
         this.items.each((i, feedItem) => {
@@ -79067,14 +79589,33 @@ ${MENU_HINT}`;
     openInnerPost(item) {
       $(item).find("div[aria-label^='Post by']").click();
     }
+    /**
+     * Open the first link of the post: in an unrolled thread, of the selected post. The script's
+     * images are links too, but `m` is for those.
+     */
     openFirstLink(item) {
-      const link = $(item).find(constants.LINK_SELECTOR);
-      if (link.length) {
-        link[0].click();
+      const post = this._threadIndex != null && this.config.get("unrolledPostSelection") ? this.getPostForThreadIndex(this._threadIndex) : $(item);
+      const link = post.find(constants.LINK_SELECTOR).not(".sidecar-embed-image")[0];
+      if (!link) return;
+      if (link.closest(RENDERED_IN_ITEM_SELECTOR)) {
+        link.addEventListener("click", (event) => event.stopPropagation(), { once: true });
       }
+      link.click();
     }
     toggleMedia(item, event) {
-      const media = $(item).find("img[src*='feed_thumbnail']");
+      if (this.openThreadMedia(item)) return;
+      const media = $(item).find("img[src*='feed_thumbnail']").filter((_, img) => !img.closest(RENDERED_IN_ITEM_SELECTOR));
+      const card = media[0]?.closest('a[target="_blank"]');
+      const preview = card && linkMediaFromCard({
+        href: card.href,
+        label: card.getAttribute("aria-label"),
+        texts: [...card.querySelectorAll('div[dir="auto"]')].map((el) => el.textContent),
+        thumb: media[0].src
+      });
+      if (preview) {
+        this.showMediaViewer([preview], 0);
+        return;
+      }
       if (media.length > 0) {
         media[0].click();
         return;
@@ -79093,6 +79634,73 @@ ${MENU_HINT}`;
           this.restoreThreadContextAfterMedia();
         }
       }
+    }
+    /**
+     * The media of the thread unrolled into an item, or null when none is (any more).
+     * @returns {Array<Object>|null} See threadMedia()
+     */
+    threadMediaForItem(item) {
+      const el = $(item)[0];
+      const posts = el && this.unrolledThreads.get(el);
+      return posts && el.querySelector(".unrolled-reply") ? threadMedia(posts) : null;
+    }
+    /**
+     * Show the media of the selected item's unrolled thread, from the selected post's first.
+     * @returns {boolean} False when it isn't for the media viewer: no unrolled thread, or media
+     *   bsky.app shows itself. True for a post without media, which there is nothing to show for.
+     */
+    openThreadMedia(item) {
+      const media = this.threadMediaForItem(item);
+      if (!media) return false;
+      const postIndex = this.config.get("unrolledPostSelection") ? this._threadIndex : null;
+      const start = firstMediaOf(media, postIndex);
+      const nativeFirst = !$(item).find(".proactive-unroll-root").length;
+      if (start < 0) return !(nativeFirst && !postIndex);
+      if (nativeFirst && nativeViewerCovers(media, start)) return false;
+      this.showMediaViewer(media, start);
+      return true;
+    }
+    /**
+     * Show the media of an unrolled thread from the image clicked in it. (A video's link goes to
+     * its post, which plays it, and a link card to its page.)
+     * @param {Element} target - What was clicked
+     * @returns {boolean} False when it isn't a thread's own media, or bsky.app shows it itself
+     */
+    openThreadMediaAt(target2) {
+      const rendered = target2.closest("a.sidecar-embed-image");
+      const native = rendered ? null : this.nativeImageAt(target2);
+      if (!rendered && !native) return false;
+      const item = target2.closest(".item");
+      const media = this.threadMediaForItem(item);
+      if (!media) return false;
+      if (native) {
+        const key = imageKeyOfUrl(native.src);
+        const start = media.findIndex(
+          (entry) => entry.kind === "image" && entry.postIndex === 0 && key && imageKeyOfUrl(entry.thumb) === key
+        );
+        if (start < 0 || nativeViewerCovers(media, start)) return false;
+        this.showMediaViewer(media, start);
+        return true;
+      }
+      const post = rendered.closest(".unrolled-reply, .proactive-unroll-root");
+      if (!post) return false;
+      const postIndex = post.matches(".proactive-unroll-root") ? 0 : [...item.querySelectorAll(".unrolled-reply")].indexOf(post) + 1;
+      const first = firstMediaOf(media, postIndex);
+      if (first < 0) return false;
+      const imageIndex = [...post.querySelectorAll("a.sidecar-embed-image")].indexOf(rendered);
+      this.showMediaViewer(media, first + imageIndex);
+      return true;
+    }
+    /** bsky.app's post image a click landed on (the image, or the button around it), or null. */
+    nativeImageAt(target2) {
+      const selector = "img[src*='/img/feed_thumbnail/']";
+      if (target2.closest(RENDERED_IN_ITEM_SELECTOR)) return null;
+      if (target2.matches(selector)) return target2;
+      return target2.closest('button, [role="button"]')?.querySelector(selector) ?? null;
+    }
+    showMediaViewer(media, index2) {
+      this.mediaViewer ??= new MediaViewer();
+      this.mediaViewer.show(media, index2);
     }
     /**
      * Hide the thread context panel when viewing media
@@ -79219,13 +79827,13 @@ ${MENU_HINT}`;
       return true;
     }
     openReplyDialog(item) {
-      const button = $(item).find("button[aria-label^='Reply']");
-      if (button.length) {
-        const wasVisible = this.isElementInViewport(button[0]);
-        button.focus();
-        button.click();
+      const button2 = $(item).find("button[aria-label^='Reply']");
+      if (button2.length) {
+        const wasVisible = this.isElementInViewport(button2[0]);
+        button2.focus();
+        button2.click();
         if (!wasVisible) {
-          this.showActionFeedback(button[0]);
+          this.showActionFeedback(button2[0]);
         }
       }
     }
@@ -79257,10 +79865,10 @@ ${MENU_HINT}`;
      * @returns {boolean} False, doing nothing, when the post has no repost button
      */
     openRepostMenuForRenderedPost(post) {
-      const button = $(post).find('button.sidecar-action[data-action="repost"]')[0];
-      if (!button) return false;
-      button.scrollIntoView({ block: "nearest", inline: "nearest" });
-      return openSidecarRepostMenu(button, { returnFocus: document.activeElement });
+      const button2 = $(post).find('button.sidecar-action[data-action="repost"]')[0];
+      if (!button2) return false;
+      button2.scrollIntoView({ block: "nearest", inline: "nearest" });
+      return openSidecarRepostMenu(button2, { returnFocus: document.activeElement });
     }
     /**
      * What the footer buttons (src/sidecarActions.js) need from the page: bsky.app's own copy of
@@ -79271,7 +79879,8 @@ ${MENU_HINT}`;
         this._sidecarActionsHost = {
           nativePostFor: (uri2) => this.nativePostForUri(uri2),
           postIdForNative: (element) => this.postIdForNativeElement(element),
-          compose: (kind, post) => this.composeForRenderedPost(kind, post)
+          compose: (kind, post) => this.composeForRenderedPost(kind, post),
+          openMediaAt: (target2) => this.openThreadMediaAt(target2)
         };
       }
       return this._sidecarActionsHost;
@@ -79333,21 +79942,21 @@ ${MENU_HINT}`;
       } else if (this.isRenderedThreadPostSelected()) {
         this.likePost(this.selectedPost);
       } else {
-        const button = $(item).find("button[data-testid='likeBtn']");
-        if (button.length) {
-          const wasVisible = this.isElementInViewport(button[0]);
-          button.click();
+        const button2 = $(item).find("button[data-testid='likeBtn']");
+        if (button2.length) {
+          const wasVisible = this.isElementInViewport(button2[0]);
+          button2.click();
           if (!wasVisible) {
-            setTimeout(() => this.showActionFeedback(button[0]), 50);
+            setTimeout(() => this.showActionFeedback(button2[0]), 50);
           }
         }
       }
     }
     openRepostMenu(item) {
-      const button = $(item).find("button[aria-label^='Repost']");
-      if (button.length) {
-        const wasVisible = this.isElementInViewport(button[0]);
-        button.click();
+      const button2 = $(item).find("button[aria-label^='Repost']");
+      if (button2.length) {
+        const wasVisible = this.isElementInViewport(button2[0]);
+        button2.click();
         if (!wasVisible) {
           this.waitForRepostMenu();
         }
@@ -79469,35 +80078,35 @@ ${MENU_HINT}`;
       });
     }
     repostImmediately(item) {
-      const button = $(item).find("button[aria-label^='Repost']");
-      if (button.length) {
-        const wasVisible = this.isElementInViewport(button[0]);
-        button.click();
+      const button2 = $(item).find("button[aria-label^='Repost']");
+      if (button2.length) {
+        const wasVisible = this.isElementInViewport(button2[0]);
+        button2.click();
         setTimeout(() => {
           $("div[aria-label^='Repost'][role='menuitem']").click();
           if (!wasVisible) {
-            setTimeout(() => this.showActionFeedback(button[0]), 50);
+            setTimeout(() => this.showActionFeedback(button2[0]), 50);
           }
         }, constants.REPOST_MENU_DELAY);
       }
     }
     savePost(item) {
-      const button = $(item).find("button[data-testid='postBookmarkBtn']");
-      if (button.length) {
-        const wasVisible = this.isElementInViewport(button[0]);
-        button.click();
+      const button2 = $(item).find("button[data-testid='postBookmarkBtn']");
+      if (button2.length) {
+        const wasVisible = this.isElementInViewport(button2[0]);
+        button2.click();
         if (!wasVisible) {
-          setTimeout(() => this.showActionFeedback(button[0]), 50);
+          setTimeout(() => this.showActionFeedback(button2[0]), 50);
         }
       }
     }
     openShareMenu(item) {
-      const button = $(item).find("button[data-testid='postShareBtn']");
-      if (button.length) {
-        const wasVisible = this.isElementInViewport(button[0]);
-        button.click();
+      const button2 = $(item).find("button[data-testid='postShareBtn']");
+      if (button2.length) {
+        const wasVisible = this.isElementInViewport(button2[0]);
+        button2.click();
         if (!wasVisible) {
-          this.showActionFeedback(button[0]);
+          this.showActionFeedback(button2[0]);
         }
       }
     }
@@ -79518,11 +80127,11 @@ ${MENU_HINT}`;
      * Show a brief visual feedback indicator using the actual button icon
      * @param {HTMLElement} button - The button element containing the icon
      */
-    showActionFeedback(button) {
+    showActionFeedback(button2) {
       $(".bsky-nav-action-feedback").remove();
-      const svg = $(button).find("svg").first();
-      if (!svg.length) return;
-      const svgClone = svg.clone();
+      const svg2 = $(button2).find("svg").first();
+      if (!svg2.length) return;
+      const svgClone = svg2.clone();
       svgClone.attr("width", "32").attr("height", "32");
       const $feedback = $('<div class="bsky-nav-action-feedback"></div>');
       $feedback.append(svgClone);
@@ -80475,9 +81084,9 @@ ${MENU_HINT}`;
     }
     setupLoadNewerObserver() {
       if (this.loadNewerObserver) this.loadNewerObserver.disconnect();
-      this.loadNewerObserver = waitForElement$2(constants.LOAD_NEW_BUTTON_SELECTOR, (button, observer) => {
+      this.loadNewerObserver = waitForElement$2(constants.LOAD_NEW_BUTTON_SELECTOR, (button2, observer) => {
         if (observer) observer.disconnect();
-        const btn = $(button)[0];
+        const btn = $(button2)[0];
         if (this.loadNewerButton === btn) return;
         this.loadNewerButton = btn;
         $("img#loadNewerIndicatorImage").addClass("image-highlight");
@@ -83213,26 +83822,26 @@ ${rule}`;
       }
       const info = this.watchInfoForItem(el);
       if (!info) return;
-      const button = ensureWatchButton(el, info);
-      if (button) refreshWatchButtons(button);
+      const button2 = ensureWatchButton(el, info);
+      if (button2) refreshWatchButtons(button2);
     }
     /**
      * Watch or stop watching a post, then say what happened.
      * @param {object} info WatchInfo
      * @param {HTMLElement|null} button the bell that was used, if any
      */
-    toggleWatch(info, button) {
+    toggleWatch(info, button2) {
       if (!info || !info.postId) return;
       const result = watchService.toggle(info);
       if (!result.ok) {
         if (result.reason === "limit") {
           announceToScreenReader$1(WATCH_LIMIT_MESSAGE);
-          if (button) showWatchButtonNotice(button, WATCH_LIMIT_MESSAGE);
+          if (button2) showWatchButtonNotice(button2, WATCH_LIMIT_MESSAGE);
         }
         return;
       }
       refreshWatchButtons();
-      if (button && !this.isElementInViewport(button)) this.showActionFeedback(button);
+      if (button2 && !this.isElementInViewport(button2)) this.showActionFeedback(button2);
       announceToScreenReader$1(
         result.watched ? "Watching thread for new replies" : "Stopped watching thread"
       );
@@ -83242,9 +83851,9 @@ ${rule}`;
       const target2 = this.watchTargetItem();
       if (!target2 || !target2.length) return;
       const isSubPost = target2[0] !== this.selectedItem[0];
-      const button = isSubPost ? null : target2.find(`.${WATCH_BUTTON_CLASS}`)[0] || null;
-      const info = this.watchInfoForItem(target2) || (button ? watchInfoFromButton(button) : null);
-      this.toggleWatch(info, button);
+      const button2 = isSubPost ? null : target2.find(`.${WATCH_BUTTON_CLASS}`)[0] || null;
+      const info = this.watchInfoForItem(target2) || (button2 ? watchInfoFromButton(button2) : null);
+      this.toggleWatch(info, button2);
     }
     /**
      * Open the watch menu for a post (watching it first, with the default kinds, if it isn't
@@ -83253,26 +83862,26 @@ ${rule}`;
      * @param {HTMLElement|null} button the post's bell, if it has one
      * @param {Element} anchor what the menu is placed against
      */
-    openWatchMenu(info, button, anchor) {
+    openWatchMenu(info, button2, anchor) {
       if (!info || !info.postId || !anchor) return;
       const returnFocus = document.activeElement;
       const result = openWatchMenu({
         info,
         anchor,
         returnFocus,
-        onResult: (result2) => this.onWatchMenuResult(result2, button)
+        onResult: (result2) => this.onWatchMenuResult(result2, button2)
       });
       if (!result.ok && result.reason === "limit") {
         announceToScreenReader$1(WATCH_LIMIT_MESSAGE);
-        if (button) showWatchButtonNotice(button, WATCH_LIMIT_MESSAGE);
+        if (button2) showWatchButtonNotice(button2, WATCH_LIMIT_MESSAGE);
       }
     }
     /** After the watch menu changed a watch: update the bells and say what happened. */
-    onWatchMenuResult(result, button) {
+    onWatchMenuResult(result, button2) {
       if (!result.ok) {
         if (result.reason === "limit") {
           announceToScreenReader$1(WATCH_LIMIT_MESSAGE);
-          if (button) showWatchButtonNotice(button, WATCH_LIMIT_MESSAGE);
+          if (button2) showWatchButtonNotice(button2, WATCH_LIMIT_MESSAGE);
         }
         return;
       }
@@ -83284,10 +83893,10 @@ ${rule}`;
       const target2 = this.watchTargetItem();
       if (!target2 || !target2.length) return;
       const isSubPost = target2[0] !== this.selectedItem[0];
-      const button = isSubPost ? null : target2.find(`.${WATCH_BUTTON_CLASS}`)[0] || null;
-      const info = this.watchInfoForItem(target2) || (button ? watchInfoFromButton(button) : null);
-      const anchor = button && this.isElementInViewport(button) ? button : target2[0];
-      this.openWatchMenu(info, button, anchor);
+      const button2 = isSubPost ? null : target2.find(`.${WATCH_BUTTON_CLASS}`)[0] || null;
+      const info = this.watchInfoForItem(target2) || (button2 ? watchInfoFromButton(button2) : null);
+      const anchor = button2 && this.isElementInViewport(button2) ? button2 : target2[0];
+      this.openWatchMenu(info, button2, anchor);
     }
     /**
      * formatPost() with the user's timestamp format applied, so footer timestamps
@@ -84351,6 +84960,7 @@ ${rule}`;
         div.append(reply);
       });
       this._markUnrollContainer(item, parent);
+      this.unrolledThreads.set($(item)[0], unrolledPosts);
       this.items.each((i, feedItem) => {
         if (feedItem === $(item)[0]) return;
         const feedItemPostId = this.postIdForItem(feedItem);
@@ -84414,9 +85024,9 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
     }
     loadNewerItems() {
       if (!this.loadNewerButton) {
-        const button = $(constants.LOAD_NEW_BUTTON_SELECTOR)[0];
-        if (button) {
-          this.loadNewerButton = button;
+        const button2 = $(constants.LOAD_NEW_BUTTON_SELECTOR)[0];
+        if (button2) {
+          this.loadNewerButton = button2;
         } else {
           return;
         }
@@ -84506,7 +85116,7 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       }, 3e3);
     }
   }
-  const svgToDataUrl = (svg) => `data:image/svg+xml,${encodeURIComponent(svg.trim())}`;
+  const svgToDataUrl = (svg2) => `data:image/svg+xml,${encodeURIComponent(svg2.trim())}`;
   const icons = {
     // Feed controls (FeedItemHandler)
     circleUp: svgToDataUrl(`<svg width="800px" height="800px" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg"><path d="M10 0c5.514 0 10 4.486 10 10s-4.486 10-10 10S0 15.514 0 10 4.486 0 10 0zm1 8.414l1.293 1.293a1 1 0 101.414-1.414l-3-3a.998.998 0 00-1.414 0l-3 3a1 1 0 001.414 1.414L9 8.414V14a1 1 0 102 0V8.414z" fill="#5C5F62"/></svg>`),
@@ -85374,8 +85984,8 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
           width: "100%"
         });
         const buttons = $(buttonsDiv).find('button[data-testid!="postDropdownBtn"]');
-        buttons.each((i, button) => {
-          $(button).css({
+        buttons.each((i, button2) => {
+          $(button2).css({
             display: "flex",
             "align-items": "center",
             "justify-content": "space-between",
@@ -85383,7 +85993,7 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
             width: "100%",
             padding: "5px 2px"
           });
-          const div = $(button).find("> div").first();
+          const div = $(button2).find("> div").first();
           if (div.length) {
             $(div).css({
               display: "flex",
@@ -85393,11 +86003,11 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
               padding: "0px"
             });
           }
-          if ($(button).attr("aria-label").startsWith("Repost")) {
+          if ($(button2).attr("aria-label").startsWith("Repost")) {
             $(div).css("width", "100%");
           }
-          const svg = $(button).find("svg").first();
-          $(svg).css({
+          const svg2 = $(button2).find("svg").first();
+          $(svg2).css({
             "flex-shrink": "0",
             display: "block"
           });
@@ -87888,8 +88498,8 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       }
       const connectorDiv = this.feedMapConnector[0];
       if (!connectorDiv) return;
-      const svg = connectorDiv.querySelector(".feed-map-connector-svg");
-      if (!svg) return;
+      const svg2 = connectorDiv.querySelector(".feed-map-connector-svg");
+      if (!svg2) return;
       const wrapperWidth = this.feedMapWrapper ? this.feedMapWrapper.width() : 1e3;
       const labelWidth = this.feedMapLabelStart ? this.feedMapLabelStart.outerWidth() || 0 : 0;
       const zoomLabelWidth = this.feedMapZoomLabelStart ? this.feedMapZoomLabelStart.outerWidth() || 0 : 0;
@@ -87904,9 +88514,9 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       const isStatusbar = this.feedMapWrapper && this.feedMapWrapper.hasClass("feed-map-wrapper-statusbar");
       const height = isStatusbar ? 16 : 20;
       const svgWidth = wrapperWidth;
-      svg.setAttribute("viewBox", `0 0 ${svgWidth} ${height}`);
-      const leftPath = svg.querySelector(".feed-map-connector-left");
-      const rightPath = svg.querySelector(".feed-map-connector-right");
+      svg2.setAttribute("viewBox", `0 0 ${svgWidth} ${height}`);
+      const leftPath = svg2.querySelector(".feed-map-connector-left");
+      const rightPath = svg2.querySelector(".feed-map-connector-right");
       const midY = height / 2;
       if (leftPath) {
         if (isStatusbar) {
@@ -94508,9 +95118,9 @@ ${piece.url}`;
         if (record) this.service.setKind(record, kind, toggle.checked);
         return;
       }
-      const button = event.target.closest("[data-watched-action]");
-      if (button) {
-        const action = button.getAttribute("data-watched-action");
+      const button2 = event.target.closest("[data-watched-action]");
+      if (button2) {
+        const action = button2.getAttribute("data-watched-action");
         const entries = [...this.panelEl.querySelectorAll("[data-post-id]")];
         this.focusAfterRender = { postId, index: entries.indexOf(entry) };
         if (action === "mark-seen") this.service.markSeen(postId);

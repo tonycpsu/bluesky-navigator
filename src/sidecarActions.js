@@ -78,6 +78,8 @@ const pending = new Set();
  *   postIdForNative(element) the post id (rkey) of the bsky.app post an element is in, or null
  *   compose(kind, post)      open bsky.app's 'reply' or 'quote' dialog for a rendered post;
  *                            false if it couldn't
+ *   openMediaAt(target)      show the unrolled thread's media from the image clicked;
+ *                            false if it isn't one of a thread's
  */
 let host = null;
 /** True while the script itself clicks bsky.app's buttons (not the user: nothing to mirror) */
@@ -767,6 +769,13 @@ function onClick(event) {
         notify(`Couldn't open the ${compose.dataset.compose} dialog`);
       }
     }
+    return;
+  }
+  // An unrolled thread's images open in the media viewer. Not a click meant for a new tab
+  const plainClick = !(event.ctrlKey || event.metaKey || event.shiftKey || event.altKey);
+  if (plainClick && !nativeClicking && host?.openMediaAt?.(target)) {
+    event.preventDefault();
+    event.stopPropagation();
     return;
   }
   // Embed links navigate as links do, without the post around them reacting too

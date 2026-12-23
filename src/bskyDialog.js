@@ -10,16 +10,19 @@ const OWN_MODAL_SELECTOR = [
   '.shortcut-overlay',
   '.bottom-sheet',
   '.post-view-modal',
+  '.bsky-nav-media-viewer',
   '.sync-dialog-overlay',
 ].join(', ');
 
 /**
  * bsky.app's media lightbox (Lightbox.web.tsx): a modal dialog labeled "Image viewer" (in
  * English) showing the full-size image. Other modal dialogs (the composer, menus) aren't it.
+ * The script's viewer for an unrolled thread's media (MediaViewer.js) counts as one too.
  * @param {Element} dialog
  * @returns {boolean}
  */
 export const isMediaLightbox = (dialog) =>
+  dialog.matches('.bsky-nav-media-viewer') ||
   dialog.getAttribute('aria-label') === 'Image viewer' ||
   !!dialog.querySelector('img[src*="/img/feed_fullsize/"]');
 

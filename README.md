@@ -308,8 +308,10 @@ post, or profile).
  | -------------|----------------------------------------------------|
  | o / Enter    | open post (feed view) or embedded post (post view) |
  | O            | open embedded post (feed view)                     |
- | i            | open link in post                                  |
- | m            | view/play/pause media in post                      |
+ | i            | open link in post (or in the selected thread post) |
+ | m            | view media or link preview in post, play/pause     |
+ |              | video (in an unrolled thread: all its media, from  |
+ |              | the selected post); i opens the link               |
  | a            | show author hover card (press again to dismiss)    |
  | A            | open post author's profile                         |
  | r            | reply to post (or to the focused sidecar reply)    |

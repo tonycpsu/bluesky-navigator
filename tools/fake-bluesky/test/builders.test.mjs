@@ -283,6 +283,31 @@ test("withSelfThread places a photo and another account's reply at the given pos
   assertWorldInvariants(world, 'self thread image and reply');
 });
 
+test('withSelfThread({ linkAt }) gives a post a link card', () => {
+  const builder = worldBuilder().withSelfThread({ length: 2, linkAt: 1 });
+  const world = builder.build();
+  const uri = builder.refs().selfThread[1];
+  const { embed } = timeline(world).find((item) => item.post.uri === uri).post;
+  assert.equal(embed.$type, 'app.bsky.embed.external#view');
+  assert.ok(embed.external.thumb);
+});
+
+test('withSelfThread takes several posts for imageAt, each with its own photo', () => {
+  const builder = worldBuilder().withSelfThread({ length: 3, imageAt: [0, 2] });
+  const world = builder.build();
+  const thumbs = builder
+    .refs()
+    .selfThread.map((uri) => timeline(world).find((item) => item.post.uri === uri).post.embed)
+    .map((embed) => embed?.images[0].thumb);
+  assert.equal(thumbs[1], undefined);
+  assert.ok(thumbs[0] && thumbs[2] && thumbs[0] !== thumbs[2]);
+  assert.throws(() =>
+    worldBuilder()
+      .withSelfThread({ length: 3, imageAt: [0, 3] })
+      .build()
+  );
+});
+
 test('withSelfThread rejects imageAt and otherReplyAt outside the thread', () => {
   for (const name of ['imageAt', 'otherReplyAt']) {
     for (const at of [-1, 3, 1.5, '1']) {

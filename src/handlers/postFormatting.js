@@ -224,23 +224,20 @@ function sizeOf(aspectRatio) {
 }
 
 /**
- * Image data for the templates from an images#view or gallery#view (or a recordWithMedia's
- * media): `{images: [{thumb, fullsize, alt, width, height}], layout, more}` for one to four
- * images, `more` counting any beyond four. A single image keeps its aspect ratio (width and
- * height); a grid crops. Non-http(s) URLs are dropped. Returns null without images.
+ * Every image of an images#view or gallery#view (or a recordWithMedia's media):
+ * `{thumb, fullsize, alt, width, height}` each. Non-http(s) URLs are dropped.
  * @param {Object} embed - The post embed view
- * @returns {Object|null}
+ * @returns {Array<Object>}
  */
-export function extractImages(embed) {
+export function extractAllImages(embed) {
   const media = mediaOf(embed);
-  let items = null;
+  let items = [];
   if (Array.isArray(media?.images)) {
     items = media.images;
   } else if (media?.$type === EMBED.gallery && Array.isArray(media.items)) {
     items = media.items.map((img) => ({ ...img, thumb: img.thumbnail, fullsize: img.fullsize }));
   }
-  if (!items) return null;
-  const images = items
+  return items
     .map((img) => {
       const thumb = safeHttpUrl(img.thumb);
       if (!thumb) return null;
@@ -252,6 +249,18 @@ export function extractImages(embed) {
       };
     })
     .filter(Boolean);
+}
+
+/**
+ * Image data for the templates from an images#view or gallery#view (or a recordWithMedia's
+ * media): `{images: [{thumb, fullsize, alt, width, height}], layout, more}` for one to four
+ * images, `more` counting any beyond four. A single image keeps its aspect ratio (width and
+ * height); a grid crops. Non-http(s) URLs are dropped. Returns null without images.
+ * @param {Object} embed - The post embed view
+ * @returns {Object|null}
+ */
+export function extractImages(embed) {
+  const images = extractAllImages(embed);
   if (images.length === 0) return null;
   const shown = images.slice(0, MAX_IMAGES);
   if (shown.length > 1) for (const image of shown) Object.assign(image, sizeOf(null));

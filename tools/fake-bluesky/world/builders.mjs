@@ -217,11 +217,13 @@ export function worldBuilder() {
         length = 3,
         firstInFeed = true,
         imageAt,
+        linkAt,
         otherReplyAt,
         longText = false,
         minutesAgo,
         conversation = false,
       } = plan.selfThread;
+      const imagePosts = imageAt === undefined ? [] : [imageAt].flat();
       if (![...handles, 'demo.test'].includes(author)) {
         throw new Error(`withSelfThread: unknown author "${author}"`);
       }
@@ -229,7 +231,8 @@ export function worldBuilder() {
         throw new Error(`withSelfThread length is at most ${MAX_THREAD_LENGTH}`);
       }
       for (const [name, at] of [
-        ['imageAt', imageAt],
+        ...imagePosts.map((at) => ['imageAt', at]),
+        ['linkAt', linkAt],
         ['otherReplyAt', otherReplyAt],
       ]) {
         if (at !== undefined && (!Number.isInteger(at) || at < 0 || at >= length)) {
@@ -277,10 +280,13 @@ export function worldBuilder() {
             ...(i > 0 && { replyTo: refs.selfThread[i - 1] }),
             ...(i === 0 && conversation && { replyTo: refs.conversation[1] }),
             ...(i === 0 && !firstInFeed && { timeline: false }),
-            ...(i === imageAt && {
+            ...(i === linkAt && { embed: LINK_CARD }),
+            ...(imagePosts.includes(i) && {
               embed: {
                 type: 'images',
-                images: [{ alt: 'A photo', key: 'garden-tomatoes', width: 1200, height: 800 }],
+                images: Array.isArray(imageAt)
+                  ? [PHOTOS[imagePosts.indexOf(i) % PHOTOS.length]]
+                  : [{ alt: 'A photo', key: 'garden-tomatoes', width: 1200, height: 800 }],
               },
             }),
           })
@@ -429,7 +435,8 @@ export function worldBuilder() {
      * A thread of `length` posts by `author` (default the first account), each replying to the
      * one before, newer than the feed. With `firstInFeed: false` the first post is out of the
      * home timeline, as when the feed shows only the later posts of a thread. `imageAt` gives
-     * thread post at that index a photo; `otherReplyAt` gives it one reply from another account
+     * thread post at that index a photo (an array: each of those posts, a different one);
+     * `linkAt` gives one a link card; `otherReplyAt` gives it one reply from another account
      * (in refs as `selfThreadReplies`), out of the timeline. `longText: true` fills each post
      * close to the 300-character limit. `minutesAgo` (one per post, oldest first) places the
      * posts in time instead, e.g. between feed posts (which start 60 minutes ago,

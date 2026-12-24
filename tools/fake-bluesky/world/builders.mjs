@@ -133,6 +133,7 @@ export function worldBuilder() {
     unfollowed: new Set(),
     customFeed: undefined,
     trends: undefined,
+    edits: [],
   };
   let built;
   let dirty = false;
@@ -440,6 +441,7 @@ export function worldBuilder() {
       if (!handles[index]) throw new Error(`withUnfollowed: there is no account ${index}`);
       world.follows.delete(world.resolve(handles[index]));
     }
+    for (const edit of plan.edits) Object.assign(refs, edit(world, refs));
     return { world, refs };
   }
 
@@ -683,6 +685,18 @@ export function worldBuilder() {
         ids.add(id);
       }
       plan.trends = [...topics];
+      dirty = true;
+      return builder;
+    },
+    /**
+     * Change the finished world, for what the other methods don't cover: posts that refer to a
+     * topic's, feed posts a topic lists too, saved posts. `edit(world, refs)` runs at every build,
+     * after everything else and after earlier edits; what it returns is added to `refs()`.
+     * @param {(world: World, refs: object) => object|void} edit
+     */
+    withEdit(edit) {
+      if (typeof edit !== 'function') throw new Error('withEdit needs a function');
+      plan.edits.push(edit);
       dirty = true;
       return builder;
     },

@@ -1,6 +1,13 @@
 // PostItemHandler.js - Handler for individual post/thread pages
 
-import { ItemHandler, PENDING_QUOTE_KEY, PENDING_REPLY_KEY } from './ItemHandler.js';
+import {
+  ItemHandler,
+  PENDING_QUOTE_KEY,
+  PENDING_REPLY_KEY,
+  headerRowOf,
+  isHidden,
+  postOfHref,
+} from './ItemHandler.js';
 import { isUserTyping, isModalOpen, announceToScreenReader } from '../utils.js';
 import { TIMESTAMP_LINK_SELECTOR } from '../timestampAge.js';
 import { showMessageToast } from '../markdownLinks/backupPost.js';
@@ -21,6 +28,9 @@ const SIDECAR_JUMP_RETRY_MS = 100;
 /** Set on a thread item (bsky.app's or the sidecar's) that is a new reply of a watched post. */
 export const NEW_REPLY_ATTR = 'data-bsky-nav-new-reply';
 const NEW_REPLY_PILL_CLASS = 'bsky-nav-new-reply-pill';
+
+/** The time of a thread page's main post, "10:45 AM · Jun 1, 2026": plain text, no tooltip. */
+const MAIN_POST_TIME_REGEX = /\d[:.]\d\d.*·.*\d|\d.*·.*\d[:.]\d\d/;
 
 /** "3 new replies" */
 function newRepliesLabel(count) {
@@ -99,6 +109,8 @@ export class PostItemHandler extends ItemHandler {
     this.visitElsewhereKeys = new Set();
     this.newReplyThreads = new Map();
     this.newReplyJump = null;
+    // The time element of each thread page's main post -> {text, post} (see mainPostHeader)
+    this.mainPosts = new WeakMap();
     window.addEventListener('popstate', () => {
       this.historyNavUrl = window.location.href;
     });
@@ -161,6 +173,7 @@ export class PostItemHandler extends ItemHandler {
    * nodes, and the observer's load selects its URL post once they render.
    */
   onUrlChange() {
+    super.onUrlChange();
     clearTimeout(this.urlChangeLoadTimeout);
     const fromHistory = this.historyNavUrl === window.location.href;
     if (!this.hasStaleItems() && !(fromHistory && this.postIdFromUrl() !== this.threadPostId)) {
@@ -274,6 +287,33 @@ export class PostItemHandler extends ItemHandler {
       (key) => !this.isReplyRead(key)
     );
     if (pageKeys.length > 0) this.newReplyFocus = { keys: pageKeys, deadline: visit.deadline };
+  }
+
+  /**
+   * The main post, by the time below its text. bsky.app gives that no link, so which post it is
+   * comes from the page's address when the time is first seen. Not while it is hidden: the address
+   * is then that of the page over it.
+   */
+  mainPostHeader(el, isOwn) {
+    const time = [...el.querySelectorAll('div[dir="auto"]')].findLast(
+      (node) =>
+        MAIN_POST_TIME_REGEX.test(node.textContent) &&
+        !node.closest('[data-word-wrap], button') &&
+        isOwn(node)
+    );
+    if (!time) return { post: null, header: null };
+    const text = time.textContent;
+    let known = this.mainPosts.get(time);
+    if (known?.text !== text) {
+      if (isHidden(time)) return { post: null, header: null };
+      known = { text, post: postOfHref(window.location.pathname) };
+      if (known.post) this.mainPosts.set(time, known);
+    }
+    // The avatar's link comes first, and has no text
+    const name = [...el.querySelectorAll('a[href^="/profile/"]')].find(
+      (link) => isOwn(link) && link.textContent.trim()
+    );
+    return { post: known.post, header: name ? headerRowOf(name) : null };
   }
 
   /** Mark (or unmark) one of bsky.app's thread items. */

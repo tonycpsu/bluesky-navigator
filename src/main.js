@@ -44,6 +44,10 @@ import {
 import { RecordStore } from './watch/RecordStore.js';
 import { WatchStore } from './watch/WatchStore.js';
 import { topicService, TOPICS_CHANGED_EVENT } from './topics/TopicService.js';
+import { tagService, TAGS_CHANGED_EVENT } from './topics/TagService.js';
+import { CollectionStore } from './topics/CollectionStore.js';
+import { PostFacts } from './topics/PostFacts.js';
+import { createPublicApi } from './topics/publicApi.js';
 import { createTopicSource } from './topics/topicFeed.js';
 import { topicAdapter } from './topics/topicRemote.js';
 import { parseFilterList } from './topics/topicTrends.js';
@@ -458,11 +462,19 @@ function startNavigator() {
     };
   }
 
-  /** The same settings as stored now: `config` misses what other tabs have saved since. */
-  function storedTopicSettings() {
-    const stored = readStoredConfig();
-    return topicSettings({ get: (key) => stored[key] ?? config.defaults[key] });
+  /** The settings the tag service follows, in the same way. Tags need the topics to be read. */
+  function tagSettings(config) {
+    const badgesOn = Boolean(config.get('topicBadges'));
+    return { enabled: badgesOn && Boolean(config.get('trendingTopics')), badgesOn };
   }
+
+  /** The settings as stored now: `config` misses what other tabs have saved since. */
+  function storedConfig() {
+    const stored = readStoredConfig();
+    return { get: (key) => stored[key] ?? config.defaults[key] };
+  }
+
+  const storedTopicSettings = () => topicSettings(storedConfig());
 
   // The Watched tab on /notifications; created in onStateInit
   let watchedTab = null;
@@ -530,6 +542,7 @@ function startNavigator() {
     // Bells and the hide-read exemption follow the "Watch threads" setting on loaded items
     document.dispatchEvent(new window.CustomEvent(WATCH_CHANGED_EVENT));
     topicService.applyConfig(topicSettings(config));
+    tagService.applyConfig(tagSettings(config));
     syncWatchedTab();
     document.dispatchEvent(new window.CustomEvent(TOPICS_CHANGED_EVENT));
     syncWatchBadge();
@@ -1360,15 +1373,18 @@ function startNavigator() {
     watchService.startSync().catch((error) => {
       console.error('Failed to sync watched threads:', error);
     });
+    // For topics and tags without an app password
+    const publicApi = createPublicApi({
+      fetch: (...args) => window.fetch(...args),
+      timers: storage.timers,
+    });
     topicService.init({
       store: new RecordStore({ ...storage, adapter: topicAdapter }),
-      source: createTopicSource({
-        api,
-        fetch: (...args) => window.fetch(...args),
-        timers: storage.timers,
-      }),
+      source: createTopicSource({ api, publicApi, timers: storage.timers }),
       ...topicSettings(config),
       getSettings: storedTopicSettings,
+      getTagReads: () => tagService.getTagReads(),
+      areTagsOn: () => tagService.isEnabled(),
       // Clicking a topic toast opens its topic in the Watched tab, or the trending list
       showToasts: (toasts) => {
         // Toasts may have been turned on in another tab, after this one loaded without them
@@ -1389,6 +1405,20 @@ function startNavigator() {
     });
     topicService.startSync().catch((error) => {
       console.error('Failed to sync watched topics:', error);
+    });
+    tagService.init({
+      createStore: () => new CollectionStore({ timers: storage.timers }),
+      facts: new PostFacts({
+        api: api ?? publicApi,
+        timers: storage.timers,
+        isWanted: () => tagService.isEnabled(),
+        isListed: (uri) => tagService.isListed(uri),
+      }),
+      topics: topicService,
+      ...tagSettings(config),
+      getSettings: () => tagSettings(storedConfig()),
+      notify: () => document.dispatchEvent(new window.CustomEvent(TAGS_CHANGED_EVENT)),
+      timers: storage.timers,
     });
     watchedTab = new WatchedTab({ service: watchService, topics: topicService, config });
     syncWatchedTab();

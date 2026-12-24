@@ -557,3 +557,34 @@ test('withTrends takes posts as a count or a list of specs only', () => {
   );
   assert.equal(build(undefined).build().topicFeeds.get('a').length, 0);
 });
+
+test('withEdit changes each world as it is built, and can add refs', () => {
+  const builder = worldBuilder()
+    .withAccounts(4)
+    .withFeed(2)
+    .withTrends([{ id: 'a', name: 'A', posts: 1 }])
+    .withEdit((world, refs) => {
+      world.topicFeeds.get('a').push(refs.feed[0]);
+      const listed = world.topicFeeds.get('a')[0];
+      return {
+        reply: world.addPost({
+          author: 'orla.test',
+          minutesAgo: 0,
+          text: 'A reply',
+          replyTo: listed,
+        }),
+      };
+    })
+    .withEdit((world, refs) => ({ first: refs.feed[0] }));
+  for (let i = 0; i < 2; i++) {
+    const world = builder.build();
+    const { feed, reply, first } = builder.refs();
+    const topic = world.topicFeeds.get('a');
+    assert.equal(topic.length, 2);
+    assert.equal(topic[1], feed[0]);
+    assert.equal(world.posts.get(reply).reply.parent, topic[0]);
+    assert.equal(world.timeline[0], reply);
+    assert.equal(first, feed[0]);
+  }
+  assert.throws(() => worldBuilder().withEdit('x'), /withEdit/);
+});

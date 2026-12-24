@@ -17,6 +17,8 @@ const TEN_YEARS = 10 * 365 * 24 * 3600;
 const DEFAULT_PAGE = 30;
 const DEFAULT_TRENDS = 10;
 const MAX_TRENDS = 25;
+/** The most posts or accounts one getPosts or getProfiles takes. */
+const MAX_LOOKUPS = 25;
 const TRENDS = 'app.bsky.unspecced.getTrends';
 const FOLLOW = 'app.bsky.graph.follow';
 const LIKE = 'app.bsky.feed.like';
@@ -255,9 +257,18 @@ export function createFakeBluesky(world, options = {}) {
     return ok(profileViewDetailed(world, accountDid(first(params.actor))));
   }
 
+  /** The items of a repeated parameter; refused if there are more than the real API takes. */
+  function lookups(params, name) {
+    const items = many(params[name]);
+    if (items.length > MAX_LOOKUPS) {
+      throw bad(`${name} takes at most ${MAX_LOOKUPS} items, got ${items.length}`);
+    }
+    return items;
+  }
+
   function getProfiles(params) {
     const profiles = [];
-    for (const ref of many(params.actors)) {
+    for (const ref of lookups(params, 'actors')) {
       try {
         profiles.push(profileViewDetailed(world, world.resolve(ref)));
       } catch {
@@ -314,18 +325,63 @@ export function createFakeBluesky(world, options = {}) {
     };
   }
 
+  /** A trending topic's feed's generator view, or undefined. Its creator is no account here. */
+  function topicGeneratorView(uri) {
+    if (!world.servesTopics || !uri?.startsWith(TOPIC_FEED_PREFIX)) return undefined;
+    const id = uri.slice(TOPIC_FEED_PREFIX.length);
+    if (!world.topicFeeds.has(id)) return undefined;
+    const trend = world.trends.find((t) => t.id === id);
+    return {
+      uri,
+      cid: cidFor(uri),
+      did: 'did:web:feeds.fake.test',
+      creator: {
+        $type: 'app.bsky.actor.defs#profileView',
+        did: TRENDING_DID,
+        handle: 'trending.test',
+        displayName: 'Trending',
+        viewer: { muted: false, blockedBy: false },
+        labels: [],
+      },
+      displayName: trend?.name ?? id,
+      description: trend?.description ?? '',
+      likeCount: 0,
+      viewer: {},
+      indexedAt: WALKTHROUGH_NOW,
+    };
+  }
+
+  /** The view of a feed the world has, or undefined. */
+  function feedView(uri) {
+    return world.customFeed?.uri === uri ? generatorView() : topicGeneratorView(uri);
+  }
+
   function getFeedGenerators(params) {
-    const wanted = many(params.feeds);
-    const feeds =
-      world.customFeed && wanted.includes(world.customFeed.uri) ? [generatorView()] : [];
-    return ok({ feeds });
+    return ok({ feeds: many(params.feeds).map(feedView).filter(Boolean) });
   }
 
   function getFeedGenerator(params) {
-    if (!world.customFeed || first(params.feed) !== world.customFeed.uri) {
-      throw bad(`Feed not found: ${first(params.feed)}`, 'UnknownFeed');
-    }
-    return ok({ view: generatorView(), isOnline: true, isValid: true });
+    const view = feedView(first(params.feed));
+    if (!view) throw bad(`Feed not found: ${first(params.feed)}`, 'UnknownFeed');
+    return ok({ view, isOnline: true, isValid: true });
+  }
+
+  /** The user's saved posts (world.bookmarks). */
+  function getBookmarks(params) {
+    const createdAt = (uri) => world.posts.get(uri).createdAt;
+    const { slice, cursor } = paginate(
+      world.bookmarks.filter((uri) => world.posts.has(uri)),
+      params,
+      { keyOf: (uri) => uri, timeOf: createdAt, fallback: 50 }
+    );
+    return ok({
+      cursor,
+      bookmarks: slice.map((uri) => ({
+        subject: { uri, cid: world.posts.get(uri).cid },
+        createdAt: createdAt(uri),
+        item: postView(world, uri),
+      })),
+    });
   }
 
   /** A trend as getTrends lists it; its count and actors come from its feed. */
@@ -397,8 +453,11 @@ export function createFakeBluesky(world, options = {}) {
   }
 
   function getPosts(params) {
-    const posts = many(params.uris)
-      .filter((uri) => world.posts.has(uri))
+    // Unknown posts and those by blocked accounts are left out, as the real API does
+    const isShown = (uri) =>
+      world.posts.has(uri) && !world.blocks.has(world.posts.get(uri).authorDid);
+    const posts = lookups(params, 'uris')
+      .filter(isShown)
       .map((uri) => postView(world, uri));
     return ok({ posts });
   }
@@ -943,6 +1002,7 @@ export function createFakeBluesky(world, options = {}) {
     'app.bsky.actor.getProfile': ({ params }) => getProfile(params),
     'app.bsky.actor.getProfiles': ({ params }) => getProfiles(params),
     'app.bsky.actor.searchActorsTypeahead': ({ params }) => searchActorsTypeahead(params),
+    'app.bsky.bookmark.getBookmarks': ({ params }) => getBookmarks(params),
     'app.bsky.feed.getTimeline': ({ params }) => getTimeline(params),
     'app.bsky.feed.getAuthorFeed': ({ params }) => getAuthorFeed(params),
     'app.bsky.feed.getPosts': ({ params }) => getPosts(params),

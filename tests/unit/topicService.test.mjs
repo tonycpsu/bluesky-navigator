@@ -1424,3 +1424,194 @@ test('unreadable stored trends load as none', () => {
     assert.deepEqual(makeTab({ values }).service.getTrends(), []);
   }
 });
+
+// Tag reads: every trending topic, read after the watched ones
+
+const tagIds = Array.from({ length: 25 }, (_, i) => `x${i}`);
+const fact = (id) => ({ uri: uriOf(id), at: T0 });
+
+test('a digest comes before the first tag read', async () => {
+  const tab = makeTab({
+    records: [watchedSince('a', T0 - 2 * HOUR)],
+    feeds: { a: feed([post('p1', T0 - MIN)]) },
+    getTagReads: () => tagIds,
+  });
+  let toastsAtFirst = null;
+  tab.feeds.x0 = () => {
+    toastsAtFirst = tab.toasts.length;
+    return feed([]);
+  };
+  // As the real source does, in turn with the reads
+  tab.checkAuthors = async (dids, inTurn) => {
+    await inTurn(async () => {});
+    return [];
+  };
+  await tab.timers.advance(2 * MIN);
+  assert.equal(toastsAtFirst, 1);
+  assert.deepEqual(tab.requests, ['trends', 'a', ...tagIds]);
+});
+
+test('the digest after time away is the same, and as soon, with 25 tag reads', async () => {
+  const shownAt = [];
+  for (const getTagReads of [() => [], () => tagIds]) {
+    const tab = makeTab(afterTimeAway({ getTagReads }));
+    while (tab.toasts.length === 0 && tab.timers.now() < T0 + MIN) await tab.timers.advance(100);
+    shownAt.push(tab.timers.now() - T0);
+    await tab.timers.advance(5 * MIN);
+    assert.deepEqual(headlines(tab), ['Topic a: 3 new posts']);
+  }
+  assert.equal(shownAt[0], shownAt[1]);
+  assert.ok(shownAt[0] < 10 * SEC);
+});
+
+test('the minute catch-up shows what is due during tag reads', async () => {
+  const timers = makeTimers();
+  const tab = makeTab({ timers, getTagReads: () => tagIds });
+  await timers.advance(30 * SEC);
+  tab.store.save({ a: dueTopic() });
+  // Slow enough to go on past the catch-up
+  tab.source.getPosts = () =>
+    new Promise((resolve) => timers.setTimeout(() => resolve(feed([])), SEC));
+  await tab.timers.advance(31 * SEC);
+  assert.notEqual(tab.service.poller.round, null);
+  assert.equal(tab.toasts.length, 1);
+});
+
+test('feed listeners get watched and tag reads alike, until they unsubscribe', async () => {
+  const facts = [fact('p1')];
+  const gone = { status: 'gone', posts: [], hiddenAuthors: [], facts: [], partial: false };
+  const tab = makeTab({
+    records: [watchedSince('a', T0)],
+    feeds: { a: feed([], { facts }), x: feed([], { facts, partial: true }), y: gone },
+    getTagReads: () => ['x', 'y'],
+  });
+  const reads = [];
+  const off = tab.service.onFeedRead((...args) => reads.push(args));
+  await tab.timers.advance(MIN);
+  assert.deepEqual(reads, [
+    ['a', { status: 'ok', facts, partial: false }],
+    ['x', { status: 'ok', facts, partial: true }],
+    ['y', { status: 'gone', facts: [], partial: false }],
+  ]);
+  assert.deepEqual(
+    tab.service.getTopics().map((t) => t.topicId),
+    ['a']
+  );
+  off();
+  await tab.timers.advance(10 * MIN);
+  assert.equal(reads.length, 3);
+});
+
+test('trends listeners hear of a read before the tag reads are chosen', async () => {
+  let ids = [];
+  const tab = makeTab({ trends: [trend('x'), trend('y')], getTagReads: () => ids });
+  const off = tab.service.onTrendsRead((trends) => (ids = trends.map((t) => t.topicId)));
+  await tab.timers.advance(MIN);
+  assert.deepEqual(tab.requests, ['trends', 'x', 'y']);
+  off();
+  ids = [];
+  await tab.timers.advance(10 * MIN);
+  assert.deepEqual(ids, []);
+});
+
+test('a listener that throws stops neither the others nor the round', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const tab = makeTab({ records: [watchedSince('a', T0)], getTagReads: () => ['x'] });
+  tab.feeds.a = feed([post('p1', T0 + 1)]);
+  const heard = [];
+  for (const listen of ['onFeedRead', 'onTrendsRead']) {
+    tab.service[listen](() => {
+      throw new Error('listener');
+    });
+    tab.service[listen](() => heard.push(listen));
+  }
+  await tab.timers.advance(MIN);
+  assert.deepEqual(tab.requests, ['trends', 'a', 'x']);
+  assert.deepEqual(heard, ['onTrendsRead', 'onFeedRead', 'onFeedRead']);
+  assert.equal(tab.topic('a').posts.length, 1);
+});
+
+test('topics turned off in another tab end the tag reads, and late answers are not passed on', async () => {
+  const stored = {};
+  const slow = deferred();
+  const tab = makeTab({ stored, feeds: { x1: () => slow.promise }, getTagReads: () => tagIds });
+  const reads = [];
+  tab.service.onFeedRead((id) => reads.push(id));
+  await tab.timers.advance(5 * SEC);
+  assert.deepEqual(tab.requests, ['trends', 'x0', 'x1']);
+  stored.enabled = false;
+  slow.resolve(feed([]));
+  await tab.timers.advance(MIN);
+  assert.deepEqual(tab.requests, ['trends', 'x0', 'x1']);
+  assert.deepEqual(reads, ['x0']);
+});
+
+test('topics turned off in another tab between tag reads stop the next one', async () => {
+  const stored = {};
+  const tab = makeTab({ stored, getTagReads: () => tagIds });
+  await tab.timers.advance(3 * SEC);
+  assert.deepEqual(tab.requests, ['trends', 'x0']);
+  stored.enabled = false;
+  await tab.timers.advance(MIN);
+  assert.deepEqual(tab.requests, ['trends', 'x0']);
+});
+
+for (const stored of [true, false]) {
+  for (const answers of [true, false]) {
+    const what = `${stored ? 'a' : 'no'} stored post, an old tag read ${answers ? 'ending' : 'hanging'}`;
+    test(`one full digest within 10 seconds of 15 hours away: ${what}`, async () => {
+      const old = deferred();
+      const tab = makeTab({
+        records: [watchedSince('a', T0 - 2 * HOUR)],
+        feeds: { x0: () => old.promise },
+        getTagReads: () => tagIds,
+      });
+      await tab.timers.advance(5 * SEC);
+      assert.deepEqual(tab.requests, ['trends', 'a', 'x0']);
+      tab.visibility.set(true);
+      if (stored) tab.store.save({ a: dueTopic() });
+      await tab.timers.advance(15 * HOUR);
+      const found = ['b', 'c'].map((id) => post(id, tab.timers.now() - HOUR));
+      tab.feeds.a = feed([...(stored ? [post('a', T0 - MIN)] : []), ...found]);
+      tab.visibility.set(false);
+      await tab.timers.advance(100);
+      if (answers) old.resolve(feed([]));
+      await tab.timers.advance(10 * SEC);
+      assert.deepEqual(headlines(tab), [`Topic a: ${stored ? 3 : 2} new posts`]);
+      await tab.timers.advance(5 * MIN);
+      assert.equal(tab.toasts.length, 1);
+    });
+  }
+}
+
+test('readTagsNow reads for tags at once, reading the trends first only if none are known', async () => {
+  for (const known of [true, false]) {
+    let on = false;
+    const tab = makeTab({
+      trends: known ? [trend('x')] : [],
+      areTagsOn: () => on,
+      getTagReads: () => (on ? tab.service.getTrends().map((t) => t.topicId) : []),
+    });
+    await tab.timers.advance(MIN);
+    tab.requests.length = 0;
+    tab.trends = [trend('x')];
+    tab.service.readTagsNow();
+    await tab.timers.advance(5 * SEC);
+    assert.deepEqual(tab.requests, []);
+
+    on = true;
+    tab.service.readTagsNow();
+    await tab.timers.advance(5 * SEC);
+    assert.deepEqual(tab.requests, known ? ['x'] : ['trends', 'x']);
+  }
+});
+
+test('readTagsNow does nothing while topics are off', async () => {
+  const tab = makeTab({ areTagsOn: () => true, getTagReads: () => ['x'] });
+  await tab.timers.advance(MIN);
+  tab.requests.length = 0;
+  tab.configure({ enabled: false });
+  tab.service.readTagsNow();
+  await tab.timers.advance(MIN);
+  assert.deepEqual(tab.requests, []);
+});

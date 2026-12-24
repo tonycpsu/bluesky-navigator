@@ -396,6 +396,10 @@ export class FeedItemHandler extends ItemHandler {
     this.updateScrollPosition();
   }
 
+  isHomeFeedItem(el) {
+    return this.isActive() && Boolean(el.closest(constants.HOME_SCREEN_SELECTOR));
+  }
+
   applyItemStyle(element, selected) {
     super.applyItemStyle(element, selected);
     const avatarDiv = $(element).find('div[data-testid="userAvatarImage"]');

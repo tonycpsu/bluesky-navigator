@@ -228,7 +228,7 @@ share a toast. A topic with no new posts for 24 hours is marked **Ended**; it ke
 still checked hourly for a week and whenever it trends again, and resumes if new posts appear. You
 can watch up to 20 active topics, and 50 including ended ones.
 
-Uses **Trending topics** (Notifications settings, on by default). **Alert on new trending topics**
+Uses **Trending topics** (Topics settings, on by default). **Alert on new trending topics**
 (off by default) shows a toast when a topic new to the list matches **Topic keywords** (whole words
 or phrases in its name or description) or **Topic categories**, both comma-separated; more than
 three matches at once share one toast, and the other new topics are collected into one toast an
@@ -236,6 +236,27 @@ hour. Topic toasts need **Toast notifications**. Topics are checked every 10 min
 tab is visible, and watched topics sync between devices when remote state sync is on. No App
 Password is needed, but without one (AT Protocol settings), posts by accounts you've muted or
 blocked can't be left out; with one that isn't working, topics aren't checked for new posts.
+
+### Topic badges
+
+With **Show topic badges on posts** on (Topics settings, off by default, shown while
+**Trending topics** is on), posts that belong to one of Bluesky's trending topics get a small badge
+with the topic's name at the top, and `+1` if they are in another topic too. A solid outline
+means Bluesky itself lists the post in the topic. A dashed one means the script recognized it: it
+replies in a listed post's thread, quotes a listed post, shares a link or quoted post that at least
+3 accounts in the topic have shared, or continues its author's own tagged thread. Hover over the
+badge for the topic's summary and the reason. In an unrolled thread, later posts have a badge only if
+their topics differ from the first post's.
+
+Click a badge, or press `#` on the selected post, for the topic's menu: its description, **Watch** /
+**Stop watching**, and **Open topic page**. Trending now in the Watched tab says how many of the
+posts loaded on Home since the page opened are tagged, and why, e.g. "41 of 260 posts tagged: 25
+listed, 9 by thread, 4 by quote, 3 by link".
+
+This reads all 25 trending topics about every 30 minutes, which uses about 5 MB of data an hour
+while Bluesky is open and visible. Looking up the posts you see (in feeds, profiles and threads)
+comes on top of that. With the setting off, nothing extra is read. What it collects (up to about 3.3
+MB) stays on the device, and turning the setting off deletes it. No App Password is needed.
 
 ### Author timeouts
 
@@ -349,6 +370,7 @@ post, or profile).
  | S            | open share menu                                    |
  | w            | watch/unwatch thread for new replies               |
  | Alt+w        | watch menu: replies, reposts, quotes (Option+w)    |
+ | #            | topic menu: trending topics the post is in         |
  | ] / [        | next / previous new reply of a watched thread      |
  | c            | capture selected post screenshot to clipboard      |
  | C            | capture a clean screenshot (no script styling)     |

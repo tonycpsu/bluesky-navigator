@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        bluesky-navigator
 // @description Adds Vim-like navigation, read/unread post-tracking, and other features to Bluesky
-// @version     1.0.81+722.5ee56166
+// @version     1.0.82+723.45942cb1
 // @author      https://bsky.app/profile/tonyc.org
 // @namespace   https://tonyc.org/
 // @match       https://bsky.app/*
@@ -41972,7 +41972,7 @@
   function isAtprotoServiceType(input) {
     return !input.includes(" ") && !input.includes("#");
   }
-  function isDid(input) {
+  function isDid$1(input) {
     if (!input.startsWith("did:"))
       return false;
     if (input.length < 8)
@@ -41983,7 +41983,7 @@
     return msidx > 4 && msidx < input.length - 1;
   }
   function assertDid(input) {
-    if (!isDid(input))
+    if (!isDid$1(input))
       throw new TypeError(`Invalid DID: ${input}`);
   }
   function asDid(input) {
@@ -41992,7 +41992,7 @@
   }
   function isAtprotoProxy(input) {
     const { length: length2, [0]: did2, [1]: service2 } = input.split("#");
-    return length2 === 2 && isDid(did2) && isAtprotoServiceType(service2);
+    return length2 === 2 && isDid$1(did2) && isAtprotoServiceType(service2);
   }
   function assertAtprotoProxy(input) {
     if (!isAtprotoProxy(input)) {
@@ -48986,7 +48986,7 @@
     }
     /** @deprecated use {@link configureLabelers} instead */
     configureLabelersHeader(labelerDids) {
-      this.configureLabelers(labelerDids.filter(isDid));
+      this.configureLabelers(labelerDids.filter(isDid$1));
     }
     configureProxy(value) {
       if (value === null)
@@ -48996,7 +48996,7 @@
     }
     /** @deprecated use {@link configureProxy} instead */
     configureProxyHeader(serviceType, did2) {
-      if (isDid(did2))
+      if (isDid$1(did2))
         this.configureProxy(`${did2}#${serviceType}`);
     }
     //#endregion
@@ -51195,15 +51195,15 @@
   const DEFAULT_TIMESTAMP_AGE_PERIOD = "1 week";
   const OLD_LEVEL = 5;
   const HOUR_MS$4 = 36e5;
-  const DAY_MS$1 = 24 * HOUR_MS$4;
+  const DAY_MS$2 = 24 * HOUR_MS$4;
   const PERIOD_MS = {
-    "1 day": DAY_MS$1,
-    "3 days": 3 * DAY_MS$1,
-    "1 week": 7 * DAY_MS$1,
-    "2 weeks": 14 * DAY_MS$1,
-    "1 month": 30 * DAY_MS$1
+    "1 day": DAY_MS$2,
+    "3 days": 3 * DAY_MS$2,
+    "1 week": 7 * DAY_MS$2,
+    "2 weeks": 14 * DAY_MS$2,
+    "1 month": 30 * DAY_MS$2
   };
-  const FIXED_BOUNDS_MS = [HOUR_MS$4, 6 * HOUR_MS$4, DAY_MS$1];
+  const FIXED_BOUNDS_MS = [HOUR_MS$4, 6 * HOUR_MS$4, DAY_MS$2];
   function periodToMs(option) {
     return PERIOD_MS[option] ?? PERIOD_MS[DEFAULT_TIMESTAMP_AGE_PERIOD];
   }
@@ -51642,7 +51642,12 @@
           default: false,
           help: "New watches also report new quote posts of the post (one extra request when its quote count grows). Change it per post from the watch menu: right-click or long-press the bell, or Alt+w",
           showWhen: { watchThreads: true }
-        },
+        }
+      }
+    },
+    Topics: {
+      icon: "\u{1F4C8}",
+      fields: {
         trendingTopics: {
           label: "Trending topics",
           type: "checkbox",
@@ -51671,6 +51676,13 @@
           placeholder: "politics, science-tech",
           help: "Separate with commas. Includes politics, entertainment, science-tech, culture, business and other",
           showWhen: { trendingTopics: true, topicAlerts: true }
+        },
+        topicBadges: {
+          label: "Show topic badges on posts",
+          type: "checkbox",
+          default: false,
+          help: "Mark posts that belong to a trending topic. Uses about 5 MB of data an hour while Bluesky is open and visible, plus lookups of the posts you see",
+          showWhen: { trendingTopics: true }
         }
       }
     },
@@ -52426,9 +52438,9 @@
                               data-key="${key}" data-default="${this.escapeHtml(String(field.default))}"
                               title="Reset to default">\u21BA</button>`;
       let showWhenAttrs = "";
-      let isHidden = false;
+      let isHidden2 = false;
       if (field.showWhen) {
-        isHidden = !showWhenMatches(field.showWhen, (depKey) => this.getConditionValue(depKey));
+        isHidden2 = !showWhenMatches(field.showWhen, (depKey) => this.getConditionValue(depKey));
         showWhenAttrs = `data-show-when="${this.escapeHtml(JSON.stringify(field.showWhen))}"`;
       }
       let inputHtml = "";
@@ -52544,7 +52556,7 @@
         `;
       }
       if (showWhenAttrs) {
-        return `<div class="config-field-conditional ${isHidden ? "hidden" : ""}" ${showWhenAttrs}>${inputHtml}</div>`;
+        return `<div class="config-field-conditional ${isHidden2 ? "hidden" : ""}" ${showWhenAttrs}>${inputHtml}</div>`;
       }
       return inputHtml;
     }
@@ -62999,6 +63011,140 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
 }
 
 /* ==========================================================================
+   Topic badge: the trending topics a post is in, on a line of its own at the top of the post
+   (src/topics/topicBadge.js)
+   ========================================================================== */
+
+.bsky-nav-topic-slot {
+  display: flex;
+  min-width: 0;
+  padding-bottom: 4px;
+  /* Not part of a post's copied text */
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.bsky-nav-topic-badge {
+  position: relative;
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  height: 17px;
+  margin: 0;
+  padding: 0 6px;
+  border: 1px solid color-mix(in srgb, var(--bsky-nav-text-medium) 60%, transparent);
+  border-radius: var(--bsky-nav-radius-full);
+  background: transparent;
+  color: var(--bsky-nav-text-medium);
+  font-family: var(--bsky-nav-font-family);
+  font-size: var(--bsky-nav-font-xs);
+  font-weight: 500;
+  line-height: 15px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.bsky-nav-topic-badge-guessed {
+  border-style: dashed;
+}
+
+/* A taller target than the pill shows */
+.bsky-nav-topic-badge::after {
+  content: '';
+  position: absolute;
+  inset: -4px 0;
+}
+
+.bsky-nav-topic-badge:hover,
+.bsky-nav-topic-badge[aria-expanded="true"] {
+  background: var(--bsky-nav-bg-muted);
+  color: var(--bsky-nav-text);
+}
+
+.bsky-nav-topic-badge:focus-visible {
+  outline: var(--bsky-nav-ring-width) solid var(--bsky-nav-accent);
+  outline-offset: 1px;
+}
+
+.bsky-nav-topic-badge-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bsky-nav-topic-badge-more {
+  flex: none;
+}
+
+.bsky-nav-topic-badge-more:empty {
+  display: none;
+}
+
+/* The badge's menu (src/topics/topicMenu.js), placed by script against the badge, with the look
+   of .bsky-nav-menu-feedback-menu */
+.bsky-nav-topic-menu {
+  position: fixed;
+  z-index: var(--z-tooltip);
+  box-sizing: border-box;
+  width: 300px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  font-family: var(--bsky-nav-font-family);
+  font-size: var(--bsky-nav-font-md);
+}
+
+.bsky-nav-topic-menu-topic + .bsky-nav-topic-menu-topic {
+  border-top: 1px solid var(--bsky-nav-border);
+}
+
+.bsky-nav-topic-menu-name {
+  padding: 12px 16px 0;
+  font-weight: 600;
+  line-height: var(--bsky-nav-leading-snug);
+  overflow-wrap: anywhere;
+}
+
+.bsky-nav-topic-menu-description {
+  padding: 4px 16px 0;
+  color: var(--bsky-nav-text-medium);
+  font-size: var(--bsky-nav-font-sm);
+  line-height: var(--bsky-nav-leading-snug);
+  overflow-wrap: anywhere;
+}
+
+.bsky-nav-topic-menu .bsky-nav-topic-menu-item {
+  display: block;
+  padding: 10px 16px;
+  color: var(--bsky-nav-text);
+  text-decoration: none;
+  outline: none;
+}
+
+.bsky-nav-topic-menu-description + .bsky-nav-topic-menu-item,
+.bsky-nav-topic-menu-name + .bsky-nav-topic-menu-item {
+  margin-top: 8px;
+}
+
+.bsky-nav-topic-menu .bsky-nav-topic-menu-item:focus-visible {
+  box-shadow: inset 0 0 0 var(--bsky-nav-ring-width) var(--bsky-nav-accent);
+}
+
+.bsky-nav-topic-menu-notice:not(:empty) {
+  position: sticky;
+  bottom: 0;
+  background: var(--bsky-nav-surface);
+  padding: 10px 16px 12px;
+  border-top: 1px solid var(--bsky-nav-border);
+  color: var(--bsky-nav-negative-text);
+  font-size: var(--bsky-nav-font-sm);
+  line-height: var(--bsky-nav-leading-snug);
+}
+
+/* ==========================================================================
    Media viewer: an unrolled thread's images, videos and link previews (MediaViewer.js)
    ========================================================================== */
 
@@ -63511,6 +63657,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
         { keys: ["S"], description: "Share menu" },
         { keys: ["w"], description: "Watch/unwatch thread for new replies" },
         { keys: ["Alt+w"], description: "Watch menu: choose replies, reposts, quotes" },
+        { keys: ["#"], description: "Topic menu: topics this post belongs to" },
         { keys: ["i"], description: "Open first link" },
         { keys: ["m"], description: "View media or link preview (an unrolled thread's too) / play video" },
         { keys: ["c"], description: "Screenshot to clipboard" },
@@ -64172,7 +64319,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     const t = timestamp ? Date.parse(timestamp) : NaN;
     return isNaN(t) ? 0 : t;
   }
-  function laterOf$2(a, b) {
+  function laterOf$3(a, b) {
     if (!a) return b || null;
     if (!b) return a;
     return timeOf$3(b) > timeOf$3(a) ? b : a;
@@ -64297,7 +64444,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       unseen
     };
     if (kind === "quotes") {
-      merged.knownBefore = states.reduce((t, s) => laterOf$2(t, s.knownBefore), null);
+      merged.knownBefore = states.reduce((t, s) => laterOf$3(t, s.knownBefore), null);
     }
     return merged;
   }
@@ -64457,7 +64604,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
   const MAX_KNOWN_REPLIES = 2e3;
   const WATCH_EXPIRY_MS = 30 * 24 * 60 * 60 * 1e3;
   const WATCH_TOMBSTONE_TTL_MS = 30 * 24 * 60 * 60 * 1e3;
-  function laterOf$1(a, b) {
+  function laterOf$2(a, b) {
     if (!a) return b || null;
     if (!b) return a;
     return timeOf(b) > timeOf(a) ? b : a;
@@ -64598,7 +64745,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     }
     let knownBefore = record.knownBefore ?? null;
     if (known.length > MAX_KNOWN_REPLIES && replies.length > 0) {
-      for (const r of replies) knownBefore = laterOf$1(knownBefore, r.indexedAt);
+      for (const r of replies) knownBefore = laterOf$2(knownBefore, r.indexedAt);
       const fetched = new Set(replies.map((r) => r.uri));
       known = [
         ...known.filter((uri2) => !fetched.has(uri2)),
@@ -64639,8 +64786,8 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
   function mergeWatch(a, b) {
     if (!a) return b;
     if (!b) return a;
-    const epoch = laterOf$1(a.watchedAt, b.watchedAt);
-    const removed = laterOf$1(a.removedAt, b.removedAt);
+    const epoch = laterOf$2(a.watchedAt, b.watchedAt);
+    const removed = laterOf$2(a.removedAt, b.removedAt);
     if (removed && timeOf(removed) >= timeOf(epoch)) {
       const source = a.removedAt === removed ? a : b;
       return tombstone(source, removed, epoch);
@@ -64677,11 +64824,11 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       authorHandle: newer.authorHandle ?? older.authorHandle ?? null,
       snippet: newer.snippet ?? older.snippet ?? "",
       watchedAt: epoch,
-      updatedAt: laterOf$1(a.updatedAt, b.updatedAt),
-      lastActivityAt: laterOf$1(a.lastActivityAt, b.lastActivityAt),
+      updatedAt: laterOf$2(a.updatedAt, b.updatedAt),
+      lastActivityAt: laterOf$2(a.lastActivityAt, b.lastActivityAt),
       removedAt: null,
       baselined: Boolean(a.baselined || b.baselined),
-      knownBefore: laterOf$1(a.knownBefore, b.knownBefore),
+      knownBefore: laterOf$2(a.knownBefore, b.knownBefore),
       known,
       unseen,
       unavailable: Boolean(a.unavailable || b.unavailable),
@@ -64778,9 +64925,9 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     if (diffHours < 24) return `${diffHours}h`;
     return `${diffDays}d`;
   }
-  const INVALID_HANDLE = "handle.invalid";
+  const INVALID_HANDLE$1 = "handle.invalid";
   function profileSegment(handle2, did2) {
-    return handle2 && handle2 !== INVALID_HANDLE ? handle2 : did2 || handle2 || "";
+    return handle2 && handle2 !== INVALID_HANDLE$1 ? handle2 : did2 || handle2 || "";
   }
   function replyUrl(reply) {
     return `/profile/${profileSegment(reply.authorHandle, reply.authorDid)}/post/${reply.rkey}`;
@@ -64958,6 +65105,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       label: mixed ? `Watched threads: ${activitySummary(breakdown)}` : `${n} unseen watched replies`
     };
   }
+  const REQUEST_TIMEOUT_MS = 30 * 1e3;
   const REAL_TIMERS = {
     setTimeout: (fn, ms) => setTimeout(fn, ms),
     clearTimeout: (id2) => clearTimeout(id2),
@@ -64970,6 +65118,17 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       return () => document.removeEventListener("visibilitychange", cb);
     }
   };
+  async function withTimeout(timers, request) {
+    let id2;
+    const timeout = new Promise((_, reject) => {
+      id2 = timers.setTimeout(() => reject(new Error("Request timed out")), REQUEST_TIMEOUT_MS);
+    });
+    try {
+      return await Promise.race([request, timeout]);
+    } finally {
+      timers.clearTimeout(id2);
+    }
+  }
   class PollerTimeouts {
     /** @param {{setTimeout: Function, clearTimeout: Function}} timers */
     constructor(timers) {
@@ -74891,7 +75050,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     }
     if (!nativeClicking) watchNativeClick(target2);
   }
-  function onKeydown$1(event) {
+  function onKeydown(event) {
     if (onMenuKeydown(event)) return;
     if (event.key !== "Enter" && event.key !== " ") return;
     const target2 = event.target;
@@ -74905,7 +75064,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     if (installed) return;
     installed = true;
     window.addEventListener("click", onClick, true);
-    window.addEventListener("keydown", onKeydown$1, true);
+    window.addEventListener("keydown", onKeydown, true);
     for (const type of ["keypress", "keyup"]) {
       window.addEventListener(
         type,
@@ -77167,32 +77326,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     }
   }
   const profileFollowerCounts = new ProfileFollowerCounts();
-  const WATCH_MENU_CLASS = "bsky-nav-watch-menu";
-  const ITEM_CLASS = "bsky-nav-watch-menu-item";
-  const CHECK_CLASS = "bsky-nav-watch-menu-check";
-  const CHECK_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>';
-  let menu = null;
-  let menuSeq = 0;
-  function watchMenuAnchor() {
-    return menu?.anchor ?? null;
-  }
-  function closeWatchMenu({ focus = false } = {}) {
-    const current = menu;
-    if (!current) return;
-    menu = null;
-    for (const [target3, type, fn, capture] of current.listeners) {
-      target3.removeEventListener(type, fn, capture);
-    }
-    current.anchor.removeAttribute?.("aria-controls");
-    if (current.anchor.getAttribute?.("aria-haspopup")) {
-      current.anchor.setAttribute("aria-expanded", "false");
-    }
-    current.el.remove();
-    const target2 = current.returnFocus;
-    if (focus && target2 && target2 !== document.body && target2.isConnected) {
-      target2.focus({ preventScroll: true });
-    }
-  }
+  const SELECTED_CLASS = "bsky-nav-menu-item-selected";
   function positionMenu(el, anchor) {
     const rect = anchor.getBoundingClientRect();
     const width = el.offsetWidth;
@@ -77207,84 +77341,173 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     el.style.top = `${top}px`;
     el.style.left = `${Math.max(margin, left)}px`;
   }
-  function createItem(kind) {
+  function openPopupMenu({
+    el,
+    menuId,
+    items,
+    index: index2 = 0,
+    anchor,
+    returnFocus = null,
+    closeOnAnchorPress = false,
+    onUse,
+    onClose
+  }) {
+    const listeners = [];
+    const listen = (target2, type, fn, capture = false) => {
+      target2.addEventListener(type, fn, capture);
+      listeners.push([target2, type, fn, capture]);
+    };
+    let current = index2;
+    let isOpen = true;
+    const close = ({ focus = false } = {}) => {
+      if (!isOpen) return;
+      isOpen = false;
+      onClose();
+      for (const [target2, type, fn, capture] of listeners) {
+        target2.removeEventListener(type, fn, capture);
+      }
+      anchor.removeAttribute("aria-controls");
+      if (anchor.getAttribute("aria-haspopup")) anchor.setAttribute("aria-expanded", "false");
+      el.remove();
+      if (focus && returnFocus && returnFocus !== document.body && returnFocus.isConnected) {
+        returnFocus.focus({ preventScroll: true });
+      }
+    };
+    const focusItem = (next) => {
+      current = (next % items.length + items.length) % items.length;
+      items.forEach((item, i) => item.classList.toggle(SELECTED_CLASS, i === current));
+      items[current].focus({ preventScroll: true });
+      if (el.scrollHeight > el.clientHeight) items[current].scrollIntoView({ block: "nearest" });
+    };
+    const onKeydown2 = (event) => {
+      event.stopPropagation();
+      event.stopImmediatePropagation();
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      const handled = () => event.preventDefault();
+      switch (event.key) {
+        case "ArrowDown":
+        case "j":
+          handled();
+          focusItem(current + 1);
+          break;
+        case "ArrowUp":
+        case "k":
+          handled();
+          focusItem(current - 1);
+          break;
+        case "Home":
+          handled();
+          focusItem(0);
+          break;
+        case "End":
+          handled();
+          focusItem(items.length - 1);
+          break;
+        case "Enter":
+        case " ":
+          handled();
+          if (!event.repeat) items[current].click();
+          break;
+        case "Escape":
+        case "Tab":
+          handled();
+          close({ focus: true });
+          break;
+      }
+    };
+    const itemOf = (target2) => items.find((item) => item.contains(target2));
+    const onMove = (event) => {
+      if (event.target === el) return;
+      const rect = anchor.getBoundingClientRect();
+      const gone = !anchor.isConnected || rect.bottom <= 0 || rect.top >= window.innerHeight || rect.width === 0 && rect.height === 0;
+      if (gone) close();
+      else positionMenu(el, anchor);
+    };
+    document.body.append(el);
+    anchor.setAttribute("aria-controls", menuId);
+    if (anchor.getAttribute("aria-haspopup")) anchor.setAttribute("aria-expanded", "true");
+    listen(
+      window,
+      "pointerdown",
+      (event) => {
+        if (el.contains(event.target)) return;
+        if (closeOnAnchorPress || !anchor.contains(event.target)) close();
+      },
+      true
+    );
+    listen(window, "scroll", onMove, true);
+    listen(window, "resize", onMove);
+    listen(window, "keydown", onKeydown2, true);
+    for (const type of ["keypress", "keyup"]) {
+      listen(window, type, (event) => event.stopImmediatePropagation(), true);
+    }
+    el.addEventListener("click", (event) => {
+      event.stopPropagation();
+      const item = itemOf(event.target);
+      if (item?.matches("a[href]")) {
+        setTimeout(close, 0);
+        return;
+      }
+      event.preventDefault();
+      if (!item || !isOpen) return;
+      focusItem(items.indexOf(item));
+      onUse(item);
+    });
+    for (const type of ["pointerdown", "mousedown"]) {
+      el.addEventListener(type, (event) => event.stopPropagation());
+    }
+    el.addEventListener("pointermove", (event) => {
+      const hovered = items.indexOf(itemOf(event.target));
+      if (hovered >= 0 && isOpen && hovered !== current) focusItem(hovered);
+    });
+    positionMenu(el, anchor);
+    focusItem(index2);
+    return { close, reposition: () => positionMenu(el, anchor) };
+  }
+  const WATCH_MENU_CLASS = "bsky-nav-watch-menu";
+  const ITEM_CLASS$1 = "bsky-nav-watch-menu-item";
+  const CHECK_CLASS = "bsky-nav-watch-menu-check";
+  const CHECK_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>';
+  let menu$1 = null;
+  let menuSeq$1 = 0;
+  function watchMenuAnchor() {
+    return menu$1?.anchor ?? null;
+  }
+  function closeWatchMenu(options) {
+    menu$1?.popup?.close(options);
+  }
+  function createItem$1(kind) {
     const item = document.createElement("div");
     item.setAttribute("role", "menuitemcheckbox");
     item.tabIndex = -1;
     item.dataset.kind = kind;
-    item.className = ITEM_CLASS;
+    item.className = ITEM_CLASS$1;
     const check = document.createElement("span");
     check.className = CHECK_CLASS;
     check.setAttribute("aria-hidden", "true");
     check.innerHTML = CHECK_SVG;
     const label = document.createElement("span");
-    label.className = `${ITEM_CLASS}-label`;
+    label.className = `${ITEM_CLASS$1}-label`;
     label.textContent = KIND_LABELS[kind];
     item.append(check, label);
     return item;
   }
-  function syncItems() {
-    if (!menu) return;
-    const watched = watchService.isWatched(menu.info.postId);
-    const kinds = watchService.getKinds(menu.info.postId);
-    for (const item of menu.items) {
+  function syncItems$1() {
+    if (!menu$1) return;
+    const watched = watchService.isWatched(menu$1.info.postId);
+    const kinds = watchService.getKinds(menu$1.info.postId);
+    for (const item of menu$1.items) {
       item.setAttribute("aria-checked", String(watched && Boolean(kinds[item.dataset.kind])));
     }
   }
-  function focusItem(index2) {
-    if (!menu) return;
-    const count2 = menu.items.length;
-    menu.index = (index2 % count2 + count2) % count2;
-    menu.items.forEach(
-      (item, i) => item.classList.toggle("bsky-nav-menu-item-selected", i === menu.index)
-    );
-    menu.items[menu.index].focus({ preventScroll: true });
-  }
   function toggleItem(item) {
-    if (!menu) return;
-    const { info, onResult } = menu;
+    if (!menu$1) return;
+    const { info, onResult } = menu$1;
     const kind = item.dataset.kind;
     const on = item.getAttribute("aria-checked") !== "true";
     const result = watchService.setKind(info, kind, on);
-    syncItems();
+    syncItems$1();
     onResult?.(result, { kind, on });
-  }
-  function onKeydown(event) {
-    if (!menu) return;
-    event.stopPropagation();
-    event.stopImmediatePropagation();
-    if (event.ctrlKey || event.metaKey || event.altKey) return;
-    const handled = () => event.preventDefault();
-    switch (event.key) {
-      case "ArrowDown":
-      case "j":
-        handled();
-        focusItem(menu.index + 1);
-        break;
-      case "ArrowUp":
-      case "k":
-        handled();
-        focusItem(menu.index - 1);
-        break;
-      case "Home":
-        handled();
-        focusItem(0);
-        break;
-      case "End":
-        handled();
-        focusItem(menu.items.length - 1);
-        break;
-      case "Enter":
-      case " ":
-        handled();
-        if (!event.repeat) toggleItem(menu.items[menu.index]);
-        break;
-      case "Escape":
-      case "Tab":
-        handled();
-        closeWatchMenu({ focus: true });
-        break;
-    }
   }
   function openWatchMenu({ info, anchor, returnFocus = null, onResult }) {
     if (!info?.postId || !anchor?.isConnected) return { ok: false, reason: "invalid" };
@@ -77294,7 +77517,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       if (!result.ok) return result;
       onResult?.({ ok: true, watched: true }, null);
     }
-    const id2 = `${WATCH_MENU_CLASS}-${++menuSeq}`;
+    const id2 = `${WATCH_MENU_CLASS}-${++menuSeq$1}`;
     const el = document.createElement("div");
     el.id = id2;
     el.className = `bsky-nav-menu-feedback-menu ${WATCH_MENU_CLASS}`;
@@ -77305,58 +77528,24 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     heading.className = `${WATCH_MENU_CLASS}-heading`;
     heading.setAttribute("aria-hidden", "true");
     heading.textContent = "Watch for new";
-    const items = WATCH_KINDS.map(createItem);
+    const items = WATCH_KINDS.map(createItem$1);
     el.append(heading, ...items);
-    document.body.appendChild(el);
-    positionMenu(el, anchor);
-    anchor.setAttribute?.("aria-controls", id2);
-    if (anchor.getAttribute?.("aria-haspopup")) anchor.setAttribute("aria-expanded", "true");
-    const listeners = [];
-    const listen = (target2, type, fn, capture = false) => {
-      target2.addEventListener(type, fn, capture);
-      listeners.push([target2, type, fn, capture]);
-    };
-    listen(
-      window,
-      "pointerdown",
-      (event) => {
-        if (el.contains(event.target) || anchor.contains(event.target)) return;
-        closeWatchMenu();
-      },
-      true
-    );
-    const onScroll = () => {
-      const rect = anchor.getBoundingClientRect();
-      const gone = !anchor.isConnected || rect.bottom <= 0 || rect.top >= window.innerHeight || rect.width === 0 && rect.height === 0;
-      if (gone) closeWatchMenu();
-      else positionMenu(el, anchor);
-    };
-    listen(window, "scroll", onScroll, true);
-    listen(window, "resize", onScroll);
-    listen(window, "keydown", onKeydown, true);
-    for (const type of ["keypress", "keyup"]) {
-      listen(window, type, (event) => event.stopImmediatePropagation(), true);
-    }
-    listen(document, WATCH_CHANGED_EVENT, () => syncItems());
-    el.addEventListener("click", (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      const item = event.target.closest?.(`.${ITEM_CLASS}`);
-      if (!item) return;
-      focusItem(items.indexOf(item));
-      toggleItem(item);
-    });
-    for (const type of ["pointerdown", "mousedown"]) {
-      el.addEventListener(type, (event) => event.stopPropagation());
-    }
     el.addEventListener("contextmenu", (event) => event.preventDefault());
-    el.addEventListener("pointermove", (event) => {
-      const index2 = items.indexOf(event.target.closest?.(`.${ITEM_CLASS}`));
-      if (index2 >= 0 && menu && index2 !== menu.index) focusItem(index2);
+    menu$1 = { popup: null, anchor, info, items, onResult };
+    syncItems$1();
+    document.addEventListener(WATCH_CHANGED_EVENT, syncItems$1);
+    menu$1.popup = openPopupMenu({
+      el,
+      menuId: id2,
+      items,
+      anchor,
+      returnFocus,
+      onUse: toggleItem,
+      onClose: () => {
+        menu$1 = null;
+        document.removeEventListener(WATCH_CHANGED_EVENT, syncItems$1);
+      }
     });
-    menu = { el, anchor, info, items, index: 0, returnFocus, onResult, listeners };
-    syncItems();
-    focusItem(0);
     return { ok: true };
   }
   const WATCH_BUTTON_CLASS = "bsky-nav-watch-btn";
@@ -77372,7 +77561,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
   const OUTLINE_BELL_SVG = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="${BELL_PATH}"></path><path d="${CLAPPER_PATH}"></path></svg>`;
   const FILLED_BELL_SVG = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="${BELL_PATH}" fill="currentColor"></path><path d="${CLAPPER_PATH}"></path></svg>`;
   const notices = /* @__PURE__ */ new WeakMap();
-  let clicksInstalled = false;
+  let clicksInstalled$1 = false;
   let currentOnToggle = null;
   let currentOnMenu = null;
   let longPress = null;
@@ -77535,8 +77724,8 @@ ${MENU_HINT}`;
   function installWatchButtonClicks(onToggle, onMenu) {
     currentOnToggle = onToggle;
     currentOnMenu = onMenu ?? null;
-    if (clicksInstalled) return;
-    clicksInstalled = true;
+    if (clicksInstalled$1) return;
+    clicksInstalled$1 = true;
     for (const type of ["pointerdown", "mousedown", "click", "contextmenu"]) {
       document.addEventListener(type, onBellEvent, true);
     }
@@ -77544,6 +77733,6588 @@ ${MENU_HINT}`;
       window.addEventListener(type, cancelLongPress, true);
     }
     window.addEventListener("keydown", onBellKeydown, true);
+  }
+  const DAY_MS$1 = 24 * 60 * 60 * 1e3;
+  const MAX_POSTS_PER_TOPIC = 500;
+  const MAX_COLLECTED_POSTS = 2e4;
+  const COLLECTED_TTL_MS = 7 * DAY_MS$1;
+  const isTime = (value) => value === null || Number.isFinite(value);
+  function isListedPost(post) {
+    return typeof post?.uri === "string" && (post.quote === null || typeof post.quote === "string") && Array.isArray(post.links) && post.links.every((link) => typeof link === "string") && Number.isFinite(post.at);
+  }
+  function readCollected(record, topicId = record?.topicId) {
+    const isUsable = typeof topicId === "string" && record?.topicId === topicId && typeof record.name === "string" && [record.listedAt, record.updatedAt, record.readAt].every(isTime) && Array.isArray(record.posts);
+    if (!isUsable) return null;
+    return {
+      topicId,
+      name: record.name,
+      description: typeof record.description === "string" ? record.description : "",
+      category: typeof record.category === "string" ? record.category : "",
+      rank: Number.isFinite(record.rank) ? record.rank : null,
+      listedAt: record.listedAt,
+      updatedAt: record.updatedAt,
+      readAt: record.readAt,
+      posts: record.posts.filter(isListedPost)
+    };
+  }
+  function laterOf$1(a, b) {
+    if (a === null || b === null) return a ?? b;
+    return Math.max(a, b);
+  }
+  function mergePosts(before, added) {
+    const byUri = new Map(before.map((post) => [post.uri, post]));
+    for (const { uri: uri2, quote, links, at } of added) byUri.set(uri2, { uri: uri2, quote, links, at });
+    return [...byUri.values()].sort((a, b) => b.at - a.at).slice(0, MAX_POSTS_PER_TOPIC);
+  }
+  function newTopic({ topicId, name, description, category, rank }) {
+    return {
+      topicId,
+      name,
+      description: description ?? "",
+      category: category ?? "",
+      rank: rank ?? null,
+      listedAt: null,
+      updatedAt: null,
+      readAt: null,
+      posts: []
+    };
+  }
+  function describedBy(topic, source) {
+    return {
+      ...topic,
+      name: source.name || topic.name,
+      description: source.description || topic.description,
+      category: source.category || topic.category,
+      rank: source.rank ?? topic.rank
+    };
+  }
+  function addListed(topic, trendOrName, posts, nowMs) {
+    const source = typeof trendOrName === "string" ? { name: trendOrName } : trendOrName;
+    if (!topic && !source?.topicId) throw new TypeError("A new topic needs its id");
+    const before = topic ?? newTopic(source);
+    const known = new Set(before.posts.map((post) => post.uri));
+    const merged = mergePosts(before.posts, posts);
+    const isUpdated = !topic || merged.some((post) => !known.has(post.uri));
+    return {
+      ...describedBy(before, source),
+      updatedAt: isUpdated ? nowMs : before.updatedAt,
+      readAt: nowMs,
+      posts: merged
+    };
+  }
+  function noteListed(topics, trends, nowMs) {
+    const byId = new Map(topics.map((topic) => [topic.topicId, topic]));
+    return trends.map((trend) => ({
+      ...describedBy(byId.get(trend.topicId) ?? newTopic(trend), trend),
+      listedAt: nowMs
+    }));
+  }
+  function mergeCollected(stored, incoming) {
+    if (!stored) return incoming;
+    const isStoredLater = (stored.listedAt ?? 0) > (incoming.listedAt ?? 0);
+    const [older, newer] = isStoredLater ? [incoming, stored] : [stored, incoming];
+    return {
+      ...describedBy(older, newer),
+      listedAt: laterOf$1(stored.listedAt, incoming.listedAt),
+      updatedAt: laterOf$1(stored.updatedAt, incoming.updatedAt),
+      readAt: laterOf$1(stored.readAt, incoming.readAt),
+      posts: mergePosts(stored.posts, incoming.posts)
+    };
+  }
+  function pruneCollection(topics, nowMs) {
+    const removed = new Set(
+      topics.filter((t) => nowMs - laterOf$1(t.listedAt, t.updatedAt) > COLLECTED_TTL_MS)
+    );
+    let kept = topics.filter((topic) => !removed.has(topic));
+    let excess = kept.reduce((sum, t) => sum + t.posts.length, 0) - MAX_COLLECTED_POSTS;
+    const lastListAt = kept.reduce((latest, t) => laterOf$1(latest, t.listedAt), null);
+    const unlisted = kept.filter((t) => t.listedAt === null || t.listedAt < lastListAt).sort((a, b) => (a.listedAt ?? 0) - (b.listedAt ?? 0));
+    for (const topic of unlisted) {
+      if (excess <= 0) break;
+      removed.add(topic);
+      excess -= topic.posts.length;
+    }
+    kept = kept.filter((topic) => !removed.has(topic));
+    return {
+      topics: kept,
+      removedIds: topics.filter((topic) => removed.has(topic)).map((topic) => topic.topicId)
+    };
+  }
+  const MIN_SHARING_ACCOUNTS = 3;
+  const POST_URI$1 = /^at:\/\/[^/]+\/app\.bsky\.feed\.post\/[^/]+$/;
+  const LINK_FEATURE$1 = "app.bsky.richtext.facet#link";
+  const GIF_HOSTS$1 = ["tenor.com", "klipy.com", "giphy.com"];
+  const YOUTUBE_HOSTS = ["youtube.com", "m.youtube.com"];
+  const YOUTUBE_VIDEO_PATH = /^\/(?:shorts|live|embed)\/(?!(?:videoseries|live_stream)$)([^/]+)$/;
+  const SHARING_PARAMS = new Set(
+    "fbclid gclid mc_cid mc_eid igshid si smid smtyp ref ref_src ref_url referringsource share shared st reflink unlocked_article_code gift giftcopy taid cmpid cmp partner guccounter mibextid ocid xtor googsrc".split(" ")
+  );
+  const TWITTER_HOSTS = ["x.com", "twitter.com", "mobile.twitter.com"];
+  const ARCHIVED_ADDRESS = /^\/web\/(?:\d[^/]*\/)?(.+)$/;
+  const SCRIPT_NAME = /\.(?:php|cgi|aspx?|jsp)$/i;
+  const PROFILE_PAGES = [
+    /^youtube\.com\/(?:(?:c|channel|user)\/)?[^/]+(?:\/(?:videos|featured|shorts|streams|playlists|community|about))?$/,
+    /^music\.youtube\.com\/channel\/[^/]+$/,
+    /^patreon\.com\/(?:cw?\/)?[^/]+(?:\/posts)?$/,
+    /^(?:x|twitter|instagram|facebook|ko-fi)\.com\/[^/]+$/,
+    /^facebook\.com\/people\/[^/]+\/[^/]+$/,
+    /^(?:tiktok\.com|threads\.(?:net|com)|substack\.com)\/@[^/]+$/,
+    /^bsky\.app\/profile\/[^/]+$/,
+    /^linktr\.ee\/[^/]+$/
+  ];
+  const PAGES_BY_PARAM = [
+    {
+      page: /^facebook\.com\/(?:watch|(?:photo|video|story|permalink)(?:\.php)?)$/,
+      params: ["v", "fbid", "story_fbid", "id"]
+    },
+    { page: /^youtube\.com\/playlist$/, params: ["list"] }
+  ];
+  const stringOrNull = (value) => typeof value === "string" && value ? value : null;
+  const arrayOrEmpty = (value) => Array.isArray(value) ? value : [];
+  function embedType(embed2) {
+    return typeof embed2?.$type === "string" ? embed2.$type.replace(/#view$/, "") : "";
+  }
+  function quoteIn(embed2) {
+    const type = embedType(embed2);
+    let uri2 = null;
+    if (type === "app.bsky.embed.record") uri2 = embed2.record?.uri;
+    if (type === "app.bsky.embed.recordWithMedia") uri2 = embed2.record?.record?.uri;
+    return typeof uri2 === "string" && POST_URI$1.test(uri2) ? uri2 : null;
+  }
+  function cardIn(embed2) {
+    const media = embedType(embed2) === "app.bsky.embed.recordWithMedia" ? embed2.media : embed2;
+    return embedType(media) === "app.bsky.embed.external" ? stringOrNull(media.external?.uri) : null;
+  }
+  function textLinks(record) {
+    return arrayOrEmpty(record?.facets).flatMap((facet) => arrayOrEmpty(facet?.features)).filter((feature) => feature?.$type === LINK_FEATURE$1).map((feature) => feature.uri);
+  }
+  function youtubeVideoId(host2, path, params2) {
+    if (host2 === "youtu.be") return path.split("/")[1] || null;
+    if (!YOUTUBE_HOSTS.includes(host2)) return null;
+    if (path === "/watch") return params2.get("v") || null;
+    return path.match(YOUTUBE_VIDEO_PATH)?.[1] ?? null;
+  }
+  function identifiesArticle(path) {
+    const name = path.split("/").pop();
+    const title = name.replace(/\.[a-z0-9]+$/i, "");
+    const wordCount = title.split(/[-_]+/).filter(Boolean).length;
+    const hasNumber = /\d{6}/.test(title);
+    if (SCRIPT_NAME.test(name)) return hasNumber && wordCount >= 4;
+    return wordCount >= 3 || hasNumber;
+  }
+  function isSharingParam(host2, name, value) {
+    const lower = name.toLowerCase();
+    if (SHARING_PARAMS.has(lower) || /^(?:utm|at)_/.test(lower)) return true;
+    if (lower === "s") return TWITTER_HOSTS.includes(host2);
+    if (lower === "source") return !/^\d+$/.test(value);
+    return lower === "cid" && !/\d/.test(value);
+  }
+  function distinguishingQuery(url, host2) {
+    const { searchParams } = new URL(url);
+    const kept = [...searchParams].filter(([name, value]) => !isSharingParam(host2, name, value));
+    for (const name of [...searchParams.keys()]) searchParams.delete(name);
+    for (const [name, value] of kept) searchParams.append(name, value);
+    searchParams.sort();
+    return kept.length > 0 ? `?${searchParams}` : "";
+  }
+  function isProfilePage(host2, path, searchParams) {
+    const page = host2.replace(/^(?:m|mobile)\./, "") + path;
+    const byParam = PAGES_BY_PARAM.find((entry) => entry.page.test(page));
+    if (byParam) return !byParam.params.some((name) => searchParams.get(name));
+    return PROFILE_PAGES.some((pattern) => pattern.test(page));
+  }
+  function archivedAddress({ host: host2, pathname, search }) {
+    const address = host2 === "web.archive.org" && pathname.match(ARCHIVED_ADDRESS)?.[1];
+    if (!address) return null;
+    return (/^https?:/i.test(address) ? address : `http://${address}`) + search;
+  }
+  function normalizeLink(url) {
+    let parsed;
+    try {
+      parsed = new URL(url);
+    } catch {
+      return null;
+    }
+    if (!["http:", "https:"].includes(parsed.protocol)) return null;
+    const original = archivedAddress(parsed);
+    if (original) return normalizeLink(original);
+    const host2 = parsed.host.replace(/^www\./, "");
+    if (GIF_HOSTS$1.some((gifHost) => host2 === gifHost || host2.endsWith(`.${gifHost}`))) return null;
+    const path = parsed.pathname.replace(/\/+$/, "");
+    const videoId = youtubeVideoId(host2, path, parsed.searchParams);
+    if (videoId) return `youtube.com/watch?v=${videoId}`;
+    if (YOUTUBE_HOSTS.includes(host2) && ["/watch", "/shorts"].includes(path)) return null;
+    if (isProfilePage(host2, path, parsed.searchParams)) return null;
+    const query = identifiesArticle(path) ? "" : distinguishingQuery(url, host2);
+    return path || query ? host2 + path + query : null;
+  }
+  function factsOf(postView) {
+    const record = postView?.record;
+    const card = cardIn(record?.embed) ?? cardIn(postView?.embed);
+    const links = [card, ...textLinks(record)].map(normalizeLink).filter(Boolean);
+    return {
+      uri: stringOrNull(postView?.uri),
+      authorDid: stringOrNull(postView?.author?.did),
+      replyRoot: stringOrNull(record?.reply?.root?.uri),
+      replyParent: stringOrNull(record?.reply?.parent?.uri),
+      quote: quoteIn(record?.embed) ?? quoteIn(postView?.embed),
+      links: [...new Set(links)]
+    };
+  }
+  function addTo(map, key, value) {
+    const values = map.get(key);
+    if (values) values.push(value);
+    else map.set(key, [value]);
+  }
+  function addSharer(sharers, key, did2) {
+    const accounts = sharers.get(key);
+    if (accounts) accounts.add(did2);
+    else sharers.set(key, /* @__PURE__ */ new Set([did2]));
+  }
+  function addShared(map, sharers, topic) {
+    for (const [key, accounts] of sharers) {
+      if (accounts.size >= MIN_SHARING_ACCOUNTS) addTo(map, key, topic);
+    }
+  }
+  function buildTopicIndex(topics) {
+    const index2 = {
+      listed: /* @__PURE__ */ new Map(),
+      urisByRkey: /* @__PURE__ */ new Map(),
+      quotes: /* @__PURE__ */ new Map(),
+      links: /* @__PURE__ */ new Map()
+    };
+    const lastListAt = Math.max(...topics.map((topic) => topic.listedAt ?? -Infinity));
+    for (const { topicId, name, description, rank, listedAt, posts } of topics) {
+      const isRanked = lastListAt === -Infinity || listedAt === lastListAt;
+      const topic = { topicId, name, description, rank: isRanked ? rank : null };
+      const quoteSharers = /* @__PURE__ */ new Map();
+      const linkSharers = /* @__PURE__ */ new Map();
+      const postsByUri = new Map(posts.map((post) => [post.uri, post]));
+      for (const { uri: uri2, quote, links } of postsByUri.values()) {
+        const [, , did2, , rkey] = uri2.split("/");
+        if (!index2.listed.has(uri2)) addTo(index2.urisByRkey, rkey, uri2);
+        addTo(index2.listed, uri2, topic);
+        if (quote) addSharer(quoteSharers, quote, did2);
+        for (const link of links) addSharer(linkSharers, link, did2);
+      }
+      addShared(index2.quotes, quoteSharers, topic);
+      addShared(index2.links, linkSharers, topic);
+    }
+    return index2;
+  }
+  function compareTags(a, b) {
+    if (a.reason === "listed" !== (b.reason === "listed")) return a.reason === "listed" ? -1 : 1;
+    return (a.rank ?? Number.MAX_VALUE) - (b.rank ?? Number.MAX_VALUE);
+  }
+  function toTags(matches) {
+    const tags = /* @__PURE__ */ new Map();
+    for (const [reason, topics] of matches) {
+      for (const topic of topics ?? []) {
+        if (!tags.has(topic.topicId)) tags.set(topic.topicId, { ...topic, reason });
+      }
+    }
+    return [...tags.values()].sort(compareTags);
+  }
+  function continuesThread(facts, rootFacts) {
+    return Boolean(
+      rootFacts?.uri && facts.replyRoot === rootFacts.uri && facts.authorDid && facts.authorDid === rootFacts.authorDid
+    );
+  }
+  function tagsForFacts(facts, index2, { rootFacts } = {}) {
+    return toTags([
+      ["listed", index2.listed.get(facts.uri)],
+      ["thread", index2.listed.get(facts.replyRoot)],
+      ["thread", index2.listed.get(facts.replyParent)],
+      ["quote", index2.listed.get(facts.quote)],
+      ["quote", index2.quotes.get(facts.quote)],
+      ...facts.links.map((link) => ["link", index2.links.get(link)]),
+      ["continues", continuesThread(facts, rootFacts) ? tagsForFacts(rootFacts, index2) : []]
+    ]);
+  }
+  function tagsForId(rkey, index2, authorDid) {
+    const uris = index2.urisByRkey.get(rkey) ?? [];
+    return toTags(
+      uris.filter((uri2) => !authorDid || uri2.startsWith(`at://${authorDid}/`)).map((uri2) => ["listed", index2.listed.get(uri2)])
+    );
+  }
+  const TAGS_CHANGED_EVENT = "bsky-nav-tags-changed";
+  const READ_INTERVAL_MS = 25 * 60 * 1e3;
+  const REFRESH_GAP_MS = 10 * 1e3;
+  const NOTIFY_GAP_MS = 500;
+  const SETTING_TTL_MS = 1e3;
+  const SETTING_CHECK_MS = 60 * 1e3;
+  const EMPTY_INDEX = buildTopicIndex([]);
+  function msLeft(gapMs, lastMs, nowMs) {
+    return Math.min(gapMs, Math.max(0, lastMs + gapMs - nowMs));
+  }
+  class TagService {
+    constructor() {
+      this._store = null;
+      this._topics = null;
+      this._tabEnabled = false;
+      this._tabBadgesOn = false;
+      this._index = EMPTY_INDEX;
+      this._isStale = false;
+      this._needsRefresh = false;
+      this._refreshId = null;
+      this._refreshedAt = -Infinity;
+      this._notifyId = null;
+      this._notifiedAt = -Infinity;
+      this._settingReadAt = -Infinity;
+      this._queue = Promise.resolve();
+      this._homePosts = /* @__PURE__ */ new Map();
+    }
+    /**
+     * Set the service up and, if enabled, load the collected topics and read those that are due.
+     * @param {object} options
+     * @param {() => import('./CollectionStore.js').CollectionStore} options.createStore called each
+     *   time tags are turned on, as a closed store can't be used again
+     * @param {import('./PostFacts.js').PostFacts} options.facts
+     * @param {import('./TopicService.js').TopicService} options.topics
+     * @param {boolean} options.enabled whether tags are on: both badges and trending topics
+     * @param {boolean} options.badgesOn whether the setting for badges alone is on
+     * @param {() => {enabled: boolean}} options.getSettings the setting as stored now, which another
+     *   tab may have saved
+     * @param {() => void} options.notify dispatches TAGS_CHANGED_EVENT
+     * @param {object} [options.timers]
+     * @param {() => number} [options.now]
+     * @param {object} [options.visibility]
+     */
+    init({
+      createStore,
+      facts,
+      topics,
+      enabled,
+      badgesOn,
+      getSettings,
+      notify: notify2,
+      timers = REAL_TIMERS,
+      now = timers.now,
+      visibility = REAL_VISIBILITY
+    }) {
+      this._createStore = createStore;
+      this._facts = facts;
+      this._topicService = topics;
+      this._getSettings = getSettings;
+      this._notify = notify2;
+      this._timers = timers;
+      this._now = now;
+      this._visibility = visibility;
+      this._timeouts = new PollerTimeouts(timers);
+      facts.onLearned(() => this._changed());
+      topics.onFeedRead((topicId, result) => this._handleFeed(topicId, result));
+      topics.onTrendsRead((trends) => this._handleTrends(trends));
+      visibility.onChange(() => {
+        if (visibility.isHidden()) {
+          this._timeouts.unschedule();
+          return;
+        }
+        this._checkSetting();
+        if (this._needsRefresh) this._refreshSoon();
+        this._scheduleSettingCheck();
+      });
+      this._tabEnabled = enabled;
+      this._tabBadgesOn = badgesOn;
+      this._follow({ enabled });
+      if (enabled) this._readTagsNow();
+      if (!visibility.isHidden()) this._scheduleSettingCheck();
+    }
+    /**
+     * Apply the setting as saved by this tab. If that turns tags on, the topics are read right away,
+     * once those collected before are loaded. If it turns badges off, what was collected is deleted.
+     * @param {{enabled: boolean, badgesOn: boolean}} settings as for `init`
+     */
+    applyConfig({ enabled, badgesOn }) {
+      if (this._tabBadgesOn && !badgesOn) this._deleteCollection();
+      this._tabBadgesOn = badgesOn;
+      const isTurnedOn = enabled && !(this._tabEnabled && this._store);
+      this._tabEnabled = enabled;
+      this._follow({ enabled });
+      if (isTurnedOn) this._readTagsNow();
+    }
+    /** Whether tags are on, by the setting as stored now. */
+    isEnabled() {
+      return this._checkSetting();
+    }
+    /**
+     * Whether a collected topic lists the post.
+     * @param {string} uri
+     * @returns {boolean}
+     */
+    isListed(uri2) {
+      return this._index.listed.has(uri2);
+    }
+    /**
+     * The topics a post is in, as far as is known now. If the post must be looked up first,
+     * TAGS_CHANGED_EVENT follows once that is done: ask again then.
+     * @param {{actor: string, rkey: string, home?: boolean}} post `actor` is the author's handle or
+     *   DID, `rkey` the post's id; `home` if it is on a Home feed, to be counted. For a repost, give
+     *   the reposted post.
+     * @returns {object[]} Tag[], listed topics first, then by rank
+     */
+    tagsFor({ actor, rkey, home = false }) {
+      if (!actor || !rkey || !this._checkSetting(SETTING_TTL_MS)) return [];
+      const ref = { actor, rkey };
+      const facts = this._facts.use(this._facts.uriOf(ref));
+      if (facts) this._facts.use(facts.replyRoot);
+      const tags = this._currentTags(ref);
+      if (home) {
+        const key = `${actor}/${rkey}`;
+        if (!this._homePosts.has(key)) this._homePosts.set(key, { ...ref, uri: null, reason: null });
+        this._updateHomePost(this._homePosts.get(key));
+      }
+      const canMatch = this._index.listed.size > 0;
+      if (canMatch && (facts || tags.length === 0)) this._facts.want(ref);
+      return tags;
+    }
+    /**
+     * Take in posts another part of the script has read, which saves looking them up.
+     * @param {object[]} postViews PostView[]
+     */
+    learn(postViews) {
+      if (this._checkSetting(SETTING_TTL_MS)) this._facts.learn(postViews);
+    }
+    /**
+     * How many of the posts seen on Home since the page opened are tagged now, and by which first
+     * reason. Continued threads count as `thread`. A post whose facts were dropped to save space
+     * keeps its group.
+     * @returns {{posts: number, tagged: number, listed: number, thread: number, quote: number,
+     *   link: number}}
+     */
+    counts() {
+      const counts = { posts: 0, tagged: 0, listed: 0, thread: 0, quote: 0, link: 0 };
+      if (!this._checkSetting(SETTING_TTL_MS)) return counts;
+      const counted = /* @__PURE__ */ new Set();
+      for (const [key, post] of this._homePosts) {
+        this._updateHomePost(post);
+        const id2 = post.uri ?? key;
+        if (counted.has(id2)) continue;
+        counted.add(id2);
+        counts.posts++;
+        if (!post.reason) continue;
+        counts.tagged++;
+        counts[post.reason === "continues" ? "thread" : post.reason]++;
+      }
+      return counts;
+    }
+    /**
+     * @param {string} topicId
+     * @returns {object|null} CollectedTopic; treat it as read-only
+     */
+    topic(topicId) {
+      return this._topics?.get(topicId) ?? null;
+    }
+    /**
+     * The trending topics whose feeds are to be read for tags now, for `TopicPoller`.
+     * @returns {string[]} topic ids, the one read longest ago first
+     */
+    getTagReads() {
+      if (!this._checkSetting() || !this._topics) return [];
+      const nowMs = this._now();
+      const readAt = (topicId) => {
+        const atMs = this._topics.get(topicId)?.readAt ?? 0;
+        return atMs > nowMs ? 0 : atMs;
+      };
+      return this._topicService.getTrends().map((trend) => trend.topicId).filter((topicId) => nowMs - readAt(topicId) >= READ_INTERVAL_MS).sort((a, b) => readAt(a) - readAt(b));
+    }
+    // Internals
+    /**
+     * Follow the setting as stored now, or as read in the last `maxAgeMs`.
+     * @returns {boolean} whether tags are on
+     */
+    _checkSetting(maxAgeMs = 0) {
+      if (!this._getSettings) return false;
+      const nowMs = this._now();
+      if (msLeft(maxAgeMs, this._settingReadAt, nowMs) === 0) {
+        this._settingReadAt = nowMs;
+        this._follow(this._getSettings());
+      }
+      return this._store !== null;
+    }
+    /** Read the topics that are due, once those collected before are loaded. */
+    _readTagsNow() {
+      this._inOrder(() => this._topicService.readTagsNow());
+    }
+    _follow({ enabled }) {
+      if (enabled && !this._store) this._turnOn();
+      if (!enabled && this._store) this._turnOff();
+    }
+    _scheduleSettingCheck() {
+      this._timeouts.schedule(() => {
+        this._checkSetting();
+        this._scheduleSettingCheck();
+      }, SETTING_CHECK_MS);
+    }
+    _turnOn() {
+      const store = this._createStore();
+      this._store = store;
+      store.onChange(() => {
+        if (this._store !== store) return;
+        this._isStale = true;
+        this._refreshSoon();
+      });
+      this._isStale = true;
+      this._refreshedAt = -Infinity;
+      this._refreshSoon();
+    }
+    /** Turn tags off and delete what was collected, also for the other tabs. */
+    _deleteCollection() {
+      const store = this._store ?? this._createStore();
+      if (this._store) this._letGo();
+      store.clear().catch((error) => console.warn("Deleting the collected topic posts failed:", error)).finally(() => store.close());
+    }
+    /** Turn tags off. What was collected stays in the database. */
+    _turnOff() {
+      const store = this._store;
+      this._letGo();
+      store.close();
+    }
+    /** Forget the store, which the caller closes, and all that came from it. */
+    _letGo() {
+      this._store = null;
+      this._topics = null;
+      this._index = EMPTY_INDEX;
+      this._needsRefresh = false;
+      this._timers.clearTimeout(this._refreshId);
+      this._refreshId = null;
+      this._facts.cancel();
+      for (const post of this._homePosts.values()) post.reason = null;
+      this._changed();
+    }
+    /** A post's tags by what is known, without asking for more. */
+    _currentTags(ref) {
+      const uri2 = this._facts.uriOf(ref);
+      const facts = this._facts.get(uri2);
+      if (!facts) return tagsForId(ref.rkey, this._index, uri2?.split("/")[2]);
+      return tagsForFacts(facts, this._index, { rootFacts: this._facts.get(facts.replyRoot) });
+    }
+    /** Work out a Home post's URI and group again, as far as is known now. */
+    _updateHomePost(post) {
+      const listedUris = this._index.urisByRkey.get(post.rkey) ?? [];
+      const onlyListed = listedUris.length === 1 ? listedUris[0] : null;
+      post.uri = this._facts.uriOf(post) ?? onlyListed ?? post.uri;
+      const [first] = this._currentTags(post);
+      if (first || this._facts.get(post.uri)) post.reason = first?.reason ?? null;
+    }
+    _handleTrends(trends) {
+      if (!this._checkSetting()) return;
+      this._isStale = true;
+      const nowMs = this._now();
+      this._update(async (store) => {
+        const listed = noteListed([...this._topics.values()], trends, nowMs);
+        listed.forEach((topic) => this._topics.set(topic.topicId, topic));
+        await store.put(listed);
+        if (this._store !== store) return;
+        const { topics, removedIds } = pruneCollection([...this._topics.values()], nowMs);
+        this._setTopics(topics);
+        await store.remove(removedIds);
+      });
+    }
+    /** Collect what a feed lists. One that is gone lists nothing, but counts as read. */
+    _handleFeed(topicId, { facts }) {
+      if (!this._checkSetting()) return;
+      const nowMs = this._now();
+      this._update(async (store) => {
+        const before = this._topics.get(topicId);
+        const isIt = (topic2) => topic2.topicId === topicId;
+        const source = this._topicService.getTrends().find(isIt) ?? this._topicService.getTopics().find(isIt) ?? before?.name;
+        if (source === void 0) return;
+        const topic = addListed(before, source, facts, nowMs);
+        this._topics.set(topicId, topic);
+        await store.put([topic]);
+      });
+    }
+    _setTopics(topics) {
+      this._topics = new Map(topics.map((topic) => [topic.topicId, topic]));
+    }
+    /** Run work that changes the collection, then match posts with the result. */
+    _update(work) {
+      const { _store: store } = this;
+      this._inOrder(work).then(() => {
+        if (this._store === store) this._refreshSoon();
+      });
+    }
+    /**
+     * Run `work(store)` after the work before it, with the store's changes loaded. Skipped if tags
+     * are turned off first.
+     */
+    _inOrder(work) {
+      const { _store: store } = this;
+      const run = async () => {
+        if (this._store !== store) return;
+        if (this._isStale) {
+          this._isStale = false;
+          const topics = await store.load();
+          if (this._store !== store) return;
+          this._setTopics(topics);
+        }
+        await work(store);
+      };
+      this._queue = this._queue.then(run).catch((error) => console.warn("Collecting topic posts failed:", error));
+      return this._queue;
+    }
+    /**
+     * Rebuild the index with the latest changes, 10 seconds after the last time or later. At once
+     * while it is empty, so the first posts collected are used right away.
+     */
+    _refreshSoon() {
+      this._needsRefresh = true;
+      if (this._refreshId !== null || this._visibility.isHidden()) return;
+      this._refreshId = this._timers.setTimeout(
+        () => {
+          this._refreshId = null;
+          if (this._visibility.isHidden()) return;
+          this._needsRefresh = false;
+          this._refreshedAt = this._now();
+          this._inOrder(() => {
+            this._index = buildTopicIndex([...this._topics.values()]);
+            if (this._index.listed.size === 0) this._refreshedAt = -Infinity;
+            this._changed();
+          });
+        },
+        msLeft(REFRESH_GAP_MS, this._refreshedAt, this._now())
+      );
+    }
+    /** Tell the page, never while it is asking, and at most twice a second. */
+    _changed() {
+      if (this._notifyId !== null) return;
+      this._notifyId = this._timers.setTimeout(
+        () => {
+          this._notifyId = null;
+          this._notifiedAt = this._now();
+          this._notify();
+        },
+        msLeft(NOTIFY_GAP_MS, this._notifiedAt, this._now())
+      );
+    }
+  }
+  const tagService = new TagService();
+  const TOPIC_BADGE_CLASS = "bsky-nav-topic-badge";
+  const SLOT_CLASS = "bsky-nav-topic-slot";
+  const TOPIC_SLOT_SELECTOR = `.${SLOT_CLASS}`;
+  const POST_SELECTOR = ".item, .unrolled-reply, .proactive-unroll-root, .sidecar-post";
+  const REASON_TEXT = {
+    listed: "Listed in this topic",
+    thread: "Reply in a listed thread",
+    quote: "Quotes a listed post",
+    link: "Shares a link with the topic",
+    continues: "Continues a tagged thread"
+  };
+  let clicksInstalled = false;
+  let currentOnOpen = null;
+  function badgeView(tags) {
+    if (!tags?.length) return null;
+    const [first, ...others] = tags;
+    const named = tags.map((tag) => `${tag.name} (${REASON_TEXT[tag.reason]})`).join(", ");
+    return {
+      text: first.name,
+      more: others.length > 0 ? `+${others.length}` : "",
+      guessed: first.reason !== "listed",
+      tooltip: tags.map((tag) => [tag.name, tag.description, REASON_TEXT[tag.reason]].filter(Boolean).join("\n")).join("\n\n"),
+      label: `${others.length > 0 ? "Topics" : "Topic"}: ${named}`
+    };
+  }
+  function sameTopics(a, b) {
+    const ids = new Set(a.map((tag) => tag.topicId));
+    return ids.size === b.length && b.every((tag) => ids.has(tag.topicId));
+  }
+  function createSlot() {
+    const slot = document.createElement("span");
+    slot.className = SLOT_CLASS;
+    const badge = document.createElement("button");
+    badge.type = "button";
+    badge.className = TOPIC_BADGE_CLASS;
+    badge.tabIndex = -1;
+    badge.setAttribute("aria-haspopup", "menu");
+    badge.setAttribute("aria-expanded", "false");
+    for (const part of ["name", "more"]) {
+      const span2 = document.createElement("span");
+      span2.className = `${TOPIC_BADGE_CLASS}-${part}`;
+      badge.append(span2);
+    }
+    slot.append(badge);
+    return slot;
+  }
+  function fillBadge(badge, tags) {
+    const data = JSON.stringify(tags);
+    if (badge.dataset.topicTags === data) return;
+    const view = badgeView(tags);
+    badge.dataset.topicTags = data;
+    badge.dataset.topicReason = tags[0].reason;
+    badge.classList.toggle(`${TOPIC_BADGE_CLASS}-guessed`, view.guessed);
+    badge.title = view.tooltip;
+    badge.setAttribute("aria-label", view.label);
+    badge.querySelector(`.${TOPIC_BADGE_CLASS}-name`).textContent = view.text;
+    badge.querySelector(`.${TOPIC_BADGE_CLASS}-more`).textContent = view.more;
+  }
+  function slotsOf(postEl) {
+    return [...postEl.querySelectorAll(TOPIC_SLOT_SELECTOR)].filter(
+      (slot) => slot.closest(POST_SELECTOR) === postEl
+    );
+  }
+  function findBadge(postEl) {
+    return slotsOf(postEl)[0]?.querySelector(`.${TOPIC_BADGE_CLASS}`) ?? null;
+  }
+  function topOf(column) {
+    const isOther = (child) => !child.classList.contains(SLOT_CLASS);
+    return { parent: column, before: [...column.children].find(isOther) ?? null };
+  }
+  function placeBadge(postEl, place, tags) {
+    const slots = slotsOf(postEl);
+    const wanted = Boolean(place) && tags.length > 0;
+    slots.slice(wanted ? 1 : 0).forEach((slot2) => slot2.remove());
+    if (!wanted) return;
+    const slot = slots[0] ?? createSlot();
+    fillBadge(slot.querySelector(`.${TOPIC_BADGE_CLASS}`), tags);
+    const isInPlace = slot.parentElement === place.parent && slot.nextElementSibling === place.before;
+    if (!isInPlace) place.parent.insertBefore(slot, place.before);
+  }
+  function removeBadges(root) {
+    root.querySelectorAll(TOPIC_SLOT_SELECTOR).forEach((slot) => slot.remove());
+  }
+  function isOwnMutation(record) {
+    if (record.type !== "childList") return false;
+    const added = [...record.addedNodes];
+    const isBadge = (node) => Boolean(node.classList?.contains(SLOT_CLASS));
+    if ([...added, ...record.removedNodes].every(isBadge)) return true;
+    const isText = (node) => node.nodeType === 3;
+    return added.length > 0 && added.every(isText) && Boolean(record.target.closest?.(TIMESTAMP_LINK_SELECTOR$1));
+  }
+  function badgeFromTarget(target2) {
+    return typeof target2?.closest === "function" ? target2.closest(`.${TOPIC_BADGE_CLASS}`) : null;
+  }
+  function onBadgeEvent(event) {
+    const badge = badgeFromTarget(event.target);
+    if (!badge) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.type === "click") currentOnOpen?.(JSON.parse(badge.dataset.topicTags), badge);
+  }
+  function onBadgeKeydown(event) {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    if (badgeFromTarget(event.target)) event.stopPropagation();
+  }
+  function installTopicBadgeClicks(onOpen) {
+    currentOnOpen = onOpen;
+    if (clicksInstalled) return;
+    clicksInstalled = true;
+    for (const type of ["pointerdown", "mousedown", "click", "auxclick"]) {
+      document.addEventListener(type, onBadgeEvent, true);
+    }
+    window.addEventListener("keydown", onBadgeKeydown, true);
+  }
+  const WATCHED_EMPTY_MESSAGE = "No watched threads. Press w on a post, or click its bell, to watch it for new replies.";
+  const SAFE_PATH_BASE = "https://bsky.app";
+  const SAFE_PATH_RE = /^\/(?![/\\])[^\s\\\u0000-\u001f\u007f]*$/;
+  function safeAppPath(path) {
+    if (typeof path !== "string" || !SAFE_PATH_RE.test(path)) return "#";
+    try {
+      return new URL(path, SAFE_PATH_BASE).origin === SAFE_PATH_BASE ? path : "#";
+    } catch {
+      return "#";
+    }
+  }
+  function buildWatchedEntries(watches, nowMs, follow) {
+    return watches.map((record) => ({
+      postId: record.postId,
+      kinds: resolveKinds(record, follow),
+      href: safeAppPath(record.url),
+      author: record.authorHandle ? `@${record.authorHandle}` : record.authorDid || "",
+      snippet: record.snippet || "",
+      watchedLabel: `Watched ${relativeTime(record.watchedAt, nowMs)}`,
+      unavailable: Boolean(record.unavailable),
+      replies: (record.unseen || []).map((reply) => postEntry(reply, nowMs)),
+      quotes: (record.quotes?.unseen || []).map((quote) => postEntry(quote, nowMs)),
+      reposts: (record.reposts?.unseen || []).map((repost) => ({
+        href: safeAppPath(profileUrl(repost)),
+        name: repost.name || repost.handle || "",
+        handle: repost.handle ? `@${repost.handle}` : "",
+        time: relativeTime(repost.foundAt, nowMs)
+      })),
+      summary: activitySummary({
+        replies: (record.unseen || []).length,
+        reposts: (record.reposts?.unseen || []).length,
+        quotes: (record.quotes?.unseen || []).length
+      })
+    }));
+  }
+  function postEntry(post, nowMs) {
+    return {
+      href: safeAppPath(replyUrl(post)),
+      name: post.authorName || post.authorHandle || "",
+      handle: post.authorHandle ? `@${post.authorHandle}` : "",
+      text: post.text || "",
+      time: relativeTime(post.indexedAt, nowMs)
+    };
+  }
+  function repostHtml(repost) {
+    return `
+      <li class="bsky-nav-watched-reply bsky-nav-watched-repost">
+        <a class="bsky-nav-watched-reply-link" href="${escapeHtml(repost.href)}">
+          <span class="bsky-nav-watched-reply-head">
+            <span class="bsky-nav-watched-reply-name">${escapeHtml(repost.name)}</span>
+            <span class="bsky-nav-watched-reply-handle">${escapeHtml(repost.handle)}</span>
+            <span class="bsky-nav-watched-reply-time">${escapeHtml(repost.time)}</span>
+            <span class="bsky-nav-watched-kind">Reposted</span>
+          </span>
+        </a>
+      </li>`;
+  }
+  function replyHtml(reply, kind = "reply") {
+    const extraClass = kind === "quote" ? " bsky-nav-watched-quote" : "";
+    const kindLabel = kind === "quote" ? '<span class="bsky-nav-watched-kind">Quoted</span>' : "";
+    return `
+      <li class="bsky-nav-watched-reply${extraClass}">
+        <a class="bsky-nav-watched-reply-link" href="${escapeHtml(reply.href)}">
+          <span class="bsky-nav-watched-reply-head">
+            <span class="bsky-nav-watched-reply-name">${escapeHtml(reply.name)}</span>
+            <span class="bsky-nav-watched-reply-handle">${escapeHtml(reply.handle)}</span>
+            <span class="bsky-nav-watched-reply-time">${escapeHtml(reply.time)}</span>
+            ${kindLabel}
+          </span>
+          <span class="bsky-nav-watched-reply-text">${escapeHtml(reply.text)}</span>
+        </a>
+      </li>`;
+  }
+  function kindsHtml(entry) {
+    const kinds = entry.kinds || { replies: true, reposts: false, quotes: false };
+    const boxes = WATCH_KINDS.map(
+      (kind) => `
+        <label class="bsky-nav-watched-kind-toggle">
+          <input type="checkbox" data-watched-kind="${kind}"${kinds[kind] ? " checked" : ""}>
+          ${escapeHtml(KIND_LABELS[kind])}
+        </label>`
+    ).join("");
+    return `
+    <fieldset class="bsky-nav-watched-kinds">
+      <legend class="bsky-nav-watched-kinds-legend">Watch for</legend>${boxes}
+    </fieldset>`;
+  }
+  function entryHtml(entry) {
+    const reposts = entry.reposts || [];
+    const quotes = entry.quotes || [];
+    const hasUnseen = entry.replies.length + reposts.length + quotes.length > 0;
+    const classes = ["bsky-nav-watched-entry"];
+    if (hasUnseen) classes.push("bsky-nav-watched-entry-unseen");
+    if (entry.unavailable) classes.push("bsky-nav-watched-entry-unavailable");
+    const unavailable = entry.unavailable ? '<span class="bsky-nav-watched-unavailable">Post unavailable</span>' : "";
+    const replies = entry.replies.length > 0 ? `<ul class="bsky-nav-watched-replies">${entry.replies.map((r) => replyHtml(r)).join("")}</ul>` : "";
+    const quoteList = quotes.length > 0 ? `<ul class="bsky-nav-watched-replies bsky-nav-watched-quotes" aria-label="New quotes">${quotes.map((q) => replyHtml(q, "quote")).join("")}</ul>` : "";
+    const repostList = reposts.length > 0 ? `<ul class="bsky-nav-watched-replies bsky-nav-watched-reposts" aria-label="New reposts">${reposts.map(repostHtml).join("")}</ul>` : "";
+    const summary = hasUnseen && entry.summary ? `<span class="bsky-nav-watched-summary">${escapeHtml(entry.summary)}</span>` : "";
+    const markSeen = hasUnseen ? '<button type="button" class="bsky-nav-watched-btn" data-watched-action="mark-seen">Mark seen</button>' : "";
+    return `
+  <li class="${classes.join(" ")}" data-post-id="${escapeHtml(entry.postId)}">
+    <a class="bsky-nav-watched-entry-link" href="${escapeHtml(entry.href)}">
+      <span class="bsky-nav-watched-author">${escapeHtml(entry.author)}</span>
+      <span class="bsky-nav-watched-snippet">${escapeHtml(entry.snippet)}</span>
+    </a>
+    <div class="bsky-nav-watched-meta">
+      <span class="bsky-nav-watched-since">${escapeHtml(entry.watchedLabel)}</span>
+      ${summary}
+      ${unavailable}
+    </div>
+    ${replies}
+    ${quoteList}
+    ${repostList}
+    ${kindsHtml(entry)}
+    <div class="bsky-nav-watched-actions">
+      ${markSeen}
+      <button type="button" class="bsky-nav-watched-btn" data-watched-action="unwatch">Stop watching</button>
+    </div>
+  </li>`;
+  }
+  function watchedPanelHtml({ entries, hasApi }) {
+    const notice = hasApi ? "" : `<p class="bsky-nav-watched-notice">${escapeHtml(NEEDS_LOGIN_MESSAGE)}</p>`;
+    if (entries.length === 0) {
+      return `${notice}<p class="bsky-nav-watched-empty">${escapeHtml(WATCHED_EMPTY_MESSAGE)}</p>`;
+    }
+    return `${notice}<ul class="bsky-nav-watched-list">${entries.map(entryHtml).join("")}</ul>`;
+  }
+  const CLAIM_SETTLE_MS = 100;
+  function createTabClaim({ key, getValue, setValue, timers = REAL_TIMERS, tabId }) {
+    function read2() {
+      try {
+        return JSON.parse(getValue(key, "null"));
+      } catch {
+        return null;
+      }
+    }
+    const isMine = () => read2()?.tabId === tabId;
+    async function take() {
+      setValue(key, JSON.stringify({ startedAt: timers.now(), tabId }));
+      await new Promise((resolve) => timers.setTimeout(resolve, CLAIM_SETTLE_MS));
+      return isMine();
+    }
+    return { take, isMine, read: read2 };
+  }
+  const HOUR_MS$1 = 60 * 60 * 1e3;
+  const DAY_MS = 24 * HOUR_MS$1;
+  const MAX_ACTIVE_TOPICS = 20;
+  const MAX_TOPICS = 50;
+  const MAX_KNOWN_POSTS = 1e3;
+  const MAX_TOPIC_POSTS = 200;
+  const BUSY_POSTS_PER_HOUR = 10;
+  const BUSY_DUE_MS = 3 * HOUR_MS$1;
+  const DUE_MS = HOUR_MS$1;
+  const TOPIC_ENDED_MS = DAY_MS;
+  const ENDED_CHECK_MS = HOUR_MS$1;
+  const ENDED_CHECK_FOR_MS = 7 * DAY_MS;
+  const SEEN_LISTED_MS = DAY_MS;
+  const TOPIC_TOMBSTONE_TTL_MS = 30 * DAY_MS;
+  function isoOf(ms) {
+    return new Date(ms).toISOString();
+  }
+  function laterOf(a, b) {
+    if (!a) return b || null;
+    if (!b) return a;
+    const diff = timeOf(b) - timeOf(a);
+    if (diff !== 0) return diff > 0 ? b : a;
+    return b > a ? b : a;
+  }
+  function earlierOf(a, b) {
+    if (!a || !b) return a || b || null;
+    return laterOf(a, b) === a ? b : a;
+  }
+  function knownOf(record) {
+    return Array.isArray(record.known) ? record.known : [];
+  }
+  function postsOf(record) {
+    return Array.isArray(record.posts) ? record.posts : [];
+  }
+  function withLists(record) {
+    if (Array.isArray(record.known) && Array.isArray(record.posts)) return record;
+    return { ...record, known: knownOf(record), posts: postsOf(record) };
+  }
+  function compare$1(a, b) {
+    return a < b ? -1 : a > b ? 1 : 0;
+  }
+  function newestFirst(atField) {
+    return (a, b) => timeOf(b[atField]) - timeOf(a[atField]) || compare$1(a.uri, b.uri);
+  }
+  function boundKnown(entries, knownBefore) {
+    const after = (before2) => (entry) => !before2 || timeOf(entry.at) > timeOf(before2);
+    let known = entries.filter(after(knownBefore)).sort(newestFirst("at"));
+    let before = knownBefore;
+    if (known.length > MAX_KNOWN_POSTS) {
+      before = laterOf(before, known[MAX_KNOWN_POSTS].at);
+      known = known.slice(0, MAX_KNOWN_POSTS).filter(after(before));
+    }
+    return { known, knownBefore: before };
+  }
+  function flagHidden(posts, authorDids) {
+    const dids = new Set(authorDids);
+    const flags = (p) => !p.hidden && dids.has(p.authorDid);
+    return posts.some(flags) ? posts.map((p) => flags(p) ? { ...p, hidden: true } : p) : posts;
+  }
+  function boundPosts(posts) {
+    const newest = [...posts].sort(newestFirst("indexedAt"));
+    if (newest.length <= MAX_TOPIC_POSTS) return newest;
+    return [...newest.filter((p) => !p.hidden), ...newest.filter((p) => p.hidden)].slice(0, MAX_TOPIC_POSTS).sort(newestFirst("indexedAt"));
+  }
+  function storedPost(post) {
+    return {
+      uri: post.uri,
+      authorDid: post.authorDid ?? null,
+      authorHandle: post.authorHandle ?? null,
+      authorName: post.authorName ?? null,
+      authorAvatar: post.authorAvatar ?? null,
+      text: post.text ?? "",
+      indexedAt: post.indexedAt,
+      likeCount: post.likeCount ?? 0,
+      seenAt: post.seenAt ?? null,
+      reportedAt: post.reportedAt ?? null,
+      unfiltered: Boolean(post.unfiltered),
+      hidden: Boolean(post.hidden)
+    };
+  }
+  function createTopicWatch(trend, nowIso) {
+    return {
+      topicId: trend.topicId,
+      name: trend.name ?? "",
+      category: trend.category ?? "",
+      watchedAt: nowIso,
+      updatedAt: nowIso,
+      removedAt: null,
+      clearedAt: null,
+      endedAt: null,
+      lastAlertAt: null,
+      lastNewestAt: null,
+      lastCheckedAt: null,
+      baselined: false,
+      knownBefore: null,
+      known: [],
+      posts: []
+    };
+  }
+  function removeTopicWatch(record, nowIso) {
+    return {
+      ...createTopicWatch(record, record.watchedAt),
+      updatedAt: nowIso,
+      removedAt: nowIso
+    };
+  }
+  function isLiveTopic(record) {
+    return Boolean(record) && !record.removedAt;
+  }
+  function isEnded(record) {
+    return Boolean(record?.endedAt);
+  }
+  function applyTopicFeed(record, posts, nowMs, { hiddenAuthors = [], partial = false } = {}) {
+    if (!isLiveTopic(record)) return record;
+    const nowIso = isoOf(nowMs);
+    const knownUris = new Set(knownOf(record).map((k) => k.uri));
+    const stored = new Map(postsOf(record).map((p) => [p.uri, p]));
+    const added = [];
+    let lastNewestAt = record.lastNewestAt;
+    let changed = !record.baselined;
+    for (const post of posts) {
+      lastNewestAt = laterOf(lastNewestAt, post.indexedAt);
+      const old = stored.get(post.uri);
+      if (old) {
+        const unfiltered = old.unfiltered && Boolean(post.unfiltered);
+        if (unfiltered !== old.unfiltered) changed = true;
+        stored.set(post.uri, {
+          ...storedPost(post),
+          seenAt: old.seenAt,
+          reportedAt: old.reportedAt,
+          unfiltered,
+          hidden: Boolean(old.hidden || post.hidden)
+        });
+      }
+      const isKnown = knownUris.has(post.uri) || record.knownBefore && timeOf(post.indexedAt) <= timeOf(record.knownBefore);
+      if (isKnown) continue;
+      knownUris.add(post.uri);
+      added.push({ uri: post.uri, at: post.indexedAt });
+      changed = true;
+      if (!old && timeOf(post.indexedAt) > timeOf(record.watchedAt)) {
+        stored.set(post.uri, storedPost(post));
+      }
+    }
+    const found = [...stored.values()];
+    const kept = flagHidden(found, hiddenAuthors);
+    if (kept !== found) changed = true;
+    const stale = nowMs - timeOf(lastNewestAt ?? record.watchedAt) > TOPIC_ENDED_MS;
+    const settled = record.endedAt && timeOf(lastNewestAt) <= timeOf(record.lastNewestAt);
+    let endedAt = record.endedAt;
+    if (!settled && !stale) endedAt = null;
+    else if (!settled && !partial) endedAt = record.endedAt ?? nowIso;
+    if (endedAt !== record.endedAt) changed = true;
+    return {
+      ...record,
+      ...boundKnown([...knownOf(record), ...added], record.knownBefore),
+      posts: boundPosts(kept),
+      baselined: true,
+      endedAt,
+      lastNewestAt,
+      lastCheckedAt: nowIso,
+      updatedAt: changed ? nowIso : record.updatedAt
+    };
+  }
+  function endTopic(record, nowMs) {
+    if (!isLiveTopic(record)) return record;
+    const nowIso = isoOf(nowMs);
+    return {
+      ...record,
+      endedAt: record.endedAt ?? nowIso,
+      lastCheckedAt: nowIso,
+      updatedAt: record.endedAt ? record.updatedAt : nowIso
+    };
+  }
+  function isBusy(record, nowMs) {
+    const recent = knownOf(record).filter((k) => nowMs - timeOf(k.at) <= HOUR_MS$1);
+    return recent.length >= BUSY_POSTS_PER_HOUR;
+  }
+  function isShown$1(post, { includeUnfiltered = false } = {}) {
+    return !post.hidden && (includeUnfiltered || !post.unfiltered);
+  }
+  function unreported(record, options) {
+    if (!isLiveTopic(record)) return [];
+    return postsOf(record).filter((p) => !p.seenAt && !p.reportedAt && isShown$1(p, options));
+  }
+  function isDue(record, nowMs, joinMs = 0, options) {
+    if (unreported(record, options).length === 0) return false;
+    const wait2 = isBusy(record, nowMs) ? BUSY_DUE_MS : DUE_MS;
+    return nowMs - timeOf(record.lastAlertAt ?? record.watchedAt) >= wait2 - joinMs;
+  }
+  function needsCheck(record, nowMs, trendingIds) {
+    if (!isLiveTopic(record)) return false;
+    if (!isEnded(record) || trendingIds.has(record.topicId)) return true;
+    return nowMs - timeOf(record.endedAt) <= ENDED_CHECK_FOR_MS && nowMs - timeOf(record.lastCheckedAt) >= ENDED_CHECK_MS;
+  }
+  function unseenPosts(record, options) {
+    return postsOf(record).filter((p) => !p.seenAt && isShown$1(p, options)).sort(newestFirst("indexedAt"));
+  }
+  function listedPosts(record, nowMs, options) {
+    const listed = (p) => isEnded(record) || nowMs - timeOf(p.seenAt) <= SEEN_LISTED_MS;
+    const seen = postsOf(record).filter((p) => p.seenAt && isShown$1(p, options) && listed(p));
+    return [...unseenPosts(record, options), ...seen.sort(newestFirst("indexedAt"))];
+  }
+  function markPostsSeen(record, uris, nowIso) {
+    const wanted = new Set(uris);
+    const marks = (p) => wanted.has(p.uri) && !p.seenAt;
+    if (!postsOf(record).some(marks)) return record;
+    return {
+      ...record,
+      posts: postsOf(record).map((p) => marks(p) ? { ...p, seenAt: nowIso } : p),
+      updatedAt: nowIso
+    };
+  }
+  function hidePostsBy(record, authorDids, nowIso) {
+    const before = postsOf(record);
+    const posts = flagHidden(before, authorDids);
+    return posts === before ? record : { ...record, posts, updatedAt: nowIso };
+  }
+  function markReported(record, nowIso, { uris, includeUnfiltered } = {}) {
+    if (!isLiveTopic(record)) return record;
+    const covered = uris && new Set(uris);
+    const reported = new Set(
+      unreported(record, { includeUnfiltered }).map((p) => p.uri).filter((uri2) => !covered || covered.has(uri2))
+    );
+    return {
+      ...record,
+      posts: postsOf(record).map((p) => reported.has(p.uri) ? { ...p, reportedAt: nowIso } : p),
+      lastAlertAt: nowIso,
+      updatedAt: nowIso
+    };
+  }
+  function mergePost(a, b) {
+    const content = (p) => JSON.stringify([p.text, p.authorHandle, p.authorName, p.authorAvatar]);
+    const order = a.likeCount - b.likeCount || compare$1(content(a), content(b));
+    return {
+      ...order >= 0 ? a : b,
+      seenAt: earlierOf(a.seenAt, b.seenAt),
+      reportedAt: earlierOf(a.reportedAt, b.reportedAt),
+      unfiltered: a.unfiltered && b.unfiltered,
+      hidden: Boolean(a.hidden || b.hidden)
+    };
+  }
+  function unionByUri(a, b, combine) {
+    const byUri = /* @__PURE__ */ new Map();
+    for (const entry of [...a, ...b]) {
+      const old = byUri.get(entry.uri);
+      byUri.set(entry.uri, old ? combine(old, entry) : entry);
+    }
+    return [...byUri.values()];
+  }
+  function newerValue(a, b, field) {
+    const order = timeOf(a.updatedAt) - timeOf(b.updatedAt) || compare$1(a[field], b[field]);
+    return order >= 0 ? a[field] : b[field];
+  }
+  function mergeEndedAt(a, b) {
+    const order = timeOf(a.lastNewestAt) - timeOf(b.lastNewestAt);
+    if (order !== 0) return order > 0 ? a.endedAt : b.endedAt;
+    return earlierOf(a.endedAt, b.endedAt);
+  }
+  function mergeTopicWatch(a, b) {
+    if (!a || !b) return a || b ? withLists(a || b) : void 0;
+    const cleared = [a.removedAt, a.clearedAt, b.removedAt, b.clearedAt].reduce(laterOf, null);
+    const survives = (c) => !c.removedAt && (!cleared || timeOf(c.watchedAt) > timeOf(cleared));
+    const names = () => ({
+      topicId: a.topicId,
+      name: newerValue(a, b, "name"),
+      category: newerValue(a, b, "category")
+    });
+    if (!survives(a)) {
+      if (survives(b)) return { ...withLists(b), clearedAt: cleared };
+      return removeTopicWatch({ ...names(), watchedAt: laterOf(a.watchedAt, b.watchedAt) }, cleared);
+    }
+    if (!survives(b)) return { ...withLists(a), clearedAt: cleared };
+    const known = unionByUri(
+      knownOf(a),
+      knownOf(b),
+      (x, y) => laterOf(x.at, y.at) === x.at ? x : y
+    );
+    return {
+      ...names(),
+      watchedAt: laterOf(a.watchedAt, b.watchedAt),
+      clearedAt: cleared,
+      updatedAt: laterOf(a.updatedAt, b.updatedAt),
+      removedAt: null,
+      endedAt: mergeEndedAt(a, b),
+      lastAlertAt: laterOf(a.lastAlertAt, b.lastAlertAt),
+      lastNewestAt: laterOf(a.lastNewestAt, b.lastNewestAt),
+      lastCheckedAt: laterOf(a.lastCheckedAt, b.lastCheckedAt),
+      baselined: a.baselined || b.baselined,
+      ...boundKnown(known, laterOf(a.knownBefore, b.knownBefore)),
+      posts: boundPosts(unionByUri(postsOf(a), postsOf(b), mergePost))
+    };
+  }
+  function mergeTopicMaps(a, b) {
+    const result = {};
+    const ids = /* @__PURE__ */ new Set([...Object.keys(a || {}), ...Object.keys(b || {})]);
+    const own = (map, id2) => map && Object.hasOwn(map, id2) ? map[id2] : void 0;
+    for (const id2 of ids) result[id2] = mergeTopicWatch(own(a, id2), own(b, id2));
+    return result;
+  }
+  function pruneTopics(map, nowMs) {
+    return Object.fromEntries(
+      Object.entries(map || {}).filter(
+        ([, r]) => isLiveTopic(r) || nowMs - timeOf(r.removedAt) <= TOPIC_TOMBSTONE_TTL_MS
+      )
+    );
+  }
+  function canAddTopic(map) {
+    const live = Object.values(map || {}).filter(isLiveTopic);
+    return live.length < MAX_TOPICS && live.filter((r) => !isEnded(r)).length < MAX_ACTIVE_TOPICS;
+  }
+  function sortTopics(map, options) {
+    const hasUnseen = (r) => unseenPosts(r, options).length > 0;
+    return Object.values(map || {}).filter(isLiveTopic).sort(
+      (a, b) => isEnded(a) - isEnded(b) || hasUnseen(b) - hasUnseen(a) || timeOf(b.lastNewestAt) - timeOf(a.lastNewestAt) || compare$1(a.topicId, b.topicId)
+    );
+  }
+  const ROUND_GM_KEY = "bluesky_navigator_topic_round";
+  const ROUND_INTERVAL_MS = 10 * 60 * 1e3;
+  const REQUEST_GAP_MS = 2e3;
+  const DUE_FIRST_AFTER_MS = 30 * 60 * 1e3;
+  const RETRY_MS$1 = 60 * 1e3;
+  function createRoundClaim({ getValue, setValue, timers = REAL_TIMERS, tabId }) {
+    const { read: read2, take } = createTabClaim({ key: ROUND_GM_KEY, getValue, setValue, timers, tabId });
+    function lastStartedAt() {
+      const startedAt = read2()?.startedAt;
+      return Number.isFinite(startedAt) && startedAt <= timers.now() ? startedAt : null;
+    }
+    async function claim() {
+      const last = lastStartedAt();
+      if (last !== null && timers.now() - last < ROUND_INTERVAL_MS) return false;
+      return take();
+    }
+    return { claim, lastStartedAt };
+  }
+  class TopicPoller {
+    /**
+     * @param {object} options
+     * @param {object} options.source from `createTopicSource`
+     * @param {() => object[]} options.getTopics the watched topics (TopicWatch[])
+     * @param {() => Set<string>} [options.getDueIds] the ids of the topics due for an alert, which
+     *   a round reads first
+     * @param {() => string[]} [options.getTagReads] the ids of the topics to read for tags after the
+     *   watched ones, in order. Asked before each read; the round ends once it has no other ids than
+     *   those already tried in this round.
+     * @param {() => boolean} [options.needsTrends] whether tags are on but no trends are known, so
+     *   that `readTagsNow` must read them first
+     * @param {(trends: object[]) => void} options.onTrends
+     * @param {(topicId: string, result: {status: 'ok' | 'gone', posts: object[],
+     *   hiddenAuthors: string[], facts: object[], partial: boolean}) => void} options.onFeed what
+     *   the source's `getPosts` returned for a watched topic
+     * @param {(topicId: string, result: object) => void} [options.onTagFeed] the same for a topic
+     *   read for tags; if it is watched, `onFeed` is called instead
+     * @param {() => void} [options.onWatchedDone] once a round this tab ran is through with the
+     *   watched topics, complete or cut short, and before it reads any for tags
+     * @param {(status: 'ok' | 'loginFailed' | 'public') => void} options.onStatus
+     * @param {{claim: () => Promise<boolean>, lastStartedAt: () => number | null}} options.claim
+     *   from `createRoundClaim`
+     * @param {object} [options.timers]
+     * @param {object} [options.visibility]
+     */
+    constructor({
+      source,
+      getTopics,
+      getDueIds = () => /* @__PURE__ */ new Set(),
+      getTagReads = () => [],
+      needsTrends = () => false,
+      onTrends,
+      onFeed,
+      onTagFeed,
+      onWatchedDone,
+      onStatus,
+      claim,
+      timers = REAL_TIMERS,
+      visibility = REAL_VISIBILITY
+    }) {
+      this.source = source;
+      this.getTopics = getTopics;
+      this.getDueIds = getDueIds;
+      this.getTagReads = getTagReads;
+      this.needsTrends = needsTrends;
+      this.onTrends = onTrends;
+      this.onFeed = onFeed;
+      this.onTagFeed = onTagFeed;
+      this.onWatchedDone = onWatchedDone;
+      this.onStatus = onStatus;
+      this.claim = claim;
+      this.timers = timers;
+      this.timeouts = new PollerTimeouts(timers);
+      this.visibility = visibility;
+      this.started = false;
+      this.round = null;
+      this.watchedPartRunning = false;
+      this.abandonTagRead = null;
+      this.tagReadsOverran = false;
+      this.unsubscribe = null;
+      this.epoch = 0;
+      this.queue = Promise.resolve();
+      this.lastRequestAt = -Infinity;
+      this.waiting = { read: 0, check: 0 };
+      this.nextKind = "check";
+      this.urgentCalls = 0;
+      this.loginFailedAt = null;
+      this.trendingIds = /* @__PURE__ */ new Set();
+      this.lastTriedAt = /* @__PURE__ */ new Map();
+      this.roundStartedAt = null;
+      this.triedInRound = /* @__PURE__ */ new Set();
+    }
+    /** Run a round now if one is due, then every 10 minutes while the page is visible. */
+    start() {
+      if (this.started) return;
+      this.started = true;
+      this.unsubscribe = this.visibility.onChange(() => this._onVisibilityChange());
+      this._tick();
+    }
+    /** Stop polling. A running round makes no more requests. */
+    stop() {
+      this.started = false;
+      this.epoch++;
+      this.timeouts.unschedule();
+      this.timeouts.wakeAll();
+      this.unsubscribe?.();
+      this.unsubscribe = null;
+    }
+    /**
+     * Read the trends, every topic that needs a check and those to be read for tags, if a round is
+     * due and no other tab takes it.
+     * @returns {Promise<{checked: number, skipped?: string}>}
+     */
+    async runRound() {
+      const { epoch } = this;
+      for (; ; ) {
+        if (this.watchedPartRunning) return { checked: 0, skipped: "busy" };
+        const blocked = this._blocked(epoch);
+        if (blocked) return { checked: 0, skipped: blocked };
+        if (this._msUntilDue() > 0) return { checked: 0, skipped: "notDue" };
+        if (!this.round) break;
+        this.timeouts.wakeAll();
+        await this.round.catch(() => {
+        });
+      }
+      this.watchedPartRunning = true;
+      this.round = this._round(epoch);
+      return this.round;
+    }
+    /**
+     * Read the topics wanted for tags without waiting for the next round, whose time stays the same.
+     * A round that is running does so itself. Does nothing if there are none, or while no requests
+     * may be made or a round is due.
+     */
+    async readTagsNow() {
+      const { epoch } = this;
+      while (this.round) {
+        const result = await this.round.catch(() => null);
+        if (!result?.skipped) return;
+      }
+      if (!this.started || this._blocked(epoch) || this._msUntilDue() <= 0) return;
+      this.triedInRound.clear();
+      if (this._nextTagRead() === void 0 && !this.needsTrends()) return;
+      this.roundStartedAt = this.claim.lastStartedAt();
+      this.round = this._tagsOnly(epoch);
+      await this.round;
+    }
+    /**
+     * Check one topic without waiting for a round to be due, after any check that is already running
+     * and the watched topics of a round, but ahead of its remaining tag reads. Does nothing while the
+     * page is hidden or requests are rate limited.
+     * @param {string} topicId
+     */
+    async checkNow(topicId) {
+      const { epoch } = this;
+      await this._beforeTagReads(
+        () => this._inTurn(async () => {
+          if (this._blocked(epoch) || !await this._ready()) return;
+          if (!await this._gap(epoch)) return;
+          if (this._isWatched(topicId)) await this._checkOne(topicId, epoch);
+        })
+      );
+    }
+    /**
+     * Which of these accounts are muted or blocked now. The requests keep the gap to others, and
+     * may come between those of a round, which can take minutes.
+     * @param {string[]} dids
+     * @returns {Promise<string[]>} rejects if that can't be found out now
+     */
+    async hiddenAuthors(dids) {
+      const { epoch } = this;
+      const sinceFailed = this.timers.now() - this.loginFailedAt;
+      const failedLately = this.loginFailedAt !== null && sinceFailed >= 0 && sinceFailed < ROUND_INTERVAL_MS;
+      if (failedLately || !await this._ready()) throw new Error("Not logged in");
+      const inTurn = async (request) => {
+        if (!await this._gap(epoch, "check")) throw new Error("No requests can be made now");
+        try {
+          return await request();
+        } finally {
+          this.lastRequestAt = this.timers.now();
+        }
+      };
+      return this._beforeTagReads(() => this.source.getHiddenAuthors(dids, inTurn));
+    }
+    async _round(epoch) {
+      try {
+        const { cutShort, ...result } = await this._inTurn(() => this._watchedPart(epoch));
+        if (result.skipped) return result;
+        if (!cutShort) await this._readTagTopics(epoch);
+        return result;
+      } finally {
+        this.watchedPartRunning = false;
+        this.round = null;
+      }
+    }
+    /** The work of `readTagsNow`, in the place of a round. */
+    async _tagsOnly(epoch) {
+      try {
+        if (!await this._ready()) return { checked: 0 };
+        if (this.needsTrends()) {
+          if (!await this._idle(epoch)) return { checked: 0 };
+          const outcome = await this._inTurn(
+            async () => await this._gap(epoch) ? this._unlessAbandoned((isWanted) => this._readTrends(isWanted)) : "stop"
+          );
+          if (outcome === "stop") return { checked: 0 };
+        }
+        await this._readTagTopics(epoch);
+        return { checked: 0 };
+      } finally {
+        this.round = null;
+      }
+    }
+    /**
+     * Claim the round, then read the trends and the watched topics.
+     * @returns {Promise<{checked: number, skipped?: string, cutShort?: boolean}>} `cutShort` if no
+     *   more requests may be made in this round
+     */
+    async _watchedPart(epoch) {
+      if (!await this._ready()) return { checked: 0, skipped: "login" };
+      const blocked = this._blocked(epoch);
+      if (blocked) return { checked: 0, skipped: blocked };
+      if (!await this.claim.claim()) return { checked: 0, skipped: "claimed" };
+      this.roundStartedAt = this.claim.lastStartedAt();
+      this.triedInRound.clear();
+      let result = { checked: 0, cutShort: true };
+      try {
+        result = await this._readWatched(epoch);
+      } catch (error) {
+        console.warn("Topic round failed:", error);
+      }
+      this.watchedPartRunning = false;
+      this._notify("onWatchedDone");
+      return result;
+    }
+    /** @returns {Promise<{checked: number, cutShort: boolean}>} how many topics were read */
+    async _readWatched(epoch) {
+      if (!await this._gap(epoch)) return { checked: 0, cutShort: true };
+      if (await this._readTrends() === "stop") return { checked: 0, cutShort: true };
+      const topics = this._topicsToCheck();
+      let checked = 0;
+      for (const { topicId } of topics) {
+        if (!await this._gap(epoch)) return { checked, cutShort: true };
+        if (!this._isWatched(topicId)) continue;
+        const outcome = await this._checkOne(topicId, epoch);
+        if (outcome === "stop") return { checked, cutShort: true };
+        if (outcome === "done") checked++;
+      }
+      return { checked, cutShort: false };
+    }
+    /**
+     * Read the topics wanted for tags. Each takes its own turn, so that a checkNow asked for
+     * meanwhile goes next.
+     */
+    async _readTagTopics(epoch) {
+      const readNext = async () => {
+        if (!await this._gap(epoch)) return "stop";
+        const topicId = this._nextTagRead();
+        if (topicId === void 0) return "stop";
+        return this._unlessAbandoned(
+          (isWanted) => this._checkOne(topicId, epoch, { callback: "onTagFeed", isWanted })
+        );
+      };
+      try {
+        if (this._nextTagRead() === void 0) return;
+        while (this._nextTagRead() !== void 0 && await this._idle(epoch)) {
+          if (await this._inTurn(readNext) === "stop") break;
+        }
+        this.tagReadsOverran = this._msUntilDue() <= 0;
+      } catch (error) {
+        console.warn("Reading topics for tags failed:", error);
+      }
+    }
+    /**
+     * Wait for a read, or until `abandonTagRead` is called; what it still brings is then ignored.
+     * @param {(isWanted: () => boolean) => Promise<'done' | 'skip' | 'stop'>} read
+     * @returns {Promise<'done' | 'skip' | 'stop'>}
+     */
+    async _unlessAbandoned(read2) {
+      let abandoned = false;
+      const givenUp = new Promise((resolve) => {
+        this.abandonTagRead = () => {
+          abandoned = true;
+          resolve("skip");
+        };
+      });
+      try {
+        return await Promise.race([read2(() => !abandoned), givenUp]);
+      } finally {
+        this.abandonTagRead = null;
+      }
+    }
+    /**
+     * Whether the next round is due or another tab has begun one. Slow tag reads must not hold up
+     * either.
+     */
+    _isRoundOver() {
+      return this._msUntilDue() <= 0 || this.claim.lastStartedAt() !== this.roundStartedAt;
+    }
+    /** The next topic to read for tags, or undefined. */
+    _nextTagRead() {
+      return this.getTagReads().find((topicId) => !this.triedInRound.has(topicId));
+    }
+    /**
+     * The topics this round should read: those an alert waits for, then those tried longest ago. A
+     * round is often cut short, so one that always read the same topics first might never reach the
+     * others. That is why a due topic goes first only if its last try worked and is a while ago.
+     */
+    _topicsToCheck() {
+      const nowMs = this.timers.now();
+      const watched = this.getTopics().filter(isLiveTopic);
+      const watchedIds = new Set(watched.map((t) => t.topicId));
+      for (const id2 of this.lastTriedAt.keys()) {
+        if (!watchedIds.has(id2)) this.lastTriedAt.delete(id2);
+      }
+      const pastOnly = (ms) => ms <= nowMs ? ms : 0;
+      const triedMs = (t) => Math.max(pastOnly(Date.parse(t.lastCheckedAt)), pastOnly(this.lastTriedAt.get(t.topicId)));
+      const dueIds = this.getDueIds();
+      const failedLast = (t) => pastOnly(this.lastTriedAt.get(t.topicId)) > pastOnly(Date.parse(t.lastCheckedAt));
+      const goesFirst = (t) => dueIds.has(t.topicId) && nowMs - triedMs(t) >= DUE_FIRST_AFTER_MS && !failedLast(t);
+      return watched.filter((t) => needsCheck(t, nowMs, this.trendingIds)).map((topic) => ({ topic, first: goesFirst(topic), triedMs: triedMs(topic) })).sort((a, b) => b.first - a.first || a.triedMs - b.triedMs).map(({ topic }) => topic);
+    }
+    /**
+     * Read the trends and pass them on, unless `isWanted` says no by then.
+     * @returns {Promise<'done' | 'skip' | 'stop'>}
+     */
+    async _readTrends(isWanted = () => true) {
+      const { outcome, value } = await this._request("trends", () => this.source.getTrends());
+      if (outcome === "done" && isWanted()) {
+        this.trendingIds = new Set(value.map((trend) => trend.topicId));
+        this._notify("onTrends", value);
+      }
+      return outcome;
+    }
+    /**
+     * Read a topic's posts and pass them to `callback`, or to `onFeed` if the topic is watched. Once
+     * `isWanted` says no, nothing more is asked for or passed on.
+     * @returns {Promise<'done' | 'skip' | 'stop'>}
+     */
+    async _checkOne(topicId, epoch, { callback = "onFeed", isWanted = () => true } = {}) {
+      this.triedInRound.add(topicId);
+      if (this._isWatched(topicId)) this.lastTriedAt.set(topicId, this.timers.now());
+      const sleep = async () => {
+        if (!isWanted()) return false;
+        this.lastRequestAt = this.timers.now();
+        return await this._gap(epoch) && isWanted();
+      };
+      const { outcome, value } = await this._request(
+        topicId,
+        () => this.source.getPosts(topicId, sleep)
+      );
+      if (outcome === "done" && isWanted()) {
+        this._notify(this._isWatched(topicId) ? "onFeed" : callback, topicId, value);
+      }
+      return outcome;
+    }
+    /** Run one read; a rate limit or a lost login means the round must stop. */
+    async _request(what, read2) {
+      try {
+        return { outcome: "done", value: await read2() };
+      } catch (error) {
+        if (error?.status === 429 || error?.isRateLimitCooldown || error?.isNotLoggedIn) {
+          return { outcome: "stop" };
+        }
+        console.warn("Topic check failed:", what, error);
+        return { outcome: "skip" };
+      } finally {
+        this.lastRequestAt = this.timers.now();
+      }
+    }
+    async _ready() {
+      const ready = await this.source.ready();
+      this.loginFailedAt = ready ? null : this.timers.now();
+      const okStatus = this.source.mode === "public" ? "public" : "ok";
+      this._notify("onStatus", ready ? okStatus : "loginFailed");
+      return ready;
+    }
+    /** Call a callback; one that throws must not end the round. */
+    _notify(name, ...args) {
+      try {
+        this[name]?.(...args);
+      } catch (error) {
+        console.warn(`Topic ${name} failed:`, error);
+      }
+    }
+    _isWatched(topicId) {
+      return this.getTopics().some((t) => t.topicId === topicId && isLiveTopic(t));
+    }
+    /** Why no request may be made now for work begun in `epoch`, or null. */
+    _blocked(epoch) {
+      if (epoch !== this.epoch) return "stopped";
+      if (this.visibility.isHidden()) return "hidden";
+      if (this.source.isRateLimited()) return "rateLimited";
+      return null;
+    }
+    /**
+     * Wait until 2 s after the last request; false if the next one must not be made. If a feed read
+     * and an author check both wait, they take turns, the check first: a toast depends on it.
+     * @param {number} epoch
+     * @param {'read' | 'check'} [kind]
+     */
+    async _gap(epoch, kind = "read") {
+      const other = kind === "read" ? "check" : "read";
+      this.waiting[kind]++;
+      try {
+        while (!this._blocked(epoch)) {
+          const wait2 = this._msUntilGapEnds();
+          const isOthersTurn = this.waiting[other] > 0 && this.nextKind === other;
+          if (wait2 <= 0 && !isOthersTurn) {
+            this.lastRequestAt = this.timers.now();
+            this.nextKind = other;
+            return true;
+          }
+          await this.timeouts.sleep(wait2 > 0 ? wait2 : REQUEST_GAP_MS);
+        }
+        return false;
+      } finally {
+        this.waiting[kind]--;
+      }
+    }
+    /** Time until 2 s after the last request; 0 or less once a request may be made. */
+    _msUntilGapEnds() {
+      const nowMs = this.timers.now();
+      this.lastRequestAt = Math.min(this.lastRequestAt, nowMs);
+      return this.lastRequestAt + REQUEST_GAP_MS - nowMs;
+    }
+    /**
+     * Wait until a request may be made and nothing more urgent than a tag read is in progress.
+     * @returns {Promise<boolean>} false if the round is over, or no request may be made now for work
+     *   begun in `epoch`
+     */
+    async _idle(epoch) {
+      while (!this._blocked(epoch) && !this._isRoundOver()) {
+        const wait2 = this._msUntilGapEnds();
+        if (wait2 <= 0 && this.urgentCalls === 0) return true;
+        await this.timeouts.sleep(wait2 > 0 ? wait2 : REQUEST_GAP_MS);
+      }
+      return false;
+    }
+    /** Run `work`, letting no tag read begin until it has finished. */
+    async _beforeTagReads(work) {
+      this.urgentCalls++;
+      try {
+        return await work();
+      } finally {
+        this.urgentCalls--;
+      }
+    }
+    /** Run `work` once everything queued before it has finished. */
+    _inTurn(work) {
+      const result = this.queue.then(work);
+      this.queue = result.catch(() => {
+      });
+      return result;
+    }
+    /** Time until the shared last round is 10 minutes old; 0 or less when a round is due. */
+    _msUntilDue() {
+      const last = this.claim.lastStartedAt();
+      return last === null ? 0 : last + ROUND_INTERVAL_MS - this.timers.now();
+    }
+    _schedule(ms) {
+      this.timeouts.schedule(() => this._tick(), ms);
+    }
+    async _tick() {
+      let skipped;
+      try {
+        ({ skipped } = await this.runRound());
+      } catch (error) {
+        console.warn("Topic round failed:", error);
+      }
+      const overran = this.tagReadsOverran;
+      this.tagReadsOverran = false;
+      if (!this.started || this.visibility.isHidden()) return;
+      const untilDue = this._msUntilDue();
+      const retryMs = overran ? 0 : RETRY_MS$1;
+      if (skipped === "login") this._schedule(ROUND_INTERVAL_MS);
+      else this._schedule(untilDue > 0 ? untilDue : retryMs);
+    }
+    _onVisibilityChange() {
+      this.timeouts.unschedule();
+      if (this.visibility.isHidden()) return;
+      this.abandonTagRead?.();
+      const untilDue = this._msUntilDue();
+      if (untilDue > 0) this._schedule(untilDue);
+      else this._tick();
+    }
+  }
+  const DIGEST_TOPICS = 3;
+  const HOURLY_NAMES = 5;
+  const MAX_MATCH_TOASTS = 3;
+  function topicToast({ openTopicId = null, author, action, preview = "", time }) {
+    return {
+      type: "watch",
+      kind: "topic",
+      openTopicId,
+      url: WATCHED_TAB_URL,
+      author,
+      handle: null,
+      avatar: "",
+      action,
+      preview,
+      time,
+      indexedAt: ""
+    };
+  }
+  const count = (n, noun) => `${n} ${noun}${n === 1 ? "" : "s"}`;
+  function nameList(trends, max) {
+    const names = trends.slice(0, max).map((t) => t.name);
+    if (trends.length > max) names.push(`and ${trends.length - max} more`);
+    return names.join(" \xB7 ");
+  }
+  function topicDigestToast(records, nowMs, options) {
+    const topics = records.map((record) => ({ record, posts: unreported(record, options) })).filter(({ posts }) => posts.length > 0);
+    if (topics.length === 0) return null;
+    const lines = topics.slice(0, DIGEST_TOPICS).map(({ record, posts }) => `${record.name}: ${count(posts.length, "new post")}`);
+    if (topics.length > DIGEST_TOPICS) {
+      lines.push(`and ${count(topics.length - DIGEST_TOPICS, "more topic")}`);
+    }
+    const [author, ...others] = lines;
+    const mostLiked = topics[0].posts.filter((p) => p.text?.trim()).sort((a, b) => b.likeCount - a.likeCount)[0];
+    const newest = topics.flatMap(({ posts }) => posts.map((p) => p.indexedAt)).reduce((best, at) => Date.parse(at) > Date.parse(best) ? at : best);
+    return topicToast({
+      openTopicId: topics[0].record.topicId,
+      author,
+      action: others.join(" \xB7 ") || "in a topic you're watching",
+      preview: mostLiked?.text,
+      time: relativeTime(newest, nowMs)
+    });
+  }
+  function matchToasts(trends, nowMs) {
+    const time = relativeTime(new Date(nowMs).toISOString(), nowMs);
+    if (trends.length > MAX_MATCH_TOASTS) {
+      return [
+        topicToast({
+          author: `${trends.length} new trending topics match your filters`,
+          action: nameList(trends, HOURLY_NAMES),
+          time
+        })
+      ];
+    }
+    return trends.map(
+      (trend) => topicToast({
+        author: trend.name,
+        action: "New trending topic matching your filters",
+        preview: trend.description,
+        time
+      })
+    );
+  }
+  function newTopicsToast(trends, nowMs) {
+    if (trends.length === 0) return null;
+    return topicToast({
+      author: count(trends.length, "new trending topic"),
+      action: nameList(
+        [...trends].sort((a, b) => a.rank - b.rank),
+        HOURLY_NAMES
+      ),
+      time: relativeTime(new Date(nowMs).toISOString(), nowMs)
+    });
+  }
+  function wellFormed(text) {
+    if (typeof text.toWellFormed === "function") return text.toWellFormed();
+    return text.replace(
+      /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g,
+      "\uFFFD"
+    );
+  }
+  function recordJson(record) {
+    return JSON.stringify(
+      record,
+      (key, value) => typeof value === "string" ? wellFormed(value) : value
+    );
+  }
+  function recordQueries({ table, idField, isValidId, recordId, tombstoneTtlMs }) {
+    function isValidRecord2(record) {
+      return Boolean(record) && isValidId(record[idField]) && isValidTimestamp(record.watchedAt) && isValidTimestamp(record.updatedAt) && (record.removedAt == null || isValidTimestamp(record.removedAt));
+    }
+    function buildUpserts2(records) {
+      const statements = [];
+      const skipped = [];
+      for (const record of records) {
+        if (!isValidRecord2(record)) {
+          skipped.push(record?.[idField]);
+          continue;
+        }
+        statements.push(`UPSERT ${recordId(record[idField])} CONTENT ${recordJson(record)};`);
+      }
+      return { statements, skipped };
+    }
+    function buildSelect2(ids) {
+      if (ids === void 0) return `SELECT * FROM ${table};`;
+      const recordIds = ids.filter(isValidId).map(recordId);
+      return recordIds.length > 0 ? `SELECT * FROM ${recordIds.join(", ")};` : null;
+    }
+    function buildCleanup2(nowMs) {
+      const cutoff = new Date(nowMs - tombstoneTtlMs).toISOString();
+      return `DELETE ${table} WHERE removedAt != NONE AND removedAt != NULL AND removedAt < "${cutoff}";`;
+    }
+    return { isValidRecord: isValidRecord2, buildUpserts: buildUpserts2, buildSelect: buildSelect2, buildCleanup: buildCleanup2 };
+  }
+  function watchRecordId(postId) {
+    return `watch:${postId.replace(/[^a-zA-Z0-9_]/g, "_")}`;
+  }
+  const TIMESTAMP_FIELDS = [
+    "watchedAt",
+    "updatedAt",
+    "lastActivityAt",
+    "removedAt",
+    "knownBefore",
+    "kindsUpdatedAt"
+  ];
+  function normalizeTime(value) {
+    if (typeof value !== "string") return value;
+    const t = Date.parse(value);
+    return isNaN(t) ? value : new Date(t).toISOString();
+  }
+  const queries = recordQueries({
+    table: "watch",
+    idField: "postId",
+    isValidId: isValidPostId,
+    recordId: watchRecordId,
+    tombstoneTtlMs: WATCH_TOMBSTONE_TTL_MS
+  });
+  const buildWatchUpsertStatements = queries.buildUpserts;
+  const buildWatchSelectQuery = queries.buildSelect;
+  const buildWatchCleanupQuery = queries.buildCleanup;
+  function parseWatchRows(rows) {
+    const map = {};
+    for (const row of rows || []) {
+      if (!row || !isValidPostId(row.postId)) continue;
+      const { id: id2, ...record } = row;
+      const parsed = {
+        ...record,
+        known: Array.isArray(record.known) ? record.known : [],
+        unseen: Array.isArray(record.unseen) ? record.unseen.map(
+          (r) => r && typeof r === "object" ? { ...r, indexedAt: normalizeTime(r.indexedAt) } : r
+        ) : []
+      };
+      for (const field of TIMESTAMP_FIELDS) {
+        if (field in parsed) parsed[field] = normalizeTime(parsed[field]);
+      }
+      for (const kind of ["reposts", "quotes"]) {
+        const sub = record[kind];
+        if (!sub || typeof sub !== "object" || Array.isArray(sub)) {
+          delete parsed[kind];
+          continue;
+        }
+        parsed[kind] = {
+          ...sub,
+          known: Array.isArray(sub.known) ? sub.known : [],
+          unseen: Array.isArray(sub.unseen) ? sub.unseen.map(
+            (r) => r && typeof r === "object" ? {
+              ...r,
+              ..."indexedAt" in r && { indexedAt: normalizeTime(r.indexedAt) },
+              ..."foundAt" in r && { foundAt: normalizeTime(r.foundAt) }
+            } : r
+          ) : []
+        };
+        if ("knownBefore" in sub) parsed[kind].knownBefore = normalizeTime(sub.knownBefore);
+      }
+      if (!parsed.kinds || typeof parsed.kinds !== "object" || Array.isArray(parsed.kinds)) {
+        delete parsed.kinds;
+        delete parsed.kindsUpdatedAt;
+      }
+      const seenBatch = normalizeSeenBatch(record.seenBatch);
+      if (seenBatch) parsed.seenBatch = seenBatch;
+      else delete parsed.seenBatch;
+      map[record.postId] = parsed;
+    }
+    return map;
+  }
+  const TOPIC_WATCHES_GM_KEY = "bluesky_navigator_topic_watches";
+  const TOPIC_ID_RE = /^[a-zA-Z0-9]+$/;
+  function isValidTopicId(topicId) {
+    return typeof topicId === "string" && TOPIC_ID_RE.test(topicId);
+  }
+  function topicRecordId(topicId) {
+    return `topicwatch:\`${topicId}\``;
+  }
+  const { isValidRecord, buildUpserts, buildSelect, buildCleanup } = recordQueries({
+    table: "topicwatch",
+    idField: "topicId",
+    isValidId: isValidTopicId,
+    recordId: topicRecordId,
+    tombstoneTtlMs: TOPIC_TOMBSTONE_TTL_MS
+  });
+  function textOr(value, fallback) {
+    return typeof value === "string" ? value : fallback;
+  }
+  function timeOrNull(value) {
+    return isValidTimestamp(value) ? normalizeTime(value) : null;
+  }
+  function parseKnown(entries) {
+    if (!Array.isArray(entries)) return [];
+    return entries.filter((k) => typeof k?.uri === "string" && isValidTimestamp(k.at)).map((k) => ({ uri: k.uri, at: normalizeTime(k.at) }));
+  }
+  function parsePosts(posts) {
+    if (!Array.isArray(posts)) return [];
+    return posts.filter((p) => typeof p?.uri === "string" && isValidTimestamp(p.indexedAt)).map((p) => ({
+      uri: p.uri,
+      authorDid: textOr(p.authorDid, null),
+      authorHandle: textOr(p.authorHandle, null),
+      authorName: textOr(p.authorName, null),
+      authorAvatar: textOr(p.authorAvatar, null),
+      text: textOr(p.text, ""),
+      indexedAt: normalizeTime(p.indexedAt),
+      likeCount: Number.isFinite(p.likeCount) ? p.likeCount : 0,
+      seenAt: timeOrNull(p.seenAt),
+      reportedAt: timeOrNull(p.reportedAt),
+      unfiltered: Boolean(p.unfiltered),
+      hidden: Boolean(p.hidden)
+    }));
+  }
+  function parseRows(rows) {
+    const map = {};
+    for (const row of rows || []) {
+      if (!isValidRecord(row)) continue;
+      map[row.topicId] = {
+        topicId: row.topicId,
+        name: textOr(row.name, ""),
+        category: textOr(row.category, ""),
+        watchedAt: normalizeTime(row.watchedAt),
+        updatedAt: normalizeTime(row.updatedAt),
+        removedAt: timeOrNull(row.removedAt),
+        clearedAt: timeOrNull(row.clearedAt),
+        endedAt: timeOrNull(row.endedAt),
+        lastAlertAt: timeOrNull(row.lastAlertAt),
+        lastNewestAt: timeOrNull(row.lastNewestAt),
+        lastCheckedAt: timeOrNull(row.lastCheckedAt),
+        baselined: Boolean(row.baselined),
+        knownBefore: timeOrNull(row.knownBefore),
+        known: parseKnown(row.known),
+        posts: parsePosts(row.posts)
+      };
+    }
+    return map;
+  }
+  function sortedByUri(entries) {
+    return [...entries].sort((a, b) => a.uri < b.uri ? -1 : a.uri > b.uri ? 1 : 0);
+  }
+  function comparablePost(post) {
+    return { ...post, likeCount: 0, authorHandle: null, authorName: null, authorAvatar: null };
+  }
+  function comparable(record) {
+    if (!record) return "";
+    const parsed = parseRows([record])[record.topicId];
+    if (!parsed) return JSON.stringify(record);
+    return JSON.stringify({
+      ...parsed,
+      lastCheckedAt: null,
+      known: sortedByUri(parsed.known),
+      posts: sortedByUri(parsed.posts).map(comparablePost)
+    });
+  }
+  function changedIds(before, after) {
+    const ids = /* @__PURE__ */ new Set([...Object.keys(before || {}), ...Object.keys(after || {})]);
+    const textOf = (map, id2) => comparable(map && Object.hasOwn(map, id2) ? map[id2] : void 0);
+    return new Set([...ids].filter((id2) => textOf(before, id2) !== textOf(after, id2)));
+  }
+  const topicAdapter = {
+    gmKey: TOPIC_WATCHES_GM_KEY,
+    // From SurrealDB 3.0 on, selecting from a table that doesn't exist is an error
+    setupQuery: "DEFINE TABLE IF NOT EXISTS topicwatch;",
+    mapKey: "topics",
+    logNames: { store: "TopicStore", one: "topic", many: "topics" },
+    idOf: (record) => record.topicId,
+    merge: mergeTopicWatch,
+    mergeMaps: mergeTopicMaps,
+    changedIds,
+    prune: pruneTopics,
+    buildUpserts,
+    buildSelect,
+    parseRows,
+    buildCleanup
+  };
+  const TRENDING_DID = "did:plc:qrz3lhbyuxbeilrc6nekdqme";
+  const HOUR_MS = 60 * 60 * 1e3;
+  const ID_TTL_MS = 30 * 24 * HOUR_MS;
+  const HELD_TTL_MS = 24 * HOUR_MS;
+  const PENDING_TTL_MS = 24 * HOUR_MS;
+  const MEMORY_VERSION = 1;
+  const SPACELESS = ["Han", "Hiragana", "Katakana", "Thai", "Lao", "Khmer", "Myanmar", "Hangul"].map((script) => `\\p{Script_Extensions=${script}}`).join("");
+  const WORD_CHAR = "[\\p{L}\\p{M}\\p{N}]";
+  const NEIGHBOR = `(?![${SPACELESS}])${WORD_CHAR}`;
+  const NEEDS_EDGE = new RegExp(`^${NEIGHBOR}`, "u");
+  const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+  function isMemory(memory) {
+    return memory?.version === MEMORY_VERSION && isObject(memory.ids) && Array.isArray(memory.pending);
+  }
+  function isWholeTrend(t) {
+    return typeof t?.topicId === "string" && typeof t.name === "string" && Number.isFinite(t.rank);
+  }
+  function pendingEntry(trend, nowMs) {
+    return { ...trend, at: new Date(nowMs).toISOString() };
+  }
+  function pendingTrends(memory, nowMs) {
+    return memory.pending.filter(
+      (t) => isWholeTrend(t) && nowMs - Date.parse(t.at) <= PENDING_TTL_MS
+    );
+  }
+  function heldMatches(memory) {
+    if (!Array.isArray(memory.held)) return [];
+    return memory.held.filter((h) => isWholeTrend(h?.trend) && Number.isFinite(Date.parse(h.at)));
+  }
+  const fold = (text) => text.normalize().replace(/[‘’]/g, "'");
+  function parseTrends(data) {
+    return (data?.trends ?? []).filter((t) => t?.topic).map((t, i) => ({
+      topicId: t.topic,
+      name: t.displayName || t.topic,
+      description: t.description ?? "",
+      category: t.category ?? "",
+      status: t.status ?? "",
+      link: t.link ?? "",
+      postCount: t.postCount ?? 0,
+      rank: i + 1
+    }));
+  }
+  function parseFilterList(text) {
+    return String(text ?? "").split(",").map((part) => part.trim()).filter(Boolean);
+  }
+  function keywordPattern(keyword) {
+    const chars = [...keyword];
+    const source = keyword.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").split(/\s+/).join("\\s+");
+    const before = NEEDS_EDGE.test(chars[0]) ? `(?<!${NEIGHBOR})` : "";
+    const after = NEEDS_EDGE.test(chars[chars.length - 1]) ? `(?!${NEIGHBOR})` : "";
+    return new RegExp(before + source + after, "iu");
+  }
+  function matchesFilters(trend, { keywords = [], categories = [] } = {}) {
+    const category = (trend.category ?? "").toLowerCase();
+    if (category && categories.some((c) => c.toLowerCase() === category)) return true;
+    const texts = [trend.name, trend.description].map((t) => fold(t ?? ""));
+    return keywords.some((keyword) => {
+      const wanted = fold(keyword).trim();
+      if (!wanted) return false;
+      const pattern = keywordPattern(wanted);
+      return texts.some((text) => pattern.test(text));
+    });
+  }
+  function noteTrends(memory, trends, { nowMs, filters, watchedIds, alertsOn }) {
+    const known = isMemory(memory) ? Object.entries(memory.ids).filter(([, seen]) => Number.isFinite(Date.parse(seen?.lastSeenAt))) : [];
+    const first = known.length === 0;
+    if (first && trends.length === 0) return { memory, matches: [] };
+    const nowIso = new Date(nowMs).toISOString();
+    const ids = Object.fromEntries(
+      known.filter(([, seen]) => nowMs - Date.parse(seen.lastSeenAt) <= ID_TTL_MS)
+    );
+    const pending2 = new Map((first ? [] : pendingTrends(memory, nowMs)).map((t) => [t.topicId, t]));
+    const matches = [];
+    for (const trend of trends) {
+      const { topicId } = trend;
+      const isNew = !Object.hasOwn(ids, topicId);
+      ids[topicId] = { firstSeenAt: ids[topicId]?.firstSeenAt ?? nowIso, lastSeenAt: nowIso };
+      if (pending2.has(topicId)) pending2.set(topicId, pendingEntry(trend, nowMs));
+      if (first || !isNew || !alertsOn || watchedIds.has(topicId)) continue;
+      if (matchesFilters(trend, filters)) {
+        matches.push(trend);
+        pending2.delete(topicId);
+      } else {
+        pending2.set(topicId, pendingEntry(trend, nowMs));
+      }
+    }
+    return {
+      memory: {
+        version: MEMORY_VERSION,
+        ids,
+        pending: alertsOn ? [...pending2.values()].filter((t) => !watchedIds.has(t.topicId)) : [],
+        held: first || !alertsOn ? [] : heldMatches(memory),
+        lastDigestAt: first ? nowIso : memory.lastDigestAt
+      },
+      matches
+    };
+  }
+  function holdMatches(memory, matches, nowMs) {
+    const at = new Date(nowMs).toISOString();
+    return { ...memory, held: [...heldMatches(memory), ...matches.map((trend) => ({ trend, at }))] };
+  }
+  function takeHeldMatches(memory, { nowMs, watchedIds }) {
+    const held = isMemory(memory) ? heldMatches(memory) : [];
+    if (held.length === 0) return { memory, matches: [] };
+    const wanted = held.filter(({ trend }) => !watchedIds.has(trend.topicId));
+    const isFresh = ({ at }) => nowMs - Date.parse(at) <= HELD_TTL_MS;
+    const expired = wanted.filter((h) => !isFresh(h)).map(({ trend }) => pendingEntry(trend, nowMs));
+    return {
+      memory: { ...memory, pending: [...memory.pending, ...expired], held: [] },
+      matches: wanted.filter(isFresh).map(({ trend }) => trend)
+    };
+  }
+  function takeHourlyDigest(memory, nowMs, watchedIds = /* @__PURE__ */ new Set()) {
+    const nowIso = new Date(nowMs).toISOString();
+    if (!isMemory(memory)) {
+      return {
+        memory: { version: MEMORY_VERSION, ids: {}, pending: [], lastDigestAt: nowIso },
+        topics: []
+      };
+    }
+    if (nowMs - Date.parse(memory.lastDigestAt) < HOUR_MS) return { memory, topics: [] };
+    return {
+      memory: { ...memory, pending: [], lastDigestAt: nowIso },
+      topics: pendingTrends(memory, nowMs).filter((t) => !watchedIds.has(t.topicId)).sort((a, b) => a.rank - b.rank)
+    };
+  }
+  const TOPICS_CHANGED_EVENT = "bsky-nav-topics-changed";
+  const TRENDING_GM_KEY = "bluesky_navigator_topic_trending";
+  const MEMORY_GM_KEY = "bluesky_navigator_topic_memory";
+  const OPENED_GM_KEY = "bluesky_navigator_topic_opened";
+  const MATCHES_CLAIM_GM_KEY = "bluesky_navigator_topic_matches_claim";
+  const ALERT_CLAIM_GM_KEY = "bluesky_navigator_topic_alert_claim";
+  const TRENDING_VERSION = 1;
+  const CATCH_UP_MS = 60 * 1e3;
+  const VISIT_GAP_MS = 30 * 60 * 1e3;
+  const ROUND_WAIT_MS = 25 * 1e3;
+  const JOIN_MS = 30 * 60 * 1e3;
+  const NO_FILTERS = { keywords: [], categories: [] };
+  function authorsOf(posts) {
+    return [...new Set(posts.map((p) => p.authorDid).filter(Boolean))];
+  }
+  class TopicService {
+    constructor() {
+      this.store = null;
+      this.source = null;
+      this.enabled = false;
+      this.tabEnabled = false;
+      this.alertsOn = false;
+      this.filters = NO_FILTERS;
+      this.toastsOn = false;
+      this.map = {};
+      this.mapText = null;
+      this.poller = null;
+      this.timeouts = null;
+      this.synced = null;
+      this.alerting = false;
+      this.alertWanted = false;
+      this.visibleSince = -Infinity;
+      this.finishedRoundAt = null;
+      this.visitBoundary = null;
+      this.notifiedTexts = [];
+      this.parsed = /* @__PURE__ */ new Map();
+      this.remembered = null;
+      this.feedListeners = /* @__PURE__ */ new Set();
+      this.trendsListeners = /* @__PURE__ */ new Set();
+    }
+    /**
+     * Load the watched topics and, when enabled, start polling.
+     * @param {object} options
+     * @param {import('../watch/RecordStore.js').RecordStore} options.store with `topicAdapter`
+     * @param {object} options.source from `createTopicSource`
+     * @param {boolean} options.enabled
+     * @param {boolean} options.alertsOn whether to alert about new trending topics
+     * @param {{keywords: string[], categories: string[]}} options.filters
+     * @param {boolean} options.toastsOn
+     * @param {() => {enabled: boolean, alertsOn: boolean, filters: object, toastsOn: boolean}}
+     *   options.getSettings the same four settings as stored now, which another tab may have saved
+     * @param {() => string[]} [options.getTagReads] the ids of the topics to read for tags after the
+     *   watched ones, in order (see `TopicPoller`); none while tags are off as stored now
+     * @param {() => boolean} [options.areTagsOn] whether tags are on as stored now
+     * @param {(toasts: object[]) => void} options.showToasts
+     * @param {() => void} options.notify dispatches TOPICS_CHANGED_EVENT
+     * @param {(key: string, fallback: any) => any} options.getValue GM_getValue
+     * @param {(key: string, value: string) => void} options.setValue GM_setValue
+     * @param {object} [options.timers]
+     * @param {() => number} [options.now]
+     * @param {object} [options.visibility]
+     */
+    init({
+      store,
+      source,
+      enabled,
+      alertsOn,
+      filters,
+      toastsOn,
+      getSettings,
+      getTagReads = () => [],
+      areTagsOn = () => false,
+      showToasts,
+      notify: notify2,
+      getValue,
+      setValue,
+      timers = REAL_TIMERS,
+      now = timers.now,
+      visibility = REAL_VISIBILITY
+    }) {
+      this.store = store;
+      this.source = source;
+      this.getSettings = getSettings;
+      this.showToasts = showToasts;
+      this.notify = notify2;
+      this.getValue = getValue;
+      this.setValue = setValue;
+      this.now = now;
+      this.timers = timers;
+      this.visibility = visibility;
+      const tab = { getValue, setValue, timers, tabId: Math.random().toString(36).slice(2) };
+      this.matchesClaim = createTabClaim({ ...tab, key: MATCHES_CLAIM_GM_KEY });
+      this.alertClaim = createTabClaim({ ...tab, key: ALERT_CLAIM_GM_KEY });
+      this._refresh();
+      this.notifiedTexts = this._storedTexts();
+      this.visitBoundary = this._nextVisitBoundary();
+      this.timeouts = new PollerTimeouts(timers);
+      this.roundClaim = createRoundClaim(tab);
+      this.visibleSince = now();
+      visibility.onChange(() => {
+        this.timeouts.wakeAll();
+        if (visibility.isHidden()) {
+          this.timeouts.unschedule();
+          return;
+        }
+        this.visibleSince = this.now();
+        this._loadSettings();
+        this._refresh();
+        this._changed();
+        this._showMatches();
+        this._alert();
+        this._scheduleCatchUp();
+      });
+      this.poller = new TopicPoller({
+        source,
+        getTopics: () => this._liveTopics(),
+        getDueIds: () => new Set(this.toastsOn ? this._dueTopics().map((r) => r.topicId) : []),
+        getTagReads: () => {
+          const topicIds = getTagReads();
+          if (topicIds.length > 0) this._loadSettings();
+          return this.enabled ? topicIds : [];
+        },
+        needsTrends: () => areTagsOn() && this.getTrends().length === 0,
+        onTrends: (trends) => this._handleTrends(trends),
+        onFeed: (topicId, result) => this._handleFeed(topicId, result),
+        onTagFeed: (topicId, result) => this._handleTagFeed(topicId, result),
+        onWatchedDone: () => this._handleRoundDone(),
+        onStatus: (status) => this._handleStatus(status),
+        claim: this.roundClaim,
+        timers,
+        visibility
+      });
+      this.applyConfig({ enabled, alertsOn, filters, toastsOn });
+      if (!visibility.isHidden()) this._scheduleCatchUp();
+    }
+    /** Apply settings loaded or saved by this tab, starting or stopping the checks. */
+    applyConfig(settings) {
+      this.tabEnabled = Boolean(settings.enabled);
+      this._applySettings(settings);
+      this._showMatches();
+      this._alert();
+    }
+    /**
+     * Merge the remote topics into local storage. Alerts wait for this, so that posts another
+     * device has reported aren't reported again.
+     */
+    startSync() {
+      this.synced = this.store.syncRemote().then(() => {
+        if (this._refresh()) this._changed();
+      });
+      return this.synced;
+    }
+    // Queries
+    isEnabled() {
+      return this.enabled;
+    }
+    /**
+     * Whether posts can be read, and how: `loginFailed` if a login is set up but doesn't work,
+     * `public` if none is set up.
+     * @returns {'ok' | 'loginFailed' | 'public'}
+     */
+    status() {
+      if (this.source.mode === "public") return "public";
+      return this._trending().status === "loginFailed" ? "loginFailed" : "ok";
+    }
+    /** The options for every `topicRecords` and `topicCopy` helper that reads posts. */
+    postOptions() {
+      return { includeUnfiltered: this.source.mode === "public" };
+    }
+    isWatched(topicId) {
+      return isLiveTopic(this._topic(topicId));
+    }
+    /** @returns {object[]} the watched topics (TopicWatch[]) in display order */
+    getTopics() {
+      this._refresh();
+      return sortTopics(this.map, this.postOptions());
+    }
+    /** @returns {object[]} Trend[] by rank, as last read by any tab */
+    getTrends() {
+      return this._trending().trends;
+    }
+    /**
+     * Whether a topic first appeared after the last opening of the trending list before this
+     * visit. The topics on the first list ever read aren't new.
+     * @param {string} topicId
+     * @returns {boolean}
+     */
+    isNewSinceOpened(topicId) {
+      const { ids, firstMs } = this._remembered();
+      const seenMs = Date.parse(ids[topicId]?.firstSeenAt);
+      return seenMs > firstMs && !(seenMs <= Date.parse(this.visitBoundary));
+    }
+    /**
+     * Call `cb(topicId, { status, facts, partial })` after each read of a topic's feed by this tab,
+     * watched or for tags.
+     * @param {(topicId: string, result: {status: 'ok' | 'gone', facts: object[],
+     *   partial: boolean}) => void} cb
+     * @returns {() => void} unsubscribes
+     */
+    onFeedRead(cb) {
+      this.feedListeners.add(cb);
+      return () => this.feedListeners.delete(cb);
+    }
+    /**
+     * Call `cb(trends)` after each read of the trends by this tab, before it reads any topic.
+     * @param {(trends: object[]) => void} cb
+     * @returns {() => void} unsubscribes
+     */
+    onTrendsRead(cb) {
+      this.trendsListeners.add(cb);
+      return () => this.trendsListeners.delete(cb);
+    }
+    // Actions
+    /**
+     * Start watching a topic and check it right away.
+     * @param {object} trend Trend
+     * @returns {{ok: true} | {ok: false, reason: 'limit' | 'disabled'}}
+     */
+    watch(trend) {
+      this._loadSettings();
+      if (!this.enabled) return { ok: false, reason: "disabled" };
+      const { topicId } = trend;
+      this._refresh();
+      if (this.isWatched(topicId)) return { ok: true };
+      if (!canAddTopic(this.map)) return { ok: false, reason: "limit" };
+      const removedMs = Date.parse(this._topic(topicId)?.removedAt ?? "");
+      const watchedMs = isNaN(removedMs) ? this.now() : Math.max(this.now(), removedMs + 1);
+      const record = createTopicWatch(trend, new Date(watchedMs).toISOString());
+      this.map = mergeTopicMaps(this.map, { [topicId]: record });
+      this._commit();
+      this.poller.checkNow(topicId).catch((error) => console.warn("Topic check failed:", topicId, error));
+      return { ok: true };
+    }
+    /** Stop watching a topic (leaves a tombstone so the removal syncs). */
+    unwatch(topicId) {
+      this._refresh();
+      const record = this._topic(topicId);
+      if (!isLiveTopic(record)) return;
+      const removedMs = Math.max(this.now(), Date.parse(record.watchedAt));
+      this._setTopic(removeTopicWatch(record, new Date(removedMs).toISOString()));
+    }
+    /**
+     * Read what `getTagReads` lists right away, not at the next round. For the tab in which tags are
+     * turned on, once `getTagReads` can answer.
+     */
+    readTagsNow() {
+      this._loadSettings();
+      if (!this.enabled) return;
+      this.poller.readTagsNow().catch((error) => console.warn("Reading for tags failed:", error));
+    }
+    /**
+     * Mark the posts now listed for a topic as seen. Those by accounts muted or blocked since they
+     * were found disappear once that is known.
+     * @param {string} topicId
+     * @param {Iterable<string>} uris
+     */
+    markListed(topicId, uris) {
+      this._refresh();
+      const record = this._topic(topicId);
+      if (!isLiveTopic(record)) return;
+      const listed = new Set(uris);
+      const marked = markPostsSeen(record, listed, this._nowIso());
+      if (marked !== record) this._setTopic(marked);
+      this._hidePostsByHidden(authorsOf(marked.posts.filter((p) => listed.has(p.uri)))).catch(
+        (error) => console.warn("Checking the authors of listed posts failed:", error)
+      );
+    }
+    /**
+     * Note that the trending list was opened, fixing what is new for this visit. Going back to it
+     * soon after leaving, which can reload the page, continues the visit.
+     */
+    trendsOpened() {
+      this.visitBoundary = this._nextVisitBoundary();
+      const visit = { boundary: this.visitBoundary, lastOpenedAt: this._nowIso() };
+      this._write(OPENED_GM_KEY, visit);
+    }
+    // Poller callbacks. They can still come after topics are turned off, here or in another tab,
+    // and do nothing then.
+    /** Called before each round's claim, so topics turned off elsewhere stop the round here. */
+    _handleStatus(status) {
+      this._loadSettings();
+      const trending = this._trending();
+      if (!this.enabled || trending.status === status) return;
+      this._write(TRENDING_GM_KEY, { ...trending, status });
+      this._changed();
+    }
+    _handleTrends(trends) {
+      this._loadSettings();
+      if (!this.enabled) return;
+      this._write(TRENDING_GM_KEY, { ...this._trending(), trends });
+      this._tell(this.trendsListeners, trends);
+      this._refresh();
+      const { memory, matches } = noteTrends(this._read(MEMORY_GM_KEY), trends, {
+        nowMs: this.now(),
+        // With toasts off, matches wait with the rest for the hourly digest
+        filters: this.toastsOn ? this.filters : NO_FILTERS,
+        watchedIds: this._watchedIds(),
+        alertsOn: this.alertsOn
+      });
+      if (memory) this._write(MEMORY_GM_KEY, holdMatches(memory, matches, this.now()));
+      this._changed();
+      this._showMatches();
+    }
+    _handleFeed(topicId, { status, posts, hiddenAuthors, facts, partial }) {
+      this._loadSettings();
+      if (!this.enabled) return;
+      this._tell(this.feedListeners, topicId, { status, facts, partial });
+      this._refresh();
+      const record = this._topic(topicId);
+      if (!isLiveTopic(record)) return;
+      const nowMs = this.now();
+      this._setTopic(
+        status === "gone" ? endTopic(record, nowMs) : applyTopicFeed(record, posts, nowMs, { hiddenAuthors, partial })
+      );
+    }
+    /** A topic that isn't watched was read for tags. */
+    _handleTagFeed(topicId, { status, facts, partial }) {
+      this._loadSettings();
+      if (this.enabled) this._tell(this.feedListeners, topicId, { status, facts, partial });
+    }
+    /** The round is through with the watched topics. Tag reads, which may follow, delay no alert. */
+    _handleRoundDone() {
+      const digest = this._newTopicsDigest();
+      if (digest && digest.topics.length === 0) this._write(MEMORY_GM_KEY, digest.memory);
+      this.finishedRoundAt = this.roundClaim.lastStartedAt();
+      this.timeouts.wakeAll();
+      this._alert();
+    }
+    /** Show the matches being held, if this is a moment for it and no other tab does. */
+    _showMatches() {
+      this._takeMatches().then((matches) => {
+        if (matches.length > 0) this.showToasts(matchToasts(matches, this.now()));
+      }).catch((error) => console.warn("Topic match alerts failed:", error));
+    }
+    /** @returns {Promise<object[]>} Trend[] this tab must show now */
+    async _takeMatches() {
+      await this._firstSync();
+      const take = () => {
+        if (!this._canToast() || !this.alertsOn) return null;
+        const before = this._read(MEMORY_GM_KEY);
+        this._refresh();
+        const taken2 = takeHeldMatches(before, { nowMs: this.now(), watchedIds: this._watchedIds() });
+        return taken2.memory === before ? null : taken2;
+      };
+      if (!take() || !await this.matchesClaim.take()) return [];
+      const taken = take();
+      if (!taken) return [];
+      this._write(MEMORY_GM_KEY, taken.memory);
+      return taken.matches;
+    }
+    /**
+     * Show what is due, if anything: one toast for watched topics and the hourly one for new
+     * topics. Asked for after a round, when the page becomes visible and every minute, so that a
+     * short visit gets them too. One run at a time; asked for during one, it runs again after it.
+     */
+    async _alert() {
+      this.alertWanted = true;
+      if (this.alerting) return;
+      this.alerting = true;
+      try {
+        while (this.alertWanted) {
+          this.alertWanted = false;
+          await this._showDue();
+        }
+      } catch (error) {
+        console.warn("Topic alerts failed:", error);
+      } finally {
+        this.alerting = false;
+      }
+    }
+    async _showDue() {
+      const askedMs = this.now();
+      await this._firstSync();
+      if (!this._isAnythingDue()) return;
+      await this._waitForRound(askedMs);
+      if (!this._isAnythingDue() || !await this.alertClaim.take()) return;
+      const toasts = [await this._takeTopicDigest(), this._takeNewTopicsDigest()].filter(Boolean);
+      if (toasts.length > 0) this.showToasts(toasts);
+    }
+    /**
+     * Wait for a round that is due or running, in any tab, to finish: an alert without what it finds
+     * would hold that back until the topic is due again, in 1 to 3 hours. Ends 25 seconds after
+     * `sinceMs` at the latest, so that a short visit during a long round still brings
+     * something, and at once if the page is hidden.
+     */
+    async _waitForRound(sinceMs) {
+      while (this._canToast()) {
+        const nowMs = this.now();
+        const untilMs = Math.min(this._roundExpectedUntil(), sinceMs + ROUND_WAIT_MS);
+        if (nowMs >= untilMs || nowMs < sinceMs) return;
+        await this.timeouts.sleep(untilMs - nowMs);
+      }
+    }
+    /**
+     * Until when to expect more from the present round (ms). Tabs share only when a round began, so
+     * one in another tab, or one that can't begin, counts for 25 seconds.
+     */
+    _roundExpectedUntil() {
+      const startedAt = this.roundClaim.lastStartedAt();
+      const dueAt = startedAt === null ? -Infinity : startedAt + ROUND_INTERVAL_MS;
+      if (this.now() >= dueAt) return Math.max(dueAt, this.visibleSince) + ROUND_WAIT_MS;
+      return startedAt === this.finishedRoundAt ? -Infinity : startedAt + ROUND_WAIT_MS;
+    }
+    _isAnythingDue() {
+      if (!this._canToast()) return false;
+      this._refresh();
+      return this._dueTopics().length > 0 || this._newTopicsDigest()?.topics.length > 0;
+    }
+    /** Whether this tab may show what is due: another one may have taken over the alerts. */
+    _mayAlert() {
+      return this._canToast() && this.alertClaim.isMine();
+    }
+    /** @returns {Promise<object|null>} the toast for the due topics, now marked reported */
+    async _takeTopicDigest() {
+      const due = await this._checkedDueTopics();
+      const options = this.postOptions();
+      const toast = topicDigestToast(due, this.now(), options);
+      if (!toast) return null;
+      const nowIso = this._nowIso();
+      this.map = { ...this.map };
+      for (const record of due) {
+        const uris = unreported(record, options).map((p) => p.uri);
+        this.map[record.topicId] = markReported(record, nowIso, { ...options, uris });
+      }
+      this._commit();
+      this.store.pushPending().catch((error) => console.warn("Failed to push reported topics:", error));
+      return toast;
+    }
+    /**
+     * The topics a digest should cover now, once their synced copies have been read and none of
+     * their unreported posts is by an account now muted or blocked. While this waits, rounds and
+     * other tabs can change what is due, so it starts over until nothing is left to check.
+     * @returns {Promise<object[]>} TopicWatch[], none if this tab may not alert or a check fails
+     */
+    async _checkedDueTopics() {
+      const options = this.postOptions();
+      const pulled = /* @__PURE__ */ new Set();
+      const checked = /* @__PURE__ */ new Set();
+      for (; ; ) {
+        if (!this._mayAlert()) return [];
+        if (this._refresh()) this._changed();
+        const due = this._dueTopics();
+        const toPull = due.map((r) => r.topicId).filter((id2) => !pulled.has(id2));
+        const authors = authorsOf(due.flatMap((r) => unreported(r, options)));
+        const toCheck = authors.filter((did2) => !checked.has(did2));
+        if (toPull.length > 0) {
+          await this.store.pull(toPull);
+          toPull.forEach((id2) => pulled.add(id2));
+        } else if (toCheck.length > 0) {
+          try {
+            await this._hidePostsByHidden(toCheck);
+          } catch (error) {
+            console.warn("Topic digest put off: its posts' authors can't be checked:", error);
+            return [];
+          }
+          toCheck.forEach((did2) => checked.add(did2));
+        } else {
+          return due;
+        }
+      }
+    }
+    /**
+     * Flag the stored posts of those of these authors who are now muted or blocked. Bluesky leaves
+     * their posts out of feeds, so a round doesn't show whose earlier posts to hide.
+     * @param {string[]} dids
+     */
+    async _hidePostsByHidden(dids) {
+      if (dids.length === 0 || !this.enabled) return;
+      const hidden2 = await this.poller.hiddenAuthors(dids);
+      if (hidden2.length === 0 || !this.enabled) return;
+      this._refresh();
+      const nowIso = this._nowIso();
+      const changed = this._liveTopics().map((record) => [record, hidePostsBy(record, hidden2, nowIso)]).filter(([before, after]) => after !== before).map(([, after]) => [after.topicId, after]);
+      if (changed.length === 0) return;
+      this.map = { ...this.map, ...Object.fromEntries(changed) };
+      this._commit();
+    }
+    /** @returns {object|null} the hourly toast for new topics, if its time has come */
+    _takeNewTopicsDigest() {
+      if (!this._mayAlert()) return null;
+      const digest = this._newTopicsDigest();
+      if (!digest || digest.topics.length === 0) return null;
+      this._write(MEMORY_GM_KEY, digest.memory);
+      return newTopicsToast(digest.topics, this.now());
+    }
+    /**
+     * The hourly digest of new topics that could be taken now.
+     * @returns {{memory: object, topics: object[]}|null} null if the hour isn't over
+     */
+    _newTopicsDigest() {
+      const before = this._read(MEMORY_GM_KEY);
+      if (!before || !this._canToast() || !this.alertsOn) return null;
+      const digest = takeHourlyDigest(before, this.now(), this._watchedIds());
+      return digest.memory === before ? null : digest;
+    }
+    // Internals
+    /** Wait until the first remote sync has settled. `init` comes just before `startSync`. */
+    async _firstSync() {
+      await Promise.resolve();
+      await this.synced?.catch(() => {
+      });
+    }
+    /** Take on settings, starting or stopping the checks. */
+    _applySettings({ enabled, alertsOn, filters, toastsOn }) {
+      this.enabled = this.tabEnabled && Boolean(enabled);
+      this.alertsOn = Boolean(alertsOn);
+      this.filters = filters ?? NO_FILTERS;
+      this.toastsOn = Boolean(toastsOn);
+      if (this.enabled) this.poller.start();
+      else this.poller.stop();
+    }
+    /**
+     * Take on the settings as stored now. Tabs share what they remember about topics, so one with
+     * old settings would lose alerts for the others. Topics turned on elsewhere stay off here if
+     * this tab loaded with them off, as its page doesn't show them.
+     */
+    _loadSettings() {
+      const wasEnabled = this.enabled;
+      this._applySettings(this.getSettings());
+      if (this.enabled !== wasEnabled) this._changed();
+    }
+    /** Once a minute while visible, pick up what other tabs read or changed. */
+    _scheduleCatchUp() {
+      this.timeouts.schedule(() => {
+        this._loadSettings();
+        this._refresh();
+        const texts = this._storedTexts();
+        if (texts.some((text, i) => text !== this.notifiedTexts[i])) this._changed();
+        this._showMatches();
+        if (!this.poller.watchedPartRunning) this._alert();
+        this._scheduleCatchUp();
+      }, CATCH_UP_MS);
+    }
+    _storedTexts() {
+      return [TOPIC_WATCHES_GM_KEY, TRENDING_GM_KEY].map((key) => this.getValue(key, null));
+    }
+    /** Call every listener; one that throws must not stop the others or the round. */
+    _tell(listeners, ...args) {
+      for (const listener of [...listeners]) {
+        try {
+          listener(...args);
+        } catch (error) {
+          console.warn("Topic listener failed:", error);
+        }
+      }
+    }
+    /** Tell the page that something changed. */
+    _changed() {
+      this.notifiedTexts = this._storedTexts();
+      this.notify();
+    }
+    /** The boundary of a visit that begins or continues now (see `trendsOpened`). */
+    _nextVisitBoundary() {
+      const visit = this._read(OPENED_GM_KEY);
+      const sinceMs = this.now() - Date.parse(visit?.lastOpenedAt);
+      const continues = sinceMs >= 0 && sinceMs <= VISIT_GAP_MS;
+      return (continues ? visit.boundary : visit?.lastOpenedAt) ?? null;
+    }
+    /**
+     * Whether a toast may be shown now, by the settings as stored now. In a hidden page it would
+     * time out unseen.
+     */
+    _canToast() {
+      this._loadSettings();
+      return this.enabled && this.toastsOn && !this.visibility.isHidden();
+    }
+    /** The topics an alert should cover now: if any is due, also those due soon. */
+    _dueTopics() {
+      const nowMs = this.now();
+      const options = this.postOptions();
+      const topics = sortTopics(this.map, options);
+      if (!topics.some((r) => isDue(r, nowMs, 0, options))) return [];
+      return topics.filter((r) => isDue(r, nowMs, JOIN_MS, options));
+    }
+    /** The record of a topic, or undefined. */
+    _topic(topicId) {
+      return Object.hasOwn(this.map, topicId) ? this.map[topicId] : void 0;
+    }
+    _liveTopics() {
+      return Object.values(this.map).filter(isLiveTopic);
+    }
+    _watchedIds() {
+      return new Set(this._liveTopics().map((r) => r.topicId));
+    }
+    _nowIso() {
+      return new Date(this.now()).toISOString();
+    }
+    _setTopic(record) {
+      this.map = { ...this.map, [record.topicId]: record };
+      this._commit();
+    }
+    _commit() {
+      this.map = this.store.save(this.map);
+      this.mapText = this.getValue(TOPIC_WATCHES_GM_KEY, null);
+      this._changed();
+    }
+    /**
+     * Pick up what other tabs or a sync stored since this tab last read it.
+     * @returns {boolean} whether there was anything
+     */
+    _refresh() {
+      const text = this.getValue(TOPIC_WATCHES_GM_KEY, null);
+      if (text === this.mapText) return false;
+      this.mapText = text;
+      this.map = mergeTopicMaps(this.store.load(), this.map);
+      return true;
+    }
+    /** @returns {{version: number, trends: object[], status: string|undefined}} */
+    _trending() {
+      const stored = this._read(TRENDING_GM_KEY);
+      const trends = stored?.version === TRENDING_VERSION && Array.isArray(stored.trends) ? stored.trends : [];
+      return {
+        version: TRENDING_VERSION,
+        trends: trends.filter((t) => typeof t?.topicId === "string"),
+        status: stored?.status
+      };
+    }
+    /** The remembered topics by id, and when the first of them was seen (ms). */
+    _remembered() {
+      const memory = this._read(MEMORY_GM_KEY);
+      if (!this.remembered || this.remembered.memory !== memory) {
+        const ids = memory?.ids ?? {};
+        const firstMs = Object.values(ids).map((seen) => Date.parse(seen?.firstSeenAt)).reduce((first, ms) => ms < first ? ms : first, Infinity);
+        this.remembered = { memory, ids, firstMs };
+      }
+      return this.remembered;
+    }
+    /** Read JSON from GM storage, parsing it again only if it changed. Unreadable is null. */
+    _read(key) {
+      const text = this.getValue(key, null);
+      const last = this.parsed.get(key);
+      if (last && last.text === text) return last.value;
+      let value = null;
+      try {
+        value = JSON.parse(text);
+      } catch {
+      }
+      this.parsed.set(key, { text, value });
+      return value;
+    }
+    _write(key, value) {
+      this.setValue(key, JSON.stringify(value));
+    }
+  }
+  const topicService = new TopicService();
+  const POSTS_PER_PAGE = 50;
+  const LIMIT_MESSAGE = `You can watch up to ${MAX_ACTIVE_TOPICS} active topics (${MAX_TOPICS} with ended ones). Stop watching one first.`;
+  const TOPICS_EMPTY_MESSAGE = "No watched topics. Click the bell by a trending topic to follow its new posts.";
+  const TOPICS_OFF_MESSAGE = "Trending topics are off in settings.";
+  const TRENDS_EMPTY_MESSAGE = "Trending topics aren't available right now.";
+  const TAGGED_LINE_ID = "bsky-nav-topics-tagged";
+  const STATUS_NOTICES = {
+    loginFailed: "The app-password login in settings isn't working, so topics aren't being checked for new posts.",
+    public: "Without the app-password login in settings, posts by accounts you've muted or blocked can't be left out."
+  };
+  const TOPIC_FEEDS_PATH = `/profile/${TRENDING_DID}/feed/`;
+  const LIMIT_NOTICE_ID = "bsky-nav-topic-limit";
+  const BELL_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path class="bsky-nav-watched-topic-bell-body" d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9Z"></path><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"></path></svg>';
+  function openPage(record, nowMs, options) {
+    return {
+      uris: listedPosts(record, nowMs, options).map((p) => p.uri),
+      shown: POSTS_PER_PAGE
+    };
+  }
+  function refreshPage(page, record, nowMs, options) {
+    const fresh = openPage(record, nowMs, options);
+    const listed = fresh.uris;
+    const listedSet = new Set(listed);
+    if (!shownUris(page).some((uri2) => listedSet.has(uri2))) return fresh;
+    const known = new Set(page.uris);
+    const added = listed.filter((uri2) => !known.has(uri2));
+    const goneFromShown = shownUris(page).filter((uri2) => !listedSet.has(uri2)).length;
+    return {
+      uris: [...added, ...page.uris.filter((uri2) => listedSet.has(uri2))],
+      shown: page.shown + added.length - goneFromShown
+    };
+  }
+  function morePage(page) {
+    return { ...page, shown: page.shown + POSTS_PER_PAGE };
+  }
+  function shownUris(page) {
+    return page.uris.slice(0, page.shown);
+  }
+  function orderTopics(order, topics) {
+    const byId = new Map(topics.map((t) => [t.topicId, t]));
+    const drawn = new Set(order);
+    return [
+      ...topics.filter((t) => !drawn.has(t.topicId)),
+      ...order.filter((id2) => byId.has(id2)).map((id2) => byId.get(id2))
+    ];
+  }
+  function emptyView() {
+    return { expanded: /* @__PURE__ */ new Set(), pages: /* @__PURE__ */ new Map(), order: [], scrollY: 0 };
+  }
+  function updateView(view, topics, nowMs, options) {
+    const ordered = orderTopics(view.order, topics);
+    const open = ordered.filter((t) => view.expanded.has(t.topicId));
+    const pageOf = (record) => {
+      const page = view.pages.get(record.topicId);
+      return page ? refreshPage(page, record, nowMs, options) : openPage(record, nowMs, options);
+    };
+    return {
+      ...view,
+      expanded: new Set(open.map((t) => t.topicId)),
+      pages: new Map(open.map((t) => [t.topicId, pageOf(t)])),
+      order: ordered.map((t) => t.topicId)
+    };
+  }
+  function serializeView(view) {
+    return JSON.stringify({
+      expanded: [...view.expanded],
+      pages: [...view.pages],
+      order: view.order,
+      scrollY: view.scrollY
+    });
+  }
+  const isStrings = (value) => Array.isArray(value) && value.every((v) => typeof v === "string");
+  const isPageEntry = (entry) => Array.isArray(entry) && typeof entry[0] === "string" && isStrings(entry[1]?.uris) && Number.isInteger(entry[1].shown);
+  function parseView(text) {
+    let data = null;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      return emptyView();
+    }
+    const usable = isStrings(data?.expanded) && isStrings(data.order) && Array.isArray(data.pages) && data.pages.every(isPageEntry) && Number.isFinite(data.scrollY);
+    if (!usable) return emptyView();
+    return {
+      expanded: new Set(data.expanded),
+      pages: new Map(data.pages),
+      order: data.order,
+      scrollY: data.scrollY
+    };
+  }
+  function parseTarget(text) {
+    let data = null;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      return null;
+    }
+    if (typeof data?.topicId === "string") return { topicId: data.topicId };
+    return data?.section === "trending" ? { section: "trending" } : null;
+  }
+  function topicHref(topicId, trend) {
+    return safeAppPath(trend?.link || TOPIC_FEEDS_PATH + topicId);
+  }
+  function bellHtml(name, watched, describedBy2 = "") {
+    return `
+      <button type="button" class="bsky-nav-watched-topic-bell" data-topic-action="${watched ? "unwatch" : "watch"}"
+        aria-pressed="${watched}" aria-label="${escapeHtml(`Watch ${name}`)}"
+        title="${watched ? "Stop watching" : "Watch for new posts"}"${describedBy2}>${BELL_SVG}</button>`;
+  }
+  function postHtml(post, nowMs) {
+    const rkey = post.uri.split("/").pop();
+    const href = safeAppPath(`/profile/${post.authorDid}/post/${rkey}`);
+    const seen = post.seenAt ? " bsky-nav-watched-topic-post-seen" : "";
+    const handle2 = post.authorHandle ? `@${post.authorHandle}` : "";
+    const likes = `${post.likeCount} ${post.likeCount === 1 ? "like" : "likes"}`;
+    return `
+        <li class="bsky-nav-watched-reply${seen}" data-topic-post="${escapeHtml(post.uri)}">
+          <a class="bsky-nav-watched-reply-link" href="${escapeHtml(href)}">
+            <span class="bsky-nav-watched-reply-head">
+              <span class="bsky-nav-watched-reply-name">${escapeHtml(post.authorName || post.authorHandle)}</span>
+              <span class="bsky-nav-watched-reply-handle">${escapeHtml(handle2)}</span>
+              <span class="bsky-nav-watched-reply-time">${escapeHtml(relativeTime(post.indexedAt, nowMs))}</span>
+              <span class="bsky-nav-watched-topic-likes"><span aria-hidden="true">\u2665 ${escapeHtml(post.likeCount)}</span><span class="sr-only">${escapeHtml(likes)}</span></span>
+            </span>
+            <span class="bsky-nav-watched-reply-text">${escapeHtml(post.text)}</span>
+          </a>
+        </li>`;
+  }
+  function topicBodyHtml(record, trend, { page, nowMs }) {
+    const byUri = new Map(record.posts.filter((p) => !p.hidden).map((p) => [p.uri, p]));
+    const shown = shownUris(page).filter((uri2) => byUri.has(uri2));
+    const rest = page.uris.slice(page.shown).filter((uri2) => byUri.has(uri2)).length;
+    const list = shown.length > 0 ? `<ul class="bsky-nav-watched-replies">${shown.map((uri2) => postHtml(byUri.get(uri2), nowMs)).join("")}</ul>` : '<p class="bsky-nav-watched-topic-empty">No new posts.</p>';
+    const more = rest > 0 ? `<button type="button" class="bsky-nav-watched-btn" data-topic-action="more">and ${rest} more</button>` : "";
+    return `
+      ${list}
+      <div class="bsky-nav-watched-actions">
+        ${more}
+        <a class="bsky-nav-watched-topic-page" href="${escapeHtml(topicHref(record.topicId, trend))}">Open topic page \u2192</a>
+      </div>`;
+  }
+  function standing(record, trend, hasTrends) {
+    if (isEnded(record)) return "Ended";
+    if (trend) return trend.status;
+    return hasTrends ? "off the list" : "";
+  }
+  function watchedTopicHtml(record, trend, { expanded, page, hasTrends, nowMs, postOptions }) {
+    const unseen = unseenPosts(record, postOptions).length;
+    const unseenClass = unseen > 0 ? " bsky-nav-watched-entry-unseen" : "";
+    const count2 = unseen > 0 ? `<span class="bsky-nav-watched-topic-count">${unseen} new</span>` : "";
+    const status = standing(record, trend, hasTrends);
+    const body = expanded ? topicBodyHtml(record, trend, { page: page ?? openPage(record, nowMs, postOptions), nowMs }) : "";
+    return `
+    <li class="bsky-nav-watched-entry${unseenClass}" data-topic-id="${escapeHtml(record.topicId)}">
+      <div class="bsky-nav-watched-topic-row">
+        <h3 class="bsky-nav-watched-topic-heading">
+          <button type="button" class="bsky-nav-watched-topic-toggle" data-topic-action="toggle" aria-expanded="${expanded}">
+            <span class="bsky-nav-watched-topic-name">${escapeHtml(record.name)}</span>
+            ${count2}
+            ${status ? `<span class="bsky-nav-watched-topic-status">${escapeHtml(status)}</span>` : ""}
+          </button>
+        </h3>${bellHtml(record.name, true)}
+      </div>${body}
+    </li>`;
+  }
+  function trendHtml(trend, { watched, isNew, limited }) {
+    const describedBy2 = limited ? ` aria-describedby="${LIMIT_NOTICE_ID}"` : "";
+    const notice = limited ? `<p class="bsky-nav-watched-topic-limit" id="${LIMIT_NOTICE_ID}" role="status">${escapeHtml(LIMIT_MESSAGE)}</p>` : "";
+    return `
+    <li class="bsky-nav-watched-trend" data-topic-id="${escapeHtml(trend.topicId)}">
+      <div class="bsky-nav-watched-topic-row">
+        <span class="bsky-nav-watched-trend-rank">${escapeHtml(trend.rank)}</span>
+        <div class="bsky-nav-watched-trend-main">
+          <a class="bsky-nav-watched-trend-link" href="${escapeHtml(topicHref(trend.topicId, trend))}" title="${escapeHtml(trend.description)}">${escapeHtml(trend.name)}</a>
+          ${isNew ? '<span class="bsky-nav-watched-topic-count">New</span>' : ""}
+          <span class="bsky-nav-watched-topic-status">${escapeHtml(trend.category)}</span>
+        </div>${bellHtml(trend.name, watched, describedBy2)}
+      </div>${notice}
+    </li>`;
+  }
+  function sectionHtml(name, heading, body) {
+    const id2 = `bsky-nav-topics-${name}`;
+    return `
+<section class="bsky-nav-watched-section" data-topic-section="${name}" aria-labelledby="${id2}">
+  <h2 class="bsky-nav-watched-section-heading" id="${id2}">${escapeHtml(heading)}</h2>
+  ${body}
+</section>`;
+  }
+  function taggedPostsText({ posts, tagged, listed, thread, quote, link }) {
+    if (tagged === 0) return "No posts tagged yet.";
+    const reasons = [
+      [listed, "listed"],
+      [thread, "by thread"],
+      [quote, "by quote"],
+      [link, "by link"]
+    ].filter(([count2]) => count2 > 0).map(([count2, reason]) => `${count2} ${reason}`).join(", ");
+    return `${tagged} of ${posts} ${posts === 1 ? "post" : "posts"} tagged: ${reasons}`;
+  }
+  const emptyHtml = (message2) => `<p class="bsky-nav-watched-section-empty">${escapeHtml(message2)}</p>`;
+  const topicsOffHtml = () => emptyHtml(TOPICS_OFF_MESSAGE);
+  function topicsPanelHtml({
+    topics,
+    trends,
+    expandedIds,
+    pages,
+    status,
+    nowMs,
+    isNew,
+    postOptions,
+    limitTopicId = null
+  }) {
+    const trendsById = new Map(trends.map((t) => [t.topicId, t]));
+    const watchedIds = new Set(topics.map((t) => t.topicId));
+    const notice = Object.hasOwn(STATUS_NOTICES, status) ? `<p class="bsky-nav-watched-notice">${escapeHtml(STATUS_NOTICES[status])}</p>` : "";
+    const watchedItems = topics.map(
+      (record) => watchedTopicHtml(record, trendsById.get(record.topicId), {
+        expanded: expandedIds.has(record.topicId),
+        page: pages.get(record.topicId),
+        hasTrends: trends.length > 0,
+        nowMs,
+        postOptions
+      })
+    );
+    const trendItems = trends.map(
+      (trend) => trendHtml(trend, {
+        watched: watchedIds.has(trend.topicId),
+        isNew: isNew(trend.topicId),
+        limited: trend.topicId === limitTopicId
+      })
+    );
+    const watched = watchedItems.length ? `<ul class="bsky-nav-watched-list">${watchedItems.join("")}</ul>` : emptyHtml(TOPICS_EMPTY_MESSAGE);
+    const trending = trendItems.length ? `<ol class="bsky-nav-watched-list">${trendItems.join("")}</ol>` : emptyHtml(TRENDS_EMPTY_MESSAGE);
+    const taggedLine = `<p class="bsky-nav-watched-section-empty" id="${TAGGED_LINE_ID}" hidden></p>`;
+    return notice + sectionHtml("watched", "Topics you're watching", watched) + sectionHtml("trending", "Trending now", taggedLine + trending);
+  }
+  const TOPIC_MENU_CLASS = "bsky-nav-topic-menu";
+  const ITEM_CLASS = `${TOPIC_MENU_CLASS}-item`;
+  let menu = null;
+  let menuSeq = 0;
+  function topicMenuAnchor() {
+    return menu?.anchor ?? null;
+  }
+  function closeTopicMenu(options) {
+    menu?.popup?.close(options);
+  }
+  function trendOf({ topicId, name }) {
+    const trend = topicService.getTrends().find((t) => t.topicId === topicId);
+    if (trend) return trend;
+    const topic = tagService.topic(topicId);
+    return {
+      topicId,
+      name: topic?.name || name,
+      description: topic?.description ?? "",
+      category: topic?.category ?? "",
+      link: ""
+    };
+  }
+  function createItem(tagName, action) {
+    const item = document.createElement(tagName);
+    item.className = ITEM_CLASS;
+    item.setAttribute("role", "menuitem");
+    item.tabIndex = -1;
+    item.dataset.topicAction = action;
+    return item;
+  }
+  function createGroup(tag, id2) {
+    const trend = trendOf(tag);
+    const group = document.createElement("div");
+    group.className = `${TOPIC_MENU_CLASS}-topic`;
+    group.setAttribute("role", "group");
+    group.setAttribute("aria-labelledby", `${id2}-name`);
+    group.dataset.topicId = tag.topicId;
+    const name = document.createElement("div");
+    name.id = `${id2}-name`;
+    name.className = `${TOPIC_MENU_CLASS}-name`;
+    name.textContent = trend.name;
+    group.append(name);
+    if (trend.description) {
+      const description = document.createElement("div");
+      description.id = `${id2}-description`;
+      description.className = `${TOPIC_MENU_CLASS}-description`;
+      description.textContent = trend.description;
+      group.setAttribute("aria-describedby", description.id);
+      group.append(description);
+    }
+    group.append(createItem("div", "watch"));
+    const page = createItem("a", "page");
+    page.href = safeAppPath(trend.link || `/profile/${TRENDING_DID}/feed/${tag.topicId}`);
+    page.textContent = "Open topic page";
+    group.append(page);
+    return group;
+  }
+  const topicIdOf = (item) => item.closest("[data-topic-id]").dataset.topicId;
+  function syncItems() {
+    for (const item of menu?.items ?? []) {
+      if (item.dataset.topicAction !== "watch") continue;
+      const watched = topicService.isWatched(topicIdOf(item));
+      item.textContent = watched ? "Stop watching" : "Watch";
+    }
+  }
+  function showNotice(message2) {
+    menu.notice.textContent = message2;
+    menu.popup.reposition();
+  }
+  function toggleWatch(item) {
+    const tag = menu.tags.find((t) => t.topicId === topicIdOf(item));
+    const trend = trendOf(tag);
+    let message2 = `Stopped watching ${trend.name}`;
+    if (topicService.isWatched(tag.topicId)) {
+      topicService.unwatch(tag.topicId);
+    } else {
+      const result = topicService.watch(trend);
+      if (!result.ok) {
+        showNotice(result.reason === "limit" ? LIMIT_MESSAGE : TOPICS_OFF_MESSAGE);
+        return;
+      }
+      message2 = `Watching ${trend.name}`;
+    }
+    showNotice("");
+    syncItems();
+    announceToScreenReader$2(message2);
+  }
+  function openTopicMenu({ topicId, tags, anchor }) {
+    if (!tags.length || !anchor.isConnected) return;
+    closeTopicMenu();
+    const id2 = `${TOPIC_MENU_CLASS}-${++menuSeq}`;
+    const el = document.createElement("div");
+    el.className = `bsky-nav-menu-feedback-menu ${TOPIC_MENU_CLASS}`;
+    const list = document.createElement("div");
+    list.id = id2;
+    list.setAttribute("role", "menu");
+    list.setAttribute("aria-label", tags.length > 1 ? "Trending topics" : "Trending topic");
+    list.append(...tags.map((tag, i) => createGroup(tag, `${id2}-${i}`)));
+    const notice = document.createElement("div");
+    notice.className = `${TOPIC_MENU_CLASS}-notice`;
+    notice.setAttribute("role", "status");
+    el.append(list, notice);
+    const items = [...el.querySelectorAll(`.${ITEM_CLASS}`)];
+    menu = { popup: null, anchor, tags, items, notice };
+    syncItems();
+    document.addEventListener(TOPICS_CHANGED_EVENT, syncItems);
+    menu.popup = openPopupMenu({
+      el,
+      menuId: id2,
+      items,
+      index: items.findIndex((item) => topicIdOf(item) === topicId),
+      anchor,
+      returnFocus: document.activeElement,
+      // A badge closes its menu itself, on the click
+      closeOnAnchorPress: !anchor.hasAttribute("aria-haspopup"),
+      onUse: toggleWatch,
+      onClose: () => {
+        menu = null;
+        document.removeEventListener(TOPICS_CHANGED_EVENT, syncItems);
+      }
+    });
+  }
+  const REASONS = {
+    missingParen: 'missing ")"',
+    emptyText: "empty link text",
+    badScheme: "link must start with http:// or https://",
+    space: "link contains a space",
+    spaceBeforeParen: "remove the space between ] and (",
+    tooManyCards: "only one link per post can have the card",
+    cardWithMedia: "a post with images or video can't have a link card"
+  };
+  const SCHEME = /^https?:\/\//;
+  const LABEL_STOP = /* @__PURE__ */ new Set(["]", "[", "\n"]);
+  const SPACE_THEN_URL = /^[ \t]+\((https?:\/\/)/;
+  function isHighSurrogate(code2) {
+    return code2 >= 55296 && code2 <= 56319;
+  }
+  function isLowSurrogate(code2) {
+    return code2 >= 56320 && code2 <= 57343;
+  }
+  function charBytes(s, i) {
+    const code2 = s.charCodeAt(i);
+    if (code2 < 128) return [1, 1];
+    if (code2 < 2048) return [2, 1];
+    if (isHighSurrogate(code2) && i + 1 < s.length && isLowSurrogate(s.charCodeAt(i + 1))) {
+      return [4, 2];
+    }
+    return [3, 1];
+  }
+  function utf8Length(s) {
+    let bytes2 = 0;
+    for (let i = 0; i < s.length; ) {
+      const [n, units] = charBytes(s, i);
+      bytes2 += n;
+      i += units;
+    }
+    return bytes2;
+  }
+  function byteToIndex(s, byte) {
+    let bytes2 = 0;
+    let i = 0;
+    while (bytes2 < byte && i < s.length) {
+      const [n, units] = charBytes(s, i);
+      bytes2 += n;
+      i += units;
+    }
+    return bytes2 === byte ? i : -1;
+  }
+  function findClosingParen(text, open) {
+    let depth = 0;
+    for (let i = open; i < text.length; i++) {
+      const ch = text[i];
+      if (ch === "\n") return -1;
+      if (ch === "(") depth++;
+      else if (ch === ")") {
+        depth--;
+        if (depth === 0) return i + 1;
+      }
+    }
+    return -1;
+  }
+  function lineEnd(text, from2) {
+    const nl = text.indexOf("\n", from2);
+    return nl === -1 ? text.length : nl;
+  }
+  function cardProblems(links, { hasMedia }) {
+    const cards = links.filter((l) => l.card).length;
+    const reasons = [];
+    if (cards > 1) reasons.push(REASONS.tooManyCards);
+    if (cards > 0 && hasMedia) reasons.push(REASONS.cardWithMedia);
+    return reasons;
+  }
+  function parseMarkdownLinks(text) {
+    const links = [];
+    const problems = [];
+    let i = 0;
+    while (i < text.length) {
+      const open = text.indexOf("[", i);
+      if (open === -1) break;
+      let close = open + 1;
+      while (close < text.length && !LABEL_STOP.has(text[close])) close++;
+      if (close >= text.length) break;
+      if (text[close] !== "]") {
+        i = text[close] === "[" ? close : close + 1;
+        continue;
+      }
+      const label = text.slice(open + 1, close);
+      const after = close + 1;
+      if (text[after] === "(") {
+        const end = findClosingParen(text, after);
+        if (end === -1) {
+          const stop = lineEnd(text, after);
+          problems.push({ start: open, end: stop, reason: REASONS.missingParen });
+          i = stop;
+          continue;
+        }
+        const url = text.slice(after + 1, end - 1);
+        let reason = null;
+        if (label.trim() === "") reason = REASONS.emptyText;
+        else if (!SCHEME.test(url)) reason = REASONS.badScheme;
+        else if (/\s/.test(url)) reason = REASONS.space;
+        if (reason) problems.push({ start: open, end, reason });
+        else {
+          const card = open > 0 && text[open - 1] === "!";
+          links.push({ text: label, url, card, start: card ? open - 1 : open, end });
+        }
+        i = end;
+        continue;
+      }
+      const spaced = SPACE_THEN_URL.exec(text.slice(after));
+      if (spaced) {
+        const paren = after + spaced[0].length - spaced[1].length;
+        problems.push({ start: open, end: paren, reason: REASONS.spaceBeforeParen });
+        i = paren;
+        continue;
+      }
+      i = after;
+    }
+    return { links, problems };
+  }
+  const CARDYB_EXTRACT = "https://cardyb.bsky.app/v1/extract?url=";
+  const META_TIMEOUT_MS = 5e3;
+  const IMAGE_TIMEOUT_MS = 15e3;
+  const UPLOAD_TIMEOUT_MS = 15e3;
+  const CARD_WAIT_MS = 4e4;
+  const CARD_MESSAGES = {
+    unreadable: (domain) => `Couldn't load a preview for ${domain}. Remove the ! before the link to post without choosing its card.`,
+    failed: (domain) => `Couldn't build the link card for ${domain}. Try again, or remove the ! before the link to post without choosing its card.`,
+    media: "A post with images, video or a GIF can't have a link card. Remove the ! before the link, or the attachment."
+  };
+  const EMBED_IMAGES = "app.bsky.embed.images";
+  const EMBED_VIDEO = "app.bsky.embed.video";
+  const EMBED_EXTERNAL = "app.bsky.embed.external";
+  const EMBED_RECORD = "app.bsky.embed.record";
+  const EMBED_RECORD_WITH_MEDIA = "app.bsky.embed.recordWithMedia";
+  const GIF_HOSTS = ["media.tenor.com", "static.klipy.com"];
+  function linkDomain(url) {
+    try {
+      return new URL(url).hostname.replace(/^www\./, "");
+    } catch {
+      return url;
+    }
+  }
+  async function fetchWithTimeout(fetchFn, url, timeoutMs, read2) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const response = await fetchFn(url, { signal: controller.signal });
+      return await read2(response);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  async function fetchLinkMeta(url, { fetch: fetchFn, timeoutMs = META_TIMEOUT_MS }) {
+    let status;
+    let text;
+    try {
+      ({ status, text } = await fetchWithTimeout(
+        fetchFn,
+        CARDYB_EXTRACT + encodeURIComponent(url),
+        timeoutMs,
+        async (response) => ({ status: response.status, text: await response.text() })
+      ));
+    } catch {
+      return { status: "unreachable" };
+    }
+    if (status === 408 || status === 429 || status >= 500) return { status: "unreachable" };
+    if (status >= 400) return { status: "unreadable" };
+    if (status !== 200) return { status: "unreachable" };
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      return { status: "unreachable" };
+    }
+    if (!data || typeof data !== "object") return { status: "unreachable" };
+    const str = (value) => typeof value === "string" ? value : "";
+    if (str(data.error)) return { status: "unreadable" };
+    const title = str(data.title);
+    const description = str(data.description);
+    const image = str(data.image);
+    if (!title && !description && !image) return { status: "unreadable" };
+    return { status: "ok", title, description, image };
+  }
+  function cardExternal(url, meta, thumb) {
+    const external = { uri: url, title: meta.title || url, description: meta.description || "" };
+    if (thumb) external.thumb = thumb;
+    return external;
+  }
+  function embedHasMedia(embed2) {
+    if (!embed2) return false;
+    const media = embed2.$type === EMBED_RECORD_WITH_MEDIA ? embed2.media : embed2;
+    if (!media) return false;
+    if (media.$type === EMBED_IMAGES || media.$type === EMBED_VIDEO) return true;
+    if (media.$type === EMBED_EXTERNAL) {
+      try {
+        return GIF_HOSTS.includes(new URL(media.external?.uri).hostname);
+      } catch {
+        return false;
+      }
+    }
+    return false;
+  }
+  function withCardEmbed(embed2, external) {
+    const media = { $type: EMBED_EXTERNAL, external };
+    if (embed2?.$type === EMBED_RECORD) {
+      return { $type: EMBED_RECORD_WITH_MEDIA, record: embed2, media };
+    }
+    if (embed2?.$type === EMBED_RECORD_WITH_MEDIA) {
+      return { $type: EMBED_RECORD_WITH_MEDIA, record: embed2.record, media };
+    }
+    return media;
+  }
+  async function fetchThumbBlob(fetchFn, imageUrl) {
+    try {
+      return await fetchWithTimeout(
+        fetchFn,
+        imageUrl,
+        IMAGE_TIMEOUT_MS,
+        async (response) => response.ok ? response.blob() : null
+      );
+    } catch {
+      return null;
+    }
+  }
+  async function buildCard(url, { fetch: fetchFn, prepareThumb: prepareThumb2, uploadBlob }) {
+    const domain = linkDomain(url);
+    const meta = await fetchLinkMeta(url, { fetch: fetchFn });
+    if (meta.status === "unreadable") return { error: CARD_MESSAGES.unreadable(domain) };
+    if (meta.status !== "ok") return { error: CARD_MESSAGES.failed(domain) };
+    if (!meta.image) return { external: cardExternal(url, meta) };
+    const imageBlob = await fetchThumbBlob(fetchFn, meta.image);
+    if (!imageBlob) return { external: cardExternal(url, meta) };
+    let prepared = null;
+    try {
+      prepared = await prepareThumb2(imageBlob);
+    } catch {
+      prepared = null;
+    }
+    if (!prepared) return { external: cardExternal(url, meta) };
+    const uploaded = await uploadBlob(prepared.dataUri, prepared.mime);
+    if (uploaded.error !== void 0) {
+      if (uploaded.status === 401 || uploaded.status === 403) {
+        return { error: CARD_MESSAGES.failed(domain) };
+      }
+      return { external: cardExternal(url, meta) };
+    }
+    return { external: cardExternal(url, meta, uploaded.blob) };
+  }
+  const typeofs = [
+    "string",
+    "number",
+    "bigint",
+    "symbol"
+  ];
+  const objectTypeNames = [
+    "Function",
+    "Generator",
+    "AsyncGenerator",
+    "GeneratorFunction",
+    "AsyncGeneratorFunction",
+    "AsyncFunction",
+    "Observable",
+    "Array",
+    "Buffer",
+    "Object",
+    "RegExp",
+    "Date",
+    "Error",
+    "Map",
+    "Set",
+    "WeakMap",
+    "WeakSet",
+    "ArrayBuffer",
+    "SharedArrayBuffer",
+    "DataView",
+    "Promise",
+    "URL",
+    "HTMLElement",
+    "Int8Array",
+    "Uint8Array",
+    "Uint8ClampedArray",
+    "Int16Array",
+    "Uint16Array",
+    "Int32Array",
+    "Uint32Array",
+    "Float32Array",
+    "Float64Array",
+    "BigInt64Array",
+    "BigUint64Array"
+  ];
+  function is(value) {
+    if (value === null) {
+      return "null";
+    }
+    if (value === void 0) {
+      return "undefined";
+    }
+    if (value === true || value === false) {
+      return "boolean";
+    }
+    const typeOf = typeof value;
+    if (typeofs.includes(typeOf)) {
+      return typeOf;
+    }
+    if (typeOf === "function") {
+      return "Function";
+    }
+    if (Array.isArray(value)) {
+      return "Array";
+    }
+    if (isBuffer$1(value)) {
+      return "Buffer";
+    }
+    const objectType2 = getObjectType(value);
+    if (objectType2) {
+      return objectType2;
+    }
+    return "Object";
+  }
+  function isBuffer$1(value) {
+    return value && value.constructor && value.constructor.isBuffer && value.constructor.isBuffer.call(null, value);
+  }
+  function getObjectType(value) {
+    const objectTypeName = Object.prototype.toString.call(value).slice(8, -1);
+    if (objectTypeNames.includes(objectTypeName)) {
+      return objectTypeName;
+    }
+    return void 0;
+  }
+  class Type {
+    constructor(major, name, terminal) {
+      this.major = major;
+      this.majorEncoded = major << 5;
+      this.name = name;
+      this.terminal = terminal;
+    }
+    toString() {
+      return `Type[${this.major}].${this.name}`;
+    }
+    compare(typ) {
+      return this.major < typ.major ? -1 : this.major > typ.major ? 1 : 0;
+    }
+  }
+  Type.uint = new Type(0, "uint", true);
+  Type.negint = new Type(1, "negint", true);
+  Type.bytes = new Type(2, "bytes", true);
+  Type.string = new Type(3, "string", true);
+  Type.array = new Type(4, "array", false);
+  Type.map = new Type(5, "map", false);
+  Type.tag = new Type(6, "tag", false);
+  Type.float = new Type(7, "float", true);
+  Type.false = new Type(7, "false", true);
+  Type.true = new Type(7, "true", true);
+  Type.null = new Type(7, "null", true);
+  Type.undefined = new Type(7, "undefined", true);
+  Type.break = new Type(7, "break", true);
+  class Token {
+    constructor(type, value, encodedLength) {
+      this.type = type;
+      this.value = value;
+      this.encodedLength = encodedLength;
+      this.encodedBytes = void 0;
+      this.byteValue = void 0;
+    }
+    toString() {
+      return `Token[${this.type}].${this.value}`;
+    }
+  }
+  const useBuffer = globalThis.process && !globalThis.process.browser && globalThis.Buffer && typeof globalThis.Buffer.isBuffer === "function";
+  new TextDecoder();
+  const textEncoder = new TextEncoder();
+  function isBuffer(buf2) {
+    return useBuffer && globalThis.Buffer.isBuffer(buf2);
+  }
+  function asU8A(buf2) {
+    if (!(buf2 instanceof Uint8Array)) {
+      return Uint8Array.from(buf2);
+    }
+    return isBuffer(buf2) ? new Uint8Array(buf2.buffer, buf2.byteOffset, buf2.byteLength) : buf2;
+  }
+  const fromString = useBuffer ? (string2) => {
+    return string2.length > 64 ? globalThis.Buffer.from(string2) : utf8ToBytes(string2);
+  } : (string2) => {
+    return string2.length > 64 ? textEncoder.encode(string2) : utf8ToBytes(string2);
+  };
+  const fromArray = (arr) => {
+    return Uint8Array.from(arr);
+  };
+  const slice = useBuffer ? (bytes2, start, end) => {
+    if (isBuffer(bytes2)) {
+      return new Uint8Array(bytes2.subarray(start, end));
+    }
+    return bytes2.slice(start, end);
+  } : (bytes2, start, end) => {
+    return bytes2.slice(start, end);
+  };
+  const concat = useBuffer ? (chunks, length2) => {
+    chunks = chunks.map((c) => c instanceof Uint8Array ? c : globalThis.Buffer.from(c));
+    return asU8A(globalThis.Buffer.concat(chunks, length2));
+  } : (chunks, length2) => {
+    const out = new Uint8Array(length2);
+    let off = 0;
+    for (let b of chunks) {
+      if (off + b.length > out.length) {
+        b = b.subarray(0, out.length - off);
+      }
+      out.set(b, off);
+      off += b.length;
+    }
+    return out;
+  };
+  const alloc = useBuffer ? (size) => {
+    return globalThis.Buffer.allocUnsafe(size);
+  } : (size) => {
+    return new Uint8Array(size);
+  };
+  function compare(b1, b2) {
+    if (isBuffer(b1) && isBuffer(b2)) {
+      return b1.compare(b2);
+    }
+    for (let i = 0; i < b1.length; i++) {
+      if (b1[i] === b2[i]) {
+        continue;
+      }
+      return b1[i] < b2[i] ? -1 : 1;
+    }
+    return 0;
+  }
+  function utf8ToBytes(string2, units = Infinity) {
+    let codePoint;
+    const length2 = string2.length;
+    let leadSurrogate = null;
+    const bytes2 = [];
+    for (let i = 0; i < length2; ++i) {
+      codePoint = string2.charCodeAt(i);
+      if (codePoint > 55295 && codePoint < 57344) {
+        if (!leadSurrogate) {
+          if (codePoint > 56319) {
+            if ((units -= 3) > -1)
+              bytes2.push(239, 191, 189);
+            continue;
+          } else if (i + 1 === length2) {
+            if ((units -= 3) > -1)
+              bytes2.push(239, 191, 189);
+            continue;
+          }
+          leadSurrogate = codePoint;
+          continue;
+        }
+        if (codePoint < 56320) {
+          if ((units -= 3) > -1)
+            bytes2.push(239, 191, 189);
+          leadSurrogate = codePoint;
+          continue;
+        }
+        codePoint = (leadSurrogate - 55296 << 10 | codePoint - 56320) + 65536;
+      } else if (leadSurrogate) {
+        if ((units -= 3) > -1)
+          bytes2.push(239, 191, 189);
+      }
+      leadSurrogate = null;
+      if (codePoint < 128) {
+        if ((units -= 1) < 0)
+          break;
+        bytes2.push(codePoint);
+      } else if (codePoint < 2048) {
+        if ((units -= 2) < 0)
+          break;
+        bytes2.push(codePoint >> 6 | 192, codePoint & 63 | 128);
+      } else if (codePoint < 65536) {
+        if ((units -= 3) < 0)
+          break;
+        bytes2.push(codePoint >> 12 | 224, codePoint >> 6 & 63 | 128, codePoint & 63 | 128);
+      } else if (codePoint < 1114112) {
+        if ((units -= 4) < 0)
+          break;
+        bytes2.push(codePoint >> 18 | 240, codePoint >> 12 & 63 | 128, codePoint >> 6 & 63 | 128, codePoint & 63 | 128);
+      } else {
+        throw new Error("Invalid code point");
+      }
+    }
+    return bytes2;
+  }
+  const defaultChunkSize = 256;
+  class Bl {
+    constructor(chunkSize = defaultChunkSize) {
+      this.chunkSize = chunkSize;
+      this.cursor = 0;
+      this.maxCursor = -1;
+      this.chunks = [];
+      this._initReuseChunk = null;
+    }
+    reset() {
+      this.cursor = 0;
+      this.maxCursor = -1;
+      if (this.chunks.length) {
+        this.chunks = [];
+      }
+      if (this._initReuseChunk !== null) {
+        this.chunks.push(this._initReuseChunk);
+        this.maxCursor = this._initReuseChunk.length - 1;
+      }
+    }
+    push(bytes2) {
+      let topChunk = this.chunks[this.chunks.length - 1];
+      const newMax = this.cursor + bytes2.length;
+      if (newMax <= this.maxCursor + 1) {
+        const chunkPos = topChunk.length - (this.maxCursor - this.cursor) - 1;
+        topChunk.set(bytes2, chunkPos);
+      } else {
+        if (topChunk) {
+          const chunkPos = topChunk.length - (this.maxCursor - this.cursor) - 1;
+          if (chunkPos < topChunk.length) {
+            this.chunks[this.chunks.length - 1] = topChunk.subarray(0, chunkPos);
+            this.maxCursor = this.cursor - 1;
+          }
+        }
+        if (bytes2.length < 64 && bytes2.length < this.chunkSize) {
+          topChunk = alloc(this.chunkSize);
+          this.chunks.push(topChunk);
+          this.maxCursor += topChunk.length;
+          if (this._initReuseChunk === null) {
+            this._initReuseChunk = topChunk;
+          }
+          topChunk.set(bytes2, 0);
+        } else {
+          this.chunks.push(bytes2);
+          this.maxCursor += bytes2.length;
+        }
+      }
+      this.cursor += bytes2.length;
+    }
+    toBytes(reset = false) {
+      let byts;
+      if (this.chunks.length === 1) {
+        const chunk = this.chunks[0];
+        if (reset && this.cursor > chunk.length / 2) {
+          byts = this.cursor === chunk.length ? chunk : chunk.subarray(0, this.cursor);
+          this._initReuseChunk = null;
+          this.chunks = [];
+        } else {
+          byts = slice(chunk, 0, this.cursor);
+        }
+      } else {
+        byts = concat(this.chunks, this.cursor);
+      }
+      if (reset) {
+        this.reset();
+      }
+      return byts;
+    }
+  }
+  const decodeErrPrefix = "CBOR decode error:";
+  const encodeErrPrefix = "CBOR encode error:";
+  const uintBoundaries = [
+    24,
+    256,
+    65536,
+    4294967296,
+    BigInt("18446744073709551616")
+  ];
+  function encodeUint(buf2, token) {
+    return encodeUintValue(buf2, 0, token.value);
+  }
+  function encodeUintValue(buf2, major, uint) {
+    if (uint < uintBoundaries[0]) {
+      const nuint = Number(uint);
+      buf2.push([major | nuint]);
+    } else if (uint < uintBoundaries[1]) {
+      const nuint = Number(uint);
+      buf2.push([
+        major | 24,
+        nuint
+      ]);
+    } else if (uint < uintBoundaries[2]) {
+      const nuint = Number(uint);
+      buf2.push([
+        major | 25,
+        nuint >>> 8,
+        nuint & 255
+      ]);
+    } else if (uint < uintBoundaries[3]) {
+      const nuint = Number(uint);
+      buf2.push([
+        major | 26,
+        nuint >>> 24 & 255,
+        nuint >>> 16 & 255,
+        nuint >>> 8 & 255,
+        nuint & 255
+      ]);
+    } else {
+      const buint = BigInt(uint);
+      if (buint < uintBoundaries[4]) {
+        const set = [
+          major | 27,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ];
+        let lo = Number(buint & BigInt(4294967295));
+        let hi = Number(buint >> BigInt(32) & BigInt(4294967295));
+        set[8] = lo & 255;
+        lo = lo >> 8;
+        set[7] = lo & 255;
+        lo = lo >> 8;
+        set[6] = lo & 255;
+        lo = lo >> 8;
+        set[5] = lo & 255;
+        set[4] = hi & 255;
+        hi = hi >> 8;
+        set[3] = hi & 255;
+        hi = hi >> 8;
+        set[2] = hi & 255;
+        hi = hi >> 8;
+        set[1] = hi & 255;
+        buf2.push(set);
+      } else {
+        throw new Error(`${decodeErrPrefix} encountered BigInt larger than allowable range`);
+      }
+    }
+  }
+  encodeUint.encodedSize = function encodedSize(token) {
+    return encodeUintValue.encodedSize(token.value);
+  };
+  encodeUintValue.encodedSize = function encodedSize(uint) {
+    if (uint < uintBoundaries[0]) {
+      return 1;
+    }
+    if (uint < uintBoundaries[1]) {
+      return 2;
+    }
+    if (uint < uintBoundaries[2]) {
+      return 3;
+    }
+    if (uint < uintBoundaries[3]) {
+      return 5;
+    }
+    return 9;
+  };
+  encodeUint.compareTokens = function compareTokens(tok1, tok2) {
+    return tok1.value < tok2.value ? -1 : tok1.value > tok2.value ? 1 : 0;
+  };
+  const neg1b = BigInt(-1);
+  const pos1b = BigInt(1);
+  function encodeNegint(buf2, token) {
+    const negint = token.value;
+    const unsigned = typeof negint === "bigint" ? negint * neg1b - pos1b : negint * -1 - 1;
+    encodeUintValue(buf2, token.type.majorEncoded, unsigned);
+  }
+  encodeNegint.encodedSize = function encodedSize(token) {
+    const negint = token.value;
+    const unsigned = typeof negint === "bigint" ? negint * neg1b - pos1b : negint * -1 - 1;
+    if (unsigned < uintBoundaries[0]) {
+      return 1;
+    }
+    if (unsigned < uintBoundaries[1]) {
+      return 2;
+    }
+    if (unsigned < uintBoundaries[2]) {
+      return 3;
+    }
+    if (unsigned < uintBoundaries[3]) {
+      return 5;
+    }
+    return 9;
+  };
+  encodeNegint.compareTokens = function compareTokens(tok1, tok2) {
+    return tok1.value < tok2.value ? 1 : tok1.value > tok2.value ? -1 : 0;
+  };
+  function tokenBytes(token) {
+    if (token.encodedBytes === void 0) {
+      token.encodedBytes = token.type === Type.string ? fromString(token.value) : token.value;
+    }
+    return token.encodedBytes;
+  }
+  function encodeBytes(buf2, token) {
+    const bytes2 = tokenBytes(token);
+    encodeUintValue(buf2, token.type.majorEncoded, bytes2.length);
+    buf2.push(bytes2);
+  }
+  encodeBytes.encodedSize = function encodedSize(token) {
+    const bytes2 = tokenBytes(token);
+    return encodeUintValue.encodedSize(bytes2.length) + bytes2.length;
+  };
+  encodeBytes.compareTokens = function compareTokens(tok1, tok2) {
+    return compareBytes(tokenBytes(tok1), tokenBytes(tok2));
+  };
+  function compareBytes(b1, b2) {
+    return b1.length < b2.length ? -1 : b1.length > b2.length ? 1 : compare(b1, b2);
+  }
+  const encodeString = encodeBytes;
+  function encodeArray(buf2, token) {
+    encodeUintValue(buf2, Type.array.majorEncoded, token.value);
+  }
+  encodeArray.compareTokens = encodeUint.compareTokens;
+  encodeArray.encodedSize = function encodedSize(token) {
+    return encodeUintValue.encodedSize(token.value);
+  };
+  function encodeMap(buf2, token) {
+    encodeUintValue(buf2, Type.map.majorEncoded, token.value);
+  }
+  encodeMap.compareTokens = encodeUint.compareTokens;
+  encodeMap.encodedSize = function encodedSize(token) {
+    return encodeUintValue.encodedSize(token.value);
+  };
+  function encodeTag(buf2, token) {
+    encodeUintValue(buf2, Type.tag.majorEncoded, token.value);
+  }
+  encodeTag.compareTokens = encodeUint.compareTokens;
+  encodeTag.encodedSize = function encodedSize(token) {
+    return encodeUintValue.encodedSize(token.value);
+  };
+  const MINOR_FALSE = 20;
+  const MINOR_TRUE = 21;
+  const MINOR_NULL = 22;
+  const MINOR_UNDEFINED = 23;
+  function encodeFloat(buf2, token, options) {
+    const float = token.value;
+    if (float === false) {
+      buf2.push([Type.float.majorEncoded | MINOR_FALSE]);
+    } else if (float === true) {
+      buf2.push([Type.float.majorEncoded | MINOR_TRUE]);
+    } else if (float === null) {
+      buf2.push([Type.float.majorEncoded | MINOR_NULL]);
+    } else if (float === void 0) {
+      buf2.push([Type.float.majorEncoded | MINOR_UNDEFINED]);
+    } else {
+      let decoded;
+      let success2 = false;
+      if (!options || options.float64 !== true) {
+        encodeFloat16(float);
+        decoded = readFloat16(ui8a, 1);
+        if (float === decoded || Number.isNaN(float)) {
+          ui8a[0] = 249;
+          buf2.push(ui8a.slice(0, 3));
+          success2 = true;
+        } else {
+          encodeFloat32(float);
+          decoded = readFloat32(ui8a, 1);
+          if (float === decoded) {
+            ui8a[0] = 250;
+            buf2.push(ui8a.slice(0, 5));
+            success2 = true;
+          }
+        }
+      }
+      if (!success2) {
+        encodeFloat64(float);
+        decoded = readFloat64(ui8a, 1);
+        ui8a[0] = 251;
+        buf2.push(ui8a.slice(0, 9));
+      }
+    }
+  }
+  encodeFloat.encodedSize = function encodedSize(token, options) {
+    const float = token.value;
+    if (float === false || float === true || float === null || float === void 0) {
+      return 1;
+    }
+    if (!options || options.float64 !== true) {
+      encodeFloat16(float);
+      let decoded = readFloat16(ui8a, 1);
+      if (float === decoded || Number.isNaN(float)) {
+        return 3;
+      }
+      encodeFloat32(float);
+      decoded = readFloat32(ui8a, 1);
+      if (float === decoded) {
+        return 5;
+      }
+    }
+    return 9;
+  };
+  const buffer = new ArrayBuffer(9);
+  const dataView = new DataView(buffer, 1);
+  const ui8a = new Uint8Array(buffer, 0);
+  function encodeFloat16(inp) {
+    if (inp === Infinity) {
+      dataView.setUint16(0, 31744, false);
+    } else if (inp === -Infinity) {
+      dataView.setUint16(0, 64512, false);
+    } else if (Number.isNaN(inp)) {
+      dataView.setUint16(0, 32256, false);
+    } else {
+      dataView.setFloat32(0, inp);
+      const valu32 = dataView.getUint32(0);
+      const exponent = (valu32 & 2139095040) >> 23;
+      const mantissa = valu32 & 8388607;
+      if (exponent === 255) {
+        dataView.setUint16(0, 31744, false);
+      } else if (exponent === 0) {
+        dataView.setUint16(0, (inp & 2147483648) >> 16 | mantissa >> 13, false);
+      } else {
+        const logicalExponent = exponent - 127;
+        if (logicalExponent < -24) {
+          dataView.setUint16(0, 0);
+        } else if (logicalExponent < -14) {
+          dataView.setUint16(0, (valu32 & 2147483648) >> 16 | 1 << 24 + logicalExponent, false);
+        } else {
+          dataView.setUint16(0, (valu32 & 2147483648) >> 16 | logicalExponent + 15 << 10 | mantissa >> 13, false);
+        }
+      }
+    }
+  }
+  function readFloat16(ui8a2, pos) {
+    if (ui8a2.length - pos < 2) {
+      throw new Error(`${decodeErrPrefix} not enough data for float16`);
+    }
+    const half = (ui8a2[pos] << 8) + ui8a2[pos + 1];
+    if (half === 31744) {
+      return Infinity;
+    }
+    if (half === 64512) {
+      return -Infinity;
+    }
+    if (half === 32256) {
+      return NaN;
+    }
+    const exp = half >> 10 & 31;
+    const mant = half & 1023;
+    let val;
+    if (exp === 0) {
+      val = mant * 2 ** -24;
+    } else if (exp !== 31) {
+      val = (mant + 1024) * 2 ** (exp - 25);
+    } else {
+      val = mant === 0 ? Infinity : NaN;
+    }
+    return half & 32768 ? -val : val;
+  }
+  function encodeFloat32(inp) {
+    dataView.setFloat32(0, inp, false);
+  }
+  function readFloat32(ui8a2, pos) {
+    if (ui8a2.length - pos < 4) {
+      throw new Error(`${decodeErrPrefix} not enough data for float32`);
+    }
+    const offset = (ui8a2.byteOffset || 0) + pos;
+    return new DataView(ui8a2.buffer, offset, 4).getFloat32(0, false);
+  }
+  function encodeFloat64(inp) {
+    dataView.setFloat64(0, inp, false);
+  }
+  function readFloat64(ui8a2, pos) {
+    if (ui8a2.length - pos < 8) {
+      throw new Error(`${decodeErrPrefix} not enough data for float64`);
+    }
+    const offset = (ui8a2.byteOffset || 0) + pos;
+    return new DataView(ui8a2.buffer, offset, 8).getFloat64(0, false);
+  }
+  encodeFloat.compareTokens = encodeUint.compareTokens;
+  function quickEncodeToken(token) {
+    switch (token.type) {
+      case Type.false:
+        return fromArray([244]);
+      case Type.true:
+        return fromArray([245]);
+      case Type.null:
+        return fromArray([246]);
+      case Type.bytes:
+        if (!token.value.length) {
+          return fromArray([64]);
+        }
+        return;
+      case Type.string:
+        if (token.value === "") {
+          return fromArray([96]);
+        }
+        return;
+      case Type.array:
+        if (token.value === 0) {
+          return fromArray([128]);
+        }
+        return;
+      case Type.map:
+        if (token.value === 0) {
+          return fromArray([160]);
+        }
+        return;
+      case Type.uint:
+        if (token.value < 24) {
+          return fromArray([Number(token.value)]);
+        }
+        return;
+      case Type.negint:
+        if (token.value >= -24) {
+          return fromArray([31 - Number(token.value)]);
+        }
+    }
+  }
+  const defaultEncodeOptions = {
+    float64: false,
+    mapSorter,
+    quickEncodeToken
+  };
+  function makeCborEncoders() {
+    const encoders = [];
+    encoders[Type.uint.major] = encodeUint;
+    encoders[Type.negint.major] = encodeNegint;
+    encoders[Type.bytes.major] = encodeBytes;
+    encoders[Type.string.major] = encodeString;
+    encoders[Type.array.major] = encodeArray;
+    encoders[Type.map.major] = encodeMap;
+    encoders[Type.tag.major] = encodeTag;
+    encoders[Type.float.major] = encodeFloat;
+    return encoders;
+  }
+  const cborEncoders = makeCborEncoders();
+  const buf = new Bl();
+  class Ref {
+    constructor(obj, parent) {
+      this.obj = obj;
+      this.parent = parent;
+    }
+    includes(obj) {
+      let p = this;
+      do {
+        if (p.obj === obj) {
+          return true;
+        }
+      } while (p = p.parent);
+      return false;
+    }
+    static createCheck(stack, obj) {
+      if (stack && stack.includes(obj)) {
+        throw new Error(`${encodeErrPrefix} object contains circular references`);
+      }
+      return new Ref(obj, stack);
+    }
+  }
+  const simpleTokens = {
+    null: new Token(Type.null, null),
+    undefined: new Token(Type.undefined, void 0),
+    true: new Token(Type.true, true),
+    false: new Token(Type.false, false),
+    emptyArray: new Token(Type.array, 0),
+    emptyMap: new Token(Type.map, 0)
+  };
+  const typeEncoders = {
+    number(obj, _typ, _options, _refStack) {
+      if (!Number.isInteger(obj) || !Number.isSafeInteger(obj)) {
+        return new Token(Type.float, obj);
+      } else if (obj >= 0) {
+        return new Token(Type.uint, obj);
+      } else {
+        return new Token(Type.negint, obj);
+      }
+    },
+    bigint(obj, _typ, _options, _refStack) {
+      if (obj >= BigInt(0)) {
+        return new Token(Type.uint, obj);
+      } else {
+        return new Token(Type.negint, obj);
+      }
+    },
+    Uint8Array(obj, _typ, _options, _refStack) {
+      return new Token(Type.bytes, obj);
+    },
+    string(obj, _typ, _options, _refStack) {
+      return new Token(Type.string, obj);
+    },
+    boolean(obj, _typ, _options, _refStack) {
+      return obj ? simpleTokens.true : simpleTokens.false;
+    },
+    null(_obj, _typ, _options, _refStack) {
+      return simpleTokens.null;
+    },
+    undefined(_obj, _typ, _options, _refStack) {
+      return simpleTokens.undefined;
+    },
+    ArrayBuffer(obj, _typ, _options, _refStack) {
+      return new Token(Type.bytes, new Uint8Array(obj));
+    },
+    DataView(obj, _typ, _options, _refStack) {
+      return new Token(Type.bytes, new Uint8Array(obj.buffer, obj.byteOffset, obj.byteLength));
+    },
+    Array(obj, _typ, options, refStack) {
+      if (!obj.length) {
+        if (options.addBreakTokens === true) {
+          return [
+            simpleTokens.emptyArray,
+            new Token(Type.break)
+          ];
+        }
+        return simpleTokens.emptyArray;
+      }
+      refStack = Ref.createCheck(refStack, obj);
+      const entries = [];
+      let i = 0;
+      for (const e of obj) {
+        entries[i++] = objectToTokens(e, options, refStack);
+      }
+      if (options.addBreakTokens) {
+        return [
+          new Token(Type.array, obj.length),
+          entries,
+          new Token(Type.break)
+        ];
+      }
+      return [
+        new Token(Type.array, obj.length),
+        entries
+      ];
+    },
+    Object(obj, typ, options, refStack) {
+      const isMap = typ !== "Object";
+      const keys = isMap ? obj.keys() : Object.keys(obj);
+      const length2 = isMap ? obj.size : keys.length;
+      if (!length2) {
+        if (options.addBreakTokens === true) {
+          return [
+            simpleTokens.emptyMap,
+            new Token(Type.break)
+          ];
+        }
+        return simpleTokens.emptyMap;
+      }
+      refStack = Ref.createCheck(refStack, obj);
+      const entries = [];
+      let i = 0;
+      for (const key of keys) {
+        entries[i++] = [
+          objectToTokens(key, options, refStack),
+          objectToTokens(isMap ? obj.get(key) : obj[key], options, refStack)
+        ];
+      }
+      sortMapEntries(entries, options);
+      if (options.addBreakTokens) {
+        return [
+          new Token(Type.map, length2),
+          entries,
+          new Token(Type.break)
+        ];
+      }
+      return [
+        new Token(Type.map, length2),
+        entries
+      ];
+    }
+  };
+  typeEncoders.Map = typeEncoders.Object;
+  typeEncoders.Buffer = typeEncoders.Uint8Array;
+  for (const typ of "Uint8Clamped Uint16 Uint32 Int8 Int16 Int32 BigUint64 BigInt64 Float32 Float64".split(" ")) {
+    typeEncoders[`${typ}Array`] = typeEncoders.DataView;
+  }
+  function objectToTokens(obj, options = {}, refStack) {
+    const typ = is(obj);
+    const customTypeEncoder = options && options.typeEncoders && options.typeEncoders[typ] || typeEncoders[typ];
+    if (typeof customTypeEncoder === "function") {
+      const tokens = customTypeEncoder(obj, typ, options, refStack);
+      if (tokens != null) {
+        return tokens;
+      }
+    }
+    const typeEncoder = typeEncoders[typ];
+    if (!typeEncoder) {
+      throw new Error(`${encodeErrPrefix} unsupported type: ${typ}`);
+    }
+    return typeEncoder(obj, typ, options, refStack);
+  }
+  function sortMapEntries(entries, options) {
+    if (options.mapSorter) {
+      entries.sort(options.mapSorter);
+    }
+  }
+  function mapSorter(e1, e2) {
+    const keyToken1 = Array.isArray(e1[0]) ? e1[0][0] : e1[0];
+    const keyToken2 = Array.isArray(e2[0]) ? e2[0][0] : e2[0];
+    if (keyToken1.type !== keyToken2.type) {
+      return keyToken1.type.compare(keyToken2.type);
+    }
+    const major = keyToken1.type.major;
+    const tcmp = cborEncoders[major].compareTokens(keyToken1, keyToken2);
+    if (tcmp === 0) {
+      console.warn("WARNING: complex key types used, CBOR key sorting guarantees are gone");
+    }
+    return tcmp;
+  }
+  function tokensToEncoded(buf2, tokens, encoders, options) {
+    if (Array.isArray(tokens)) {
+      for (const token of tokens) {
+        tokensToEncoded(buf2, token, encoders, options);
+      }
+    } else {
+      encoders[tokens.type.major](buf2, tokens, options);
+    }
+  }
+  function encodeCustom(data, encoders, options) {
+    const tokens = objectToTokens(data, options);
+    if (!Array.isArray(tokens) && options.quickEncodeToken) {
+      const quickBytes = options.quickEncodeToken(tokens);
+      if (quickBytes) {
+        return quickBytes;
+      }
+      const encoder2 = encoders[tokens.type.major];
+      if (encoder2.encodedSize) {
+        const size = encoder2.encodedSize(tokens, options);
+        const buf2 = new Bl(size);
+        encoder2(buf2, tokens, options);
+        if (buf2.chunks.length !== 1) {
+          throw new Error(`Unexpected error: pre-calculated length for ${tokens} was wrong`);
+        }
+        return asU8A(buf2.chunks[0]);
+      }
+    }
+    buf.reset();
+    tokensToEncoded(buf, tokens, encoders, options);
+    return buf.toBytes(true);
+  }
+  function encode$3(data, options) {
+    options = Object.assign({}, defaultEncodeOptions, options);
+    return encodeCustom(data, cborEncoders, options);
+  }
+  var encode_1 = encode$2;
+  var MSB = 128, MSBALL = -128, INT = Math.pow(2, 31);
+  function encode$2(num, out, offset) {
+    out = out || [];
+    offset = offset || 0;
+    var oldOffset = offset;
+    while (num >= INT) {
+      out[offset++] = num & 255 | MSB;
+      num /= 128;
+    }
+    while (num & MSBALL) {
+      out[offset++] = num & 255 | MSB;
+      num >>>= 7;
+    }
+    out[offset] = num | 0;
+    encode$2.bytes = offset - oldOffset + 1;
+    return out;
+  }
+  var decode$3 = read;
+  var MSB$1 = 128, REST$1 = 127;
+  function read(buf2, offset) {
+    var res = 0, offset = offset || 0, shift = 0, counter = offset, b, l = buf2.length;
+    do {
+      if (counter >= l) {
+        read.bytes = 0;
+        throw new RangeError("Could not decode varint");
+      }
+      b = buf2[counter++];
+      res += shift < 28 ? (b & REST$1) << shift : (b & REST$1) * Math.pow(2, shift);
+      shift += 7;
+    } while (b >= MSB$1);
+    read.bytes = counter - offset;
+    return res;
+  }
+  var N1 = Math.pow(2, 7);
+  var N2 = Math.pow(2, 14);
+  var N3 = Math.pow(2, 21);
+  var N4 = Math.pow(2, 28);
+  var N5 = Math.pow(2, 35);
+  var N6 = Math.pow(2, 42);
+  var N7 = Math.pow(2, 49);
+  var N8 = Math.pow(2, 56);
+  var N9 = Math.pow(2, 63);
+  var length = function(value) {
+    return value < N1 ? 1 : value < N2 ? 2 : value < N3 ? 3 : value < N4 ? 4 : value < N5 ? 5 : value < N6 ? 6 : value < N7 ? 7 : value < N8 ? 8 : value < N9 ? 9 : 10;
+  };
+  var varint = {
+    encode: encode_1,
+    decode: decode$3,
+    encodingLength: length
+  };
+  var _brrp_varint = varint;
+  const decode$2 = (data, offset = 0) => {
+    const code2 = _brrp_varint.decode(data, offset);
+    return [
+      code2,
+      _brrp_varint.decode.bytes
+    ];
+  };
+  const encodeTo = (int, target2, offset = 0) => {
+    _brrp_varint.encode(int, target2, offset);
+    return target2;
+  };
+  const encodingLength = (int) => {
+    return _brrp_varint.encodingLength(int);
+  };
+  const equals$1 = (aa, bb) => {
+    if (aa === bb)
+      return true;
+    if (aa.byteLength !== bb.byteLength) {
+      return false;
+    }
+    for (let ii = 0; ii < aa.byteLength; ii++) {
+      if (aa[ii] !== bb[ii]) {
+        return false;
+      }
+    }
+    return true;
+  };
+  const coerce = (o) => {
+    if (o instanceof Uint8Array && o.constructor.name === "Uint8Array")
+      return o;
+    if (o instanceof ArrayBuffer)
+      return new Uint8Array(o);
+    if (ArrayBuffer.isView(o)) {
+      return new Uint8Array(o.buffer, o.byteOffset, o.byteLength);
+    }
+    throw new Error("Unknown type, must be binary type");
+  };
+  const create = (code2, digest) => {
+    const size = digest.byteLength;
+    const sizeOffset = encodingLength(code2);
+    const digestOffset = sizeOffset + encodingLength(size);
+    const bytes2 = new Uint8Array(digestOffset + size);
+    encodeTo(code2, bytes2, 0);
+    encodeTo(size, bytes2, sizeOffset);
+    bytes2.set(digest, digestOffset);
+    return new Digest(code2, size, digest, bytes2);
+  };
+  const decode$1 = (multihash) => {
+    const bytes2 = coerce(multihash);
+    const [code2, sizeOffset] = decode$2(bytes2);
+    const [size, digestOffset] = decode$2(bytes2.subarray(sizeOffset));
+    const digest = bytes2.subarray(sizeOffset + digestOffset);
+    if (digest.byteLength !== size) {
+      throw new Error("Incorrect length");
+    }
+    return new Digest(code2, size, digest, bytes2);
+  };
+  const equals = (a, b) => {
+    if (a === b) {
+      return true;
+    } else {
+      return a.code === b.code && a.size === b.size && equals$1(a.bytes, b.bytes);
+    }
+  };
+  class Digest {
+    constructor(code2, size, digest, bytes2) {
+      this.code = code2;
+      this.size = size;
+      this.digest = digest;
+      this.bytes = bytes2;
+    }
+  }
+  function base(ALPHABET, name) {
+    if (ALPHABET.length >= 255) {
+      throw new TypeError("Alphabet too long");
+    }
+    var BASE_MAP = new Uint8Array(256);
+    for (var j = 0; j < BASE_MAP.length; j++) {
+      BASE_MAP[j] = 255;
+    }
+    for (var i = 0; i < ALPHABET.length; i++) {
+      var x = ALPHABET.charAt(i);
+      var xc = x.charCodeAt(0);
+      if (BASE_MAP[xc] !== 255) {
+        throw new TypeError(x + " is ambiguous");
+      }
+      BASE_MAP[xc] = i;
+    }
+    var BASE = ALPHABET.length;
+    var LEADER = ALPHABET.charAt(0);
+    var FACTOR = Math.log(BASE) / Math.log(256);
+    var iFACTOR = Math.log(256) / Math.log(BASE);
+    function encode2(source) {
+      if (source instanceof Uint8Array) ;
+      else if (ArrayBuffer.isView(source)) {
+        source = new Uint8Array(source.buffer, source.byteOffset, source.byteLength);
+      } else if (Array.isArray(source)) {
+        source = Uint8Array.from(source);
+      }
+      if (!(source instanceof Uint8Array)) {
+        throw new TypeError("Expected Uint8Array");
+      }
+      if (source.length === 0) {
+        return "";
+      }
+      var zeroes = 0;
+      var length2 = 0;
+      var pbegin = 0;
+      var pend = source.length;
+      while (pbegin !== pend && source[pbegin] === 0) {
+        pbegin++;
+        zeroes++;
+      }
+      var size = (pend - pbegin) * iFACTOR + 1 >>> 0;
+      var b58 = new Uint8Array(size);
+      while (pbegin !== pend) {
+        var carry = source[pbegin];
+        var i2 = 0;
+        for (var it1 = size - 1; (carry !== 0 || i2 < length2) && it1 !== -1; it1--, i2++) {
+          carry += 256 * b58[it1] >>> 0;
+          b58[it1] = carry % BASE >>> 0;
+          carry = carry / BASE >>> 0;
+        }
+        if (carry !== 0) {
+          throw new Error("Non-zero carry");
+        }
+        length2 = i2;
+        pbegin++;
+      }
+      var it2 = size - length2;
+      while (it2 !== size && b58[it2] === 0) {
+        it2++;
+      }
+      var str = LEADER.repeat(zeroes);
+      for (; it2 < size; ++it2) {
+        str += ALPHABET.charAt(b58[it2]);
+      }
+      return str;
+    }
+    function decodeUnsafe(source) {
+      if (typeof source !== "string") {
+        throw new TypeError("Expected String");
+      }
+      if (source.length === 0) {
+        return new Uint8Array();
+      }
+      var psz = 0;
+      if (source[psz] === " ") {
+        return;
+      }
+      var zeroes = 0;
+      var length2 = 0;
+      while (source[psz] === LEADER) {
+        zeroes++;
+        psz++;
+      }
+      var size = (source.length - psz) * FACTOR + 1 >>> 0;
+      var b256 = new Uint8Array(size);
+      while (source[psz]) {
+        var carry = BASE_MAP[source.charCodeAt(psz)];
+        if (carry === 255) {
+          return;
+        }
+        var i2 = 0;
+        for (var it3 = size - 1; (carry !== 0 || i2 < length2) && it3 !== -1; it3--, i2++) {
+          carry += BASE * b256[it3] >>> 0;
+          b256[it3] = carry % 256 >>> 0;
+          carry = carry / 256 >>> 0;
+        }
+        if (carry !== 0) {
+          throw new Error("Non-zero carry");
+        }
+        length2 = i2;
+        psz++;
+      }
+      if (source[psz] === " ") {
+        return;
+      }
+      var it4 = size - length2;
+      while (it4 !== size && b256[it4] === 0) {
+        it4++;
+      }
+      var vch = new Uint8Array(zeroes + (size - it4));
+      var j2 = zeroes;
+      while (it4 !== size) {
+        vch[j2++] = b256[it4++];
+      }
+      return vch;
+    }
+    function decode2(string2) {
+      var buffer2 = decodeUnsafe(string2);
+      if (buffer2) {
+        return buffer2;
+      }
+      throw new Error(`Non-${name} character`);
+    }
+    return {
+      encode: encode2,
+      decodeUnsafe,
+      decode: decode2
+    };
+  }
+  var src = base;
+  var _brrp__multiformats_scope_baseX = src;
+  class Encoder {
+    constructor(name, prefix, baseEncode) {
+      this.name = name;
+      this.prefix = prefix;
+      this.baseEncode = baseEncode;
+    }
+    encode(bytes2) {
+      if (bytes2 instanceof Uint8Array) {
+        return `${this.prefix}${this.baseEncode(bytes2)}`;
+      } else {
+        throw Error("Unknown type, must be binary type");
+      }
+    }
+  }
+  class Decoder {
+    constructor(name, prefix, baseDecode) {
+      this.name = name;
+      this.prefix = prefix;
+      if (prefix.codePointAt(0) === void 0) {
+        throw new Error("Invalid prefix character");
+      }
+      this.prefixCodePoint = prefix.codePointAt(0);
+      this.baseDecode = baseDecode;
+    }
+    decode(text) {
+      if (typeof text === "string") {
+        if (text.codePointAt(0) !== this.prefixCodePoint) {
+          throw Error(`Unable to decode multibase string ${JSON.stringify(text)}, ${this.name} decoder only supports inputs prefixed with ${this.prefix}`);
+        }
+        return this.baseDecode(text.slice(this.prefix.length));
+      } else {
+        throw Error("Can only multibase decode strings");
+      }
+    }
+    or(decoder2) {
+      return or(this, decoder2);
+    }
+  }
+  class ComposedDecoder {
+    constructor(decoders) {
+      this.decoders = decoders;
+    }
+    or(decoder2) {
+      return or(this, decoder2);
+    }
+    decode(input) {
+      const prefix = input[0];
+      const decoder2 = this.decoders[prefix];
+      if (decoder2) {
+        return decoder2.decode(input);
+      } else {
+        throw RangeError(`Unable to decode multibase string ${JSON.stringify(input)}, only inputs prefixed with ${Object.keys(this.decoders)} are supported`);
+      }
+    }
+  }
+  const or = (left, right) => new ComposedDecoder({
+    ...left.decoders || { [left.prefix]: left },
+    ...right.decoders || { [right.prefix]: right }
+  });
+  class Codec {
+    constructor(name, prefix, baseEncode, baseDecode) {
+      this.name = name;
+      this.prefix = prefix;
+      this.baseEncode = baseEncode;
+      this.baseDecode = baseDecode;
+      this.encoder = new Encoder(name, prefix, baseEncode);
+      this.decoder = new Decoder(name, prefix, baseDecode);
+    }
+    encode(input) {
+      return this.encoder.encode(input);
+    }
+    decode(input) {
+      return this.decoder.decode(input);
+    }
+  }
+  const from = ({ name, prefix, encode: encode2, decode: decode2 }) => new Codec(name, prefix, encode2, decode2);
+  const baseX = ({ prefix, name, alphabet }) => {
+    const { encode: encode2, decode: decode2 } = _brrp__multiformats_scope_baseX(alphabet, name);
+    return from({
+      prefix,
+      name,
+      encode: encode2,
+      decode: (text) => coerce(decode2(text))
+    });
+  };
+  const decode = (string2, alphabet, bitsPerChar, name) => {
+    const codes = {};
+    for (let i = 0; i < alphabet.length; ++i) {
+      codes[alphabet[i]] = i;
+    }
+    let end = string2.length;
+    while (string2[end - 1] === "=") {
+      --end;
+    }
+    const out = new Uint8Array(end * bitsPerChar / 8 | 0);
+    let bits = 0;
+    let buffer2 = 0;
+    let written = 0;
+    for (let i = 0; i < end; ++i) {
+      const value = codes[string2[i]];
+      if (value === void 0) {
+        throw new SyntaxError(`Non-${name} character`);
+      }
+      buffer2 = buffer2 << bitsPerChar | value;
+      bits += bitsPerChar;
+      if (bits >= 8) {
+        bits -= 8;
+        out[written++] = 255 & buffer2 >> bits;
+      }
+    }
+    if (bits >= bitsPerChar || 255 & buffer2 << 8 - bits) {
+      throw new SyntaxError("Unexpected end of data");
+    }
+    return out;
+  };
+  const encode$1 = (data, alphabet, bitsPerChar) => {
+    const pad = alphabet[alphabet.length - 1] === "=";
+    const mask = (1 << bitsPerChar) - 1;
+    let out = "";
+    let bits = 0;
+    let buffer2 = 0;
+    for (let i = 0; i < data.length; ++i) {
+      buffer2 = buffer2 << 8 | data[i];
+      bits += 8;
+      while (bits > bitsPerChar) {
+        bits -= bitsPerChar;
+        out += alphabet[mask & buffer2 >> bits];
+      }
+    }
+    if (bits) {
+      out += alphabet[mask & buffer2 << bitsPerChar - bits];
+    }
+    if (pad) {
+      while (out.length * bitsPerChar & 7) {
+        out += "=";
+      }
+    }
+    return out;
+  };
+  const rfc4648 = ({ name, prefix, bitsPerChar, alphabet }) => {
+    return from({
+      prefix,
+      name,
+      encode(input) {
+        return encode$1(input, alphabet, bitsPerChar);
+      },
+      decode(input) {
+        return decode(input, alphabet, bitsPerChar, name);
+      }
+    });
+  };
+  const base58btc = baseX({
+    name: "base58btc",
+    prefix: "z",
+    alphabet: "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+  });
+  baseX({
+    name: "base58flickr",
+    prefix: "Z",
+    alphabet: "123456789abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ"
+  });
+  const base32 = rfc4648({
+    prefix: "b",
+    name: "base32",
+    alphabet: "abcdefghijklmnopqrstuvwxyz234567",
+    bitsPerChar: 5
+  });
+  rfc4648({
+    prefix: "B",
+    name: "base32upper",
+    alphabet: "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567",
+    bitsPerChar: 5
+  });
+  rfc4648({
+    prefix: "c",
+    name: "base32pad",
+    alphabet: "abcdefghijklmnopqrstuvwxyz234567=",
+    bitsPerChar: 5
+  });
+  rfc4648({
+    prefix: "C",
+    name: "base32padupper",
+    alphabet: "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567=",
+    bitsPerChar: 5
+  });
+  rfc4648({
+    prefix: "v",
+    name: "base32hex",
+    alphabet: "0123456789abcdefghijklmnopqrstuv",
+    bitsPerChar: 5
+  });
+  rfc4648({
+    prefix: "V",
+    name: "base32hexupper",
+    alphabet: "0123456789ABCDEFGHIJKLMNOPQRSTUV",
+    bitsPerChar: 5
+  });
+  rfc4648({
+    prefix: "t",
+    name: "base32hexpad",
+    alphabet: "0123456789abcdefghijklmnopqrstuv=",
+    bitsPerChar: 5
+  });
+  rfc4648({
+    prefix: "T",
+    name: "base32hexpadupper",
+    alphabet: "0123456789ABCDEFGHIJKLMNOPQRSTUV=",
+    bitsPerChar: 5
+  });
+  rfc4648({
+    prefix: "h",
+    name: "base32z",
+    alphabet: "ybndrfg8ejkmcpqxot1uwisza345h769",
+    bitsPerChar: 5
+  });
+  class CID {
+    constructor(version2, code2, multihash, bytes2) {
+      this.code = code2;
+      this.version = version2;
+      this.multihash = multihash;
+      this.bytes = bytes2;
+      this.byteOffset = bytes2.byteOffset;
+      this.byteLength = bytes2.byteLength;
+      this.asCID = this;
+      this._baseCache = /* @__PURE__ */ new Map();
+      Object.defineProperties(this, {
+        byteOffset: hidden,
+        byteLength: hidden,
+        code: readonly,
+        version: readonly,
+        multihash: readonly,
+        bytes: readonly,
+        _baseCache: hidden,
+        asCID: hidden
+      });
+    }
+    toV0() {
+      switch (this.version) {
+        case 0: {
+          return this;
+        }
+        default: {
+          const { code: code2, multihash } = this;
+          if (code2 !== DAG_PB_CODE) {
+            throw new Error("Cannot convert a non dag-pb CID to CIDv0");
+          }
+          if (multihash.code !== SHA_256_CODE) {
+            throw new Error("Cannot convert non sha2-256 multihash CID to CIDv0");
+          }
+          return CID.createV0(multihash);
+        }
+      }
+    }
+    toV1() {
+      switch (this.version) {
+        case 0: {
+          const { code: code2, digest } = this.multihash;
+          const multihash = create(code2, digest);
+          return CID.createV1(this.code, multihash);
+        }
+        case 1: {
+          return this;
+        }
+        default: {
+          throw Error(`Can not convert CID version ${this.version} to version 0. This is a bug please report`);
+        }
+      }
+    }
+    equals(other) {
+      return other && this.code === other.code && this.version === other.version && equals(this.multihash, other.multihash);
+    }
+    toString(base2) {
+      const { bytes: bytes2, version: version2, _baseCache } = this;
+      switch (version2) {
+        case 0:
+          return toStringV0(bytes2, _baseCache, base2 || base58btc.encoder);
+        default:
+          return toStringV1(bytes2, _baseCache, base2 || base32.encoder);
+      }
+    }
+    toJSON() {
+      return {
+        code: this.code,
+        version: this.version,
+        hash: this.multihash.bytes
+      };
+    }
+    get [Symbol.toStringTag]() {
+      return "CID";
+    }
+    [Symbol.for("nodejs.util.inspect.custom")]() {
+      return "CID(" + this.toString() + ")";
+    }
+    static isCID(value) {
+      deprecate(/^0\.0/, IS_CID_DEPRECATION);
+      return !!(value && (value[cidSymbol] || value.asCID === value));
+    }
+    get toBaseEncodedString() {
+      throw new Error("Deprecated, use .toString()");
+    }
+    get codec() {
+      throw new Error('"codec" property is deprecated, use integer "code" property instead');
+    }
+    get buffer() {
+      throw new Error("Deprecated .buffer property, use .bytes to get Uint8Array instead");
+    }
+    get multibaseName() {
+      throw new Error('"multibaseName" property is deprecated');
+    }
+    get prefix() {
+      throw new Error('"prefix" property is deprecated');
+    }
+    static asCID(value) {
+      if (value instanceof CID) {
+        return value;
+      } else if (value != null && value.asCID === value) {
+        const { version: version2, code: code2, multihash, bytes: bytes2 } = value;
+        return new CID(version2, code2, multihash, bytes2 || encodeCID(version2, code2, multihash.bytes));
+      } else if (value != null && value[cidSymbol] === true) {
+        const { version: version2, multihash, code: code2 } = value;
+        const digest = decode$1(multihash);
+        return CID.create(version2, code2, digest);
+      } else {
+        return null;
+      }
+    }
+    static create(version2, code2, digest) {
+      if (typeof code2 !== "number") {
+        throw new Error("String codecs are no longer supported");
+      }
+      switch (version2) {
+        case 0: {
+          if (code2 !== DAG_PB_CODE) {
+            throw new Error(`Version 0 CID must use dag-pb (code: ${DAG_PB_CODE}) block encoding`);
+          } else {
+            return new CID(version2, code2, digest, digest.bytes);
+          }
+        }
+        case 1: {
+          const bytes2 = encodeCID(version2, code2, digest.bytes);
+          return new CID(version2, code2, digest, bytes2);
+        }
+        default: {
+          throw new Error("Invalid version");
+        }
+      }
+    }
+    static createV0(digest) {
+      return CID.create(0, DAG_PB_CODE, digest);
+    }
+    static createV1(code2, digest) {
+      return CID.create(1, code2, digest);
+    }
+    static decode(bytes2) {
+      const [cid2, remainder] = CID.decodeFirst(bytes2);
+      if (remainder.length) {
+        throw new Error("Incorrect length");
+      }
+      return cid2;
+    }
+    static decodeFirst(bytes2) {
+      const specs = CID.inspectBytes(bytes2);
+      const prefixSize = specs.size - specs.multihashSize;
+      const multihashBytes = coerce(bytes2.subarray(prefixSize, prefixSize + specs.multihashSize));
+      if (multihashBytes.byteLength !== specs.multihashSize) {
+        throw new Error("Incorrect length");
+      }
+      const digestBytes = multihashBytes.subarray(specs.multihashSize - specs.digestSize);
+      const digest = new Digest(specs.multihashCode, specs.digestSize, digestBytes, multihashBytes);
+      const cid2 = specs.version === 0 ? CID.createV0(digest) : CID.createV1(specs.codec, digest);
+      return [
+        cid2,
+        bytes2.subarray(specs.size)
+      ];
+    }
+    static inspectBytes(initialBytes) {
+      let offset = 0;
+      const next = () => {
+        const [i, length2] = decode$2(initialBytes.subarray(offset));
+        offset += length2;
+        return i;
+      };
+      let version2 = next();
+      let codec = DAG_PB_CODE;
+      if (version2 === 18) {
+        version2 = 0;
+        offset = 0;
+      } else if (version2 === 1) {
+        codec = next();
+      }
+      if (version2 !== 0 && version2 !== 1) {
+        throw new RangeError(`Invalid CID version ${version2}`);
+      }
+      const prefixSize = offset;
+      const multihashCode = next();
+      const digestSize = next();
+      const size = offset + digestSize;
+      const multihashSize = size - prefixSize;
+      return {
+        version: version2,
+        codec,
+        multihashCode,
+        digestSize,
+        multihashSize,
+        size
+      };
+    }
+    static parse(source, base2) {
+      const [prefix, bytes2] = parseCIDtoBytes(source, base2);
+      const cid2 = CID.decode(bytes2);
+      cid2._baseCache.set(prefix, source);
+      return cid2;
+    }
+  }
+  const parseCIDtoBytes = (source, base2) => {
+    switch (source[0]) {
+      case "Q": {
+        const decoder2 = base2 || base58btc;
+        return [
+          base58btc.prefix,
+          decoder2.decode(`${base58btc.prefix}${source}`)
+        ];
+      }
+      case base58btc.prefix: {
+        const decoder2 = base2 || base58btc;
+        return [
+          base58btc.prefix,
+          decoder2.decode(source)
+        ];
+      }
+      case base32.prefix: {
+        const decoder2 = base2 || base32;
+        return [
+          base32.prefix,
+          decoder2.decode(source)
+        ];
+      }
+      default: {
+        if (base2 == null) {
+          throw Error("To parse non base32 or base58btc encoded CID multibase decoder must be provided");
+        }
+        return [
+          source[0],
+          base2.decode(source)
+        ];
+      }
+    }
+  };
+  const toStringV0 = (bytes2, cache2, base2) => {
+    const { prefix } = base2;
+    if (prefix !== base58btc.prefix) {
+      throw Error(`Cannot string encode V0 in ${base2.name} encoding`);
+    }
+    const cid2 = cache2.get(prefix);
+    if (cid2 == null) {
+      const cid3 = base2.encode(bytes2).slice(1);
+      cache2.set(prefix, cid3);
+      return cid3;
+    } else {
+      return cid2;
+    }
+  };
+  const toStringV1 = (bytes2, cache2, base2) => {
+    const { prefix } = base2;
+    const cid2 = cache2.get(prefix);
+    if (cid2 == null) {
+      const cid3 = base2.encode(bytes2);
+      cache2.set(prefix, cid3);
+      return cid3;
+    } else {
+      return cid2;
+    }
+  };
+  const DAG_PB_CODE = 112;
+  const SHA_256_CODE = 18;
+  const encodeCID = (version2, code2, multihash) => {
+    const codeOffset = encodingLength(version2);
+    const hashOffset = codeOffset + encodingLength(code2);
+    const bytes2 = new Uint8Array(hashOffset + multihash.byteLength);
+    encodeTo(version2, bytes2, 0);
+    encodeTo(code2, bytes2, codeOffset);
+    bytes2.set(multihash, hashOffset);
+    return bytes2;
+  };
+  const cidSymbol = Symbol.for("@ipld/js-cid/CID");
+  const readonly = {
+    writable: false,
+    configurable: false,
+    enumerable: true
+  };
+  const hidden = {
+    writable: false,
+    enumerable: false,
+    configurable: false
+  };
+  const version = "0.0.0-dev";
+  const deprecate = (range, message2) => {
+    if (range.test(version)) {
+      console.warn(message2);
+    } else {
+      throw new Error(message2);
+    }
+  };
+  const IS_CID_DEPRECATION = `CID.isCID(v) is deprecated and will be removed in the next major release.
+Following code pattern:
+
+if (CID.isCID(value)) {
+  doSomethingWithCID(value)
+}
+
+Is replaced with:
+
+const cid = CID.asCID(value)
+if (cid) {
+  // Make sure to use cid instead of value
+  doSomethingWithCID(cid)
+}
+`;
+  const CID_CBOR_TAG = 42;
+  function cidEncoder(obj) {
+    if (obj.asCID !== obj) {
+      return null;
+    }
+    const cid2 = CID.asCID(obj);
+    if (!cid2) {
+      return null;
+    }
+    const bytes2 = new Uint8Array(cid2.bytes.byteLength + 1);
+    bytes2.set(cid2.bytes, 1);
+    return [
+      new Token(Type.tag, CID_CBOR_TAG),
+      new Token(Type.bytes, bytes2)
+    ];
+  }
+  function undefinedEncoder() {
+    throw new Error("`undefined` is not supported by the IPLD Data Model and cannot be encoded");
+  }
+  function numberEncoder(num) {
+    if (Number.isNaN(num)) {
+      throw new Error("`NaN` is not supported by the IPLD Data Model and cannot be encoded");
+    }
+    if (num === Infinity || num === -Infinity) {
+      throw new Error("`Infinity` and `-Infinity` is not supported by the IPLD Data Model and cannot be encoded");
+    }
+    return null;
+  }
+  const encodeOptions = {
+    float64: true,
+    typeEncoders: {
+      Object: cidEncoder,
+      undefined: undefinedEncoder,
+      number: numberEncoder
+    }
+  };
+  const code = 113;
+  const encode = (node) => encode$3(node, encodeOptions);
+  async function recordCid(record) {
+    const bytes2 = encode(jsonToIpld(record));
+    const hash = await sha256.digest(bytes2);
+    return CID$1.createV1(code, hash).toString();
+  }
+  const LINK_FEATURE = "app.bsky.richtext.facet#link";
+  const MISMATCH_ERROR = "Could not match links in the post; nothing was sent.";
+  const REF_ERROR = "Could not update the links between the posts in this thread; nothing was sent.";
+  const TOO_MANY_CARDS_ERROR = `${REASONS.tooManyCards[0].toUpperCase()}${REASONS.tooManyCards.slice(1)}; nothing was sent.`;
+  const CARD_ERROR = "The link card is for a broken copy of a link. Remove the card in the composer and post again (or post it without a card).";
+  const POST_COLLECTION$1 = "app.bsky.feed.post";
+  const ADDED_SCHEME = "https://";
+  const MAX_TRIES = 1024;
+  const MARKUP_CHARS = /\[|\]\(|\)/;
+  const EXTERNAL_EMBED = "app.bsky.embed.external";
+  const RECORD_WITH_MEDIA_EMBED = "app.bsky.embed.recordWithMedia";
+  const PENDING_CID = "";
+  function linkUri(facet) {
+    if (!facet || !facet.index || !Array.isArray(facet.features)) return null;
+    const feature = facet.features.find((f) => f && f.$type === LINK_FEATURE);
+    return feature && typeof feature.uri === "string" ? feature.uri : null;
+  }
+  function insideLabel(text, s) {
+    for (let i = s - 1; i >= 0; i--) {
+      if (text[i] === "[") return true;
+      if (text[i] === "]" || text[i] === "\n") return false;
+    }
+    return false;
+  }
+  function candidateSpan(text, facet) {
+    const uri2 = linkUri(facet);
+    if (uri2 === null) return null;
+    const s = byteToIndex(text, facet.index.byteStart);
+    const e = byteToIndex(text, facet.index.byteEnd);
+    if (s < 0 || e < s) return null;
+    const afterParen = s >= 2 && text.slice(s - 2, s) === "](";
+    if (!afterParen && !insideLabel(text, s) && !MARKUP_CHARS.test(uri2)) return null;
+    const options = [uri2];
+    if (!afterParen && uri2.startsWith(ADDED_SCHEME)) options.push(uri2.slice(ADDED_SCHEME.length));
+    return { facet, s, e, options };
+  }
+  function splice(text, spans) {
+    let out = "";
+    let from2 = 0;
+    const ranges = [];
+    for (const sp of spans) {
+      out += text.slice(from2, sp.s);
+      ranges.push({ start: out.length, end: out.length + sp.raw.length });
+      out += sp.raw;
+      from2 = sp.e;
+    }
+    return { text: out + text.slice(from2), ranges };
+  }
+  function shiftIndex(index2, edits) {
+    let delta = 0;
+    for (const e of edits) {
+      if (index2.byteStart < e.end && index2.byteEnd > e.start) return null;
+      if (e.end <= index2.byteStart) delta += e.len - (e.end - e.start);
+    }
+    return { ...index2, byteStart: index2.byteStart + delta, byteEnd: index2.byteEnd + delta };
+  }
+  function linksMatch(links, wanted) {
+    return links.length === wanted.length && links.every(
+      (l, n) => wanted[n] && l.text === wanted[n].text && l.url === wanted[n].url && Boolean(l.card) === Boolean(wanted[n].card)
+    );
+  }
+  function attempt(text, facets, picked, wanted) {
+    const first = splice(text, picked);
+    const parsedFirst = parseMarkdownLinks(first.text);
+    const regions = [...parsedFirst.links, ...parsedFirst.problems];
+    const kept = picked.filter(
+      (_, i) => regions.some((r) => r.start < first.ranges[i].end && r.end > first.ranges[i].start)
+    );
+    const rebuilt = splice(text, kept);
+    const { links, problems } = parseMarkdownLinks(rebuilt.text);
+    if (problems.length > 0 || !linksMatch(links, wanted)) return null;
+    if (links.length === 0) return kept.length === 0 ? { unchanged: true } : null;
+    const rebuildEdits = kept.map((sp) => ({
+      start: sp.facet.index.byteStart,
+      end: sp.facet.index.byteEnd,
+      len: utf8Length(sp.raw)
+    }));
+    let out = "";
+    let from2 = 0;
+    const stripEdits = [];
+    const newFacets = [];
+    for (const link of links) {
+      out += rebuilt.text.slice(from2, link.start);
+      const at = utf8Length(out);
+      newFacets.push({
+        index: { byteStart: at, byteEnd: at + utf8Length(link.text) },
+        features: [{ $type: LINK_FEATURE, uri: link.url }]
+      });
+      stripEdits.push({
+        start: utf8Length(rebuilt.text.slice(0, link.start)),
+        end: utf8Length(rebuilt.text.slice(0, link.end)),
+        len: utf8Length(link.text)
+      });
+      out += link.text;
+      from2 = link.end;
+    }
+    out += rebuilt.text.slice(from2);
+    const keptFacets = new Set(kept.map((sp) => sp.facet));
+    for (const facet of facets) {
+      if (keptFacets.has(facet)) continue;
+      if (!facet || !facet.index) {
+        newFacets.push(facet);
+        continue;
+      }
+      const mid = shiftIndex(facet.index, rebuildEdits);
+      const index2 = mid && shiftIndex(mid, stripEdits);
+      if (index2) newFacets.push({ ...facet, index: index2 });
+    }
+    newFacets.sort(
+      (a, b) => (a && a.index ? a.index.byteStart : 0) - (b && b.index ? b.index.byteStart : 0)
+    );
+    return { text: out, facets: newFacets };
+  }
+  function cardUri(embed2) {
+    const media = embed2 && embed2.$type === RECORD_WITH_MEDIA_EMBED ? embed2.media : embed2;
+    if (!media || media.$type !== EXTERNAL_EMBED || !media.external) return null;
+    return typeof media.external.uri === "string" ? media.external.uri : null;
+  }
+  function brokenCard(embed2, wanted) {
+    const uri2 = cardUri(embed2);
+    if (uri2 === null || wanted.some((l) => l.url === uri2)) return false;
+    return wanted.some((l) => typeof l.url === "string" && l.url !== "" && uri2.startsWith(l.url));
+  }
+  function rewritePostRecord(record, typed) {
+    const text = record && record.text;
+    const facets = record && Array.isArray(record.facets) ? record.facets : [];
+    const wanted = Array.isArray(typed) ? typed : [];
+    const mismatch = { error: MISMATCH_ERROR };
+    if (typeof text !== "string") return wanted.length === 0 ? { record } : mismatch;
+    const spans = facets.map((facet) => candidateSpan(text, facet)).filter(Boolean).sort((a, b) => a.s - b.s);
+    if (spans.length === 0 && wanted.length === 0) return { record };
+    if (spans.some((sp, i) => i > 0 && sp.s < spans[i - 1].e)) return mismatch;
+    const total = spans.reduce((acc, sp) => acc * sp.options.length, 1);
+    if (total > MAX_TRIES) return mismatch;
+    for (let combo = 0; combo < total; combo++) {
+      let digits = combo;
+      const picked = spans.map((sp) => {
+        const raw = sp.options[digits % sp.options.length];
+        digits = Math.floor(digits / sp.options.length);
+        return { ...sp, raw };
+      });
+      const result = attempt(text, facets, picked, wanted);
+      if (result && result.unchanged) return { record };
+      if (result && !wanted.some((l) => l.card) && brokenCard(record.embed, wanted))
+        return { error: CARD_ERROR };
+      if (result) return { record: { ...record, text: result.text, facets: result.facets } };
+    }
+    return mismatch;
+  }
+  function postRkey(uri2) {
+    const m = /^at:\/\/[^/]+\/app\.bsky\.feed\.post\/([^/?#]+)$/.exec(uri2);
+    return m ? m[1] : null;
+  }
+  function updateRefs(value, rewritten) {
+    if (Array.isArray(value)) {
+      let out2 = value;
+      for (let i = 0; i < value.length; i++) {
+        const r = updateRefs(value[i], rewritten);
+        if (r.error) return r;
+        if (r.value !== value[i]) {
+          if (out2 === value) out2 = value.slice();
+          out2[i] = r.value;
+        }
+      }
+      return { value: out2 };
+    }
+    if (!value || typeof value !== "object") return { value };
+    if (typeof value.uri === "string" && typeof value.cid === "string") {
+      const rkey = postRkey(value.uri);
+      const entry = rkey !== null ? rewritten.get(rkey) : void 0;
+      if (!entry) return { value };
+      if (value.cid !== entry.oldCid) return { error: REF_ERROR };
+      return { value: value.cid === entry.newCid ? value : { ...value, cid: entry.newCid } };
+    }
+    let out = value;
+    for (const key of Object.keys(value)) {
+      const r = updateRefs(value[key], rewritten);
+      if (r.error) return r;
+      if (r.value !== value[key]) {
+        if (out === value) out = { ...value };
+        out[key] = r.value;
+      }
+    }
+    return { value: out };
+  }
+  async function rewriteApplyWrites(body, typedPerPost, { buildCard: buildCard2 } = {}) {
+    let parsed;
+    try {
+      parsed = JSON.parse(body);
+    } catch {
+      return { body };
+    }
+    if (!parsed || !Array.isArray(parsed.writes)) return { body };
+    const posts = parsed.writes.filter(
+      (write) => write && write.collection === POST_COLLECTION$1 && write.value && (!write.$type || write.$type === "com.atproto.repo.applyWrites#create")
+    );
+    const typedFor = (k) => Array.isArray(typedPerPost) && typedPerPost[k] || [];
+    if (posts.some((write, k) => typedFor(k).filter((l) => l && l.card).length > 1)) {
+      return { error: TOO_MANY_CARDS_ERROR };
+    }
+    const cardUrls = posts.map((write, k) => {
+      const link = typedFor(k).find((l) => l && l.card);
+      return link ? link.url : null;
+    });
+    if (cardUrls.some((url, k) => url !== null && embedHasMedia(posts[k].value.embed))) {
+      return { error: CARD_MESSAGES.media };
+    }
+    const oldCids = /* @__PURE__ */ new Map();
+    const pending2 = /* @__PURE__ */ new Map();
+    for (const [k, write] of posts.entries()) {
+      const refs = updateRefs(write.value, pending2);
+      if (refs.error) return { error: refs.error };
+      const result = rewritePostRecord(write.value, typedFor(k));
+      if (result.error) return { error: result.error };
+      const changes = refs.value !== write.value || result.record !== write.value || cardUrls[k] !== null;
+      if (changes && typeof write.rkey === "string") {
+        const oldCid = await recordCid(write.value);
+        oldCids.set(write.rkey, oldCid);
+        pending2.set(write.rkey, { oldCid, newCid: PENDING_CID });
+      }
+    }
+    const cards = /* @__PURE__ */ new Map();
+    for (const url of cardUrls) {
+      if (url === null || cards.has(url)) continue;
+      const failed = { error: CARD_MESSAGES.failed(linkDomain(url)) };
+      cards.set(
+        url,
+        buildCard2 ? Promise.resolve().then(() => buildCard2(url)).then((card) => card || failed).catch(() => failed) : Promise.resolve(failed)
+      );
+    }
+    let changed = false;
+    const rewritten = /* @__PURE__ */ new Map();
+    for (const [k, write] of posts.entries()) {
+      const refs = updateRefs(write.value, rewritten);
+      if (refs.error) return { error: refs.error };
+      const result = rewritePostRecord(refs.value, typedFor(k));
+      if (result.error) return { error: result.error };
+      let record = result.record;
+      if (cardUrls[k] !== null) {
+        const card = await cards.get(cardUrls[k]);
+        if (card.error !== void 0) return { error: card.error };
+        record = { ...record, embed: withCardEmbed(record.embed, card.external) };
+      }
+      if (record !== write.value) {
+        const original = write.value;
+        write.value = record;
+        changed = true;
+        if (typeof write.rkey === "string") {
+          rewritten.set(write.rkey, {
+            oldCid: oldCids.has(write.rkey) ? oldCids.get(write.rkey) : await recordCid(original),
+            newCid: await recordCid(write.value)
+          });
+        }
+      }
+    }
+    return changed ? { body: JSON.stringify(parsed) } : { body };
+  }
+  const THUMB_LIMITS = { maxDimension: 2e3, maxSize: 1e6 };
+  function fitWithin({ width, height }, maxDimension) {
+    if (width <= maxDimension && height <= maxDimension) return { width, height };
+    const scale = Math.min(maxDimension / width, maxDimension / height);
+    return { width: Math.round(width * scale), height: Math.round(height * scale) };
+  }
+  function dataUriSize(dataUri) {
+    return Math.round(3 * dataUri.length / 4);
+  }
+  async function searchQuality(encode2, maxSize) {
+    let lo = 0;
+    let hi = 101;
+    let best = null;
+    while (hi - lo > 1) {
+      const q = Math.round((hi + lo) / 2);
+      const dataUri = await encode2(q / 100);
+      if (dataUriSize(dataUri) < maxSize) {
+        best = dataUri;
+        lo = q;
+      } else {
+        hi = q;
+      }
+    }
+    return best;
+  }
+  async function prepareThumb(blob2, limits = THUMB_LIMITS) {
+    try {
+      const bitmap = await createImageBitmap(blob2);
+      const { width, height } = fitWithin(bitmap, limits.maxDimension);
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const context = canvas.getContext("2d");
+      context.fillStyle = "#fff";
+      context.fillRect(0, 0, width, height);
+      context.drawImage(bitmap, 0, 0, width, height);
+      bitmap.close?.();
+      const dataUri = await searchQuality(
+        async (quality) => canvas.toDataURL("image/jpeg", quality),
+        limits.maxSize
+      );
+      return dataUri ? { dataUri, mime: "image/jpeg" } : null;
+    } catch {
+      return null;
+    }
+  }
+  function dataUriToBytes(dataUri) {
+    const binary = atob(dataUri.slice(dataUri.indexOf(",") + 1));
+    const bytes2 = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes2[i] = binary.charCodeAt(i);
+    return bytes2;
+  }
+  const HOOK_REQUEST_EVENT = "bsky-nav-md:request";
+  const HOOK_RESPONSE_EVENT = "bsky-nav-md:response";
+  const HOOK_UPLOAD_EVENT = "bsky-nav-md:upload";
+  const HOOK_UPLOAD_RESULT_EVENT = "bsky-nav-md:upload-result";
+  const HOOK_TIMEOUT_MS = 3e3;
+  function installPageHook(win, opts) {
+    const REQUEST_EVENT = "bsky-nav-md:request";
+    const RESPONSE_EVENT = "bsky-nav-md:response";
+    const UPLOAD_EVENT = "bsky-nav-md:upload";
+    const UPLOAD_RESULT_EVENT = "bsky-nav-md:upload-result";
+    const MAX_EXTEND_MS = 6e4;
+    const UPLOAD_PATH = "/xrpc/com.atproto.repo.uploadBlob";
+    const TARGET_PATH = "/xrpc/com.atproto.repo.applyWrites";
+    const MARKUP_RE = /\[[^\]\n]+\]\(/;
+    const doc = win.document;
+    const timeoutMs = opts && typeof opts.timeoutMs === "number" ? opts.timeoutMs : 3e3;
+    if (win.fetch && win.fetch.__bskyNavMdHook) return;
+    doc.documentElement.dataset.bskyNavMdHook = "pending";
+    let active = false;
+    const originalFetch = win.fetch;
+    const pending2 = {};
+    let seq = 0;
+    doc.addEventListener(RESPONSE_EVENT, function(event) {
+      let msg;
+      try {
+        msg = JSON.parse(event.detail);
+      } catch {
+        return;
+      }
+      if (!msg || !Object.prototype.hasOwnProperty.call(pending2, msg.id)) return;
+      const entry = pending2[msg.id];
+      if (typeof msg.extendMs === "number" && typeof msg.body !== "string" && typeof msg.error !== "string") {
+        entry.restart(msg.extendMs);
+        return;
+      }
+      delete pending2[msg.id];
+      entry.settle(msg);
+    });
+    function answerUpload(uploadId, result) {
+      const reply = Object.assign({ uploadId }, result);
+      doc.dispatchEvent(new win.CustomEvent(UPLOAD_RESULT_EVENT, { detail: JSON.stringify(reply) }));
+    }
+    function dataUriToBlob(dataUri, mime) {
+      const comma = dataUri.indexOf(",");
+      if (dataUri.slice(0, 5) !== "data:" || comma === -1) throw new Error("not a data URI");
+      if (!/;base64$/i.test(dataUri.slice(5, comma))) throw new Error("not a base64 data URI");
+      const binary = win.atob(dataUri.slice(comma + 1));
+      const bytes2 = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i += 1) bytes2[i] = binary.charCodeAt(i) & 255;
+      return new win.Blob([bytes2], { type: mime });
+    }
+    function uploadBlob(entry, dataUri, mime) {
+      let body;
+      try {
+        body = dataUriToBlob(String(dataUri), mime);
+      } catch {
+        return Promise.resolve({ error: "could not read the image", status: 0 });
+      }
+      return Promise.resolve().then(function() {
+        return originalFetch.call(win, entry.base + UPLOAD_PATH, {
+          method: "POST",
+          headers: { Authorization: entry.auth, "Content-Type": mime },
+          body
+        });
+      }).then(
+        function(res) {
+          return Promise.resolve().then(function() {
+            return res.json();
+          }).catch(function() {
+            return null;
+          }).then(function(json) {
+            const ok = res.ok && res.status >= 200 && res.status < 300;
+            if (ok && json && json.blob) return { blob: json.blob };
+            const reason = json && typeof json.message === "string" ? json.message : json && typeof json.error === "string" ? json.error : "upload failed";
+            return { error: reason, status: ok ? 0 : res.status };
+          });
+        },
+        function() {
+          return { error: "network error", status: 0 };
+        }
+      );
+    }
+    doc.addEventListener(UPLOAD_EVENT, function(event) {
+      let msg;
+      try {
+        msg = JSON.parse(event.detail);
+      } catch {
+        return;
+      }
+      if (!msg || msg.uploadId === void 0) return;
+      const entry = Object.prototype.hasOwnProperty.call(pending2, msg.id) ? pending2[msg.id] : null;
+      if (!entry || !entry.auth || !entry.base) {
+        answerUpload(msg.uploadId, { error: "no authorization", status: 401 });
+        return;
+      }
+      const mime = typeof msg.mime === "string" && msg.mime ? msg.mime : "image/jpeg";
+      uploadBlob(entry, msg.dataUri, mime).then(function(result) {
+        answerUpload(msg.uploadId, result);
+      });
+    });
+    function requestUrl(input) {
+      if (typeof input === "string") return input;
+      if (input && typeof input.href === "string") return input.href;
+      if (input && typeof input.url === "string") return input.url;
+      return String(input);
+    }
+    function requestMethod(input, init) {
+      if (init && init.method) return String(init.method).toUpperCase();
+      if (input && typeof input === "object" && typeof input.method === "string") {
+        return input.method.toUpperCase();
+      }
+      return "GET";
+    }
+    function isApplyWrites(url) {
+      const path = url.split("#")[0].split("?")[0];
+      return path.slice(-TARGET_PATH.length) === TARGET_PATH;
+    }
+    function xrpcBase(url) {
+      const at = url.indexOf("/xrpc/");
+      return at === -1 ? null : url.slice(0, at);
+    }
+    function askBridge(body, auth, base2) {
+      return new Promise(function(resolve) {
+        seq += 1;
+        const id2 = "md-" + seq;
+        let timer = null;
+        function startTimer(ms) {
+          if (timer !== null) clearTimeout(timer);
+          timer = setTimeout(function() {
+            delete pending2[id2];
+            resolve({ timeout: true });
+          }, ms);
+        }
+        startTimer(timeoutMs);
+        pending2[id2] = {
+          settle: function(msg) {
+            clearTimeout(timer);
+            resolve(msg);
+          },
+          restart: function(ms) {
+            if (!(ms >= 0)) return;
+            startTimer(Math.min(ms, MAX_EXTEND_MS));
+          },
+          auth,
+          base: base2
+        };
+        doc.dispatchEvent(
+          new win.CustomEvent(REQUEST_EVENT, { detail: JSON.stringify({ id: id2, body }) })
+        );
+      });
+    }
+    function hasInitBody(init) {
+      return !!init && init.body !== void 0 && init.body !== null;
+    }
+    function isRequestLike(input) {
+      return !!input && typeof input === "object" && typeof input.clone === "function";
+    }
+    function readBodyText(input, init) {
+      if (hasInitBody(init)) {
+        if (typeof init.body === "string") return Promise.resolve(init.body);
+        return new win.Response(init.body).text();
+      }
+      if (isRequestLike(input)) return input.clone().text();
+      return Promise.resolve(null);
+    }
+    function authorizationOf(headers) {
+      if (!headers) return null;
+      if (typeof headers.get === "function") return headers.get("authorization") || null;
+      if (Array.isArray(headers)) {
+        for (let i = 0; i < headers.length; i += 1) {
+          const pair = headers[i];
+          if (pair && String(pair[0]).toLowerCase() === "authorization" && pair[1]) {
+            return String(pair[1]);
+          }
+        }
+        return null;
+      }
+      if (typeof headers === "object") {
+        const keys = Object.keys(headers);
+        for (let i = 0; i < keys.length; i += 1) {
+          if (keys[i].toLowerCase() === "authorization" && headers[keys[i]]) {
+            return String(headers[keys[i]]);
+          }
+        }
+      }
+      return null;
+    }
+    function requestAuthorization(input, init) {
+      return authorizationOf(init && init.headers) || (isRequestLike(input) ? authorizationOf(input.headers) : null);
+    }
+    function headersHaveAuthorization(headers) {
+      return !!authorizationOf(headers);
+    }
+    function markActiveIfAuthenticated(input, init) {
+      if (active) return;
+      if (requestUrl(input).indexOf("/xrpc/") === -1) return;
+      const authorized = headersHaveAuthorization(init && init.headers) || isRequestLike(input) && headersHaveAuthorization(input.headers);
+      if (!authorized) return;
+      active = true;
+      doc.documentElement.dataset.bskyNavMdHook = "active";
+    }
+    const wrappedFetch = function(input, init) {
+      const args = arguments;
+      try {
+        markActiveIfAuthenticated(input, init);
+      } catch {
+      }
+      let intercept = false;
+      try {
+        intercept = requestMethod(input, init) === "POST" && isApplyWrites(requestUrl(input));
+      } catch {
+        intercept = false;
+      }
+      if (!intercept) return originalFetch.apply(win, args);
+      function sendWithBody(text) {
+        return originalFetch.call(win, input, Object.assign({}, init, { body: text }));
+      }
+      return Promise.resolve().then(function() {
+        return readBodyText(input, init);
+      }).then(
+        function(body) {
+          if (body === null) return originalFetch.apply(win, args);
+          let auth = null;
+          let base2 = null;
+          try {
+            auth = requestAuthorization(input, init);
+            base2 = xrpcBase(requestUrl(input));
+          } catch {
+            auth = null;
+          }
+          return askBridge(body, auth, base2).then(function(msg) {
+            if (msg && typeof msg.error === "string") throw new Error(msg.error);
+            if (msg && typeof msg.body === "string") return sendWithBody(msg.body);
+            if (MARKUP_RE.test(body)) {
+              throw new Error(
+                "Bluesky Navigator could not convert the Markdown links in this post"
+              );
+            }
+            const streamBody = hasInitBody(init) && typeof init.body === "object" && typeof init.body.getReader === "function";
+            return streamBody ? sendWithBody(body) : originalFetch.apply(win, args);
+          });
+        },
+        function() {
+          throw new Error("Bluesky Navigator could not read this post to check for Markdown links");
+        }
+      );
+    };
+    wrappedFetch.__bskyNavMdHook = true;
+    win.fetch = wrappedFetch;
+  }
+  function injectPageHook(doc) {
+    const script = doc.createElement("script");
+    script.textContent = `(${installPageHook.toString()})(window, {timeoutMs: ${HOOK_TIMEOUT_MS}});`;
+    (doc.head || doc.documentElement).appendChild(script);
+    script.remove();
+  }
+  function hookStatus(doc) {
+    const value = doc.documentElement?.dataset?.bskyNavMdHook;
+    return value === "active" || value === "pending" ? value : "missing";
+  }
+  const COMPOSER_SELECTOR = "[data-testid=composePostView]";
+  const EDITOR_SELECTOR = ".ProseMirror";
+  const PUBLISH_SELECTOR = "[data-testid=composerPublishBtn]";
+  const MESSAGES = {
+    problems: "Fix the highlighted link markup before posting.",
+    noHook: "Links can't be converted on this page load. Reload the page, or set an app password in Settings to post them."
+  };
+  const STRIP_CLASS = "bsky-nav-md-preview";
+  const ATTENTION_CLASS = "bsky-nav-md-attention";
+  const ATTENTION_MS = 1200;
+  const CARD_TITLE = "Use this link for the card";
+  const UNCARD_TITLE = "Stop using this link for the card";
+  const WRAPPER_DEPTH = 3;
+  function isTrailingBreak(node) {
+    return typeof node.className === "string" && node.className.includes("ProseMirror-trailingBreak");
+  }
+  function inlineText(node) {
+    if (node.nodeName === "BR") return isTrailingBreak(node) ? "" : "\n";
+    if (node.nodeName === "#text") return node.textContent || "";
+    const children = node.childNodes || [];
+    if (children.length === 0) return node.textContent || "";
+    let out = "";
+    for (const child of children) out += inlineText(child);
+    return out;
+  }
+  function editorText(editorEl) {
+    const lines = [];
+    for (const child of editorEl.childNodes || []) {
+      if (child.nodeName === "#text") {
+        if ((child.textContent || "").trim() !== "") lines.push(child.textContent);
+        continue;
+      }
+      if (child.nodeName === "#comment") continue;
+      lines.push(inlineText(child));
+    }
+    return lines.join("\n");
+  }
+  function walkText(editorEl, visit) {
+    let pos = 0;
+    const inline2 = (node) => {
+      if (node.nodeName === "BR") {
+        if (!isTrailingBreak(node)) pos += 1;
+        return;
+      }
+      if (node.nodeName === "#text") {
+        visit(node, pos);
+        pos += (node.textContent || "").length;
+        return;
+      }
+      const children = node.childNodes || [];
+      if (children.length === 0) pos += (node.textContent || "").length;
+      for (const child of children) inline2(child);
+    };
+    let first = true;
+    for (const child of editorEl.childNodes || []) {
+      if (child.nodeName === "#comment") continue;
+      if (child.nodeName === "#text" && (child.textContent || "").trim() === "") continue;
+      if (!first) pos += 1;
+      first = false;
+      inline2(child);
+    }
+    return pos;
+  }
+  function textPosition(editorEl, index2) {
+    let found = null;
+    let last = null;
+    walkText(editorEl, (node, start) => {
+      const end = start + (node.textContent || "").length;
+      if (!found && index2 >= start && index2 < end) found = { node, offset: index2 - start };
+      if (index2 === end) last = { node, offset: index2 - start };
+    });
+    return found || last;
+  }
+  function cardToggleEdits(links, n) {
+    const target2 = links[n];
+    if (!target2) return [];
+    const edits = [];
+    if (target2.card) edits.push({ index: target2.start, remove: true });
+    else {
+      edits.push({ index: target2.start, remove: false });
+      links.forEach((link, i) => {
+        if (i !== n && link.card) edits.push({ index: link.start, remove: true });
+      });
+    }
+    return edits.sort((a, b) => b.index - a.index);
+  }
+  function sendDecision({ problems, hasMarkup, hook, backupAvailable: backupAvailable2 }) {
+    if (problems > 0) return "block-problems";
+    if (!hasMarkup) return "send";
+    if (hook === "active") return "send";
+    if (backupAvailable2) return "backup";
+    return "block-no-hook";
+  }
+  function span(doc, className, text) {
+    const node = doc.createElement("span");
+    node.className = className;
+    node.textContent = text;
+    return node;
+  }
+  function renderPreview(doc, body, text, parsed) {
+    const pieces = [
+      ...parsed.links.map((l, n) => ({ ...l, n, kind: "link" })),
+      ...parsed.problems.map((p) => ({ ...p, kind: "problem" }))
+    ].sort((a, b) => a.start - b.start);
+    body.replaceChildren();
+    let pos = 0;
+    for (const piece of pieces) {
+      if (piece.start > pos) body.append(doc.createTextNode(text.slice(pos, piece.start)));
+      if (piece.kind === "link") {
+        const link = span(
+          doc,
+          piece.card ? "bsky-nav-md-link bsky-nav-md-card-link" : "bsky-nav-md-link",
+          piece.text
+        );
+        link.title = `${piece.card ? UNCARD_TITLE : CARD_TITLE}
+${piece.url}`;
+        link.setAttribute("role", "button");
+        link.tabIndex = 0;
+        link.dataset.link = String(piece.n);
+        body.append(link, span(doc, "bsky-nav-md-domain", ` (${linkDomain(piece.url)})`));
+      } else {
+        body.append(
+          span(doc, "bsky-nav-md-problem", text.slice(piece.start, piece.end)),
+          span(doc, "bsky-nav-md-reason", piece.reason)
+        );
+      }
+      pos = piece.end;
+    }
+    if (pos < text.length) body.append(doc.createTextNode(text.slice(pos)));
+  }
+  function renderCardLine(doc, line, links, reasons) {
+    const cards = links.filter((l) => l.card);
+    if (reasons.length > 0) {
+      line.replaceChildren(...reasons.map((r) => span(doc, "bsky-nav-md-reason", r)));
+      line.hidden = false;
+    } else if (cards.length === 1) {
+      line.replaceChildren(doc.createTextNode(`Card: ${linkDomain(cards[0].url)}`));
+      line.hidden = false;
+    } else {
+      line.replaceChildren();
+      line.hidden = true;
+    }
+  }
+  function startMarkdownComposer({ config: config2, getTypedLinks, backup, hasMedia } = {}) {
+    const doc = document;
+    const win = window;
+    const tracked = /* @__PURE__ */ new Map();
+    let scanQueued = false;
+    function enabled() {
+      try {
+        return config2?.get("markdownLinks") !== false;
+      } catch {
+        return true;
+      }
+    }
+    function composerEditors() {
+      const composer = doc.querySelector(COMPOSER_SELECTOR);
+      return composer ? Array.from(composer.querySelectorAll(EDITOR_SELECTOR)) : [];
+    }
+    function stripAnchor(editor) {
+      let node = editor;
+      for (let i = 0; i < WRAPPER_DEPTH && node.parentElement; i++) node = node.parentElement;
+      return node;
+    }
+    function createStrip() {
+      const strip = doc.createElement("div");
+      strip.className = STRIP_CLASS;
+      strip.hidden = true;
+      const label = doc.createElement("div");
+      label.className = "bsky-nav-md-label";
+      label.textContent = "Posts as";
+      const body = doc.createElement("div");
+      body.className = "bsky-nav-md-body";
+      const cardLine = doc.createElement("div");
+      cardLine.className = "bsky-nav-md-card";
+      cardLine.hidden = true;
+      const message2 = doc.createElement("div");
+      message2.className = "bsky-nav-md-message";
+      message2.setAttribute("aria-live", "polite");
+      message2.hidden = true;
+      strip.append(label, body, cardLine, message2);
+      return { strip, body, cardLine, message: message2 };
+    }
+    function editorMedia(editor) {
+      try {
+        return Boolean(hasMedia?.(editor));
+      } catch {
+        return false;
+      }
+    }
+    function update(entry) {
+      const text = editorText(entry.editor);
+      const media = editorMedia(entry.editor);
+      if (text === entry.text && media === entry.media) return;
+      entry.text = text;
+      entry.media = media;
+      entry.parsed = parseMarkdownLinks(text);
+      const { links, problems } = entry.parsed;
+      entry.cardReasons = cardProblems(links, { hasMedia: media });
+      entry.message.hidden = true;
+      entry.message.textContent = "";
+      if (links.length === 0 && problems.length === 0) {
+        entry.strip.hidden = true;
+        entry.body.replaceChildren();
+        renderCardLine(doc, entry.cardLine, [], []);
+        return;
+      }
+      renderPreview(doc, entry.body, text, entry.parsed);
+      renderCardLine(doc, entry.cardLine, links, entry.cardReasons);
+      entry.strip.hidden = false;
+    }
+    function applyEdits(editor, edits) {
+      const selection = win.getSelection();
+      if (!selection) return;
+      editor.focus({ preventScroll: true });
+      for (const edit of edits) {
+        const expected = edit.remove ? "!" : "[";
+        if (editorText(editor)[edit.index] !== expected) return;
+        const pos = textPosition(editor, edit.index);
+        if (!pos) return;
+        const range = doc.createRange();
+        range.setStart(pos.node, pos.offset);
+        if (edit.remove) range.setEnd(pos.node, pos.offset + 1);
+        else range.collapse(true);
+        selection.removeAllRanges();
+        selection.addRange(range);
+        if (edit.remove) doc.execCommand("delete");
+        else doc.execCommand("insertText", false, "!");
+      }
+    }
+    function toggleCard(entry, target2) {
+      const link = target2?.closest?.(".bsky-nav-md-link");
+      if (!link || !entry.body.contains(link)) return false;
+      update(entry);
+      const edits = cardToggleEdits(entry.parsed.links, Number(link.dataset.link));
+      if (edits.length > 0) applyEdits(entry.editor, edits);
+      return true;
+    }
+    function untrack(editor) {
+      const entry = tracked.get(editor);
+      if (!entry) return;
+      entry.observer.disconnect();
+      editor.removeEventListener("input", entry.onInput);
+      entry.body.removeEventListener("click", entry.onClick);
+      entry.body.removeEventListener("keydown", entry.onKeydown);
+      entry.strip.remove();
+      tracked.delete(editor);
+    }
+    function track(editor) {
+      const parts = createStrip();
+      const entry = {
+        editor,
+        ...parts,
+        text: null,
+        media: false,
+        parsed: { links: [], problems: [] },
+        cardReasons: []
+      };
+      let queued = false;
+      const schedule = () => {
+        if (queued) return;
+        queued = true;
+        win.requestAnimationFrame(() => {
+          queued = false;
+          if (tracked.get(editor) === entry) update(entry);
+        });
+      };
+      entry.onInput = schedule;
+      entry.observer = new MutationObserver(schedule);
+      entry.observer.observe(editor, { childList: true, characterData: true, subtree: true });
+      editor.addEventListener("input", schedule);
+      entry.onClick = (event) => {
+        if (toggleCard(entry, event.target)) event.preventDefault();
+      };
+      entry.onKeydown = (event) => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        if (event.metaKey || event.ctrlKey || event.altKey) return;
+        if (!toggleCard(entry, event.target)) return;
+        event.preventDefault();
+        event.stopPropagation();
+      };
+      entry.body.addEventListener("click", entry.onClick);
+      entry.body.addEventListener("keydown", entry.onKeydown);
+      tracked.set(editor, entry);
+      stripAnchor(editor).after(entry.strip);
+      update(entry);
+    }
+    function scan() {
+      if (!enabled()) {
+        for (const editor of [...tracked.keys()]) untrack(editor);
+        return;
+      }
+      backup?.composerSeen?.(doc.querySelector(COMPOSER_SELECTOR));
+      const editors = composerEditors();
+      for (const editor of [...tracked.keys()]) {
+        if (!editor.isConnected || !editors.includes(editor)) untrack(editor);
+      }
+      for (const editor of editors) {
+        const entry = tracked.get(editor);
+        if (!entry) track(editor);
+        else {
+          if (!entry.strip.isConnected) stripAnchor(editor).after(entry.strip);
+          update(entry);
+        }
+      }
+    }
+    function scheduleScan() {
+      if (scanQueued) return;
+      scanQueued = true;
+      win.requestAnimationFrame(() => {
+        scanQueued = false;
+        scan();
+      });
+    }
+    function readTypedLinks() {
+      return composerEditors().map(
+        (editor) => parseMarkdownLinks(editorText(editor)).links.map(({ text, url, card }) => ({
+          text,
+          url,
+          card
+        }))
+      );
+    }
+    function showBlocked(entry, message2) {
+      if (!entry) return;
+      entry.message.textContent = message2;
+      entry.message.hidden = false;
+      entry.strip.hidden = false;
+      entry.strip.classList.remove(ATTENTION_CLASS);
+      void entry.strip.offsetWidth;
+      entry.strip.classList.add(ATTENTION_CLASS);
+      clearTimeout(entry.attentionTimer);
+      entry.attentionTimer = setTimeout(
+        () => entry.strip.classList.remove(ATTENTION_CLASS),
+        ATTENTION_MS
+      );
+      entry.strip.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      if (doc.activeElement !== entry.editor) entry.editor.focus({ preventScroll: true });
+    }
+    function blockSend() {
+      const claimed = backup?.claim?.(doc.querySelector(COMPOSER_SELECTOR));
+      if (claimed) {
+        const editor = composerEditors()[0];
+        if (editor && !tracked.has(editor)) track(editor);
+        showBlocked(editor && tracked.get(editor), claimed);
+        return true;
+      }
+      if (!enabled()) return false;
+      const entries = composerEditors().map((editor) => {
+        if (!tracked.has(editor)) track(editor);
+        const entry = tracked.get(editor);
+        update(entry);
+        return entry;
+      });
+      const problemCount = (e) => e.parsed.problems.length + e.cardReasons.length;
+      const problems = entries.reduce((n, e) => n + problemCount(e), 0);
+      const hasMarkup = entries.some((e) => e.parsed.links.length > 0);
+      const decision = sendDecision({
+        problems,
+        hasMarkup,
+        hook: hookStatus(doc),
+        backupAvailable: Boolean(backup?.available?.())
+      });
+      if (decision === "send") return false;
+      if (decision === "block-problems") {
+        showBlocked(
+          entries.find((e) => problemCount(e) > 0),
+          MESSAGES.problems
+        );
+      } else if (decision === "backup") {
+        backup.post({
+          composer: doc.querySelector(COMPOSER_SELECTOR),
+          editors: entries.map((e) => e.editor)
+        });
+      } else {
+        showBlocked(
+          entries.find((e) => e.parsed.links.length > 0),
+          backup?.blockMessage?.() || MESSAGES.noHook
+        );
+      }
+      return true;
+    }
+    function stop(event) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+    function insideComposer(target2) {
+      const dialog = target2?.closest?.("[role=dialog]");
+      return Boolean(dialog && dialog.querySelector(COMPOSER_SELECTOR));
+    }
+    win.addEventListener(
+      "click",
+      (event) => {
+        if (!event.target?.closest?.(PUBLISH_SELECTOR)) return;
+        if (blockSend()) stop(event);
+      },
+      true
+    );
+    win.addEventListener(
+      "keydown",
+      (event) => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        const target2 = event.target;
+        const onPublish = Boolean(target2?.closest?.(PUBLISH_SELECTOR));
+        const submitKey = event.key === "Enter" && (event.metaKey || event.ctrlKey);
+        if (!onPublish && !(submitKey && insideComposer(target2))) return;
+        if (blockSend()) stop(event);
+      },
+      true
+    );
+    new MutationObserver(scheduleScan).observe(doc.body, { childList: true, subtree: true });
+    scheduleScan();
+    return {
+      typedLinksPerPost() {
+        return getTypedLinks ? getTypedLinks() : readTypedLinks();
+      },
+      // Applies a settings change without a reload.
+      refresh() {
+        scan();
+      }
+    };
+  }
+  const BACKUP_MESSAGES = {
+    posted: "Posted with links (sent by Bluesky Navigator)",
+    failed: "Couldn't post: ",
+    unconfirmed: "Couldn't confirm the post was sent. Check your profile before trying again.",
+    alreadyPosted: "This post was already sent. Close the composer.",
+    targetMissing: "Couldn't find the post this replies to or quotes.",
+    posting: "Posting with Bluesky Navigator\u2026",
+    wrongAccount: "The app password in Settings belongs to a different account than the one signed in to Bluesky, so this post was not sent.",
+    unknownAccount: "Couldn't confirm which account is signed in to Bluesky, so this post was not sent."
+  };
+  const POST_COLLECTION = "app.bsky.feed.post";
+  const INTENT_MAX_AGE_MS = 1e4;
+  const ITEM_SELECTOR = '[data-testid^="feedItem-by-"], [data-testid^="postThreadItem-by-"]';
+  const ITEM_TESTID = /^(?:feedItem|postThreadItem)-by-(.+)$/;
+  const REPLY_BUTTON_SELECTOR = "[data-testid=replyBtn], button[aria-label^='Reply']";
+  const REPOST_BUTTON_SELECTOR = "[data-testid=repostBtn], button[aria-label^='Repost']";
+  const QUOTE_MENU_SELECTOR = "[data-testid=repostDropdownQuoteBtn], div[aria-label^='Quote'][role='menuitem']";
+  const QUOTE_DISABLED = /disabled/i;
+  const GATE_BUTTON_SELECTOR = "[data-testid=openReplyGateButton]";
+  const GATE_DEFAULT_LABELS = /* @__PURE__ */ new Set([
+    "anyone can interact",
+    "anybody can interact",
+    "everybody can interact",
+    "everyone can interact"
+  ]);
+  const AVATAR_SELECTOR = "[data-testid=userAvatarImage], [data-testid=userAvatarFallback]";
+  const POST_EMBED_SELECTOR = "[aria-label^='Post by']";
+  const TIMESTAMP_LINK_SELECTOR = 'a[href^="/profile/"][data-tooltip*=" at "]';
+  const EMBED_SELECTOR = `[aria-label^='Post by'], [data-testid="contentHider-embed"]`;
+  const POST_PATH = /\/profile\/([^/?#]+)\/post\/([^/?#]+)/;
+  const MEDIA_LABEL = /^(remove|edit) (image|video|gif)/i;
+  const GIF_SRC = /(^|\/\/)([tk]\.gifs\.bsky\.app|static\.klipy\.com|media\.tenor\.com|[^/]*\.giphy\.com)\//i;
+  const LOCAL_SRC = /^(blob|data|file):/i;
+  const LINK_CARD_SELECTOR = "a[role=link][href]";
+  const CANCEL_SELECTOR = "[data-testid=composerDiscardButton]";
+  const DISCARD_TEXT = /^(discard|discard draft|don't save|do not save|delete draft)$/i;
+  const DISCARD_WAIT_MS = 2e3;
+  const POLL_MS = 50;
+  const TOAST_MS = 4e3;
+  const ERROR_TOAST_MS = 8e3;
+  function overlaps(a, b) {
+    return a.index.byteStart < b.index.byteEnd && a.index.byteEnd > b.index.byteStart;
+  }
+  function byStart(a, b) {
+    return a.index.byteStart - b.index.byteStart;
+  }
+  function buildBackupRecord({ text, links, langs, reply, quote, now }) {
+    let out = "";
+    let from2 = 0;
+    const facets = [];
+    for (const link of [...links || []].sort((a, b) => a.start - b.start)) {
+      out += text.slice(from2, link.start);
+      const byteStart = utf8Length(out);
+      out += link.text;
+      facets.push({
+        index: { byteStart, byteEnd: utf8Length(out) },
+        features: [{ $type: LINK_FEATURE, uri: link.url }]
+      });
+      from2 = link.end;
+    }
+    out += text.slice(from2);
+    const trimmed = out.trimEnd();
+    const max = utf8Length(trimmed);
+    const kept = facets.map((f) => ({ ...f, index: { ...f.index, byteEnd: Math.min(f.index.byteEnd, max) } })).filter((f) => f.index.byteEnd > f.index.byteStart);
+    const record = { $type: POST_COLLECTION, text: trimmed };
+    if (kept.length > 0) record.facets = kept;
+    if (Array.isArray(langs) && langs.length > 0) record.langs = [...langs];
+    if (reply) record.reply = { root: { ...reply.root }, parent: { ...reply.parent } };
+    if (quote) record.embed = { $type: "app.bsky.embed.record", record: { ...quote } };
+    record.createdAt = now;
+    return record;
+  }
+  function mergeDetectedFacets(record, detected) {
+    if (!Array.isArray(detected) || detected.length === 0) return record;
+    const own = Array.isArray(record.facets) ? record.facets : [];
+    const added = detected.filter((d) => d && d.index && !own.some((f) => f.index && overlaps(d, f)));
+    if (added.length === 0) return record;
+    return { ...record, facets: [...own, ...added].sort(byStart) };
+  }
+  function bskyAccountDid(stored) {
+    try {
+      const did2 = JSON.parse(stored)?.session?.currentAccount?.did;
+      return typeof did2 === "string" && did2.startsWith("did:") ? did2 : null;
+    } catch {
+      return null;
+    }
+  }
+  function accountCheck({ bskyDid, apiDid, loggedIn = false }) {
+    if (!bskyDid) return "unknown";
+    if (!apiDid) return loggedIn ? "unknown" : "ok";
+    return apiDid === bskyDid ? "ok" : "mismatch";
+  }
+  function claimMessage({ busy, posted }) {
+    if (posted) return BACKUP_MESSAGES.alreadyPosted;
+    if (busy) return BACKUP_MESSAGES.posting;
+    return null;
+  }
+  function backupAvailable({
+    hasApi,
+    editorCount,
+    hasMedia,
+    kind,
+    target: target2,
+    account,
+    interactionDefault
+  }) {
+    if (!hasApi || editorCount !== 1 || hasMedia) return false;
+    if (account !== "ok") return false;
+    if (interactionDefault !== true) return false;
+    if (kind === "post") return target2 === null || target2 === void 0;
+    return Boolean(target2 && target2.kind === kind && target2.ref);
+  }
+  function interactionIsDefault({ kind, gateLabels }) {
+    if (gateLabels === null || gateLabels === void 0) return kind === "reply";
+    return gateLabels.some(
+      (l) => GATE_DEFAULT_LABELS.has(
+        String(l || "").trim().replace(/\s+/g, " ").toLowerCase()
+      )
+    );
+  }
+  function composerKindFrom({ publishLabel, labels, embedsPost = false }) {
+    if (/reply/i.test(publishLabel || "")) return "reply";
+    if (embedsPost) return "quote";
+    if ((labels || []).some((l) => /quote/i.test(l))) return "quote";
+    return "post";
+  }
+  function embedsPostFrom({ avatarCount, editorCount, postEmbedCount }) {
+    return postEmbedCount > 0 || avatarCount > editorCount;
+  }
+  function failureMessage({ error, sent }) {
+    const status = Number(error?.status);
+    if (!sent || status >= 400 && status < 500) {
+      return `${BACKUP_MESSAGES.failed}${error?.message || error}`;
+    }
+    return BACKUP_MESSAGES.unconfirmed;
+  }
+  function hasMediaFrom({ imgSrcs, videoCount, labels }) {
+    if (videoCount > 0) return true;
+    if ((imgSrcs || []).some((src2) => LOCAL_SRC.test(src2) || GIF_SRC.test(src2))) return true;
+    return (labels || []).some((l) => MEDIA_LABEL.test(l));
+  }
+  function matchPostPath(href) {
+    const m = POST_PATH.exec(href || "");
+    return m ? { handle: decodeURIComponent(m[1]), rkey: decodeURIComponent(m[2]) } : null;
+  }
+  function distinctRefs(refs) {
+    const seen = /* @__PURE__ */ new Map();
+    for (const ref of refs) if (!seen.has(ref.rkey)) seen.set(ref.rkey, ref);
+    return [...seen.values()];
+  }
+  function postRefForItem(item, pathname) {
+    const testid = item.getAttribute("data-testid") || "";
+    const m = ITEM_TESTID.exec(testid);
+    if (!m) return null;
+    const author = m[1].toLowerCase();
+    const byAuthor = (ref) => Boolean(ref) && ref.handle.toLowerCase() === author;
+    const inEmbed = (a) => {
+      const container = a.closest(EMBED_SELECTOR);
+      return Boolean(container) && container !== item && item.contains(container);
+    };
+    const own = Array.from(item.querySelectorAll("a[href*='/post/']")).filter((a) => !inEmbed(a)).map((a) => ({ a, ref: matchPostPath(a.getAttribute("href")) })).filter(({ ref }) => byAuthor(ref));
+    const stamped = distinctRefs(
+      own.filter(({ a }) => a.matches(TIMESTAMP_LINK_SELECTOR)).map((x) => x.ref)
+    );
+    if (stamped.length === 1) return stamped[0];
+    if (stamped.length > 1) return null;
+    const plain = distinctRefs(own.map((x) => x.ref));
+    const page = testid.startsWith("postThreadItem-") ? matchPostPath(pathname) : null;
+    if (byAuthor(page)) {
+      return plain.every((ref) => ref.rkey === page.rkey) ? page : null;
+    }
+    return plain.length === 1 ? plain[0] : null;
+  }
+  function postLanguages({ stored, navigatorLanguage }) {
+    try {
+      const value = JSON.parse(stored)?.languagePrefs?.postLanguage;
+      if (typeof value === "string") {
+        const langs = value.split(",").map((s) => s.trim()).filter(Boolean);
+        if (langs.length > 0) return langs;
+      }
+    } catch {
+    }
+    const primary = (navigatorLanguage || "").split("-")[0];
+    return primary ? [primary] : [];
+  }
+  function createTargetTracker({ now = Date.now, maxAgeMs = INTENT_MAX_AGE_MS } = {}) {
+    let intent = null;
+    let repostMenu2 = null;
+    const bound = /* @__PURE__ */ new WeakMap();
+    const recent = (x) => Boolean(x) && now() - x.at <= maxAgeMs;
+    return {
+      noteReply(ref) {
+        intent = { kind: "reply", ref: ref || null, at: now() };
+      },
+      noteRepostMenu(ref) {
+        repostMenu2 = { ref: ref || null, at: now() };
+      },
+      noteQuote() {
+        if (recent(repostMenu2)) intent = { kind: "quote", ref: repostMenu2.ref, at: now() };
+        repostMenu2 = null;
+      },
+      composerSeen(composer) {
+        if (!composer || bound.has(composer)) return;
+        bound.set(composer, recent(intent) ? { kind: intent.kind, ref: intent.ref } : null);
+        intent = null;
+      },
+      targetFor(composer) {
+        return composer && bound.get(composer) || null;
+      }
+    };
+  }
+  function ariaLabels(root) {
+    return Array.from(root.querySelectorAll("[aria-label]")).map(
+      (el) => el.getAttribute("aria-label") || ""
+    );
+  }
+  function composerScope(composer) {
+    return composer.closest("[role=dialog]") || composer;
+  }
+  function composerKind(composer) {
+    const scope = composerScope(composer);
+    const publish = scope.querySelector(PUBLISH_SELECTOR);
+    const publishLabel = publish ? `${publish.getAttribute("aria-label") || ""} ${publish.textContent || ""}` : "";
+    return composerKindFrom({
+      publishLabel,
+      labels: ariaLabels(scope),
+      embedsPost: embedsPostFrom({
+        avatarCount: scope.querySelectorAll(AVATAR_SELECTOR).length,
+        editorCount: scope.querySelectorAll(EDITOR_SELECTOR).length,
+        postEmbedCount: scope.querySelectorAll(POST_EMBED_SELECTOR).length
+      })
+    });
+  }
+  function composerGateLabels(composer) {
+    const gate = composerScope(composer).querySelector(GATE_BUTTON_SELECTOR);
+    if (!gate) return null;
+    return [gate.getAttribute("aria-label") || "", gate.textContent || ""];
+  }
+  function isOwnMedia(el, root) {
+    if (el.closest(POST_EMBED_SELECTOR) || el.closest(LINK_CARD_SELECTOR)) return false;
+    for (let node = el.parentElement; node && node !== root; node = node.parentElement) {
+      if (node.querySelectorAll(EDITOR_SELECTOR).length > 0) return true;
+      if (node.querySelectorAll(AVATAR_SELECTOR).length > 0) return false;
+    }
+    return true;
+  }
+  function mediaWithin(root) {
+    const own = (selector) => Array.from(root.querySelectorAll(selector)).filter((el) => isOwnMedia(el, root));
+    return hasMediaFrom({
+      imgSrcs: own("img").map((img) => img.getAttribute("src") || ""),
+      videoCount: own("video").length,
+      labels: own("[aria-label]").map((el) => el.getAttribute("aria-label") || "")
+    });
+  }
+  function composerHasMedia(composer) {
+    return mediaWithin(composer);
+  }
+  function postContainer(editor) {
+    let container = editor;
+    for (let node = editor.parentElement; node; node = node.parentElement) {
+      if (node.querySelectorAll(EDITOR_SELECTOR).length !== 1) break;
+      container = node;
+      if (node.matches(COMPOSER_SELECTOR)) break;
+    }
+    return container;
+  }
+  function editorHasMedia(editor) {
+    return mediaWithin(postContainer(editor));
+  }
+  function refForElement(el, pathname) {
+    const item = el.closest(ITEM_SELECTOR);
+    return item ? postRefForItem(item, pathname) : null;
+  }
+  function wait(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+  async function waitFor(find, timeoutMs) {
+    const deadline = Date.now() + timeoutMs;
+    for (; ; ) {
+      const found = find();
+      if (found || Date.now() >= deadline) return found || null;
+      await wait(POLL_MS);
+    }
+  }
+  function buttonText(el) {
+    return (el.getAttribute("aria-label") || el.textContent || "").trim();
+  }
+  function showMessageToast(doc, message2, { error = false } = {}) {
+    const toast = doc.createElement("div");
+    toast.className = "sync-toast";
+    toast.setAttribute("role", error ? "alert" : "status");
+    toast.textContent = message2;
+    doc.body.appendChild(toast);
+    setTimeout(
+      () => {
+        toast.classList.add("sync-toast-hiding");
+        setTimeout(() => toast.remove(), 300);
+      },
+      error ? ERROR_TOAST_MS : TOAST_MS
+    );
+  }
+  async function sendBackupRecord({
+    text,
+    links,
+    langs,
+    reply,
+    quote,
+    now,
+    buildCard: makeCard,
+    detectFacets: detectFacets2,
+    createPost,
+    notify: notify2,
+    onSending
+  }) {
+    let external;
+    const cardLink = links.find((link) => link.card);
+    if (cardLink) {
+      const card = await makeCard(cardLink.url);
+      if (card.error) {
+        notify2(card.error, { error: true });
+        return false;
+      }
+      external = card.external;
+    }
+    const record = buildBackupRecord({ text, links, langs, reply, quote, now: now() });
+    if (external) record.embed = withCardEmbed(record.embed, external);
+    const finalRecord = mergeDetectedFacets(record, await detectFacets2(record.text));
+    if (onSending) onSending();
+    await createPost(finalRecord);
+    return true;
+  }
+  function startBackupPoster({ getApi: getApi2, toast } = {}) {
+    const doc = document;
+    const win = window;
+    const tracker = createTargetTracker();
+    const posted = /* @__PURE__ */ new WeakSet();
+    const notify2 = toast || ((message2, options) => showMessageToast(doc, message2, options));
+    let busy = false;
+    win.addEventListener(
+      "click",
+      (event) => {
+        const target2 = event.target;
+        if (!target2 || typeof target2.closest !== "function") return;
+        const reply = target2.closest(REPLY_BUTTON_SELECTOR);
+        if (reply) {
+          if (reply.closest(ITEM_SELECTOR))
+            tracker.noteReply(refForElement(reply, win.location.pathname));
+          return;
+        }
+        const repost = target2.closest(REPOST_BUTTON_SELECTOR);
+        if (repost) {
+          if (repost.closest(ITEM_SELECTOR)) {
+            tracker.noteRepostMenu(refForElement(repost, win.location.pathname));
+          }
+          return;
+        }
+        const quote = target2.closest(QUOTE_MENU_SELECTOR);
+        if (quote && !QUOTE_DISABLED.test(`${quote.getAttribute("aria-label") || ""} ${quote.textContent || ""}`)) {
+          tracker.noteQuote();
+        }
+      },
+      true
+    );
+    function currentComposer() {
+      return doc.querySelector(COMPOSER_SELECTOR);
+    }
+    function bskyStorage() {
+      try {
+        return win.localStorage.getItem("BSKY_STORAGE");
+      } catch {
+        return null;
+      }
+    }
+    function languages() {
+      return postLanguages({ stored: bskyStorage(), navigatorLanguage: win.navigator?.language });
+    }
+    function account(api, loggedIn) {
+      return accountCheck({
+        bskyDid: bskyAccountDid(bskyStorage()),
+        apiDid: api?.agent?.session?.did,
+        loggedIn
+      });
+    }
+    let unavailableMessage = null;
+    async function resolveTarget(api, ref) {
+      const did2 = ref.handle.startsWith("did:") ? ref.handle : await api.resolveHandleToDid(ref.handle);
+      if (!did2) throw new Error(BACKUP_MESSAGES.targetMissing);
+      const uri2 = `at://${did2}/${POST_COLLECTION}/${ref.rkey}`;
+      const { data } = await api.agent.getPosts({ uris: [uri2] });
+      const post = data?.posts?.[0];
+      if (!post || !post.uri || !post.cid) throw new Error(BACKUP_MESSAGES.targetMissing);
+      const parent = { uri: post.uri, cid: post.cid };
+      const root = post.record?.reply?.root;
+      return {
+        parent,
+        root: root && root.uri && root.cid ? { uri: root.uri, cid: root.cid } : parent
+      };
+    }
+    async function closeComposer(composer) {
+      const scope = composerScope(composer);
+      const cancel = scope.querySelector(CANCEL_SELECTOR) || Array.from(scope.querySelectorAll("button, [role=button]")).find(
+        (b) => /^cancel$/i.test(buttonText(b))
+      );
+      if (!cancel) return false;
+      cancel.click();
+      const discard = await waitFor(
+        () => Array.from(doc.querySelectorAll("button, [role=button]")).find(
+          (b) => !composer.contains(b) && DISCARD_TEXT.test(buttonText(b))
+        ),
+        DISCARD_WAIT_MS
+      );
+      if (!discard) return false;
+      discard.click();
+      return true;
+    }
+    return {
+      available() {
+        unavailableMessage = null;
+        const composer = currentComposer();
+        if (!composer) return false;
+        tracker.composerSeen(composer);
+        const api = getApi2 && getApi2();
+        const accountState = api ? account(api, false) : "unknown";
+        const kind = composerKind(composer);
+        const ok = backupAvailable({
+          hasApi: Boolean(api),
+          editorCount: composer.querySelectorAll(EDITOR_SELECTOR).length,
+          hasMedia: composerHasMedia(composer),
+          kind,
+          target: tracker.targetFor(composer),
+          account: accountState,
+          interactionDefault: interactionIsDefault({
+            kind,
+            gateLabels: composerGateLabels(composer)
+          })
+        });
+        if (!ok && api && accountState !== "ok") {
+          unavailableMessage = accountState === "mismatch" ? BACKUP_MESSAGES.wrongAccount : BACKUP_MESSAGES.unknownAccount;
+        }
+        return ok;
+      },
+      // Why backup can't be used here, when it is something other than the usual reasons.
+      blockMessage() {
+        return unavailableMessage;
+      },
+      // Non-null while this composer belongs to backup posting: every send from it is stopped.
+      claim(composer) {
+        return claimMessage({ busy, posted: Boolean(composer) && posted.has(composer) });
+      },
+      composerSeen(composer) {
+        tracker.composerSeen(composer);
+      },
+      async post({ composer, editors }) {
+        if (busy || !composer || !editors || editors.length !== 1) return false;
+        if (posted.has(composer)) {
+          notify2(BACKUP_MESSAGES.alreadyPosted, { error: true });
+          return false;
+        }
+        const api = getApi2 && getApi2();
+        if (!api) return false;
+        busy = true;
+        let sent = false;
+        try {
+          if (!api.agent.session) await api.login();
+          const accountState = account(api, true);
+          if (accountState !== "ok") {
+            notify2(
+              accountState === "mismatch" ? BACKUP_MESSAGES.wrongAccount : BACKUP_MESSAGES.unknownAccount,
+              { error: true }
+            );
+            return false;
+          }
+          const text = editorText(editors[0]);
+          const { links, problems } = parseMarkdownLinks(text);
+          if (problems.length > 0 || links.length === 0) return false;
+          const target2 = tracker.targetFor(composer);
+          let reply;
+          let quote;
+          if (target2) {
+            const refs = await resolveTarget(api, target2.ref);
+            if (target2.kind === "reply") reply = refs;
+            else quote = refs.parent;
+          }
+          const created = await sendBackupRecord({
+            text,
+            links,
+            langs: languages(),
+            reply,
+            quote,
+            now: () => (/* @__PURE__ */ new Date()).toISOString(),
+            buildCard: (url) => buildCard(url, {
+              fetch: (...args) => window.fetch(...args),
+              prepareThumb,
+              // Never rejects: buildCard treats a 401/403 status as a failed card.
+              uploadBlob: (dataUri, mime) => api.uploadBlob(dataUriToBytes(dataUri), mime).then(
+                (blob2) => ({ blob: blob2 }),
+                (e) => ({ error: String(e?.message || e), status: Number(e?.status) || 0 })
+              )
+            }),
+            detectFacets: async (recordText) => {
+              const rt = new RichText({ text: recordText });
+              await rt.detectFacets(api.agent);
+              return rt.facets;
+            },
+            createPost: (record) => api.createPost(record),
+            notify: notify2,
+            onSending: () => {
+              sent = true;
+            }
+          });
+          if (!created) return false;
+          posted.add(composer);
+          notify2(BACKUP_MESSAGES.posted);
+          try {
+            await closeComposer(composer);
+          } catch (error) {
+            console.warn("[bluesky-navigator] Could not close the composer after posting", error);
+          }
+          return true;
+        } catch (error) {
+          notify2(failureMessage({ error, sent }), { error: true });
+          return false;
+        } finally {
+          busy = false;
+        }
+      }
+    };
   }
   const MODAL_DIALOG_SELECTOR = '[role="dialog"][aria-modal="true"]';
   const OWN_MODAL_SELECTOR = [
@@ -77572,6 +84343,40 @@ ${MENU_HINT}`;
   const PENDING_QUOTE_KEY = "bsky-nav-pending-quote";
   const PENDING_REPLY_TTL_MS = 1e4;
   const RENDERED_IN_ITEM_SELECTOR = ".proactive-unroll-root, .unrolled-replies, .unrolled-post-number, .sidecar-post";
+  const TOPIC_BADGE_CHECK_MS = 100;
+  function postOfHref(href) {
+    const match2 = /^(?:https:\/\/bsky\.app)?\/profile\/([^/]+)\/post\/([^/?#]+)/.exec(href ?? "");
+    return match2 ? { actor: match2[1], rkey: match2[2] } : null;
+  }
+  function postListOf(el) {
+    return (el.closest(".thread") ?? el.closest(".item"))?.parentElement ?? null;
+  }
+  function headerRowOf(el) {
+    let row = el;
+    while (row.parentElement && window.getComputedStyle(row.parentElement).flexDirection === "row") {
+      row = row.parentElement;
+    }
+    return row;
+  }
+  function badgePlaceAbove(header) {
+    const strip = header.parentElement.parentElement?.previousElementSibling;
+    const hasColumn = strip?.children.length === 2 && window.getComputedStyle(strip).flexDirection === "row";
+    return hasColumn ? topOf(strip.lastElementChild) : { parent: header.parentElement, before: header };
+  }
+  function isHidden(el) {
+    return el.getClientRects().length === 0;
+  }
+  function postsOfThread(thread) {
+    const posts = [];
+    for (let node = thread?.parent; node; node = node.parent) posts.push(node.post);
+    const nodes = [thread];
+    while (nodes.length > 0) {
+      const node = nodes.pop();
+      posts.push(node?.post);
+      nodes.push(...node?.replies ?? []);
+    }
+    return posts.filter(Boolean);
+  }
   function extractPostIdFromUrl(url) {
     const match2 = url.match(/post\/([^/]+)/);
     return match2 ? match2[1] : null;
@@ -77750,6 +84555,13 @@ ${MENU_HINT}`;
         refreshWatchButtons();
       };
       document.addEventListener(WATCH_CHANGED_EVENT, this.onWatchChanged);
+      installTopicBadgeClicks((tags, badge) => {
+        if (topicMenuAnchor() === badge) closeTopicMenu();
+        else openTopicMenu({ topicId: tags[0].topicId, tags, anchor: badge });
+      });
+      this.onTagsChanged = () => this.refreshTopicBadges();
+      document.addEventListener(TAGS_CHANGED_EVENT, this.onTagsChanged);
+      this.refreshTopicBadges();
       this.syncJumpButton = this.syncJumpButton.bind(this);
       window.addEventListener("resize", this.syncJumpButton);
       window.addEventListener(constants.MOBILE_VIEW_EVENT, this.syncJumpButton);
@@ -77859,6 +84671,12 @@ ${MENU_HINT}`;
         document.removeEventListener(WATCH_CHANGED_EVENT, this.onWatchChanged);
         closeWatchMenu();
         this.onWatchChanged = null;
+      }
+      if (this.onTagsChanged) {
+        document.removeEventListener(TAGS_CHANGED_EVENT, this.onTagsChanged);
+        this.onTagsChanged = null;
+        closeTopicMenu();
+        this.stopWatchingTopicBadges();
       }
       window.removeEventListener("resize", this.syncJumpButton);
       window.removeEventListener(constants.MOBILE_VIEW_EVENT, this.syncJumpButton);
@@ -78880,6 +85698,7 @@ ${MENU_HINT}`;
     bindSidecarHandlers(container) {
       container.find(".sidecar-post").each((i, post) => {
         $(post).on("mouseover", this.onSidecarItemMouseOver);
+        this.applySidecarTopicBadge(post);
         if (this.highlightFilterMatches) {
           this.highlightFilterMatches(post);
         }
@@ -79067,6 +85886,8 @@ ${MENU_HINT}`;
         });
         this._markUnrollContainer(item, parent);
         this.unrolledThreads.set($(item)[0], unrolledPosts);
+        this.learnPosts(unrolledPosts);
+        this.applyTopicBadges(item);
         this.onSelfThreadUnrolled(item, unrolledPosts);
         const threadIndex = $(item).closest(".thread").attr("data-bsky-navigator-thread-index");
         this.items.each((i, feedItem) => {
@@ -79372,6 +86193,7 @@ ${MENU_HINT}`;
           const thread = await this.api.getThread(node.post.uri);
           node.replies = thread?.replies ?? [];
           markRepliesFetched(node);
+          this.learnThreadPosts(thread);
         } catch (e) {
           console.warn("[bsky-nav] Failed to load sidecar replies:", e);
           error = true;
@@ -79709,6 +86531,10 @@ ${MENU_HINT}`;
         case "w":
           if (!this.config.get("watchThreads")) return false;
           this.toggleWatchForSelection();
+          break;
+        case "#":
+          if (!this.topicBadgesOn) return false;
+          if (!event.repeat) this.openTopicMenuForSelection();
           break;
         default:
           if (!isNaN(parseInt(event.key))) {
@@ -80889,7 +87715,7 @@ ${MENU_HINT}`;
             hiddenElements.push({ el: banner, display: banner.style.display });
             banner.style.display = "none";
           }
-          const unrollElements = item.querySelectorAll(".unrolled-post-number, .unrolled-divider, .feed-map-segment-progress");
+          const unrollElements = item.querySelectorAll(`.unrolled-post-number, .unrolled-divider, .feed-map-segment-progress, ${TOPIC_SLOT_SELECTOR}`);
           unrollElements.forEach((el) => {
             hiddenElements.push({ el, display: el.style.display });
             el.style.display = "none";
@@ -84000,6 +90826,7 @@ ${rule}`;
       if (!uri2) return;
       try {
         const thread = await this.api.getThread(uri2);
+        this.learnThreadPosts(thread);
         if (thread?.post?.author?.handle && thread?.post?.author?.did) {
           this.handleToDidCache.set(thread.post.author.handle, thread.post.author.did);
         }
@@ -84058,6 +90885,7 @@ ${rule}`;
       this.applyBlockStatus(element);
       this.applyRuleColorStyling(element);
       this.applyWatchButton(element);
+      this.applyTopicBadges(element);
     }
     // ===========================================================================
     // Watched Threads
@@ -84197,6 +91025,190 @@ ${rule}`;
       const info = this.watchInfoForItem(target2) || (button2 ? watchInfoFromButton(button2) : null);
       const anchor = button2 && this.isElementInViewport(button2) ? button2 : target2[0];
       this.openWatchMenu(info, button2, anchor);
+    }
+    // ===========================================================================
+    // Topic Badges
+    // ===========================================================================
+    /**
+     * Bring the topic badges of the page shown up to date, or remove them all when tags are off.
+     * Runs when the handler activates, on a new address and whenever tags may have changed.
+     */
+    refreshTopicBadges() {
+      this.topicBadgesOn = tagService.isEnabled();
+      if (!this.topicBadgesOn) {
+        this.stopWatchingTopicBadges();
+        closeTopicMenu();
+        removeBadges(document);
+        return;
+      }
+      this.watchTopicBadges();
+      this.shownOf(document.querySelectorAll(".item")).forEach((el) => this.applyTopicBadges(el));
+      this.shownOf(document.querySelectorAll(".sidecar-post")).forEach(
+        (el) => this.applySidecarTopicBadge(el)
+      );
+    }
+    /** Same handler, new address (main.js): bsky.app may show a page it kept hidden again. */
+    onUrlChange() {
+      this.refreshTopicBadges();
+    }
+    /**
+     * Those of the elements that aren't on a page (or tab) bsky.app keeps hidden, whose badges can
+     * wait. Once such a page is shown again, the badges are refreshed.
+     * All are looked at before any badge changes, so the layout is worked out only once.
+     * @param {Iterable<Element>} elements posts or sidecar posts
+     * @returns {Element[]}
+     */
+    shownOf(elements) {
+      return [...elements].filter((el) => {
+        const list = postListOf(el);
+        if (!list || !isHidden(list)) return true;
+        this.hiddenListObserver?.observe(list);
+        return false;
+      });
+    }
+    /**
+     * Watch for bsky.app redrawing a post's time or using its elements for another post, which can
+     * lose, misplace or outdate a badge. Placing a badge again changes nothing when it is right, and
+     * the script's own changes to badges are skipped, so this never sets itself off.
+     */
+    watchTopicBadges() {
+      if (this.topicBadgeObserver) return;
+      const changed = /* @__PURE__ */ new Set();
+      this.topicBadgeObserver = new MutationObserver((records) => {
+        for (const record of records) {
+          if (isOwnMutation(record)) continue;
+          const item = record.target.closest?.(".item");
+          if (item) changed.add(item);
+        }
+        if (changed.size === 0 || this._topicBadgeTimeout) return;
+        this._topicBadgeTimeout = setTimeout(() => {
+          this._topicBadgeTimeout = null;
+          const items = [...changed].filter((item) => item.isConnected);
+          changed.clear();
+          this.shownOf(items).forEach((item) => this.applyTopicBadges(item));
+        }, TOPIC_BADGE_CHECK_MS);
+      });
+      this.hiddenListObserver = new window.ResizeObserver((entries) => {
+        const shown = entries.filter(({ target: target2 }) => !isHidden(target2));
+        if (shown.length === 0) return;
+        shown.forEach(({ target: target2 }) => this.hiddenListObserver.unobserve(target2));
+        clearTimeout(this._shownListTimeout);
+        this._shownListTimeout = setTimeout(() => this.refreshTopicBadges(), TOPIC_BADGE_CHECK_MS);
+      });
+      this.topicBadgeObserver.observe(document.body, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["href"]
+      });
+    }
+    stopWatchingTopicBadges() {
+      this.topicBadgeObserver?.disconnect();
+      this.topicBadgeObserver = null;
+      this.hiddenListObserver?.disconnect();
+      this.hiddenListObserver = null;
+      clearTimeout(this._shownListTimeout);
+      clearTimeout(this._topicBadgeTimeout);
+      this._topicBadgeTimeout = null;
+    }
+    /** Hand the tag service posts the script has loaded, which saves it looking them up. */
+    learnPosts(posts) {
+      if (this.topicBadgesOn) tagService.learn(posts);
+    }
+    /** The same for every post of a loaded thread. */
+    learnThreadPosts(thread) {
+      if (this.topicBadgesOn) this.learnPosts(postsOfThread(thread));
+    }
+    /**
+     * Add, update or remove the topic badge of an item and of the posts unrolled into it.
+     * @param {jQuery|HTMLElement} element
+     */
+    applyTopicBadges(element) {
+      if (!this.topicBadgesOn) return;
+      const el = $(element)[0];
+      if (!el || el.parentElement?.closest(".item, .post-view-modal")) return;
+      const { post, header } = this.ownPostHeader(el);
+      const home = this.isHomeFeedItem(el);
+      let firstTags = post ? tagService.tagsFor({ ...post, home }) : [];
+      const root = el.querySelector(".proactive-unroll-root");
+      if (root) firstTags = this.renderedPostTags(root);
+      placeBadge(el, header && badgePlaceAbove(header), firstTags);
+      for (const reply of el.querySelectorAll(".unrolled-reply")) {
+        this.applyRenderedTopicBadge(reply, firstTags);
+      }
+    }
+    /** Add, update or remove the topic badge of a sidecar post. */
+    applySidecarTopicBadge(el) {
+      if (!this.topicBadgesOn || el.closest(".post-view-modal")) return;
+      this.applyRenderedTopicBadge(el);
+    }
+    /**
+     * The same for one post the script rendered (src/sidecar.html).
+     * @param {Element} el
+     * @param {object[]} [firstTags] for a later post of an unrolled thread, the first one's tags: it
+     *   gets a badge only when its topics are others
+     */
+    applyRenderedTopicBadge(el, firstTags) {
+      const tags = this.renderedPostTags(el);
+      const isRepeat = firstTags !== void 0 && sameTopics(tags, firstTags);
+      const first = el.querySelector(
+        el.matches(".sidecar-post") ? ".sidecar-post-header" : ".sidecar-post-body"
+      );
+      const place = first && { parent: first.parentElement, before: first };
+      placeBadge(el, place, isRepeat ? [] : tags);
+    }
+    /** The Tag[] of a post the script rendered. */
+    renderedPostTags(el) {
+      const post = this.renderedPost(el);
+      return post ? tagService.tagsFor(post) : [];
+    }
+    /**
+     * `#`: the topic menu of the focused post (as `w`, the sidecar reply or sub-post first). A later
+     * post of an unrolled thread can be in the first one's topics without showing a badge.
+     */
+    openTopicMenuForSelection() {
+      const el = this.watchTargetItem()?.[0];
+      if (!el) return;
+      const isRendered2 = el.matches(".sidecar-post, .unrolled-reply, .proactive-unroll-root");
+      const post = isRendered2 ? this.renderedPost(el) : this.ownPostHeader(el).post;
+      const tags = post ? tagService.tagsFor(post) : [];
+      if (tags.length === 0) {
+        showMessageToast(document, "No trending topic on this post");
+        return;
+      }
+      const isRoot = el.matches(".proactive-unroll-root");
+      const badge = findBadge(isRoot ? el.closest(".item") : el);
+      const anchor = badge && this.isElementInViewport(badge) ? badge : el;
+      openTopicMenu({ topicId: tags[0].topicId, tags, anchor });
+    }
+    /** Whether an item is a post of a Home feed (not one on another page Bluesky keeps). */
+    isHomeFeedItem(_el) {
+      return false;
+    }
+    /**
+     * An item's own post, by the time bsky.app shows for it, and its header, which its badge goes
+     * above.
+     * @param {Element} el
+     * @returns {{post: {actor: string, rkey: string}|null, header: Element|null}}
+     */
+    ownPostHeader(el) {
+      const isOwn = (node) => {
+        const link = node.parentElement.closest('a, [role="link"]');
+        const inQuote = link && link !== el && el.contains(link);
+        return !inQuote && !node.closest(RENDERED_IN_ITEM_SELECTOR);
+      };
+      const time = [...el.querySelectorAll(TIMESTAMP_AGE_SELECTOR)].find(isOwn);
+      const post = postOfHref(time?.getAttribute("href"));
+      if (post) return { post, header: headerRowOf(time) };
+      return this.mainPostHeader(el, isOwn);
+    }
+    /** A post the script rendered (src/sidecar.html), by its time's link: `{ actor, rkey }` or null. */
+    renderedPost(el) {
+      return postOfHref(el.querySelector(".sidecar-post-timestamp a")?.getAttribute("href"));
+    }
+    /** ownPostHeader() for a post page's main post, whose time is plain text (PostItemHandler). */
+    mainPostHeader(_el, _isOwn) {
+      return { post: null, header: null };
     }
     /**
      * formatPost() with the user's timestamp format applied, so footer timestamps
@@ -85261,6 +92273,8 @@ ${rule}`;
       });
       this._markUnrollContainer(item, parent);
       this.unrolledThreads.set($(item)[0], unrolledPosts);
+      this.learnPosts(unrolledPosts);
+      this.applyTopicBadges(item);
       this.items.each((i, feedItem) => {
         if (feedItem === $(item)[0]) return;
         const feedItemPostId = this.postIdForItem(feedItem);
@@ -86257,6 +93271,9 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
         $(this.statusBar).addClass("has-feed-map");
       }
       this.updateScrollPosition();
+    }
+    isHomeFeedItem(el) {
+      return this.isActive() && Boolean(el.closest(constants.HOME_SCREEN_SELECTOR));
     }
     applyItemStyle(element, selected) {
       super.applyItemStyle(element, selected);
@@ -89235,3458 +96252,6 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       }
     }
   }
-  const REASONS = {
-    missingParen: 'missing ")"',
-    emptyText: "empty link text",
-    badScheme: "link must start with http:// or https://",
-    space: "link contains a space",
-    spaceBeforeParen: "remove the space between ] and (",
-    tooManyCards: "only one link per post can have the card",
-    cardWithMedia: "a post with images or video can't have a link card"
-  };
-  const SCHEME = /^https?:\/\//;
-  const LABEL_STOP = /* @__PURE__ */ new Set(["]", "[", "\n"]);
-  const SPACE_THEN_URL = /^[ \t]+\((https?:\/\/)/;
-  function isHighSurrogate(code2) {
-    return code2 >= 55296 && code2 <= 56319;
-  }
-  function isLowSurrogate(code2) {
-    return code2 >= 56320 && code2 <= 57343;
-  }
-  function charBytes(s, i) {
-    const code2 = s.charCodeAt(i);
-    if (code2 < 128) return [1, 1];
-    if (code2 < 2048) return [2, 1];
-    if (isHighSurrogate(code2) && i + 1 < s.length && isLowSurrogate(s.charCodeAt(i + 1))) {
-      return [4, 2];
-    }
-    return [3, 1];
-  }
-  function utf8Length(s) {
-    let bytes2 = 0;
-    for (let i = 0; i < s.length; ) {
-      const [n, units] = charBytes(s, i);
-      bytes2 += n;
-      i += units;
-    }
-    return bytes2;
-  }
-  function byteToIndex(s, byte) {
-    let bytes2 = 0;
-    let i = 0;
-    while (bytes2 < byte && i < s.length) {
-      const [n, units] = charBytes(s, i);
-      bytes2 += n;
-      i += units;
-    }
-    return bytes2 === byte ? i : -1;
-  }
-  function findClosingParen(text, open) {
-    let depth = 0;
-    for (let i = open; i < text.length; i++) {
-      const ch = text[i];
-      if (ch === "\n") return -1;
-      if (ch === "(") depth++;
-      else if (ch === ")") {
-        depth--;
-        if (depth === 0) return i + 1;
-      }
-    }
-    return -1;
-  }
-  function lineEnd(text, from2) {
-    const nl = text.indexOf("\n", from2);
-    return nl === -1 ? text.length : nl;
-  }
-  function cardProblems(links, { hasMedia }) {
-    const cards = links.filter((l) => l.card).length;
-    const reasons = [];
-    if (cards > 1) reasons.push(REASONS.tooManyCards);
-    if (cards > 0 && hasMedia) reasons.push(REASONS.cardWithMedia);
-    return reasons;
-  }
-  function parseMarkdownLinks(text) {
-    const links = [];
-    const problems = [];
-    let i = 0;
-    while (i < text.length) {
-      const open = text.indexOf("[", i);
-      if (open === -1) break;
-      let close = open + 1;
-      while (close < text.length && !LABEL_STOP.has(text[close])) close++;
-      if (close >= text.length) break;
-      if (text[close] !== "]") {
-        i = text[close] === "[" ? close : close + 1;
-        continue;
-      }
-      const label = text.slice(open + 1, close);
-      const after = close + 1;
-      if (text[after] === "(") {
-        const end = findClosingParen(text, after);
-        if (end === -1) {
-          const stop = lineEnd(text, after);
-          problems.push({ start: open, end: stop, reason: REASONS.missingParen });
-          i = stop;
-          continue;
-        }
-        const url = text.slice(after + 1, end - 1);
-        let reason = null;
-        if (label.trim() === "") reason = REASONS.emptyText;
-        else if (!SCHEME.test(url)) reason = REASONS.badScheme;
-        else if (/\s/.test(url)) reason = REASONS.space;
-        if (reason) problems.push({ start: open, end, reason });
-        else {
-          const card = open > 0 && text[open - 1] === "!";
-          links.push({ text: label, url, card, start: card ? open - 1 : open, end });
-        }
-        i = end;
-        continue;
-      }
-      const spaced = SPACE_THEN_URL.exec(text.slice(after));
-      if (spaced) {
-        const paren = after + spaced[0].length - spaced[1].length;
-        problems.push({ start: open, end: paren, reason: REASONS.spaceBeforeParen });
-        i = paren;
-        continue;
-      }
-      i = after;
-    }
-    return { links, problems };
-  }
-  const CARDYB_EXTRACT = "https://cardyb.bsky.app/v1/extract?url=";
-  const META_TIMEOUT_MS = 5e3;
-  const IMAGE_TIMEOUT_MS = 15e3;
-  const UPLOAD_TIMEOUT_MS = 15e3;
-  const CARD_WAIT_MS = 4e4;
-  const CARD_MESSAGES = {
-    unreadable: (domain) => `Couldn't load a preview for ${domain}. Remove the ! before the link to post without choosing its card.`,
-    failed: (domain) => `Couldn't build the link card for ${domain}. Try again, or remove the ! before the link to post without choosing its card.`,
-    media: "A post with images, video or a GIF can't have a link card. Remove the ! before the link, or the attachment."
-  };
-  const EMBED_IMAGES = "app.bsky.embed.images";
-  const EMBED_VIDEO = "app.bsky.embed.video";
-  const EMBED_EXTERNAL = "app.bsky.embed.external";
-  const EMBED_RECORD = "app.bsky.embed.record";
-  const EMBED_RECORD_WITH_MEDIA = "app.bsky.embed.recordWithMedia";
-  const GIF_HOSTS = ["media.tenor.com", "static.klipy.com"];
-  function linkDomain(url) {
-    try {
-      return new URL(url).hostname.replace(/^www\./, "");
-    } catch {
-      return url;
-    }
-  }
-  async function fetchWithTimeout(fetchFn, url, timeoutMs, read2) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-      const response = await fetchFn(url, { signal: controller.signal });
-      return await read2(response);
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-  async function fetchLinkMeta(url, { fetch: fetchFn, timeoutMs = META_TIMEOUT_MS }) {
-    let status;
-    let text;
-    try {
-      ({ status, text } = await fetchWithTimeout(
-        fetchFn,
-        CARDYB_EXTRACT + encodeURIComponent(url),
-        timeoutMs,
-        async (response) => ({ status: response.status, text: await response.text() })
-      ));
-    } catch {
-      return { status: "unreachable" };
-    }
-    if (status === 408 || status === 429 || status >= 500) return { status: "unreachable" };
-    if (status >= 400) return { status: "unreadable" };
-    if (status !== 200) return { status: "unreachable" };
-    let data;
-    try {
-      data = JSON.parse(text);
-    } catch {
-      return { status: "unreachable" };
-    }
-    if (!data || typeof data !== "object") return { status: "unreachable" };
-    const str = (value) => typeof value === "string" ? value : "";
-    if (str(data.error)) return { status: "unreadable" };
-    const title = str(data.title);
-    const description = str(data.description);
-    const image = str(data.image);
-    if (!title && !description && !image) return { status: "unreadable" };
-    return { status: "ok", title, description, image };
-  }
-  function cardExternal(url, meta, thumb) {
-    const external = { uri: url, title: meta.title || url, description: meta.description || "" };
-    if (thumb) external.thumb = thumb;
-    return external;
-  }
-  function embedHasMedia(embed2) {
-    if (!embed2) return false;
-    const media = embed2.$type === EMBED_RECORD_WITH_MEDIA ? embed2.media : embed2;
-    if (!media) return false;
-    if (media.$type === EMBED_IMAGES || media.$type === EMBED_VIDEO) return true;
-    if (media.$type === EMBED_EXTERNAL) {
-      try {
-        return GIF_HOSTS.includes(new URL(media.external?.uri).hostname);
-      } catch {
-        return false;
-      }
-    }
-    return false;
-  }
-  function withCardEmbed(embed2, external) {
-    const media = { $type: EMBED_EXTERNAL, external };
-    if (embed2?.$type === EMBED_RECORD) {
-      return { $type: EMBED_RECORD_WITH_MEDIA, record: embed2, media };
-    }
-    if (embed2?.$type === EMBED_RECORD_WITH_MEDIA) {
-      return { $type: EMBED_RECORD_WITH_MEDIA, record: embed2.record, media };
-    }
-    return media;
-  }
-  async function fetchThumbBlob(fetchFn, imageUrl) {
-    try {
-      return await fetchWithTimeout(
-        fetchFn,
-        imageUrl,
-        IMAGE_TIMEOUT_MS,
-        async (response) => response.ok ? response.blob() : null
-      );
-    } catch {
-      return null;
-    }
-  }
-  async function buildCard(url, { fetch: fetchFn, prepareThumb: prepareThumb2, uploadBlob }) {
-    const domain = linkDomain(url);
-    const meta = await fetchLinkMeta(url, { fetch: fetchFn });
-    if (meta.status === "unreadable") return { error: CARD_MESSAGES.unreadable(domain) };
-    if (meta.status !== "ok") return { error: CARD_MESSAGES.failed(domain) };
-    if (!meta.image) return { external: cardExternal(url, meta) };
-    const imageBlob = await fetchThumbBlob(fetchFn, meta.image);
-    if (!imageBlob) return { external: cardExternal(url, meta) };
-    let prepared = null;
-    try {
-      prepared = await prepareThumb2(imageBlob);
-    } catch {
-      prepared = null;
-    }
-    if (!prepared) return { external: cardExternal(url, meta) };
-    const uploaded = await uploadBlob(prepared.dataUri, prepared.mime);
-    if (uploaded.error !== void 0) {
-      if (uploaded.status === 401 || uploaded.status === 403) {
-        return { error: CARD_MESSAGES.failed(domain) };
-      }
-      return { external: cardExternal(url, meta) };
-    }
-    return { external: cardExternal(url, meta, uploaded.blob) };
-  }
-  const typeofs = [
-    "string",
-    "number",
-    "bigint",
-    "symbol"
-  ];
-  const objectTypeNames = [
-    "Function",
-    "Generator",
-    "AsyncGenerator",
-    "GeneratorFunction",
-    "AsyncGeneratorFunction",
-    "AsyncFunction",
-    "Observable",
-    "Array",
-    "Buffer",
-    "Object",
-    "RegExp",
-    "Date",
-    "Error",
-    "Map",
-    "Set",
-    "WeakMap",
-    "WeakSet",
-    "ArrayBuffer",
-    "SharedArrayBuffer",
-    "DataView",
-    "Promise",
-    "URL",
-    "HTMLElement",
-    "Int8Array",
-    "Uint8Array",
-    "Uint8ClampedArray",
-    "Int16Array",
-    "Uint16Array",
-    "Int32Array",
-    "Uint32Array",
-    "Float32Array",
-    "Float64Array",
-    "BigInt64Array",
-    "BigUint64Array"
-  ];
-  function is(value) {
-    if (value === null) {
-      return "null";
-    }
-    if (value === void 0) {
-      return "undefined";
-    }
-    if (value === true || value === false) {
-      return "boolean";
-    }
-    const typeOf = typeof value;
-    if (typeofs.includes(typeOf)) {
-      return typeOf;
-    }
-    if (typeOf === "function") {
-      return "Function";
-    }
-    if (Array.isArray(value)) {
-      return "Array";
-    }
-    if (isBuffer$1(value)) {
-      return "Buffer";
-    }
-    const objectType2 = getObjectType(value);
-    if (objectType2) {
-      return objectType2;
-    }
-    return "Object";
-  }
-  function isBuffer$1(value) {
-    return value && value.constructor && value.constructor.isBuffer && value.constructor.isBuffer.call(null, value);
-  }
-  function getObjectType(value) {
-    const objectTypeName = Object.prototype.toString.call(value).slice(8, -1);
-    if (objectTypeNames.includes(objectTypeName)) {
-      return objectTypeName;
-    }
-    return void 0;
-  }
-  class Type {
-    constructor(major, name, terminal) {
-      this.major = major;
-      this.majorEncoded = major << 5;
-      this.name = name;
-      this.terminal = terminal;
-    }
-    toString() {
-      return `Type[${this.major}].${this.name}`;
-    }
-    compare(typ) {
-      return this.major < typ.major ? -1 : this.major > typ.major ? 1 : 0;
-    }
-  }
-  Type.uint = new Type(0, "uint", true);
-  Type.negint = new Type(1, "negint", true);
-  Type.bytes = new Type(2, "bytes", true);
-  Type.string = new Type(3, "string", true);
-  Type.array = new Type(4, "array", false);
-  Type.map = new Type(5, "map", false);
-  Type.tag = new Type(6, "tag", false);
-  Type.float = new Type(7, "float", true);
-  Type.false = new Type(7, "false", true);
-  Type.true = new Type(7, "true", true);
-  Type.null = new Type(7, "null", true);
-  Type.undefined = new Type(7, "undefined", true);
-  Type.break = new Type(7, "break", true);
-  class Token {
-    constructor(type, value, encodedLength) {
-      this.type = type;
-      this.value = value;
-      this.encodedLength = encodedLength;
-      this.encodedBytes = void 0;
-      this.byteValue = void 0;
-    }
-    toString() {
-      return `Token[${this.type}].${this.value}`;
-    }
-  }
-  const useBuffer = globalThis.process && !globalThis.process.browser && globalThis.Buffer && typeof globalThis.Buffer.isBuffer === "function";
-  new TextDecoder();
-  const textEncoder = new TextEncoder();
-  function isBuffer(buf2) {
-    return useBuffer && globalThis.Buffer.isBuffer(buf2);
-  }
-  function asU8A(buf2) {
-    if (!(buf2 instanceof Uint8Array)) {
-      return Uint8Array.from(buf2);
-    }
-    return isBuffer(buf2) ? new Uint8Array(buf2.buffer, buf2.byteOffset, buf2.byteLength) : buf2;
-  }
-  const fromString = useBuffer ? (string2) => {
-    return string2.length > 64 ? globalThis.Buffer.from(string2) : utf8ToBytes(string2);
-  } : (string2) => {
-    return string2.length > 64 ? textEncoder.encode(string2) : utf8ToBytes(string2);
-  };
-  const fromArray = (arr) => {
-    return Uint8Array.from(arr);
-  };
-  const slice = useBuffer ? (bytes2, start, end) => {
-    if (isBuffer(bytes2)) {
-      return new Uint8Array(bytes2.subarray(start, end));
-    }
-    return bytes2.slice(start, end);
-  } : (bytes2, start, end) => {
-    return bytes2.slice(start, end);
-  };
-  const concat = useBuffer ? (chunks, length2) => {
-    chunks = chunks.map((c) => c instanceof Uint8Array ? c : globalThis.Buffer.from(c));
-    return asU8A(globalThis.Buffer.concat(chunks, length2));
-  } : (chunks, length2) => {
-    const out = new Uint8Array(length2);
-    let off = 0;
-    for (let b of chunks) {
-      if (off + b.length > out.length) {
-        b = b.subarray(0, out.length - off);
-      }
-      out.set(b, off);
-      off += b.length;
-    }
-    return out;
-  };
-  const alloc = useBuffer ? (size) => {
-    return globalThis.Buffer.allocUnsafe(size);
-  } : (size) => {
-    return new Uint8Array(size);
-  };
-  function compare$1(b1, b2) {
-    if (isBuffer(b1) && isBuffer(b2)) {
-      return b1.compare(b2);
-    }
-    for (let i = 0; i < b1.length; i++) {
-      if (b1[i] === b2[i]) {
-        continue;
-      }
-      return b1[i] < b2[i] ? -1 : 1;
-    }
-    return 0;
-  }
-  function utf8ToBytes(string2, units = Infinity) {
-    let codePoint;
-    const length2 = string2.length;
-    let leadSurrogate = null;
-    const bytes2 = [];
-    for (let i = 0; i < length2; ++i) {
-      codePoint = string2.charCodeAt(i);
-      if (codePoint > 55295 && codePoint < 57344) {
-        if (!leadSurrogate) {
-          if (codePoint > 56319) {
-            if ((units -= 3) > -1)
-              bytes2.push(239, 191, 189);
-            continue;
-          } else if (i + 1 === length2) {
-            if ((units -= 3) > -1)
-              bytes2.push(239, 191, 189);
-            continue;
-          }
-          leadSurrogate = codePoint;
-          continue;
-        }
-        if (codePoint < 56320) {
-          if ((units -= 3) > -1)
-            bytes2.push(239, 191, 189);
-          leadSurrogate = codePoint;
-          continue;
-        }
-        codePoint = (leadSurrogate - 55296 << 10 | codePoint - 56320) + 65536;
-      } else if (leadSurrogate) {
-        if ((units -= 3) > -1)
-          bytes2.push(239, 191, 189);
-      }
-      leadSurrogate = null;
-      if (codePoint < 128) {
-        if ((units -= 1) < 0)
-          break;
-        bytes2.push(codePoint);
-      } else if (codePoint < 2048) {
-        if ((units -= 2) < 0)
-          break;
-        bytes2.push(codePoint >> 6 | 192, codePoint & 63 | 128);
-      } else if (codePoint < 65536) {
-        if ((units -= 3) < 0)
-          break;
-        bytes2.push(codePoint >> 12 | 224, codePoint >> 6 & 63 | 128, codePoint & 63 | 128);
-      } else if (codePoint < 1114112) {
-        if ((units -= 4) < 0)
-          break;
-        bytes2.push(codePoint >> 18 | 240, codePoint >> 12 & 63 | 128, codePoint >> 6 & 63 | 128, codePoint & 63 | 128);
-      } else {
-        throw new Error("Invalid code point");
-      }
-    }
-    return bytes2;
-  }
-  const defaultChunkSize = 256;
-  class Bl {
-    constructor(chunkSize = defaultChunkSize) {
-      this.chunkSize = chunkSize;
-      this.cursor = 0;
-      this.maxCursor = -1;
-      this.chunks = [];
-      this._initReuseChunk = null;
-    }
-    reset() {
-      this.cursor = 0;
-      this.maxCursor = -1;
-      if (this.chunks.length) {
-        this.chunks = [];
-      }
-      if (this._initReuseChunk !== null) {
-        this.chunks.push(this._initReuseChunk);
-        this.maxCursor = this._initReuseChunk.length - 1;
-      }
-    }
-    push(bytes2) {
-      let topChunk = this.chunks[this.chunks.length - 1];
-      const newMax = this.cursor + bytes2.length;
-      if (newMax <= this.maxCursor + 1) {
-        const chunkPos = topChunk.length - (this.maxCursor - this.cursor) - 1;
-        topChunk.set(bytes2, chunkPos);
-      } else {
-        if (topChunk) {
-          const chunkPos = topChunk.length - (this.maxCursor - this.cursor) - 1;
-          if (chunkPos < topChunk.length) {
-            this.chunks[this.chunks.length - 1] = topChunk.subarray(0, chunkPos);
-            this.maxCursor = this.cursor - 1;
-          }
-        }
-        if (bytes2.length < 64 && bytes2.length < this.chunkSize) {
-          topChunk = alloc(this.chunkSize);
-          this.chunks.push(topChunk);
-          this.maxCursor += topChunk.length;
-          if (this._initReuseChunk === null) {
-            this._initReuseChunk = topChunk;
-          }
-          topChunk.set(bytes2, 0);
-        } else {
-          this.chunks.push(bytes2);
-          this.maxCursor += bytes2.length;
-        }
-      }
-      this.cursor += bytes2.length;
-    }
-    toBytes(reset = false) {
-      let byts;
-      if (this.chunks.length === 1) {
-        const chunk = this.chunks[0];
-        if (reset && this.cursor > chunk.length / 2) {
-          byts = this.cursor === chunk.length ? chunk : chunk.subarray(0, this.cursor);
-          this._initReuseChunk = null;
-          this.chunks = [];
-        } else {
-          byts = slice(chunk, 0, this.cursor);
-        }
-      } else {
-        byts = concat(this.chunks, this.cursor);
-      }
-      if (reset) {
-        this.reset();
-      }
-      return byts;
-    }
-  }
-  const decodeErrPrefix = "CBOR decode error:";
-  const encodeErrPrefix = "CBOR encode error:";
-  const uintBoundaries = [
-    24,
-    256,
-    65536,
-    4294967296,
-    BigInt("18446744073709551616")
-  ];
-  function encodeUint(buf2, token) {
-    return encodeUintValue(buf2, 0, token.value);
-  }
-  function encodeUintValue(buf2, major, uint) {
-    if (uint < uintBoundaries[0]) {
-      const nuint = Number(uint);
-      buf2.push([major | nuint]);
-    } else if (uint < uintBoundaries[1]) {
-      const nuint = Number(uint);
-      buf2.push([
-        major | 24,
-        nuint
-      ]);
-    } else if (uint < uintBoundaries[2]) {
-      const nuint = Number(uint);
-      buf2.push([
-        major | 25,
-        nuint >>> 8,
-        nuint & 255
-      ]);
-    } else if (uint < uintBoundaries[3]) {
-      const nuint = Number(uint);
-      buf2.push([
-        major | 26,
-        nuint >>> 24 & 255,
-        nuint >>> 16 & 255,
-        nuint >>> 8 & 255,
-        nuint & 255
-      ]);
-    } else {
-      const buint = BigInt(uint);
-      if (buint < uintBoundaries[4]) {
-        const set = [
-          major | 27,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0
-        ];
-        let lo = Number(buint & BigInt(4294967295));
-        let hi = Number(buint >> BigInt(32) & BigInt(4294967295));
-        set[8] = lo & 255;
-        lo = lo >> 8;
-        set[7] = lo & 255;
-        lo = lo >> 8;
-        set[6] = lo & 255;
-        lo = lo >> 8;
-        set[5] = lo & 255;
-        set[4] = hi & 255;
-        hi = hi >> 8;
-        set[3] = hi & 255;
-        hi = hi >> 8;
-        set[2] = hi & 255;
-        hi = hi >> 8;
-        set[1] = hi & 255;
-        buf2.push(set);
-      } else {
-        throw new Error(`${decodeErrPrefix} encountered BigInt larger than allowable range`);
-      }
-    }
-  }
-  encodeUint.encodedSize = function encodedSize(token) {
-    return encodeUintValue.encodedSize(token.value);
-  };
-  encodeUintValue.encodedSize = function encodedSize(uint) {
-    if (uint < uintBoundaries[0]) {
-      return 1;
-    }
-    if (uint < uintBoundaries[1]) {
-      return 2;
-    }
-    if (uint < uintBoundaries[2]) {
-      return 3;
-    }
-    if (uint < uintBoundaries[3]) {
-      return 5;
-    }
-    return 9;
-  };
-  encodeUint.compareTokens = function compareTokens(tok1, tok2) {
-    return tok1.value < tok2.value ? -1 : tok1.value > tok2.value ? 1 : 0;
-  };
-  const neg1b = BigInt(-1);
-  const pos1b = BigInt(1);
-  function encodeNegint(buf2, token) {
-    const negint = token.value;
-    const unsigned = typeof negint === "bigint" ? negint * neg1b - pos1b : negint * -1 - 1;
-    encodeUintValue(buf2, token.type.majorEncoded, unsigned);
-  }
-  encodeNegint.encodedSize = function encodedSize(token) {
-    const negint = token.value;
-    const unsigned = typeof negint === "bigint" ? negint * neg1b - pos1b : negint * -1 - 1;
-    if (unsigned < uintBoundaries[0]) {
-      return 1;
-    }
-    if (unsigned < uintBoundaries[1]) {
-      return 2;
-    }
-    if (unsigned < uintBoundaries[2]) {
-      return 3;
-    }
-    if (unsigned < uintBoundaries[3]) {
-      return 5;
-    }
-    return 9;
-  };
-  encodeNegint.compareTokens = function compareTokens(tok1, tok2) {
-    return tok1.value < tok2.value ? 1 : tok1.value > tok2.value ? -1 : 0;
-  };
-  function tokenBytes(token) {
-    if (token.encodedBytes === void 0) {
-      token.encodedBytes = token.type === Type.string ? fromString(token.value) : token.value;
-    }
-    return token.encodedBytes;
-  }
-  function encodeBytes(buf2, token) {
-    const bytes2 = tokenBytes(token);
-    encodeUintValue(buf2, token.type.majorEncoded, bytes2.length);
-    buf2.push(bytes2);
-  }
-  encodeBytes.encodedSize = function encodedSize(token) {
-    const bytes2 = tokenBytes(token);
-    return encodeUintValue.encodedSize(bytes2.length) + bytes2.length;
-  };
-  encodeBytes.compareTokens = function compareTokens(tok1, tok2) {
-    return compareBytes(tokenBytes(tok1), tokenBytes(tok2));
-  };
-  function compareBytes(b1, b2) {
-    return b1.length < b2.length ? -1 : b1.length > b2.length ? 1 : compare$1(b1, b2);
-  }
-  const encodeString = encodeBytes;
-  function encodeArray(buf2, token) {
-    encodeUintValue(buf2, Type.array.majorEncoded, token.value);
-  }
-  encodeArray.compareTokens = encodeUint.compareTokens;
-  encodeArray.encodedSize = function encodedSize(token) {
-    return encodeUintValue.encodedSize(token.value);
-  };
-  function encodeMap(buf2, token) {
-    encodeUintValue(buf2, Type.map.majorEncoded, token.value);
-  }
-  encodeMap.compareTokens = encodeUint.compareTokens;
-  encodeMap.encodedSize = function encodedSize(token) {
-    return encodeUintValue.encodedSize(token.value);
-  };
-  function encodeTag(buf2, token) {
-    encodeUintValue(buf2, Type.tag.majorEncoded, token.value);
-  }
-  encodeTag.compareTokens = encodeUint.compareTokens;
-  encodeTag.encodedSize = function encodedSize(token) {
-    return encodeUintValue.encodedSize(token.value);
-  };
-  const MINOR_FALSE = 20;
-  const MINOR_TRUE = 21;
-  const MINOR_NULL = 22;
-  const MINOR_UNDEFINED = 23;
-  function encodeFloat(buf2, token, options) {
-    const float = token.value;
-    if (float === false) {
-      buf2.push([Type.float.majorEncoded | MINOR_FALSE]);
-    } else if (float === true) {
-      buf2.push([Type.float.majorEncoded | MINOR_TRUE]);
-    } else if (float === null) {
-      buf2.push([Type.float.majorEncoded | MINOR_NULL]);
-    } else if (float === void 0) {
-      buf2.push([Type.float.majorEncoded | MINOR_UNDEFINED]);
-    } else {
-      let decoded;
-      let success2 = false;
-      if (!options || options.float64 !== true) {
-        encodeFloat16(float);
-        decoded = readFloat16(ui8a, 1);
-        if (float === decoded || Number.isNaN(float)) {
-          ui8a[0] = 249;
-          buf2.push(ui8a.slice(0, 3));
-          success2 = true;
-        } else {
-          encodeFloat32(float);
-          decoded = readFloat32(ui8a, 1);
-          if (float === decoded) {
-            ui8a[0] = 250;
-            buf2.push(ui8a.slice(0, 5));
-            success2 = true;
-          }
-        }
-      }
-      if (!success2) {
-        encodeFloat64(float);
-        decoded = readFloat64(ui8a, 1);
-        ui8a[0] = 251;
-        buf2.push(ui8a.slice(0, 9));
-      }
-    }
-  }
-  encodeFloat.encodedSize = function encodedSize(token, options) {
-    const float = token.value;
-    if (float === false || float === true || float === null || float === void 0) {
-      return 1;
-    }
-    if (!options || options.float64 !== true) {
-      encodeFloat16(float);
-      let decoded = readFloat16(ui8a, 1);
-      if (float === decoded || Number.isNaN(float)) {
-        return 3;
-      }
-      encodeFloat32(float);
-      decoded = readFloat32(ui8a, 1);
-      if (float === decoded) {
-        return 5;
-      }
-    }
-    return 9;
-  };
-  const buffer = new ArrayBuffer(9);
-  const dataView = new DataView(buffer, 1);
-  const ui8a = new Uint8Array(buffer, 0);
-  function encodeFloat16(inp) {
-    if (inp === Infinity) {
-      dataView.setUint16(0, 31744, false);
-    } else if (inp === -Infinity) {
-      dataView.setUint16(0, 64512, false);
-    } else if (Number.isNaN(inp)) {
-      dataView.setUint16(0, 32256, false);
-    } else {
-      dataView.setFloat32(0, inp);
-      const valu32 = dataView.getUint32(0);
-      const exponent = (valu32 & 2139095040) >> 23;
-      const mantissa = valu32 & 8388607;
-      if (exponent === 255) {
-        dataView.setUint16(0, 31744, false);
-      } else if (exponent === 0) {
-        dataView.setUint16(0, (inp & 2147483648) >> 16 | mantissa >> 13, false);
-      } else {
-        const logicalExponent = exponent - 127;
-        if (logicalExponent < -24) {
-          dataView.setUint16(0, 0);
-        } else if (logicalExponent < -14) {
-          dataView.setUint16(0, (valu32 & 2147483648) >> 16 | 1 << 24 + logicalExponent, false);
-        } else {
-          dataView.setUint16(0, (valu32 & 2147483648) >> 16 | logicalExponent + 15 << 10 | mantissa >> 13, false);
-        }
-      }
-    }
-  }
-  function readFloat16(ui8a2, pos) {
-    if (ui8a2.length - pos < 2) {
-      throw new Error(`${decodeErrPrefix} not enough data for float16`);
-    }
-    const half = (ui8a2[pos] << 8) + ui8a2[pos + 1];
-    if (half === 31744) {
-      return Infinity;
-    }
-    if (half === 64512) {
-      return -Infinity;
-    }
-    if (half === 32256) {
-      return NaN;
-    }
-    const exp = half >> 10 & 31;
-    const mant = half & 1023;
-    let val;
-    if (exp === 0) {
-      val = mant * 2 ** -24;
-    } else if (exp !== 31) {
-      val = (mant + 1024) * 2 ** (exp - 25);
-    } else {
-      val = mant === 0 ? Infinity : NaN;
-    }
-    return half & 32768 ? -val : val;
-  }
-  function encodeFloat32(inp) {
-    dataView.setFloat32(0, inp, false);
-  }
-  function readFloat32(ui8a2, pos) {
-    if (ui8a2.length - pos < 4) {
-      throw new Error(`${decodeErrPrefix} not enough data for float32`);
-    }
-    const offset = (ui8a2.byteOffset || 0) + pos;
-    return new DataView(ui8a2.buffer, offset, 4).getFloat32(0, false);
-  }
-  function encodeFloat64(inp) {
-    dataView.setFloat64(0, inp, false);
-  }
-  function readFloat64(ui8a2, pos) {
-    if (ui8a2.length - pos < 8) {
-      throw new Error(`${decodeErrPrefix} not enough data for float64`);
-    }
-    const offset = (ui8a2.byteOffset || 0) + pos;
-    return new DataView(ui8a2.buffer, offset, 8).getFloat64(0, false);
-  }
-  encodeFloat.compareTokens = encodeUint.compareTokens;
-  function quickEncodeToken(token) {
-    switch (token.type) {
-      case Type.false:
-        return fromArray([244]);
-      case Type.true:
-        return fromArray([245]);
-      case Type.null:
-        return fromArray([246]);
-      case Type.bytes:
-        if (!token.value.length) {
-          return fromArray([64]);
-        }
-        return;
-      case Type.string:
-        if (token.value === "") {
-          return fromArray([96]);
-        }
-        return;
-      case Type.array:
-        if (token.value === 0) {
-          return fromArray([128]);
-        }
-        return;
-      case Type.map:
-        if (token.value === 0) {
-          return fromArray([160]);
-        }
-        return;
-      case Type.uint:
-        if (token.value < 24) {
-          return fromArray([Number(token.value)]);
-        }
-        return;
-      case Type.negint:
-        if (token.value >= -24) {
-          return fromArray([31 - Number(token.value)]);
-        }
-    }
-  }
-  const defaultEncodeOptions = {
-    float64: false,
-    mapSorter,
-    quickEncodeToken
-  };
-  function makeCborEncoders() {
-    const encoders = [];
-    encoders[Type.uint.major] = encodeUint;
-    encoders[Type.negint.major] = encodeNegint;
-    encoders[Type.bytes.major] = encodeBytes;
-    encoders[Type.string.major] = encodeString;
-    encoders[Type.array.major] = encodeArray;
-    encoders[Type.map.major] = encodeMap;
-    encoders[Type.tag.major] = encodeTag;
-    encoders[Type.float.major] = encodeFloat;
-    return encoders;
-  }
-  const cborEncoders = makeCborEncoders();
-  const buf = new Bl();
-  class Ref {
-    constructor(obj, parent) {
-      this.obj = obj;
-      this.parent = parent;
-    }
-    includes(obj) {
-      let p = this;
-      do {
-        if (p.obj === obj) {
-          return true;
-        }
-      } while (p = p.parent);
-      return false;
-    }
-    static createCheck(stack, obj) {
-      if (stack && stack.includes(obj)) {
-        throw new Error(`${encodeErrPrefix} object contains circular references`);
-      }
-      return new Ref(obj, stack);
-    }
-  }
-  const simpleTokens = {
-    null: new Token(Type.null, null),
-    undefined: new Token(Type.undefined, void 0),
-    true: new Token(Type.true, true),
-    false: new Token(Type.false, false),
-    emptyArray: new Token(Type.array, 0),
-    emptyMap: new Token(Type.map, 0)
-  };
-  const typeEncoders = {
-    number(obj, _typ, _options, _refStack) {
-      if (!Number.isInteger(obj) || !Number.isSafeInteger(obj)) {
-        return new Token(Type.float, obj);
-      } else if (obj >= 0) {
-        return new Token(Type.uint, obj);
-      } else {
-        return new Token(Type.negint, obj);
-      }
-    },
-    bigint(obj, _typ, _options, _refStack) {
-      if (obj >= BigInt(0)) {
-        return new Token(Type.uint, obj);
-      } else {
-        return new Token(Type.negint, obj);
-      }
-    },
-    Uint8Array(obj, _typ, _options, _refStack) {
-      return new Token(Type.bytes, obj);
-    },
-    string(obj, _typ, _options, _refStack) {
-      return new Token(Type.string, obj);
-    },
-    boolean(obj, _typ, _options, _refStack) {
-      return obj ? simpleTokens.true : simpleTokens.false;
-    },
-    null(_obj, _typ, _options, _refStack) {
-      return simpleTokens.null;
-    },
-    undefined(_obj, _typ, _options, _refStack) {
-      return simpleTokens.undefined;
-    },
-    ArrayBuffer(obj, _typ, _options, _refStack) {
-      return new Token(Type.bytes, new Uint8Array(obj));
-    },
-    DataView(obj, _typ, _options, _refStack) {
-      return new Token(Type.bytes, new Uint8Array(obj.buffer, obj.byteOffset, obj.byteLength));
-    },
-    Array(obj, _typ, options, refStack) {
-      if (!obj.length) {
-        if (options.addBreakTokens === true) {
-          return [
-            simpleTokens.emptyArray,
-            new Token(Type.break)
-          ];
-        }
-        return simpleTokens.emptyArray;
-      }
-      refStack = Ref.createCheck(refStack, obj);
-      const entries = [];
-      let i = 0;
-      for (const e of obj) {
-        entries[i++] = objectToTokens(e, options, refStack);
-      }
-      if (options.addBreakTokens) {
-        return [
-          new Token(Type.array, obj.length),
-          entries,
-          new Token(Type.break)
-        ];
-      }
-      return [
-        new Token(Type.array, obj.length),
-        entries
-      ];
-    },
-    Object(obj, typ, options, refStack) {
-      const isMap = typ !== "Object";
-      const keys = isMap ? obj.keys() : Object.keys(obj);
-      const length2 = isMap ? obj.size : keys.length;
-      if (!length2) {
-        if (options.addBreakTokens === true) {
-          return [
-            simpleTokens.emptyMap,
-            new Token(Type.break)
-          ];
-        }
-        return simpleTokens.emptyMap;
-      }
-      refStack = Ref.createCheck(refStack, obj);
-      const entries = [];
-      let i = 0;
-      for (const key of keys) {
-        entries[i++] = [
-          objectToTokens(key, options, refStack),
-          objectToTokens(isMap ? obj.get(key) : obj[key], options, refStack)
-        ];
-      }
-      sortMapEntries(entries, options);
-      if (options.addBreakTokens) {
-        return [
-          new Token(Type.map, length2),
-          entries,
-          new Token(Type.break)
-        ];
-      }
-      return [
-        new Token(Type.map, length2),
-        entries
-      ];
-    }
-  };
-  typeEncoders.Map = typeEncoders.Object;
-  typeEncoders.Buffer = typeEncoders.Uint8Array;
-  for (const typ of "Uint8Clamped Uint16 Uint32 Int8 Int16 Int32 BigUint64 BigInt64 Float32 Float64".split(" ")) {
-    typeEncoders[`${typ}Array`] = typeEncoders.DataView;
-  }
-  function objectToTokens(obj, options = {}, refStack) {
-    const typ = is(obj);
-    const customTypeEncoder = options && options.typeEncoders && options.typeEncoders[typ] || typeEncoders[typ];
-    if (typeof customTypeEncoder === "function") {
-      const tokens = customTypeEncoder(obj, typ, options, refStack);
-      if (tokens != null) {
-        return tokens;
-      }
-    }
-    const typeEncoder = typeEncoders[typ];
-    if (!typeEncoder) {
-      throw new Error(`${encodeErrPrefix} unsupported type: ${typ}`);
-    }
-    return typeEncoder(obj, typ, options, refStack);
-  }
-  function sortMapEntries(entries, options) {
-    if (options.mapSorter) {
-      entries.sort(options.mapSorter);
-    }
-  }
-  function mapSorter(e1, e2) {
-    const keyToken1 = Array.isArray(e1[0]) ? e1[0][0] : e1[0];
-    const keyToken2 = Array.isArray(e2[0]) ? e2[0][0] : e2[0];
-    if (keyToken1.type !== keyToken2.type) {
-      return keyToken1.type.compare(keyToken2.type);
-    }
-    const major = keyToken1.type.major;
-    const tcmp = cborEncoders[major].compareTokens(keyToken1, keyToken2);
-    if (tcmp === 0) {
-      console.warn("WARNING: complex key types used, CBOR key sorting guarantees are gone");
-    }
-    return tcmp;
-  }
-  function tokensToEncoded(buf2, tokens, encoders, options) {
-    if (Array.isArray(tokens)) {
-      for (const token of tokens) {
-        tokensToEncoded(buf2, token, encoders, options);
-      }
-    } else {
-      encoders[tokens.type.major](buf2, tokens, options);
-    }
-  }
-  function encodeCustom(data, encoders, options) {
-    const tokens = objectToTokens(data, options);
-    if (!Array.isArray(tokens) && options.quickEncodeToken) {
-      const quickBytes = options.quickEncodeToken(tokens);
-      if (quickBytes) {
-        return quickBytes;
-      }
-      const encoder2 = encoders[tokens.type.major];
-      if (encoder2.encodedSize) {
-        const size = encoder2.encodedSize(tokens, options);
-        const buf2 = new Bl(size);
-        encoder2(buf2, tokens, options);
-        if (buf2.chunks.length !== 1) {
-          throw new Error(`Unexpected error: pre-calculated length for ${tokens} was wrong`);
-        }
-        return asU8A(buf2.chunks[0]);
-      }
-    }
-    buf.reset();
-    tokensToEncoded(buf, tokens, encoders, options);
-    return buf.toBytes(true);
-  }
-  function encode$3(data, options) {
-    options = Object.assign({}, defaultEncodeOptions, options);
-    return encodeCustom(data, cborEncoders, options);
-  }
-  var encode_1 = encode$2;
-  var MSB = 128, MSBALL = -128, INT = Math.pow(2, 31);
-  function encode$2(num, out, offset) {
-    out = out || [];
-    offset = offset || 0;
-    var oldOffset = offset;
-    while (num >= INT) {
-      out[offset++] = num & 255 | MSB;
-      num /= 128;
-    }
-    while (num & MSBALL) {
-      out[offset++] = num & 255 | MSB;
-      num >>>= 7;
-    }
-    out[offset] = num | 0;
-    encode$2.bytes = offset - oldOffset + 1;
-    return out;
-  }
-  var decode$3 = read;
-  var MSB$1 = 128, REST$1 = 127;
-  function read(buf2, offset) {
-    var res = 0, offset = offset || 0, shift = 0, counter = offset, b, l = buf2.length;
-    do {
-      if (counter >= l) {
-        read.bytes = 0;
-        throw new RangeError("Could not decode varint");
-      }
-      b = buf2[counter++];
-      res += shift < 28 ? (b & REST$1) << shift : (b & REST$1) * Math.pow(2, shift);
-      shift += 7;
-    } while (b >= MSB$1);
-    read.bytes = counter - offset;
-    return res;
-  }
-  var N1 = Math.pow(2, 7);
-  var N2 = Math.pow(2, 14);
-  var N3 = Math.pow(2, 21);
-  var N4 = Math.pow(2, 28);
-  var N5 = Math.pow(2, 35);
-  var N6 = Math.pow(2, 42);
-  var N7 = Math.pow(2, 49);
-  var N8 = Math.pow(2, 56);
-  var N9 = Math.pow(2, 63);
-  var length = function(value) {
-    return value < N1 ? 1 : value < N2 ? 2 : value < N3 ? 3 : value < N4 ? 4 : value < N5 ? 5 : value < N6 ? 6 : value < N7 ? 7 : value < N8 ? 8 : value < N9 ? 9 : 10;
-  };
-  var varint = {
-    encode: encode_1,
-    decode: decode$3,
-    encodingLength: length
-  };
-  var _brrp_varint = varint;
-  const decode$2 = (data, offset = 0) => {
-    const code2 = _brrp_varint.decode(data, offset);
-    return [
-      code2,
-      _brrp_varint.decode.bytes
-    ];
-  };
-  const encodeTo = (int, target2, offset = 0) => {
-    _brrp_varint.encode(int, target2, offset);
-    return target2;
-  };
-  const encodingLength = (int) => {
-    return _brrp_varint.encodingLength(int);
-  };
-  const equals$1 = (aa, bb) => {
-    if (aa === bb)
-      return true;
-    if (aa.byteLength !== bb.byteLength) {
-      return false;
-    }
-    for (let ii = 0; ii < aa.byteLength; ii++) {
-      if (aa[ii] !== bb[ii]) {
-        return false;
-      }
-    }
-    return true;
-  };
-  const coerce = (o) => {
-    if (o instanceof Uint8Array && o.constructor.name === "Uint8Array")
-      return o;
-    if (o instanceof ArrayBuffer)
-      return new Uint8Array(o);
-    if (ArrayBuffer.isView(o)) {
-      return new Uint8Array(o.buffer, o.byteOffset, o.byteLength);
-    }
-    throw new Error("Unknown type, must be binary type");
-  };
-  const create = (code2, digest) => {
-    const size = digest.byteLength;
-    const sizeOffset = encodingLength(code2);
-    const digestOffset = sizeOffset + encodingLength(size);
-    const bytes2 = new Uint8Array(digestOffset + size);
-    encodeTo(code2, bytes2, 0);
-    encodeTo(size, bytes2, sizeOffset);
-    bytes2.set(digest, digestOffset);
-    return new Digest(code2, size, digest, bytes2);
-  };
-  const decode$1 = (multihash) => {
-    const bytes2 = coerce(multihash);
-    const [code2, sizeOffset] = decode$2(bytes2);
-    const [size, digestOffset] = decode$2(bytes2.subarray(sizeOffset));
-    const digest = bytes2.subarray(sizeOffset + digestOffset);
-    if (digest.byteLength !== size) {
-      throw new Error("Incorrect length");
-    }
-    return new Digest(code2, size, digest, bytes2);
-  };
-  const equals = (a, b) => {
-    if (a === b) {
-      return true;
-    } else {
-      return a.code === b.code && a.size === b.size && equals$1(a.bytes, b.bytes);
-    }
-  };
-  class Digest {
-    constructor(code2, size, digest, bytes2) {
-      this.code = code2;
-      this.size = size;
-      this.digest = digest;
-      this.bytes = bytes2;
-    }
-  }
-  function base(ALPHABET, name) {
-    if (ALPHABET.length >= 255) {
-      throw new TypeError("Alphabet too long");
-    }
-    var BASE_MAP = new Uint8Array(256);
-    for (var j = 0; j < BASE_MAP.length; j++) {
-      BASE_MAP[j] = 255;
-    }
-    for (var i = 0; i < ALPHABET.length; i++) {
-      var x = ALPHABET.charAt(i);
-      var xc = x.charCodeAt(0);
-      if (BASE_MAP[xc] !== 255) {
-        throw new TypeError(x + " is ambiguous");
-      }
-      BASE_MAP[xc] = i;
-    }
-    var BASE = ALPHABET.length;
-    var LEADER = ALPHABET.charAt(0);
-    var FACTOR = Math.log(BASE) / Math.log(256);
-    var iFACTOR = Math.log(256) / Math.log(BASE);
-    function encode2(source) {
-      if (source instanceof Uint8Array) ;
-      else if (ArrayBuffer.isView(source)) {
-        source = new Uint8Array(source.buffer, source.byteOffset, source.byteLength);
-      } else if (Array.isArray(source)) {
-        source = Uint8Array.from(source);
-      }
-      if (!(source instanceof Uint8Array)) {
-        throw new TypeError("Expected Uint8Array");
-      }
-      if (source.length === 0) {
-        return "";
-      }
-      var zeroes = 0;
-      var length2 = 0;
-      var pbegin = 0;
-      var pend = source.length;
-      while (pbegin !== pend && source[pbegin] === 0) {
-        pbegin++;
-        zeroes++;
-      }
-      var size = (pend - pbegin) * iFACTOR + 1 >>> 0;
-      var b58 = new Uint8Array(size);
-      while (pbegin !== pend) {
-        var carry = source[pbegin];
-        var i2 = 0;
-        for (var it1 = size - 1; (carry !== 0 || i2 < length2) && it1 !== -1; it1--, i2++) {
-          carry += 256 * b58[it1] >>> 0;
-          b58[it1] = carry % BASE >>> 0;
-          carry = carry / BASE >>> 0;
-        }
-        if (carry !== 0) {
-          throw new Error("Non-zero carry");
-        }
-        length2 = i2;
-        pbegin++;
-      }
-      var it2 = size - length2;
-      while (it2 !== size && b58[it2] === 0) {
-        it2++;
-      }
-      var str = LEADER.repeat(zeroes);
-      for (; it2 < size; ++it2) {
-        str += ALPHABET.charAt(b58[it2]);
-      }
-      return str;
-    }
-    function decodeUnsafe(source) {
-      if (typeof source !== "string") {
-        throw new TypeError("Expected String");
-      }
-      if (source.length === 0) {
-        return new Uint8Array();
-      }
-      var psz = 0;
-      if (source[psz] === " ") {
-        return;
-      }
-      var zeroes = 0;
-      var length2 = 0;
-      while (source[psz] === LEADER) {
-        zeroes++;
-        psz++;
-      }
-      var size = (source.length - psz) * FACTOR + 1 >>> 0;
-      var b256 = new Uint8Array(size);
-      while (source[psz]) {
-        var carry = BASE_MAP[source.charCodeAt(psz)];
-        if (carry === 255) {
-          return;
-        }
-        var i2 = 0;
-        for (var it3 = size - 1; (carry !== 0 || i2 < length2) && it3 !== -1; it3--, i2++) {
-          carry += BASE * b256[it3] >>> 0;
-          b256[it3] = carry % 256 >>> 0;
-          carry = carry / 256 >>> 0;
-        }
-        if (carry !== 0) {
-          throw new Error("Non-zero carry");
-        }
-        length2 = i2;
-        psz++;
-      }
-      if (source[psz] === " ") {
-        return;
-      }
-      var it4 = size - length2;
-      while (it4 !== size && b256[it4] === 0) {
-        it4++;
-      }
-      var vch = new Uint8Array(zeroes + (size - it4));
-      var j2 = zeroes;
-      while (it4 !== size) {
-        vch[j2++] = b256[it4++];
-      }
-      return vch;
-    }
-    function decode2(string2) {
-      var buffer2 = decodeUnsafe(string2);
-      if (buffer2) {
-        return buffer2;
-      }
-      throw new Error(`Non-${name} character`);
-    }
-    return {
-      encode: encode2,
-      decodeUnsafe,
-      decode: decode2
-    };
-  }
-  var src = base;
-  var _brrp__multiformats_scope_baseX = src;
-  class Encoder {
-    constructor(name, prefix, baseEncode) {
-      this.name = name;
-      this.prefix = prefix;
-      this.baseEncode = baseEncode;
-    }
-    encode(bytes2) {
-      if (bytes2 instanceof Uint8Array) {
-        return `${this.prefix}${this.baseEncode(bytes2)}`;
-      } else {
-        throw Error("Unknown type, must be binary type");
-      }
-    }
-  }
-  class Decoder {
-    constructor(name, prefix, baseDecode) {
-      this.name = name;
-      this.prefix = prefix;
-      if (prefix.codePointAt(0) === void 0) {
-        throw new Error("Invalid prefix character");
-      }
-      this.prefixCodePoint = prefix.codePointAt(0);
-      this.baseDecode = baseDecode;
-    }
-    decode(text) {
-      if (typeof text === "string") {
-        if (text.codePointAt(0) !== this.prefixCodePoint) {
-          throw Error(`Unable to decode multibase string ${JSON.stringify(text)}, ${this.name} decoder only supports inputs prefixed with ${this.prefix}`);
-        }
-        return this.baseDecode(text.slice(this.prefix.length));
-      } else {
-        throw Error("Can only multibase decode strings");
-      }
-    }
-    or(decoder2) {
-      return or(this, decoder2);
-    }
-  }
-  class ComposedDecoder {
-    constructor(decoders) {
-      this.decoders = decoders;
-    }
-    or(decoder2) {
-      return or(this, decoder2);
-    }
-    decode(input) {
-      const prefix = input[0];
-      const decoder2 = this.decoders[prefix];
-      if (decoder2) {
-        return decoder2.decode(input);
-      } else {
-        throw RangeError(`Unable to decode multibase string ${JSON.stringify(input)}, only inputs prefixed with ${Object.keys(this.decoders)} are supported`);
-      }
-    }
-  }
-  const or = (left, right) => new ComposedDecoder({
-    ...left.decoders || { [left.prefix]: left },
-    ...right.decoders || { [right.prefix]: right }
-  });
-  class Codec {
-    constructor(name, prefix, baseEncode, baseDecode) {
-      this.name = name;
-      this.prefix = prefix;
-      this.baseEncode = baseEncode;
-      this.baseDecode = baseDecode;
-      this.encoder = new Encoder(name, prefix, baseEncode);
-      this.decoder = new Decoder(name, prefix, baseDecode);
-    }
-    encode(input) {
-      return this.encoder.encode(input);
-    }
-    decode(input) {
-      return this.decoder.decode(input);
-    }
-  }
-  const from = ({ name, prefix, encode: encode2, decode: decode2 }) => new Codec(name, prefix, encode2, decode2);
-  const baseX = ({ prefix, name, alphabet }) => {
-    const { encode: encode2, decode: decode2 } = _brrp__multiformats_scope_baseX(alphabet, name);
-    return from({
-      prefix,
-      name,
-      encode: encode2,
-      decode: (text) => coerce(decode2(text))
-    });
-  };
-  const decode = (string2, alphabet, bitsPerChar, name) => {
-    const codes = {};
-    for (let i = 0; i < alphabet.length; ++i) {
-      codes[alphabet[i]] = i;
-    }
-    let end = string2.length;
-    while (string2[end - 1] === "=") {
-      --end;
-    }
-    const out = new Uint8Array(end * bitsPerChar / 8 | 0);
-    let bits = 0;
-    let buffer2 = 0;
-    let written = 0;
-    for (let i = 0; i < end; ++i) {
-      const value = codes[string2[i]];
-      if (value === void 0) {
-        throw new SyntaxError(`Non-${name} character`);
-      }
-      buffer2 = buffer2 << bitsPerChar | value;
-      bits += bitsPerChar;
-      if (bits >= 8) {
-        bits -= 8;
-        out[written++] = 255 & buffer2 >> bits;
-      }
-    }
-    if (bits >= bitsPerChar || 255 & buffer2 << 8 - bits) {
-      throw new SyntaxError("Unexpected end of data");
-    }
-    return out;
-  };
-  const encode$1 = (data, alphabet, bitsPerChar) => {
-    const pad = alphabet[alphabet.length - 1] === "=";
-    const mask = (1 << bitsPerChar) - 1;
-    let out = "";
-    let bits = 0;
-    let buffer2 = 0;
-    for (let i = 0; i < data.length; ++i) {
-      buffer2 = buffer2 << 8 | data[i];
-      bits += 8;
-      while (bits > bitsPerChar) {
-        bits -= bitsPerChar;
-        out += alphabet[mask & buffer2 >> bits];
-      }
-    }
-    if (bits) {
-      out += alphabet[mask & buffer2 << bitsPerChar - bits];
-    }
-    if (pad) {
-      while (out.length * bitsPerChar & 7) {
-        out += "=";
-      }
-    }
-    return out;
-  };
-  const rfc4648 = ({ name, prefix, bitsPerChar, alphabet }) => {
-    return from({
-      prefix,
-      name,
-      encode(input) {
-        return encode$1(input, alphabet, bitsPerChar);
-      },
-      decode(input) {
-        return decode(input, alphabet, bitsPerChar, name);
-      }
-    });
-  };
-  const base58btc = baseX({
-    name: "base58btc",
-    prefix: "z",
-    alphabet: "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
-  });
-  baseX({
-    name: "base58flickr",
-    prefix: "Z",
-    alphabet: "123456789abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ"
-  });
-  const base32 = rfc4648({
-    prefix: "b",
-    name: "base32",
-    alphabet: "abcdefghijklmnopqrstuvwxyz234567",
-    bitsPerChar: 5
-  });
-  rfc4648({
-    prefix: "B",
-    name: "base32upper",
-    alphabet: "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567",
-    bitsPerChar: 5
-  });
-  rfc4648({
-    prefix: "c",
-    name: "base32pad",
-    alphabet: "abcdefghijklmnopqrstuvwxyz234567=",
-    bitsPerChar: 5
-  });
-  rfc4648({
-    prefix: "C",
-    name: "base32padupper",
-    alphabet: "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567=",
-    bitsPerChar: 5
-  });
-  rfc4648({
-    prefix: "v",
-    name: "base32hex",
-    alphabet: "0123456789abcdefghijklmnopqrstuv",
-    bitsPerChar: 5
-  });
-  rfc4648({
-    prefix: "V",
-    name: "base32hexupper",
-    alphabet: "0123456789ABCDEFGHIJKLMNOPQRSTUV",
-    bitsPerChar: 5
-  });
-  rfc4648({
-    prefix: "t",
-    name: "base32hexpad",
-    alphabet: "0123456789abcdefghijklmnopqrstuv=",
-    bitsPerChar: 5
-  });
-  rfc4648({
-    prefix: "T",
-    name: "base32hexpadupper",
-    alphabet: "0123456789ABCDEFGHIJKLMNOPQRSTUV=",
-    bitsPerChar: 5
-  });
-  rfc4648({
-    prefix: "h",
-    name: "base32z",
-    alphabet: "ybndrfg8ejkmcpqxot1uwisza345h769",
-    bitsPerChar: 5
-  });
-  class CID {
-    constructor(version2, code2, multihash, bytes2) {
-      this.code = code2;
-      this.version = version2;
-      this.multihash = multihash;
-      this.bytes = bytes2;
-      this.byteOffset = bytes2.byteOffset;
-      this.byteLength = bytes2.byteLength;
-      this.asCID = this;
-      this._baseCache = /* @__PURE__ */ new Map();
-      Object.defineProperties(this, {
-        byteOffset: hidden,
-        byteLength: hidden,
-        code: readonly,
-        version: readonly,
-        multihash: readonly,
-        bytes: readonly,
-        _baseCache: hidden,
-        asCID: hidden
-      });
-    }
-    toV0() {
-      switch (this.version) {
-        case 0: {
-          return this;
-        }
-        default: {
-          const { code: code2, multihash } = this;
-          if (code2 !== DAG_PB_CODE) {
-            throw new Error("Cannot convert a non dag-pb CID to CIDv0");
-          }
-          if (multihash.code !== SHA_256_CODE) {
-            throw new Error("Cannot convert non sha2-256 multihash CID to CIDv0");
-          }
-          return CID.createV0(multihash);
-        }
-      }
-    }
-    toV1() {
-      switch (this.version) {
-        case 0: {
-          const { code: code2, digest } = this.multihash;
-          const multihash = create(code2, digest);
-          return CID.createV1(this.code, multihash);
-        }
-        case 1: {
-          return this;
-        }
-        default: {
-          throw Error(`Can not convert CID version ${this.version} to version 0. This is a bug please report`);
-        }
-      }
-    }
-    equals(other) {
-      return other && this.code === other.code && this.version === other.version && equals(this.multihash, other.multihash);
-    }
-    toString(base2) {
-      const { bytes: bytes2, version: version2, _baseCache } = this;
-      switch (version2) {
-        case 0:
-          return toStringV0(bytes2, _baseCache, base2 || base58btc.encoder);
-        default:
-          return toStringV1(bytes2, _baseCache, base2 || base32.encoder);
-      }
-    }
-    toJSON() {
-      return {
-        code: this.code,
-        version: this.version,
-        hash: this.multihash.bytes
-      };
-    }
-    get [Symbol.toStringTag]() {
-      return "CID";
-    }
-    [Symbol.for("nodejs.util.inspect.custom")]() {
-      return "CID(" + this.toString() + ")";
-    }
-    static isCID(value) {
-      deprecate(/^0\.0/, IS_CID_DEPRECATION);
-      return !!(value && (value[cidSymbol] || value.asCID === value));
-    }
-    get toBaseEncodedString() {
-      throw new Error("Deprecated, use .toString()");
-    }
-    get codec() {
-      throw new Error('"codec" property is deprecated, use integer "code" property instead');
-    }
-    get buffer() {
-      throw new Error("Deprecated .buffer property, use .bytes to get Uint8Array instead");
-    }
-    get multibaseName() {
-      throw new Error('"multibaseName" property is deprecated');
-    }
-    get prefix() {
-      throw new Error('"prefix" property is deprecated');
-    }
-    static asCID(value) {
-      if (value instanceof CID) {
-        return value;
-      } else if (value != null && value.asCID === value) {
-        const { version: version2, code: code2, multihash, bytes: bytes2 } = value;
-        return new CID(version2, code2, multihash, bytes2 || encodeCID(version2, code2, multihash.bytes));
-      } else if (value != null && value[cidSymbol] === true) {
-        const { version: version2, multihash, code: code2 } = value;
-        const digest = decode$1(multihash);
-        return CID.create(version2, code2, digest);
-      } else {
-        return null;
-      }
-    }
-    static create(version2, code2, digest) {
-      if (typeof code2 !== "number") {
-        throw new Error("String codecs are no longer supported");
-      }
-      switch (version2) {
-        case 0: {
-          if (code2 !== DAG_PB_CODE) {
-            throw new Error(`Version 0 CID must use dag-pb (code: ${DAG_PB_CODE}) block encoding`);
-          } else {
-            return new CID(version2, code2, digest, digest.bytes);
-          }
-        }
-        case 1: {
-          const bytes2 = encodeCID(version2, code2, digest.bytes);
-          return new CID(version2, code2, digest, bytes2);
-        }
-        default: {
-          throw new Error("Invalid version");
-        }
-      }
-    }
-    static createV0(digest) {
-      return CID.create(0, DAG_PB_CODE, digest);
-    }
-    static createV1(code2, digest) {
-      return CID.create(1, code2, digest);
-    }
-    static decode(bytes2) {
-      const [cid2, remainder] = CID.decodeFirst(bytes2);
-      if (remainder.length) {
-        throw new Error("Incorrect length");
-      }
-      return cid2;
-    }
-    static decodeFirst(bytes2) {
-      const specs = CID.inspectBytes(bytes2);
-      const prefixSize = specs.size - specs.multihashSize;
-      const multihashBytes = coerce(bytes2.subarray(prefixSize, prefixSize + specs.multihashSize));
-      if (multihashBytes.byteLength !== specs.multihashSize) {
-        throw new Error("Incorrect length");
-      }
-      const digestBytes = multihashBytes.subarray(specs.multihashSize - specs.digestSize);
-      const digest = new Digest(specs.multihashCode, specs.digestSize, digestBytes, multihashBytes);
-      const cid2 = specs.version === 0 ? CID.createV0(digest) : CID.createV1(specs.codec, digest);
-      return [
-        cid2,
-        bytes2.subarray(specs.size)
-      ];
-    }
-    static inspectBytes(initialBytes) {
-      let offset = 0;
-      const next = () => {
-        const [i, length2] = decode$2(initialBytes.subarray(offset));
-        offset += length2;
-        return i;
-      };
-      let version2 = next();
-      let codec = DAG_PB_CODE;
-      if (version2 === 18) {
-        version2 = 0;
-        offset = 0;
-      } else if (version2 === 1) {
-        codec = next();
-      }
-      if (version2 !== 0 && version2 !== 1) {
-        throw new RangeError(`Invalid CID version ${version2}`);
-      }
-      const prefixSize = offset;
-      const multihashCode = next();
-      const digestSize = next();
-      const size = offset + digestSize;
-      const multihashSize = size - prefixSize;
-      return {
-        version: version2,
-        codec,
-        multihashCode,
-        digestSize,
-        multihashSize,
-        size
-      };
-    }
-    static parse(source, base2) {
-      const [prefix, bytes2] = parseCIDtoBytes(source, base2);
-      const cid2 = CID.decode(bytes2);
-      cid2._baseCache.set(prefix, source);
-      return cid2;
-    }
-  }
-  const parseCIDtoBytes = (source, base2) => {
-    switch (source[0]) {
-      case "Q": {
-        const decoder2 = base2 || base58btc;
-        return [
-          base58btc.prefix,
-          decoder2.decode(`${base58btc.prefix}${source}`)
-        ];
-      }
-      case base58btc.prefix: {
-        const decoder2 = base2 || base58btc;
-        return [
-          base58btc.prefix,
-          decoder2.decode(source)
-        ];
-      }
-      case base32.prefix: {
-        const decoder2 = base2 || base32;
-        return [
-          base32.prefix,
-          decoder2.decode(source)
-        ];
-      }
-      default: {
-        if (base2 == null) {
-          throw Error("To parse non base32 or base58btc encoded CID multibase decoder must be provided");
-        }
-        return [
-          source[0],
-          base2.decode(source)
-        ];
-      }
-    }
-  };
-  const toStringV0 = (bytes2, cache2, base2) => {
-    const { prefix } = base2;
-    if (prefix !== base58btc.prefix) {
-      throw Error(`Cannot string encode V0 in ${base2.name} encoding`);
-    }
-    const cid2 = cache2.get(prefix);
-    if (cid2 == null) {
-      const cid3 = base2.encode(bytes2).slice(1);
-      cache2.set(prefix, cid3);
-      return cid3;
-    } else {
-      return cid2;
-    }
-  };
-  const toStringV1 = (bytes2, cache2, base2) => {
-    const { prefix } = base2;
-    const cid2 = cache2.get(prefix);
-    if (cid2 == null) {
-      const cid3 = base2.encode(bytes2);
-      cache2.set(prefix, cid3);
-      return cid3;
-    } else {
-      return cid2;
-    }
-  };
-  const DAG_PB_CODE = 112;
-  const SHA_256_CODE = 18;
-  const encodeCID = (version2, code2, multihash) => {
-    const codeOffset = encodingLength(version2);
-    const hashOffset = codeOffset + encodingLength(code2);
-    const bytes2 = new Uint8Array(hashOffset + multihash.byteLength);
-    encodeTo(version2, bytes2, 0);
-    encodeTo(code2, bytes2, codeOffset);
-    bytes2.set(multihash, hashOffset);
-    return bytes2;
-  };
-  const cidSymbol = Symbol.for("@ipld/js-cid/CID");
-  const readonly = {
-    writable: false,
-    configurable: false,
-    enumerable: true
-  };
-  const hidden = {
-    writable: false,
-    enumerable: false,
-    configurable: false
-  };
-  const version = "0.0.0-dev";
-  const deprecate = (range, message2) => {
-    if (range.test(version)) {
-      console.warn(message2);
-    } else {
-      throw new Error(message2);
-    }
-  };
-  const IS_CID_DEPRECATION = `CID.isCID(v) is deprecated and will be removed in the next major release.
-Following code pattern:
-
-if (CID.isCID(value)) {
-  doSomethingWithCID(value)
-}
-
-Is replaced with:
-
-const cid = CID.asCID(value)
-if (cid) {
-  // Make sure to use cid instead of value
-  doSomethingWithCID(cid)
-}
-`;
-  const CID_CBOR_TAG = 42;
-  function cidEncoder(obj) {
-    if (obj.asCID !== obj) {
-      return null;
-    }
-    const cid2 = CID.asCID(obj);
-    if (!cid2) {
-      return null;
-    }
-    const bytes2 = new Uint8Array(cid2.bytes.byteLength + 1);
-    bytes2.set(cid2.bytes, 1);
-    return [
-      new Token(Type.tag, CID_CBOR_TAG),
-      new Token(Type.bytes, bytes2)
-    ];
-  }
-  function undefinedEncoder() {
-    throw new Error("`undefined` is not supported by the IPLD Data Model and cannot be encoded");
-  }
-  function numberEncoder(num) {
-    if (Number.isNaN(num)) {
-      throw new Error("`NaN` is not supported by the IPLD Data Model and cannot be encoded");
-    }
-    if (num === Infinity || num === -Infinity) {
-      throw new Error("`Infinity` and `-Infinity` is not supported by the IPLD Data Model and cannot be encoded");
-    }
-    return null;
-  }
-  const encodeOptions = {
-    float64: true,
-    typeEncoders: {
-      Object: cidEncoder,
-      undefined: undefinedEncoder,
-      number: numberEncoder
-    }
-  };
-  const code = 113;
-  const encode = (node) => encode$3(node, encodeOptions);
-  async function recordCid(record) {
-    const bytes2 = encode(jsonToIpld(record));
-    const hash = await sha256.digest(bytes2);
-    return CID$1.createV1(code, hash).toString();
-  }
-  const LINK_FEATURE = "app.bsky.richtext.facet#link";
-  const MISMATCH_ERROR = "Could not match links in the post; nothing was sent.";
-  const REF_ERROR = "Could not update the links between the posts in this thread; nothing was sent.";
-  const TOO_MANY_CARDS_ERROR = `${REASONS.tooManyCards[0].toUpperCase()}${REASONS.tooManyCards.slice(1)}; nothing was sent.`;
-  const CARD_ERROR = "The link card is for a broken copy of a link. Remove the card in the composer and post again (or post it without a card).";
-  const POST_COLLECTION$1 = "app.bsky.feed.post";
-  const ADDED_SCHEME = "https://";
-  const MAX_TRIES = 1024;
-  const MARKUP_CHARS = /\[|\]\(|\)/;
-  const EXTERNAL_EMBED = "app.bsky.embed.external";
-  const RECORD_WITH_MEDIA_EMBED = "app.bsky.embed.recordWithMedia";
-  const PENDING_CID = "";
-  function linkUri(facet) {
-    if (!facet || !facet.index || !Array.isArray(facet.features)) return null;
-    const feature = facet.features.find((f) => f && f.$type === LINK_FEATURE);
-    return feature && typeof feature.uri === "string" ? feature.uri : null;
-  }
-  function insideLabel(text, s) {
-    for (let i = s - 1; i >= 0; i--) {
-      if (text[i] === "[") return true;
-      if (text[i] === "]" || text[i] === "\n") return false;
-    }
-    return false;
-  }
-  function candidateSpan(text, facet) {
-    const uri2 = linkUri(facet);
-    if (uri2 === null) return null;
-    const s = byteToIndex(text, facet.index.byteStart);
-    const e = byteToIndex(text, facet.index.byteEnd);
-    if (s < 0 || e < s) return null;
-    const afterParen = s >= 2 && text.slice(s - 2, s) === "](";
-    if (!afterParen && !insideLabel(text, s) && !MARKUP_CHARS.test(uri2)) return null;
-    const options = [uri2];
-    if (!afterParen && uri2.startsWith(ADDED_SCHEME)) options.push(uri2.slice(ADDED_SCHEME.length));
-    return { facet, s, e, options };
-  }
-  function splice(text, spans) {
-    let out = "";
-    let from2 = 0;
-    const ranges = [];
-    for (const sp of spans) {
-      out += text.slice(from2, sp.s);
-      ranges.push({ start: out.length, end: out.length + sp.raw.length });
-      out += sp.raw;
-      from2 = sp.e;
-    }
-    return { text: out + text.slice(from2), ranges };
-  }
-  function shiftIndex(index2, edits) {
-    let delta = 0;
-    for (const e of edits) {
-      if (index2.byteStart < e.end && index2.byteEnd > e.start) return null;
-      if (e.end <= index2.byteStart) delta += e.len - (e.end - e.start);
-    }
-    return { ...index2, byteStart: index2.byteStart + delta, byteEnd: index2.byteEnd + delta };
-  }
-  function linksMatch(links, wanted) {
-    return links.length === wanted.length && links.every(
-      (l, n) => wanted[n] && l.text === wanted[n].text && l.url === wanted[n].url && Boolean(l.card) === Boolean(wanted[n].card)
-    );
-  }
-  function attempt(text, facets, picked, wanted) {
-    const first = splice(text, picked);
-    const parsedFirst = parseMarkdownLinks(first.text);
-    const regions = [...parsedFirst.links, ...parsedFirst.problems];
-    const kept = picked.filter(
-      (_, i) => regions.some((r) => r.start < first.ranges[i].end && r.end > first.ranges[i].start)
-    );
-    const rebuilt = splice(text, kept);
-    const { links, problems } = parseMarkdownLinks(rebuilt.text);
-    if (problems.length > 0 || !linksMatch(links, wanted)) return null;
-    if (links.length === 0) return kept.length === 0 ? { unchanged: true } : null;
-    const rebuildEdits = kept.map((sp) => ({
-      start: sp.facet.index.byteStart,
-      end: sp.facet.index.byteEnd,
-      len: utf8Length(sp.raw)
-    }));
-    let out = "";
-    let from2 = 0;
-    const stripEdits = [];
-    const newFacets = [];
-    for (const link of links) {
-      out += rebuilt.text.slice(from2, link.start);
-      const at = utf8Length(out);
-      newFacets.push({
-        index: { byteStart: at, byteEnd: at + utf8Length(link.text) },
-        features: [{ $type: LINK_FEATURE, uri: link.url }]
-      });
-      stripEdits.push({
-        start: utf8Length(rebuilt.text.slice(0, link.start)),
-        end: utf8Length(rebuilt.text.slice(0, link.end)),
-        len: utf8Length(link.text)
-      });
-      out += link.text;
-      from2 = link.end;
-    }
-    out += rebuilt.text.slice(from2);
-    const keptFacets = new Set(kept.map((sp) => sp.facet));
-    for (const facet of facets) {
-      if (keptFacets.has(facet)) continue;
-      if (!facet || !facet.index) {
-        newFacets.push(facet);
-        continue;
-      }
-      const mid = shiftIndex(facet.index, rebuildEdits);
-      const index2 = mid && shiftIndex(mid, stripEdits);
-      if (index2) newFacets.push({ ...facet, index: index2 });
-    }
-    newFacets.sort(
-      (a, b) => (a && a.index ? a.index.byteStart : 0) - (b && b.index ? b.index.byteStart : 0)
-    );
-    return { text: out, facets: newFacets };
-  }
-  function cardUri(embed2) {
-    const media = embed2 && embed2.$type === RECORD_WITH_MEDIA_EMBED ? embed2.media : embed2;
-    if (!media || media.$type !== EXTERNAL_EMBED || !media.external) return null;
-    return typeof media.external.uri === "string" ? media.external.uri : null;
-  }
-  function brokenCard(embed2, wanted) {
-    const uri2 = cardUri(embed2);
-    if (uri2 === null || wanted.some((l) => l.url === uri2)) return false;
-    return wanted.some((l) => typeof l.url === "string" && l.url !== "" && uri2.startsWith(l.url));
-  }
-  function rewritePostRecord(record, typed) {
-    const text = record && record.text;
-    const facets = record && Array.isArray(record.facets) ? record.facets : [];
-    const wanted = Array.isArray(typed) ? typed : [];
-    const mismatch = { error: MISMATCH_ERROR };
-    if (typeof text !== "string") return wanted.length === 0 ? { record } : mismatch;
-    const spans = facets.map((facet) => candidateSpan(text, facet)).filter(Boolean).sort((a, b) => a.s - b.s);
-    if (spans.length === 0 && wanted.length === 0) return { record };
-    if (spans.some((sp, i) => i > 0 && sp.s < spans[i - 1].e)) return mismatch;
-    const total = spans.reduce((acc, sp) => acc * sp.options.length, 1);
-    if (total > MAX_TRIES) return mismatch;
-    for (let combo = 0; combo < total; combo++) {
-      let digits = combo;
-      const picked = spans.map((sp) => {
-        const raw = sp.options[digits % sp.options.length];
-        digits = Math.floor(digits / sp.options.length);
-        return { ...sp, raw };
-      });
-      const result = attempt(text, facets, picked, wanted);
-      if (result && result.unchanged) return { record };
-      if (result && !wanted.some((l) => l.card) && brokenCard(record.embed, wanted))
-        return { error: CARD_ERROR };
-      if (result) return { record: { ...record, text: result.text, facets: result.facets } };
-    }
-    return mismatch;
-  }
-  function postRkey(uri2) {
-    const m = /^at:\/\/[^/]+\/app\.bsky\.feed\.post\/([^/?#]+)$/.exec(uri2);
-    return m ? m[1] : null;
-  }
-  function updateRefs(value, rewritten) {
-    if (Array.isArray(value)) {
-      let out2 = value;
-      for (let i = 0; i < value.length; i++) {
-        const r = updateRefs(value[i], rewritten);
-        if (r.error) return r;
-        if (r.value !== value[i]) {
-          if (out2 === value) out2 = value.slice();
-          out2[i] = r.value;
-        }
-      }
-      return { value: out2 };
-    }
-    if (!value || typeof value !== "object") return { value };
-    if (typeof value.uri === "string" && typeof value.cid === "string") {
-      const rkey = postRkey(value.uri);
-      const entry = rkey !== null ? rewritten.get(rkey) : void 0;
-      if (!entry) return { value };
-      if (value.cid !== entry.oldCid) return { error: REF_ERROR };
-      return { value: value.cid === entry.newCid ? value : { ...value, cid: entry.newCid } };
-    }
-    let out = value;
-    for (const key of Object.keys(value)) {
-      const r = updateRefs(value[key], rewritten);
-      if (r.error) return r;
-      if (r.value !== value[key]) {
-        if (out === value) out = { ...value };
-        out[key] = r.value;
-      }
-    }
-    return { value: out };
-  }
-  async function rewriteApplyWrites(body, typedPerPost, { buildCard: buildCard2 } = {}) {
-    let parsed;
-    try {
-      parsed = JSON.parse(body);
-    } catch {
-      return { body };
-    }
-    if (!parsed || !Array.isArray(parsed.writes)) return { body };
-    const posts = parsed.writes.filter(
-      (write) => write && write.collection === POST_COLLECTION$1 && write.value && (!write.$type || write.$type === "com.atproto.repo.applyWrites#create")
-    );
-    const typedFor = (k) => Array.isArray(typedPerPost) && typedPerPost[k] || [];
-    if (posts.some((write, k) => typedFor(k).filter((l) => l && l.card).length > 1)) {
-      return { error: TOO_MANY_CARDS_ERROR };
-    }
-    const cardUrls = posts.map((write, k) => {
-      const link = typedFor(k).find((l) => l && l.card);
-      return link ? link.url : null;
-    });
-    if (cardUrls.some((url, k) => url !== null && embedHasMedia(posts[k].value.embed))) {
-      return { error: CARD_MESSAGES.media };
-    }
-    const oldCids = /* @__PURE__ */ new Map();
-    const pending2 = /* @__PURE__ */ new Map();
-    for (const [k, write] of posts.entries()) {
-      const refs = updateRefs(write.value, pending2);
-      if (refs.error) return { error: refs.error };
-      const result = rewritePostRecord(write.value, typedFor(k));
-      if (result.error) return { error: result.error };
-      const changes = refs.value !== write.value || result.record !== write.value || cardUrls[k] !== null;
-      if (changes && typeof write.rkey === "string") {
-        const oldCid = await recordCid(write.value);
-        oldCids.set(write.rkey, oldCid);
-        pending2.set(write.rkey, { oldCid, newCid: PENDING_CID });
-      }
-    }
-    const cards = /* @__PURE__ */ new Map();
-    for (const url of cardUrls) {
-      if (url === null || cards.has(url)) continue;
-      const failed = { error: CARD_MESSAGES.failed(linkDomain(url)) };
-      cards.set(
-        url,
-        buildCard2 ? Promise.resolve().then(() => buildCard2(url)).then((card) => card || failed).catch(() => failed) : Promise.resolve(failed)
-      );
-    }
-    let changed = false;
-    const rewritten = /* @__PURE__ */ new Map();
-    for (const [k, write] of posts.entries()) {
-      const refs = updateRefs(write.value, rewritten);
-      if (refs.error) return { error: refs.error };
-      const result = rewritePostRecord(refs.value, typedFor(k));
-      if (result.error) return { error: result.error };
-      let record = result.record;
-      if (cardUrls[k] !== null) {
-        const card = await cards.get(cardUrls[k]);
-        if (card.error !== void 0) return { error: card.error };
-        record = { ...record, embed: withCardEmbed(record.embed, card.external) };
-      }
-      if (record !== write.value) {
-        const original = write.value;
-        write.value = record;
-        changed = true;
-        if (typeof write.rkey === "string") {
-          rewritten.set(write.rkey, {
-            oldCid: oldCids.has(write.rkey) ? oldCids.get(write.rkey) : await recordCid(original),
-            newCid: await recordCid(write.value)
-          });
-        }
-      }
-    }
-    return changed ? { body: JSON.stringify(parsed) } : { body };
-  }
-  const THUMB_LIMITS = { maxDimension: 2e3, maxSize: 1e6 };
-  function fitWithin({ width, height }, maxDimension) {
-    if (width <= maxDimension && height <= maxDimension) return { width, height };
-    const scale = Math.min(maxDimension / width, maxDimension / height);
-    return { width: Math.round(width * scale), height: Math.round(height * scale) };
-  }
-  function dataUriSize(dataUri) {
-    return Math.round(3 * dataUri.length / 4);
-  }
-  async function searchQuality(encode2, maxSize) {
-    let lo = 0;
-    let hi = 101;
-    let best = null;
-    while (hi - lo > 1) {
-      const q = Math.round((hi + lo) / 2);
-      const dataUri = await encode2(q / 100);
-      if (dataUriSize(dataUri) < maxSize) {
-        best = dataUri;
-        lo = q;
-      } else {
-        hi = q;
-      }
-    }
-    return best;
-  }
-  async function prepareThumb(blob2, limits = THUMB_LIMITS) {
-    try {
-      const bitmap = await createImageBitmap(blob2);
-      const { width, height } = fitWithin(bitmap, limits.maxDimension);
-      const canvas = document.createElement("canvas");
-      canvas.width = width;
-      canvas.height = height;
-      const context = canvas.getContext("2d");
-      context.fillStyle = "#fff";
-      context.fillRect(0, 0, width, height);
-      context.drawImage(bitmap, 0, 0, width, height);
-      bitmap.close?.();
-      const dataUri = await searchQuality(
-        async (quality) => canvas.toDataURL("image/jpeg", quality),
-        limits.maxSize
-      );
-      return dataUri ? { dataUri, mime: "image/jpeg" } : null;
-    } catch {
-      return null;
-    }
-  }
-  function dataUriToBytes(dataUri) {
-    const binary = atob(dataUri.slice(dataUri.indexOf(",") + 1));
-    const bytes2 = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) bytes2[i] = binary.charCodeAt(i);
-    return bytes2;
-  }
-  const HOOK_REQUEST_EVENT = "bsky-nav-md:request";
-  const HOOK_RESPONSE_EVENT = "bsky-nav-md:response";
-  const HOOK_UPLOAD_EVENT = "bsky-nav-md:upload";
-  const HOOK_UPLOAD_RESULT_EVENT = "bsky-nav-md:upload-result";
-  const HOOK_TIMEOUT_MS = 3e3;
-  function installPageHook(win, opts) {
-    const REQUEST_EVENT = "bsky-nav-md:request";
-    const RESPONSE_EVENT = "bsky-nav-md:response";
-    const UPLOAD_EVENT = "bsky-nav-md:upload";
-    const UPLOAD_RESULT_EVENT = "bsky-nav-md:upload-result";
-    const MAX_EXTEND_MS = 6e4;
-    const UPLOAD_PATH = "/xrpc/com.atproto.repo.uploadBlob";
-    const TARGET_PATH = "/xrpc/com.atproto.repo.applyWrites";
-    const MARKUP_RE = /\[[^\]\n]+\]\(/;
-    const doc = win.document;
-    const timeoutMs = opts && typeof opts.timeoutMs === "number" ? opts.timeoutMs : 3e3;
-    if (win.fetch && win.fetch.__bskyNavMdHook) return;
-    doc.documentElement.dataset.bskyNavMdHook = "pending";
-    let active = false;
-    const originalFetch = win.fetch;
-    const pending2 = {};
-    let seq = 0;
-    doc.addEventListener(RESPONSE_EVENT, function(event) {
-      let msg;
-      try {
-        msg = JSON.parse(event.detail);
-      } catch {
-        return;
-      }
-      if (!msg || !Object.prototype.hasOwnProperty.call(pending2, msg.id)) return;
-      const entry = pending2[msg.id];
-      if (typeof msg.extendMs === "number" && typeof msg.body !== "string" && typeof msg.error !== "string") {
-        entry.restart(msg.extendMs);
-        return;
-      }
-      delete pending2[msg.id];
-      entry.settle(msg);
-    });
-    function answerUpload(uploadId, result) {
-      const reply = Object.assign({ uploadId }, result);
-      doc.dispatchEvent(new win.CustomEvent(UPLOAD_RESULT_EVENT, { detail: JSON.stringify(reply) }));
-    }
-    function dataUriToBlob(dataUri, mime) {
-      const comma = dataUri.indexOf(",");
-      if (dataUri.slice(0, 5) !== "data:" || comma === -1) throw new Error("not a data URI");
-      if (!/;base64$/i.test(dataUri.slice(5, comma))) throw new Error("not a base64 data URI");
-      const binary = win.atob(dataUri.slice(comma + 1));
-      const bytes2 = new Uint8Array(binary.length);
-      for (let i = 0; i < binary.length; i += 1) bytes2[i] = binary.charCodeAt(i) & 255;
-      return new win.Blob([bytes2], { type: mime });
-    }
-    function uploadBlob(entry, dataUri, mime) {
-      let body;
-      try {
-        body = dataUriToBlob(String(dataUri), mime);
-      } catch {
-        return Promise.resolve({ error: "could not read the image", status: 0 });
-      }
-      return Promise.resolve().then(function() {
-        return originalFetch.call(win, entry.base + UPLOAD_PATH, {
-          method: "POST",
-          headers: { Authorization: entry.auth, "Content-Type": mime },
-          body
-        });
-      }).then(
-        function(res) {
-          return Promise.resolve().then(function() {
-            return res.json();
-          }).catch(function() {
-            return null;
-          }).then(function(json) {
-            const ok = res.ok && res.status >= 200 && res.status < 300;
-            if (ok && json && json.blob) return { blob: json.blob };
-            const reason = json && typeof json.message === "string" ? json.message : json && typeof json.error === "string" ? json.error : "upload failed";
-            return { error: reason, status: ok ? 0 : res.status };
-          });
-        },
-        function() {
-          return { error: "network error", status: 0 };
-        }
-      );
-    }
-    doc.addEventListener(UPLOAD_EVENT, function(event) {
-      let msg;
-      try {
-        msg = JSON.parse(event.detail);
-      } catch {
-        return;
-      }
-      if (!msg || msg.uploadId === void 0) return;
-      const entry = Object.prototype.hasOwnProperty.call(pending2, msg.id) ? pending2[msg.id] : null;
-      if (!entry || !entry.auth || !entry.base) {
-        answerUpload(msg.uploadId, { error: "no authorization", status: 401 });
-        return;
-      }
-      const mime = typeof msg.mime === "string" && msg.mime ? msg.mime : "image/jpeg";
-      uploadBlob(entry, msg.dataUri, mime).then(function(result) {
-        answerUpload(msg.uploadId, result);
-      });
-    });
-    function requestUrl(input) {
-      if (typeof input === "string") return input;
-      if (input && typeof input.href === "string") return input.href;
-      if (input && typeof input.url === "string") return input.url;
-      return String(input);
-    }
-    function requestMethod(input, init) {
-      if (init && init.method) return String(init.method).toUpperCase();
-      if (input && typeof input === "object" && typeof input.method === "string") {
-        return input.method.toUpperCase();
-      }
-      return "GET";
-    }
-    function isApplyWrites(url) {
-      const path = url.split("#")[0].split("?")[0];
-      return path.slice(-TARGET_PATH.length) === TARGET_PATH;
-    }
-    function xrpcBase(url) {
-      const at = url.indexOf("/xrpc/");
-      return at === -1 ? null : url.slice(0, at);
-    }
-    function askBridge(body, auth, base2) {
-      return new Promise(function(resolve) {
-        seq += 1;
-        const id2 = "md-" + seq;
-        let timer = null;
-        function startTimer(ms) {
-          if (timer !== null) clearTimeout(timer);
-          timer = setTimeout(function() {
-            delete pending2[id2];
-            resolve({ timeout: true });
-          }, ms);
-        }
-        startTimer(timeoutMs);
-        pending2[id2] = {
-          settle: function(msg) {
-            clearTimeout(timer);
-            resolve(msg);
-          },
-          restart: function(ms) {
-            if (!(ms >= 0)) return;
-            startTimer(Math.min(ms, MAX_EXTEND_MS));
-          },
-          auth,
-          base: base2
-        };
-        doc.dispatchEvent(
-          new win.CustomEvent(REQUEST_EVENT, { detail: JSON.stringify({ id: id2, body }) })
-        );
-      });
-    }
-    function hasInitBody(init) {
-      return !!init && init.body !== void 0 && init.body !== null;
-    }
-    function isRequestLike(input) {
-      return !!input && typeof input === "object" && typeof input.clone === "function";
-    }
-    function readBodyText(input, init) {
-      if (hasInitBody(init)) {
-        if (typeof init.body === "string") return Promise.resolve(init.body);
-        return new win.Response(init.body).text();
-      }
-      if (isRequestLike(input)) return input.clone().text();
-      return Promise.resolve(null);
-    }
-    function authorizationOf(headers) {
-      if (!headers) return null;
-      if (typeof headers.get === "function") return headers.get("authorization") || null;
-      if (Array.isArray(headers)) {
-        for (let i = 0; i < headers.length; i += 1) {
-          const pair = headers[i];
-          if (pair && String(pair[0]).toLowerCase() === "authorization" && pair[1]) {
-            return String(pair[1]);
-          }
-        }
-        return null;
-      }
-      if (typeof headers === "object") {
-        const keys = Object.keys(headers);
-        for (let i = 0; i < keys.length; i += 1) {
-          if (keys[i].toLowerCase() === "authorization" && headers[keys[i]]) {
-            return String(headers[keys[i]]);
-          }
-        }
-      }
-      return null;
-    }
-    function requestAuthorization(input, init) {
-      return authorizationOf(init && init.headers) || (isRequestLike(input) ? authorizationOf(input.headers) : null);
-    }
-    function headersHaveAuthorization(headers) {
-      return !!authorizationOf(headers);
-    }
-    function markActiveIfAuthenticated(input, init) {
-      if (active) return;
-      if (requestUrl(input).indexOf("/xrpc/") === -1) return;
-      const authorized = headersHaveAuthorization(init && init.headers) || isRequestLike(input) && headersHaveAuthorization(input.headers);
-      if (!authorized) return;
-      active = true;
-      doc.documentElement.dataset.bskyNavMdHook = "active";
-    }
-    const wrappedFetch = function(input, init) {
-      const args = arguments;
-      try {
-        markActiveIfAuthenticated(input, init);
-      } catch {
-      }
-      let intercept = false;
-      try {
-        intercept = requestMethod(input, init) === "POST" && isApplyWrites(requestUrl(input));
-      } catch {
-        intercept = false;
-      }
-      if (!intercept) return originalFetch.apply(win, args);
-      function sendWithBody(text) {
-        return originalFetch.call(win, input, Object.assign({}, init, { body: text }));
-      }
-      return Promise.resolve().then(function() {
-        return readBodyText(input, init);
-      }).then(
-        function(body) {
-          if (body === null) return originalFetch.apply(win, args);
-          let auth = null;
-          let base2 = null;
-          try {
-            auth = requestAuthorization(input, init);
-            base2 = xrpcBase(requestUrl(input));
-          } catch {
-            auth = null;
-          }
-          return askBridge(body, auth, base2).then(function(msg) {
-            if (msg && typeof msg.error === "string") throw new Error(msg.error);
-            if (msg && typeof msg.body === "string") return sendWithBody(msg.body);
-            if (MARKUP_RE.test(body)) {
-              throw new Error(
-                "Bluesky Navigator could not convert the Markdown links in this post"
-              );
-            }
-            const streamBody = hasInitBody(init) && typeof init.body === "object" && typeof init.body.getReader === "function";
-            return streamBody ? sendWithBody(body) : originalFetch.apply(win, args);
-          });
-        },
-        function() {
-          throw new Error("Bluesky Navigator could not read this post to check for Markdown links");
-        }
-      );
-    };
-    wrappedFetch.__bskyNavMdHook = true;
-    win.fetch = wrappedFetch;
-  }
-  function injectPageHook(doc) {
-    const script = doc.createElement("script");
-    script.textContent = `(${installPageHook.toString()})(window, {timeoutMs: ${HOOK_TIMEOUT_MS}});`;
-    (doc.head || doc.documentElement).appendChild(script);
-    script.remove();
-  }
-  function hookStatus(doc) {
-    const value = doc.documentElement?.dataset?.bskyNavMdHook;
-    return value === "active" || value === "pending" ? value : "missing";
-  }
-  const COMPOSER_SELECTOR = "[data-testid=composePostView]";
-  const EDITOR_SELECTOR = ".ProseMirror";
-  const PUBLISH_SELECTOR = "[data-testid=composerPublishBtn]";
-  const MESSAGES = {
-    problems: "Fix the highlighted link markup before posting.",
-    noHook: "Links can't be converted on this page load. Reload the page, or set an app password in Settings to post them."
-  };
-  const STRIP_CLASS = "bsky-nav-md-preview";
-  const ATTENTION_CLASS = "bsky-nav-md-attention";
-  const ATTENTION_MS = 1200;
-  const CARD_TITLE = "Use this link for the card";
-  const UNCARD_TITLE = "Stop using this link for the card";
-  const WRAPPER_DEPTH = 3;
-  function isTrailingBreak(node) {
-    return typeof node.className === "string" && node.className.includes("ProseMirror-trailingBreak");
-  }
-  function inlineText(node) {
-    if (node.nodeName === "BR") return isTrailingBreak(node) ? "" : "\n";
-    if (node.nodeName === "#text") return node.textContent || "";
-    const children = node.childNodes || [];
-    if (children.length === 0) return node.textContent || "";
-    let out = "";
-    for (const child of children) out += inlineText(child);
-    return out;
-  }
-  function editorText(editorEl) {
-    const lines = [];
-    for (const child of editorEl.childNodes || []) {
-      if (child.nodeName === "#text") {
-        if ((child.textContent || "").trim() !== "") lines.push(child.textContent);
-        continue;
-      }
-      if (child.nodeName === "#comment") continue;
-      lines.push(inlineText(child));
-    }
-    return lines.join("\n");
-  }
-  function walkText(editorEl, visit) {
-    let pos = 0;
-    const inline2 = (node) => {
-      if (node.nodeName === "BR") {
-        if (!isTrailingBreak(node)) pos += 1;
-        return;
-      }
-      if (node.nodeName === "#text") {
-        visit(node, pos);
-        pos += (node.textContent || "").length;
-        return;
-      }
-      const children = node.childNodes || [];
-      if (children.length === 0) pos += (node.textContent || "").length;
-      for (const child of children) inline2(child);
-    };
-    let first = true;
-    for (const child of editorEl.childNodes || []) {
-      if (child.nodeName === "#comment") continue;
-      if (child.nodeName === "#text" && (child.textContent || "").trim() === "") continue;
-      if (!first) pos += 1;
-      first = false;
-      inline2(child);
-    }
-    return pos;
-  }
-  function textPosition(editorEl, index2) {
-    let found = null;
-    let last = null;
-    walkText(editorEl, (node, start) => {
-      const end = start + (node.textContent || "").length;
-      if (!found && index2 >= start && index2 < end) found = { node, offset: index2 - start };
-      if (index2 === end) last = { node, offset: index2 - start };
-    });
-    return found || last;
-  }
-  function cardToggleEdits(links, n) {
-    const target2 = links[n];
-    if (!target2) return [];
-    const edits = [];
-    if (target2.card) edits.push({ index: target2.start, remove: true });
-    else {
-      edits.push({ index: target2.start, remove: false });
-      links.forEach((link, i) => {
-        if (i !== n && link.card) edits.push({ index: link.start, remove: true });
-      });
-    }
-    return edits.sort((a, b) => b.index - a.index);
-  }
-  function sendDecision({ problems, hasMarkup, hook, backupAvailable: backupAvailable2 }) {
-    if (problems > 0) return "block-problems";
-    if (!hasMarkup) return "send";
-    if (hook === "active") return "send";
-    if (backupAvailable2) return "backup";
-    return "block-no-hook";
-  }
-  function span(doc, className, text) {
-    const node = doc.createElement("span");
-    node.className = className;
-    node.textContent = text;
-    return node;
-  }
-  function renderPreview(doc, body, text, parsed) {
-    const pieces = [
-      ...parsed.links.map((l, n) => ({ ...l, n, kind: "link" })),
-      ...parsed.problems.map((p) => ({ ...p, kind: "problem" }))
-    ].sort((a, b) => a.start - b.start);
-    body.replaceChildren();
-    let pos = 0;
-    for (const piece of pieces) {
-      if (piece.start > pos) body.append(doc.createTextNode(text.slice(pos, piece.start)));
-      if (piece.kind === "link") {
-        const link = span(
-          doc,
-          piece.card ? "bsky-nav-md-link bsky-nav-md-card-link" : "bsky-nav-md-link",
-          piece.text
-        );
-        link.title = `${piece.card ? UNCARD_TITLE : CARD_TITLE}
-${piece.url}`;
-        link.setAttribute("role", "button");
-        link.tabIndex = 0;
-        link.dataset.link = String(piece.n);
-        body.append(link, span(doc, "bsky-nav-md-domain", ` (${linkDomain(piece.url)})`));
-      } else {
-        body.append(
-          span(doc, "bsky-nav-md-problem", text.slice(piece.start, piece.end)),
-          span(doc, "bsky-nav-md-reason", piece.reason)
-        );
-      }
-      pos = piece.end;
-    }
-    if (pos < text.length) body.append(doc.createTextNode(text.slice(pos)));
-  }
-  function renderCardLine(doc, line, links, reasons) {
-    const cards = links.filter((l) => l.card);
-    if (reasons.length > 0) {
-      line.replaceChildren(...reasons.map((r) => span(doc, "bsky-nav-md-reason", r)));
-      line.hidden = false;
-    } else if (cards.length === 1) {
-      line.replaceChildren(doc.createTextNode(`Card: ${linkDomain(cards[0].url)}`));
-      line.hidden = false;
-    } else {
-      line.replaceChildren();
-      line.hidden = true;
-    }
-  }
-  function startMarkdownComposer({ config: config2, getTypedLinks, backup, hasMedia } = {}) {
-    const doc = document;
-    const win = window;
-    const tracked = /* @__PURE__ */ new Map();
-    let scanQueued = false;
-    function enabled() {
-      try {
-        return config2?.get("markdownLinks") !== false;
-      } catch {
-        return true;
-      }
-    }
-    function composerEditors() {
-      const composer = doc.querySelector(COMPOSER_SELECTOR);
-      return composer ? Array.from(composer.querySelectorAll(EDITOR_SELECTOR)) : [];
-    }
-    function stripAnchor(editor) {
-      let node = editor;
-      for (let i = 0; i < WRAPPER_DEPTH && node.parentElement; i++) node = node.parentElement;
-      return node;
-    }
-    function createStrip() {
-      const strip = doc.createElement("div");
-      strip.className = STRIP_CLASS;
-      strip.hidden = true;
-      const label = doc.createElement("div");
-      label.className = "bsky-nav-md-label";
-      label.textContent = "Posts as";
-      const body = doc.createElement("div");
-      body.className = "bsky-nav-md-body";
-      const cardLine = doc.createElement("div");
-      cardLine.className = "bsky-nav-md-card";
-      cardLine.hidden = true;
-      const message2 = doc.createElement("div");
-      message2.className = "bsky-nav-md-message";
-      message2.setAttribute("aria-live", "polite");
-      message2.hidden = true;
-      strip.append(label, body, cardLine, message2);
-      return { strip, body, cardLine, message: message2 };
-    }
-    function editorMedia(editor) {
-      try {
-        return Boolean(hasMedia?.(editor));
-      } catch {
-        return false;
-      }
-    }
-    function update(entry) {
-      const text = editorText(entry.editor);
-      const media = editorMedia(entry.editor);
-      if (text === entry.text && media === entry.media) return;
-      entry.text = text;
-      entry.media = media;
-      entry.parsed = parseMarkdownLinks(text);
-      const { links, problems } = entry.parsed;
-      entry.cardReasons = cardProblems(links, { hasMedia: media });
-      entry.message.hidden = true;
-      entry.message.textContent = "";
-      if (links.length === 0 && problems.length === 0) {
-        entry.strip.hidden = true;
-        entry.body.replaceChildren();
-        renderCardLine(doc, entry.cardLine, [], []);
-        return;
-      }
-      renderPreview(doc, entry.body, text, entry.parsed);
-      renderCardLine(doc, entry.cardLine, links, entry.cardReasons);
-      entry.strip.hidden = false;
-    }
-    function applyEdits(editor, edits) {
-      const selection = win.getSelection();
-      if (!selection) return;
-      editor.focus({ preventScroll: true });
-      for (const edit of edits) {
-        const expected = edit.remove ? "!" : "[";
-        if (editorText(editor)[edit.index] !== expected) return;
-        const pos = textPosition(editor, edit.index);
-        if (!pos) return;
-        const range = doc.createRange();
-        range.setStart(pos.node, pos.offset);
-        if (edit.remove) range.setEnd(pos.node, pos.offset + 1);
-        else range.collapse(true);
-        selection.removeAllRanges();
-        selection.addRange(range);
-        if (edit.remove) doc.execCommand("delete");
-        else doc.execCommand("insertText", false, "!");
-      }
-    }
-    function toggleCard(entry, target2) {
-      const link = target2?.closest?.(".bsky-nav-md-link");
-      if (!link || !entry.body.contains(link)) return false;
-      update(entry);
-      const edits = cardToggleEdits(entry.parsed.links, Number(link.dataset.link));
-      if (edits.length > 0) applyEdits(entry.editor, edits);
-      return true;
-    }
-    function untrack(editor) {
-      const entry = tracked.get(editor);
-      if (!entry) return;
-      entry.observer.disconnect();
-      editor.removeEventListener("input", entry.onInput);
-      entry.body.removeEventListener("click", entry.onClick);
-      entry.body.removeEventListener("keydown", entry.onKeydown);
-      entry.strip.remove();
-      tracked.delete(editor);
-    }
-    function track(editor) {
-      const parts = createStrip();
-      const entry = {
-        editor,
-        ...parts,
-        text: null,
-        media: false,
-        parsed: { links: [], problems: [] },
-        cardReasons: []
-      };
-      let queued = false;
-      const schedule = () => {
-        if (queued) return;
-        queued = true;
-        win.requestAnimationFrame(() => {
-          queued = false;
-          if (tracked.get(editor) === entry) update(entry);
-        });
-      };
-      entry.onInput = schedule;
-      entry.observer = new MutationObserver(schedule);
-      entry.observer.observe(editor, { childList: true, characterData: true, subtree: true });
-      editor.addEventListener("input", schedule);
-      entry.onClick = (event) => {
-        if (toggleCard(entry, event.target)) event.preventDefault();
-      };
-      entry.onKeydown = (event) => {
-        if (event.key !== "Enter" && event.key !== " ") return;
-        if (event.metaKey || event.ctrlKey || event.altKey) return;
-        if (!toggleCard(entry, event.target)) return;
-        event.preventDefault();
-        event.stopPropagation();
-      };
-      entry.body.addEventListener("click", entry.onClick);
-      entry.body.addEventListener("keydown", entry.onKeydown);
-      tracked.set(editor, entry);
-      stripAnchor(editor).after(entry.strip);
-      update(entry);
-    }
-    function scan() {
-      if (!enabled()) {
-        for (const editor of [...tracked.keys()]) untrack(editor);
-        return;
-      }
-      backup?.composerSeen?.(doc.querySelector(COMPOSER_SELECTOR));
-      const editors = composerEditors();
-      for (const editor of [...tracked.keys()]) {
-        if (!editor.isConnected || !editors.includes(editor)) untrack(editor);
-      }
-      for (const editor of editors) {
-        const entry = tracked.get(editor);
-        if (!entry) track(editor);
-        else {
-          if (!entry.strip.isConnected) stripAnchor(editor).after(entry.strip);
-          update(entry);
-        }
-      }
-    }
-    function scheduleScan() {
-      if (scanQueued) return;
-      scanQueued = true;
-      win.requestAnimationFrame(() => {
-        scanQueued = false;
-        scan();
-      });
-    }
-    function readTypedLinks() {
-      return composerEditors().map(
-        (editor) => parseMarkdownLinks(editorText(editor)).links.map(({ text, url, card }) => ({
-          text,
-          url,
-          card
-        }))
-      );
-    }
-    function showBlocked(entry, message2) {
-      if (!entry) return;
-      entry.message.textContent = message2;
-      entry.message.hidden = false;
-      entry.strip.hidden = false;
-      entry.strip.classList.remove(ATTENTION_CLASS);
-      void entry.strip.offsetWidth;
-      entry.strip.classList.add(ATTENTION_CLASS);
-      clearTimeout(entry.attentionTimer);
-      entry.attentionTimer = setTimeout(
-        () => entry.strip.classList.remove(ATTENTION_CLASS),
-        ATTENTION_MS
-      );
-      entry.strip.scrollIntoView({ block: "nearest", behavior: "smooth" });
-      if (doc.activeElement !== entry.editor) entry.editor.focus({ preventScroll: true });
-    }
-    function blockSend() {
-      const claimed = backup?.claim?.(doc.querySelector(COMPOSER_SELECTOR));
-      if (claimed) {
-        const editor = composerEditors()[0];
-        if (editor && !tracked.has(editor)) track(editor);
-        showBlocked(editor && tracked.get(editor), claimed);
-        return true;
-      }
-      if (!enabled()) return false;
-      const entries = composerEditors().map((editor) => {
-        if (!tracked.has(editor)) track(editor);
-        const entry = tracked.get(editor);
-        update(entry);
-        return entry;
-      });
-      const problemCount = (e) => e.parsed.problems.length + e.cardReasons.length;
-      const problems = entries.reduce((n, e) => n + problemCount(e), 0);
-      const hasMarkup = entries.some((e) => e.parsed.links.length > 0);
-      const decision = sendDecision({
-        problems,
-        hasMarkup,
-        hook: hookStatus(doc),
-        backupAvailable: Boolean(backup?.available?.())
-      });
-      if (decision === "send") return false;
-      if (decision === "block-problems") {
-        showBlocked(
-          entries.find((e) => problemCount(e) > 0),
-          MESSAGES.problems
-        );
-      } else if (decision === "backup") {
-        backup.post({
-          composer: doc.querySelector(COMPOSER_SELECTOR),
-          editors: entries.map((e) => e.editor)
-        });
-      } else {
-        showBlocked(
-          entries.find((e) => e.parsed.links.length > 0),
-          backup?.blockMessage?.() || MESSAGES.noHook
-        );
-      }
-      return true;
-    }
-    function stop(event) {
-      event.preventDefault();
-      event.stopImmediatePropagation();
-    }
-    function insideComposer(target2) {
-      const dialog = target2?.closest?.("[role=dialog]");
-      return Boolean(dialog && dialog.querySelector(COMPOSER_SELECTOR));
-    }
-    win.addEventListener(
-      "click",
-      (event) => {
-        if (!event.target?.closest?.(PUBLISH_SELECTOR)) return;
-        if (blockSend()) stop(event);
-      },
-      true
-    );
-    win.addEventListener(
-      "keydown",
-      (event) => {
-        if (event.key !== "Enter" && event.key !== " ") return;
-        const target2 = event.target;
-        const onPublish = Boolean(target2?.closest?.(PUBLISH_SELECTOR));
-        const submitKey = event.key === "Enter" && (event.metaKey || event.ctrlKey);
-        if (!onPublish && !(submitKey && insideComposer(target2))) return;
-        if (blockSend()) stop(event);
-      },
-      true
-    );
-    new MutationObserver(scheduleScan).observe(doc.body, { childList: true, subtree: true });
-    scheduleScan();
-    return {
-      typedLinksPerPost() {
-        return getTypedLinks ? getTypedLinks() : readTypedLinks();
-      },
-      // Applies a settings change without a reload.
-      refresh() {
-        scan();
-      }
-    };
-  }
-  const BACKUP_MESSAGES = {
-    posted: "Posted with links (sent by Bluesky Navigator)",
-    failed: "Couldn't post: ",
-    unconfirmed: "Couldn't confirm the post was sent. Check your profile before trying again.",
-    alreadyPosted: "This post was already sent. Close the composer.",
-    targetMissing: "Couldn't find the post this replies to or quotes.",
-    posting: "Posting with Bluesky Navigator\u2026",
-    wrongAccount: "The app password in Settings belongs to a different account than the one signed in to Bluesky, so this post was not sent.",
-    unknownAccount: "Couldn't confirm which account is signed in to Bluesky, so this post was not sent."
-  };
-  const POST_COLLECTION = "app.bsky.feed.post";
-  const INTENT_MAX_AGE_MS = 1e4;
-  const ITEM_SELECTOR = '[data-testid^="feedItem-by-"], [data-testid^="postThreadItem-by-"]';
-  const ITEM_TESTID = /^(?:feedItem|postThreadItem)-by-(.+)$/;
-  const REPLY_BUTTON_SELECTOR = "[data-testid=replyBtn], button[aria-label^='Reply']";
-  const REPOST_BUTTON_SELECTOR = "[data-testid=repostBtn], button[aria-label^='Repost']";
-  const QUOTE_MENU_SELECTOR = "[data-testid=repostDropdownQuoteBtn], div[aria-label^='Quote'][role='menuitem']";
-  const QUOTE_DISABLED = /disabled/i;
-  const GATE_BUTTON_SELECTOR = "[data-testid=openReplyGateButton]";
-  const GATE_DEFAULT_LABELS = /* @__PURE__ */ new Set([
-    "anyone can interact",
-    "anybody can interact",
-    "everybody can interact",
-    "everyone can interact"
-  ]);
-  const AVATAR_SELECTOR = "[data-testid=userAvatarImage], [data-testid=userAvatarFallback]";
-  const POST_EMBED_SELECTOR = "[aria-label^='Post by']";
-  const TIMESTAMP_LINK_SELECTOR = 'a[href^="/profile/"][data-tooltip*=" at "]';
-  const EMBED_SELECTOR = `[aria-label^='Post by'], [data-testid="contentHider-embed"]`;
-  const POST_PATH = /\/profile\/([^/?#]+)\/post\/([^/?#]+)/;
-  const MEDIA_LABEL = /^(remove|edit) (image|video|gif)/i;
-  const GIF_SRC = /(^|\/\/)([tk]\.gifs\.bsky\.app|static\.klipy\.com|media\.tenor\.com|[^/]*\.giphy\.com)\//i;
-  const LOCAL_SRC = /^(blob|data|file):/i;
-  const LINK_CARD_SELECTOR = "a[role=link][href]";
-  const CANCEL_SELECTOR = "[data-testid=composerDiscardButton]";
-  const DISCARD_TEXT = /^(discard|discard draft|don't save|do not save|delete draft)$/i;
-  const DISCARD_WAIT_MS = 2e3;
-  const POLL_MS = 50;
-  const TOAST_MS = 4e3;
-  const ERROR_TOAST_MS = 8e3;
-  function overlaps(a, b) {
-    return a.index.byteStart < b.index.byteEnd && a.index.byteEnd > b.index.byteStart;
-  }
-  function byStart(a, b) {
-    return a.index.byteStart - b.index.byteStart;
-  }
-  function buildBackupRecord({ text, links, langs, reply, quote, now }) {
-    let out = "";
-    let from2 = 0;
-    const facets = [];
-    for (const link of [...links || []].sort((a, b) => a.start - b.start)) {
-      out += text.slice(from2, link.start);
-      const byteStart = utf8Length(out);
-      out += link.text;
-      facets.push({
-        index: { byteStart, byteEnd: utf8Length(out) },
-        features: [{ $type: LINK_FEATURE, uri: link.url }]
-      });
-      from2 = link.end;
-    }
-    out += text.slice(from2);
-    const trimmed = out.trimEnd();
-    const max = utf8Length(trimmed);
-    const kept = facets.map((f) => ({ ...f, index: { ...f.index, byteEnd: Math.min(f.index.byteEnd, max) } })).filter((f) => f.index.byteEnd > f.index.byteStart);
-    const record = { $type: POST_COLLECTION, text: trimmed };
-    if (kept.length > 0) record.facets = kept;
-    if (Array.isArray(langs) && langs.length > 0) record.langs = [...langs];
-    if (reply) record.reply = { root: { ...reply.root }, parent: { ...reply.parent } };
-    if (quote) record.embed = { $type: "app.bsky.embed.record", record: { ...quote } };
-    record.createdAt = now;
-    return record;
-  }
-  function mergeDetectedFacets(record, detected) {
-    if (!Array.isArray(detected) || detected.length === 0) return record;
-    const own = Array.isArray(record.facets) ? record.facets : [];
-    const added = detected.filter((d) => d && d.index && !own.some((f) => f.index && overlaps(d, f)));
-    if (added.length === 0) return record;
-    return { ...record, facets: [...own, ...added].sort(byStart) };
-  }
-  function bskyAccountDid(stored) {
-    try {
-      const did2 = JSON.parse(stored)?.session?.currentAccount?.did;
-      return typeof did2 === "string" && did2.startsWith("did:") ? did2 : null;
-    } catch {
-      return null;
-    }
-  }
-  function accountCheck({ bskyDid, apiDid, loggedIn = false }) {
-    if (!bskyDid) return "unknown";
-    if (!apiDid) return loggedIn ? "unknown" : "ok";
-    return apiDid === bskyDid ? "ok" : "mismatch";
-  }
-  function claimMessage({ busy, posted }) {
-    if (posted) return BACKUP_MESSAGES.alreadyPosted;
-    if (busy) return BACKUP_MESSAGES.posting;
-    return null;
-  }
-  function backupAvailable({
-    hasApi,
-    editorCount,
-    hasMedia,
-    kind,
-    target: target2,
-    account,
-    interactionDefault
-  }) {
-    if (!hasApi || editorCount !== 1 || hasMedia) return false;
-    if (account !== "ok") return false;
-    if (interactionDefault !== true) return false;
-    if (kind === "post") return target2 === null || target2 === void 0;
-    return Boolean(target2 && target2.kind === kind && target2.ref);
-  }
-  function interactionIsDefault({ kind, gateLabels }) {
-    if (gateLabels === null || gateLabels === void 0) return kind === "reply";
-    return gateLabels.some(
-      (l) => GATE_DEFAULT_LABELS.has(
-        String(l || "").trim().replace(/\s+/g, " ").toLowerCase()
-      )
-    );
-  }
-  function composerKindFrom({ publishLabel, labels, embedsPost = false }) {
-    if (/reply/i.test(publishLabel || "")) return "reply";
-    if (embedsPost) return "quote";
-    if ((labels || []).some((l) => /quote/i.test(l))) return "quote";
-    return "post";
-  }
-  function embedsPostFrom({ avatarCount, editorCount, postEmbedCount }) {
-    return postEmbedCount > 0 || avatarCount > editorCount;
-  }
-  function failureMessage({ error, sent }) {
-    const status = Number(error?.status);
-    if (!sent || status >= 400 && status < 500) {
-      return `${BACKUP_MESSAGES.failed}${error?.message || error}`;
-    }
-    return BACKUP_MESSAGES.unconfirmed;
-  }
-  function hasMediaFrom({ imgSrcs, videoCount, labels }) {
-    if (videoCount > 0) return true;
-    if ((imgSrcs || []).some((src2) => LOCAL_SRC.test(src2) || GIF_SRC.test(src2))) return true;
-    return (labels || []).some((l) => MEDIA_LABEL.test(l));
-  }
-  function matchPostPath(href) {
-    const m = POST_PATH.exec(href || "");
-    return m ? { handle: decodeURIComponent(m[1]), rkey: decodeURIComponent(m[2]) } : null;
-  }
-  function distinctRefs(refs) {
-    const seen = /* @__PURE__ */ new Map();
-    for (const ref of refs) if (!seen.has(ref.rkey)) seen.set(ref.rkey, ref);
-    return [...seen.values()];
-  }
-  function postRefForItem(item, pathname) {
-    const testid = item.getAttribute("data-testid") || "";
-    const m = ITEM_TESTID.exec(testid);
-    if (!m) return null;
-    const author = m[1].toLowerCase();
-    const byAuthor = (ref) => Boolean(ref) && ref.handle.toLowerCase() === author;
-    const inEmbed = (a) => {
-      const container = a.closest(EMBED_SELECTOR);
-      return Boolean(container) && container !== item && item.contains(container);
-    };
-    const own = Array.from(item.querySelectorAll("a[href*='/post/']")).filter((a) => !inEmbed(a)).map((a) => ({ a, ref: matchPostPath(a.getAttribute("href")) })).filter(({ ref }) => byAuthor(ref));
-    const stamped = distinctRefs(
-      own.filter(({ a }) => a.matches(TIMESTAMP_LINK_SELECTOR)).map((x) => x.ref)
-    );
-    if (stamped.length === 1) return stamped[0];
-    if (stamped.length > 1) return null;
-    const plain = distinctRefs(own.map((x) => x.ref));
-    const page = testid.startsWith("postThreadItem-") ? matchPostPath(pathname) : null;
-    if (byAuthor(page)) {
-      return plain.every((ref) => ref.rkey === page.rkey) ? page : null;
-    }
-    return plain.length === 1 ? plain[0] : null;
-  }
-  function postLanguages({ stored, navigatorLanguage }) {
-    try {
-      const value = JSON.parse(stored)?.languagePrefs?.postLanguage;
-      if (typeof value === "string") {
-        const langs = value.split(",").map((s) => s.trim()).filter(Boolean);
-        if (langs.length > 0) return langs;
-      }
-    } catch {
-    }
-    const primary = (navigatorLanguage || "").split("-")[0];
-    return primary ? [primary] : [];
-  }
-  function createTargetTracker({ now = Date.now, maxAgeMs = INTENT_MAX_AGE_MS } = {}) {
-    let intent = null;
-    let repostMenu2 = null;
-    const bound = /* @__PURE__ */ new WeakMap();
-    const recent = (x) => Boolean(x) && now() - x.at <= maxAgeMs;
-    return {
-      noteReply(ref) {
-        intent = { kind: "reply", ref: ref || null, at: now() };
-      },
-      noteRepostMenu(ref) {
-        repostMenu2 = { ref: ref || null, at: now() };
-      },
-      noteQuote() {
-        if (recent(repostMenu2)) intent = { kind: "quote", ref: repostMenu2.ref, at: now() };
-        repostMenu2 = null;
-      },
-      composerSeen(composer) {
-        if (!composer || bound.has(composer)) return;
-        bound.set(composer, recent(intent) ? { kind: intent.kind, ref: intent.ref } : null);
-        intent = null;
-      },
-      targetFor(composer) {
-        return composer && bound.get(composer) || null;
-      }
-    };
-  }
-  function ariaLabels(root) {
-    return Array.from(root.querySelectorAll("[aria-label]")).map(
-      (el) => el.getAttribute("aria-label") || ""
-    );
-  }
-  function composerScope(composer) {
-    return composer.closest("[role=dialog]") || composer;
-  }
-  function composerKind(composer) {
-    const scope = composerScope(composer);
-    const publish = scope.querySelector(PUBLISH_SELECTOR);
-    const publishLabel = publish ? `${publish.getAttribute("aria-label") || ""} ${publish.textContent || ""}` : "";
-    return composerKindFrom({
-      publishLabel,
-      labels: ariaLabels(scope),
-      embedsPost: embedsPostFrom({
-        avatarCount: scope.querySelectorAll(AVATAR_SELECTOR).length,
-        editorCount: scope.querySelectorAll(EDITOR_SELECTOR).length,
-        postEmbedCount: scope.querySelectorAll(POST_EMBED_SELECTOR).length
-      })
-    });
-  }
-  function composerGateLabels(composer) {
-    const gate = composerScope(composer).querySelector(GATE_BUTTON_SELECTOR);
-    if (!gate) return null;
-    return [gate.getAttribute("aria-label") || "", gate.textContent || ""];
-  }
-  function isOwnMedia(el, root) {
-    if (el.closest(POST_EMBED_SELECTOR) || el.closest(LINK_CARD_SELECTOR)) return false;
-    for (let node = el.parentElement; node && node !== root; node = node.parentElement) {
-      if (node.querySelectorAll(EDITOR_SELECTOR).length > 0) return true;
-      if (node.querySelectorAll(AVATAR_SELECTOR).length > 0) return false;
-    }
-    return true;
-  }
-  function mediaWithin(root) {
-    const own = (selector) => Array.from(root.querySelectorAll(selector)).filter((el) => isOwnMedia(el, root));
-    return hasMediaFrom({
-      imgSrcs: own("img").map((img) => img.getAttribute("src") || ""),
-      videoCount: own("video").length,
-      labels: own("[aria-label]").map((el) => el.getAttribute("aria-label") || "")
-    });
-  }
-  function composerHasMedia(composer) {
-    return mediaWithin(composer);
-  }
-  function postContainer(editor) {
-    let container = editor;
-    for (let node = editor.parentElement; node; node = node.parentElement) {
-      if (node.querySelectorAll(EDITOR_SELECTOR).length !== 1) break;
-      container = node;
-      if (node.matches(COMPOSER_SELECTOR)) break;
-    }
-    return container;
-  }
-  function editorHasMedia(editor) {
-    return mediaWithin(postContainer(editor));
-  }
-  function refForElement(el, pathname) {
-    const item = el.closest(ITEM_SELECTOR);
-    return item ? postRefForItem(item, pathname) : null;
-  }
-  function wait(ms) {
-    return new Promise((resolve) => setTimeout(resolve, ms));
-  }
-  async function waitFor(find, timeoutMs) {
-    const deadline = Date.now() + timeoutMs;
-    for (; ; ) {
-      const found = find();
-      if (found || Date.now() >= deadline) return found || null;
-      await wait(POLL_MS);
-    }
-  }
-  function buttonText(el) {
-    return (el.getAttribute("aria-label") || el.textContent || "").trim();
-  }
-  function showMessageToast(doc, message2, { error = false } = {}) {
-    const toast = doc.createElement("div");
-    toast.className = "sync-toast";
-    toast.setAttribute("role", error ? "alert" : "status");
-    toast.textContent = message2;
-    doc.body.appendChild(toast);
-    setTimeout(
-      () => {
-        toast.classList.add("sync-toast-hiding");
-        setTimeout(() => toast.remove(), 300);
-      },
-      error ? ERROR_TOAST_MS : TOAST_MS
-    );
-  }
-  async function sendBackupRecord({
-    text,
-    links,
-    langs,
-    reply,
-    quote,
-    now,
-    buildCard: makeCard,
-    detectFacets: detectFacets2,
-    createPost,
-    notify: notify2,
-    onSending
-  }) {
-    let external;
-    const cardLink = links.find((link) => link.card);
-    if (cardLink) {
-      const card = await makeCard(cardLink.url);
-      if (card.error) {
-        notify2(card.error, { error: true });
-        return false;
-      }
-      external = card.external;
-    }
-    const record = buildBackupRecord({ text, links, langs, reply, quote, now: now() });
-    if (external) record.embed = withCardEmbed(record.embed, external);
-    const finalRecord = mergeDetectedFacets(record, await detectFacets2(record.text));
-    if (onSending) onSending();
-    await createPost(finalRecord);
-    return true;
-  }
-  function startBackupPoster({ getApi: getApi2, toast } = {}) {
-    const doc = document;
-    const win = window;
-    const tracker = createTargetTracker();
-    const posted = /* @__PURE__ */ new WeakSet();
-    const notify2 = toast || ((message2, options) => showMessageToast(doc, message2, options));
-    let busy = false;
-    win.addEventListener(
-      "click",
-      (event) => {
-        const target2 = event.target;
-        if (!target2 || typeof target2.closest !== "function") return;
-        const reply = target2.closest(REPLY_BUTTON_SELECTOR);
-        if (reply) {
-          if (reply.closest(ITEM_SELECTOR))
-            tracker.noteReply(refForElement(reply, win.location.pathname));
-          return;
-        }
-        const repost = target2.closest(REPOST_BUTTON_SELECTOR);
-        if (repost) {
-          if (repost.closest(ITEM_SELECTOR)) {
-            tracker.noteRepostMenu(refForElement(repost, win.location.pathname));
-          }
-          return;
-        }
-        const quote = target2.closest(QUOTE_MENU_SELECTOR);
-        if (quote && !QUOTE_DISABLED.test(`${quote.getAttribute("aria-label") || ""} ${quote.textContent || ""}`)) {
-          tracker.noteQuote();
-        }
-      },
-      true
-    );
-    function currentComposer() {
-      return doc.querySelector(COMPOSER_SELECTOR);
-    }
-    function bskyStorage() {
-      try {
-        return win.localStorage.getItem("BSKY_STORAGE");
-      } catch {
-        return null;
-      }
-    }
-    function languages() {
-      return postLanguages({ stored: bskyStorage(), navigatorLanguage: win.navigator?.language });
-    }
-    function account(api, loggedIn) {
-      return accountCheck({
-        bskyDid: bskyAccountDid(bskyStorage()),
-        apiDid: api?.agent?.session?.did,
-        loggedIn
-      });
-    }
-    let unavailableMessage = null;
-    async function resolveTarget(api, ref) {
-      const did2 = ref.handle.startsWith("did:") ? ref.handle : await api.resolveHandleToDid(ref.handle);
-      if (!did2) throw new Error(BACKUP_MESSAGES.targetMissing);
-      const uri2 = `at://${did2}/${POST_COLLECTION}/${ref.rkey}`;
-      const { data } = await api.agent.getPosts({ uris: [uri2] });
-      const post = data?.posts?.[0];
-      if (!post || !post.uri || !post.cid) throw new Error(BACKUP_MESSAGES.targetMissing);
-      const parent = { uri: post.uri, cid: post.cid };
-      const root = post.record?.reply?.root;
-      return {
-        parent,
-        root: root && root.uri && root.cid ? { uri: root.uri, cid: root.cid } : parent
-      };
-    }
-    async function closeComposer(composer) {
-      const scope = composerScope(composer);
-      const cancel = scope.querySelector(CANCEL_SELECTOR) || Array.from(scope.querySelectorAll("button, [role=button]")).find(
-        (b) => /^cancel$/i.test(buttonText(b))
-      );
-      if (!cancel) return false;
-      cancel.click();
-      const discard = await waitFor(
-        () => Array.from(doc.querySelectorAll("button, [role=button]")).find(
-          (b) => !composer.contains(b) && DISCARD_TEXT.test(buttonText(b))
-        ),
-        DISCARD_WAIT_MS
-      );
-      if (!discard) return false;
-      discard.click();
-      return true;
-    }
-    return {
-      available() {
-        unavailableMessage = null;
-        const composer = currentComposer();
-        if (!composer) return false;
-        tracker.composerSeen(composer);
-        const api = getApi2 && getApi2();
-        const accountState = api ? account(api, false) : "unknown";
-        const kind = composerKind(composer);
-        const ok = backupAvailable({
-          hasApi: Boolean(api),
-          editorCount: composer.querySelectorAll(EDITOR_SELECTOR).length,
-          hasMedia: composerHasMedia(composer),
-          kind,
-          target: tracker.targetFor(composer),
-          account: accountState,
-          interactionDefault: interactionIsDefault({
-            kind,
-            gateLabels: composerGateLabels(composer)
-          })
-        });
-        if (!ok && api && accountState !== "ok") {
-          unavailableMessage = accountState === "mismatch" ? BACKUP_MESSAGES.wrongAccount : BACKUP_MESSAGES.unknownAccount;
-        }
-        return ok;
-      },
-      // Why backup can't be used here, when it is something other than the usual reasons.
-      blockMessage() {
-        return unavailableMessage;
-      },
-      // Non-null while this composer belongs to backup posting: every send from it is stopped.
-      claim(composer) {
-        return claimMessage({ busy, posted: Boolean(composer) && posted.has(composer) });
-      },
-      composerSeen(composer) {
-        tracker.composerSeen(composer);
-      },
-      async post({ composer, editors }) {
-        if (busy || !composer || !editors || editors.length !== 1) return false;
-        if (posted.has(composer)) {
-          notify2(BACKUP_MESSAGES.alreadyPosted, { error: true });
-          return false;
-        }
-        const api = getApi2 && getApi2();
-        if (!api) return false;
-        busy = true;
-        let sent = false;
-        try {
-          if (!api.agent.session) await api.login();
-          const accountState = account(api, true);
-          if (accountState !== "ok") {
-            notify2(
-              accountState === "mismatch" ? BACKUP_MESSAGES.wrongAccount : BACKUP_MESSAGES.unknownAccount,
-              { error: true }
-            );
-            return false;
-          }
-          const text = editorText(editors[0]);
-          const { links, problems } = parseMarkdownLinks(text);
-          if (problems.length > 0 || links.length === 0) return false;
-          const target2 = tracker.targetFor(composer);
-          let reply;
-          let quote;
-          if (target2) {
-            const refs = await resolveTarget(api, target2.ref);
-            if (target2.kind === "reply") reply = refs;
-            else quote = refs.parent;
-          }
-          const created = await sendBackupRecord({
-            text,
-            links,
-            langs: languages(),
-            reply,
-            quote,
-            now: () => (/* @__PURE__ */ new Date()).toISOString(),
-            buildCard: (url) => buildCard(url, {
-              fetch: (...args) => window.fetch(...args),
-              prepareThumb,
-              // Never rejects: buildCard treats a 401/403 status as a failed card.
-              uploadBlob: (dataUri, mime) => api.uploadBlob(dataUriToBytes(dataUri), mime).then(
-                (blob2) => ({ blob: blob2 }),
-                (e) => ({ error: String(e?.message || e), status: Number(e?.status) || 0 })
-              )
-            }),
-            detectFacets: async (recordText) => {
-              const rt = new RichText({ text: recordText });
-              await rt.detectFacets(api.agent);
-              return rt.facets;
-            },
-            createPost: (record) => api.createPost(record),
-            notify: notify2,
-            onSending: () => {
-              sent = true;
-            }
-          });
-          if (!created) return false;
-          posted.add(composer);
-          notify2(BACKUP_MESSAGES.posted);
-          try {
-            await closeComposer(composer);
-          } catch (error) {
-            console.warn("[bluesky-navigator] Could not close the composer after posting", error);
-          }
-          return true;
-        } catch (error) {
-          notify2(failureMessage({ error, sent }), { error: true });
-          return false;
-        } finally {
-          busy = false;
-        }
-      }
-    };
-  }
   function sidecarStops(root, pageIndex, keys, sortOrder) {
     const stops = [];
     const walk = (node, anchor, path) => {
@@ -92734,6 +96299,7 @@ ${piece.url}`;
   const SIDECAR_JUMP_RETRY_MS = 100;
   const NEW_REPLY_ATTR = "data-bsky-nav-new-reply";
   const NEW_REPLY_PILL_CLASS = "bsky-nav-new-reply-pill";
+  const MAIN_POST_TIME_REGEX = /\d[:.]\d\d.*·.*\d|\d.*·.*\d[:.]\d\d/;
   function newRepliesLabel(count2) {
     return `${count2} new ${count2 === 1 ? "reply" : "replies"}`;
   }
@@ -92754,7 +96320,7 @@ ${piece.url}`;
     pill.title = "New since you last checked this watched thread, not read yet";
     anchor.after(pill);
   }
-  function isShown$1(element) {
+  function isShown(element) {
     return !!element?.isConnected && element.offsetParent !== null;
   }
   function hasThreadLineAbove(item) {
@@ -92781,6 +96347,7 @@ ${piece.url}`;
       this.visitElsewhereKeys = /* @__PURE__ */ new Set();
       this.newReplyThreads = /* @__PURE__ */ new Map();
       this.newReplyJump = null;
+      this.mainPosts = /* @__PURE__ */ new WeakMap();
       window.addEventListener("popstate", () => {
         this.historyNavUrl = window.location.href;
       });
@@ -92808,7 +96375,7 @@ ${piece.url}`;
       if (!this.leftPostPages) return;
       this.leftPostPages = false;
       const fromHistory = this.historyNavUrl === window.location.href;
-      if (fromHistory && this.postIdFromUrl() === this.threadPostId && isShown$1(this.selectedItem?.[0])) {
+      if (fromHistory && this.postIdFromUrl() === this.threadPostId && isShown(this.selectedItem?.[0])) {
         this.historyNavUrl = null;
         this.takePendingComposer();
         $(this.items).not(this.selectedItem).filter(".item-selection-active").each((i, item) => this.applyItemStyle(item, false));
@@ -92826,6 +96393,7 @@ ${piece.url}`;
      * nodes, and the observer's load selects its URL post once they render.
      */
     onUrlChange() {
+      super.onUrlChange();
       clearTimeout(this.urlChangeLoadTimeout);
       const fromHistory = this.historyNavUrl === window.location.href;
       if (!this.hasStaleItems() && !(fromHistory && this.postIdFromUrl() !== this.threadPostId)) {
@@ -92926,6 +96494,28 @@ ${piece.url}`;
       );
       if (pageKeys.length > 0) this.newReplyFocus = { keys: pageKeys, deadline: visit.deadline };
     }
+    /**
+     * The main post, by the time below its text. bsky.app gives that no link, so which post it is
+     * comes from the page's address when the time is first seen. Not while it is hidden: the address
+     * is then that of the page over it.
+     */
+    mainPostHeader(el, isOwn) {
+      const time = [...el.querySelectorAll('div[dir="auto"]')].findLast(
+        (node) => MAIN_POST_TIME_REGEX.test(node.textContent) && !node.closest("[data-word-wrap], button") && isOwn(node)
+      );
+      if (!time) return { post: null, header: null };
+      const text = time.textContent;
+      let known = this.mainPosts.get(time);
+      if (known?.text !== text) {
+        if (isHidden(time)) return { post: null, header: null };
+        known = { text, post: postOfHref(window.location.pathname) };
+        if (known.post) this.mainPosts.set(time, known);
+      }
+      const name = [...el.querySelectorAll('a[href^="/profile/"]')].find(
+        (link) => isOwn(link) && link.textContent.trim()
+      );
+      return { post: known.post, header: name ? headerRowOf(name) : null };
+    }
     /** Mark (or unmark) one of bsky.app's thread items. */
     markNewReply(element) {
       const el = element?.jquery ? element[0] : element;
@@ -92981,7 +96571,7 @@ ${piece.url}`;
     newReplyIndexes() {
       if (!this.items) return [];
       return $(this.items).get().map(
-        (item, i) => this.visitNewReplyKeys.has(this.postIdForItem(item)) && isShown$1(item) ? i : -1
+        (item, i) => this.visitNewReplyKeys.has(this.postIdForItem(item)) && isShown(item) ? i : -1
       ).filter((i) => i >= 0);
     }
     /** The batches of new replies this page's thread belongs to, by watched post. */
@@ -92994,7 +96584,7 @@ ${piece.url}`;
     shownItemIndexes() {
       const indexes = /* @__PURE__ */ new Map();
       $(this.items || []).get().forEach((item, i) => {
-        const postId = isShown$1(item) ? this.postIdForItem(item) : null;
+        const postId = isShown(item) ? this.postIdForItem(item) : null;
         if (postId && !indexes.has(postId)) indexes.set(postId, i);
       });
       return indexes;
@@ -93140,7 +96730,7 @@ ${piece.url}`;
         return;
       }
       const items = $(this.items).get();
-      const target2 = pending2.keys.filter((key) => !this.isReplyRead(key)).map((key) => items.findIndex((item) => this.postIdForItem(item) === key)).find((i) => i >= 0 && isShown$1(items[i]));
+      const target2 = pending2.keys.filter((key) => !this.isReplyRead(key)).map((key) => items.findIndex((item) => this.postIdForItem(item) === key)).find((i) => i >= 0 && isShown(items[i]));
       if (target2 === void 0) {
         this.announceNewRepliesElsewhereSoon();
         return;
@@ -93149,7 +96739,7 @@ ${piece.url}`;
       this.newReplyVisit = null;
       if (this.postIdForItem(items[target2]) !== urlPostId) this.setIndex(target2, false, true);
       const count2 = items.filter(
-        (item) => isShown$1(item) && this.isNewReply(this.postIdForItem(item))
+        (item) => isShown(item) && this.isNewReply(this.postIdForItem(item))
       ).length;
       this.announceNewReplies(count2, this.newRepliesElsewhere().length);
     }
@@ -93420,7 +97010,7 @@ ${piece.url}`;
       this.historyNavUrl = null;
       this.cancelPendingReplyWait();
       if (fromHistory) this.takePendingComposer();
-      const saved = fromHistory ? this.threadSelections.get(urlPostId)?.find((entry) => isShown$1(entry.element.deref())) : null;
+      const saved = fromHistory ? this.threadSelections.get(urlPostId)?.find((entry) => isShown(entry.element.deref())) : null;
       const kept = !!saved;
       this.historyRestorePostId = kept ? saved.postId : null;
       this.keepHistoryScroll = kept;
@@ -93488,7 +97078,7 @@ ${piece.url}`;
       const replies = [];
       for (let i = anchor + 1; i < items.length; i++) {
         const item = items[i];
-        if (!isShown$1(item) || item.classList.contains("filtered") || item.closest(".filtered")) {
+        if (!isShown(item) || item.classList.contains("filtered") || item.closest(".filtered")) {
           continue;
         }
         replies.push({ i, left: item.getBoundingClientRect().left, item });
@@ -94831,117 +98421,6 @@ ${piece.url}`;
       }
     }
   }
-  function wellFormed(text) {
-    if (typeof text.toWellFormed === "function") return text.toWellFormed();
-    return text.replace(
-      /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g,
-      "\uFFFD"
-    );
-  }
-  function recordJson(record) {
-    return JSON.stringify(
-      record,
-      (key, value) => typeof value === "string" ? wellFormed(value) : value
-    );
-  }
-  function recordQueries({ table, idField, isValidId, recordId, tombstoneTtlMs }) {
-    function isValidRecord2(record) {
-      return Boolean(record) && isValidId(record[idField]) && isValidTimestamp(record.watchedAt) && isValidTimestamp(record.updatedAt) && (record.removedAt == null || isValidTimestamp(record.removedAt));
-    }
-    function buildUpserts2(records) {
-      const statements = [];
-      const skipped = [];
-      for (const record of records) {
-        if (!isValidRecord2(record)) {
-          skipped.push(record?.[idField]);
-          continue;
-        }
-        statements.push(`UPSERT ${recordId(record[idField])} CONTENT ${recordJson(record)};`);
-      }
-      return { statements, skipped };
-    }
-    function buildSelect2(ids) {
-      if (ids === void 0) return `SELECT * FROM ${table};`;
-      const recordIds = ids.filter(isValidId).map(recordId);
-      return recordIds.length > 0 ? `SELECT * FROM ${recordIds.join(", ")};` : null;
-    }
-    function buildCleanup2(nowMs) {
-      const cutoff = new Date(nowMs - tombstoneTtlMs).toISOString();
-      return `DELETE ${table} WHERE removedAt != NONE AND removedAt != NULL AND removedAt < "${cutoff}";`;
-    }
-    return { isValidRecord: isValidRecord2, buildUpserts: buildUpserts2, buildSelect: buildSelect2, buildCleanup: buildCleanup2 };
-  }
-  function watchRecordId(postId) {
-    return `watch:${postId.replace(/[^a-zA-Z0-9_]/g, "_")}`;
-  }
-  const TIMESTAMP_FIELDS = [
-    "watchedAt",
-    "updatedAt",
-    "lastActivityAt",
-    "removedAt",
-    "knownBefore",
-    "kindsUpdatedAt"
-  ];
-  function normalizeTime(value) {
-    if (typeof value !== "string") return value;
-    const t = Date.parse(value);
-    return isNaN(t) ? value : new Date(t).toISOString();
-  }
-  const queries = recordQueries({
-    table: "watch",
-    idField: "postId",
-    isValidId: isValidPostId,
-    recordId: watchRecordId,
-    tombstoneTtlMs: WATCH_TOMBSTONE_TTL_MS
-  });
-  const buildWatchUpsertStatements = queries.buildUpserts;
-  const buildWatchSelectQuery = queries.buildSelect;
-  const buildWatchCleanupQuery = queries.buildCleanup;
-  function parseWatchRows(rows) {
-    const map = {};
-    for (const row of rows || []) {
-      if (!row || !isValidPostId(row.postId)) continue;
-      const { id: id2, ...record } = row;
-      const parsed = {
-        ...record,
-        known: Array.isArray(record.known) ? record.known : [],
-        unseen: Array.isArray(record.unseen) ? record.unseen.map(
-          (r) => r && typeof r === "object" ? { ...r, indexedAt: normalizeTime(r.indexedAt) } : r
-        ) : []
-      };
-      for (const field of TIMESTAMP_FIELDS) {
-        if (field in parsed) parsed[field] = normalizeTime(parsed[field]);
-      }
-      for (const kind of ["reposts", "quotes"]) {
-        const sub = record[kind];
-        if (!sub || typeof sub !== "object" || Array.isArray(sub)) {
-          delete parsed[kind];
-          continue;
-        }
-        parsed[kind] = {
-          ...sub,
-          known: Array.isArray(sub.known) ? sub.known : [],
-          unseen: Array.isArray(sub.unseen) ? sub.unseen.map(
-            (r) => r && typeof r === "object" ? {
-              ...r,
-              ..."indexedAt" in r && { indexedAt: normalizeTime(r.indexedAt) },
-              ..."foundAt" in r && { foundAt: normalizeTime(r.foundAt) }
-            } : r
-          ) : []
-        };
-        if ("knownBefore" in sub) parsed[kind].knownBefore = normalizeTime(sub.knownBefore);
-      }
-      if (!parsed.kinds || typeof parsed.kinds !== "object" || Array.isArray(parsed.kinds)) {
-        delete parsed.kinds;
-        delete parsed.kindsUpdatedAt;
-      }
-      const seenBatch = normalizeSeenBatch(record.seenBatch);
-      if (seenBatch) parsed.seenBatch = seenBatch;
-      else delete parsed.seenBatch;
-      map[record.postId] = parsed;
-    }
-    return map;
-  }
   const WATCHES_GM_KEY = "bluesky_navigator_watches";
   const watchAdapter = {
     gmKey: WATCHES_GM_KEY,
@@ -94965,1557 +98444,662 @@ ${piece.url}`;
       super({ getValue, setValue, remote, timers, adapter: watchAdapter });
     }
   }
-  const CLAIM_SETTLE_MS = 100;
-  function createTabClaim({ key, getValue, setValue, timers = REAL_TIMERS, tabId }) {
-    function read2() {
+  const COLLECTION_DB_NAME = "bsky-nav-topics";
+  const DB_VERSION = 1;
+  const STORE_NAME = "topics";
+  const TIME_LIMIT_MS = 5e3;
+  const RETRY_AFTER_MS = 60 * 1e3;
+  const timeLimitError = () => Object.assign(new Error("Took too long"), { isTimeLimit: true });
+  function putMerged(store, topics, merged) {
+    for (const topic of topics) {
+      store.get(topic.topicId).onsuccess = ({ target: target2 }) => {
+        const next = mergeCollected(readCollected(target2.result, topic.topicId), topic);
+        merged.push(next);
+        store.put(next);
+      };
+    }
+  }
+  function pageIndexedDB() {
+    try {
+      return globalThis.indexedDB ?? null;
+    } catch {
+      return null;
+    }
+  }
+  function openChannel() {
+    try {
+      return new globalThis.BroadcastChannel(COLLECTION_DB_NAME);
+    } catch {
+      return null;
+    }
+  }
+  class CollectionStore {
+    /**
+     * @param {object} [options]
+     * @param {IDBFactory|null} [options.indexedDB]
+     * @param {BroadcastChannel|null} [options.channel] this store's own; `close` closes it
+     * @param {{setTimeout: Function, clearTimeout: Function, now: () => number}} [options.timers]
+     */
+    constructor({ indexedDB = pageIndexedDB(), channel = openChannel(), timers = REAL_TIMERS } = {}) {
+      this._indexedDB = indexedDB;
+      this._channel = channel;
+      this._timers = timers;
+      this._listeners = /* @__PURE__ */ new Set();
+      this._memory = /* @__PURE__ */ new Map();
+      this._connection = null;
+      this._lastCall = Promise.resolve();
+      this._unsavedIds = /* @__PURE__ */ new Set();
+      this._inMemoryOnly = false;
+      this._pausedAt = null;
+      this._hasWarned = false;
+      this._stopWaiting = () => {
+      };
+      this._closed = false;
+      if (channel) channel.onmessage = ({ data }) => this._onMessage(data);
+    }
+    /**
+     * Every collected topic, without stored records that can't be used. Treat them as read-only.
+     * @returns {Promise<object[]>} CollectedTopic[]
+     */
+    async load() {
+      await this._run(
+        "readonly",
+        (store, done) => {
+          store.getAll().onsuccess = ({ target: target2 }) => {
+            done(target2.result.map((record) => readCollected(record)).filter(Boolean));
+          };
+        },
+        (topics) => {
+          this._memory = new Map(topics.map((topic) => [topic.topicId, topic]));
+        },
+        () => {
+        }
+      );
+      return [...this._memory.values()];
+    }
+    /**
+     * Save these topics, merged with what other tabs have saved of them. Stored records that can't
+     * be used are replaced; malformed topics given here are left out.
+     * @param {object[]} given CollectedTopic[]
+     * @returns {Promise<void>}
+     */
+    async put(given) {
+      const topics = given.map((topic) => readCollected(topic)).filter(Boolean);
+      if (!topics.length) return;
+      await this._run(
+        "readwrite",
+        (store, done) => {
+          const merged = [];
+          done(merged);
+          putMerged(store, topics, merged);
+        },
+        (merged) => {
+          this._remember(merged);
+          this._tell(topics.map((topic) => topic.topicId));
+        },
+        () => {
+          this._remember(topics.map((t) => mergeCollected(this._memory.get(t.topicId), t)));
+          for (const { topicId } of topics) this._unsavedIds.add(topicId);
+        }
+      );
+    }
+    /**
+     * Delete topics.
+     * @param {string[]} ids
+     * @returns {Promise<void>}
+     */
+    async remove(ids) {
+      if (!ids.length) return;
+      const forget = () => {
+        for (const id2 of ids) {
+          this._memory.delete(id2);
+          this._unsavedIds.delete(id2);
+        }
+      };
+      await this._run(
+        "readwrite",
+        (store) => ids.forEach((id2) => store.delete(id2)),
+        () => {
+          forget();
+          this._tell(ids);
+        },
+        forget
+      );
+    }
+    /**
+     * Delete every topic.
+     * @returns {Promise<void>}
+     */
+    async clear() {
+      await this._run(
+        "readwrite",
+        (store, done) => {
+          store.getAllKeys().onsuccess = ({ target: target2 }) => done(target2.result);
+          store.clear();
+        },
+        (ids) => {
+          this._memory.clear();
+          if (ids.length) this._tell(ids);
+        },
+        () => {
+          this._memory.clear();
+          this._unsavedIds.clear();
+        }
+      );
+    }
+    /**
+     * Hear about changes made by other tabs.
+     * @param {(topicIds: string[]) => void} cb called with the topics saved or deleted
+     * @returns {() => void} stops it
+     */
+    onChange(cb) {
+      this._listeners.add(cb);
+      return () => this._listeners.delete(cb);
+    }
+    /**
+     * Let the database and the channel go, for good. Calls that are waiting finish from memory at
+     * once, as do later ones; a transaction already running may still finish in the database.
+     */
+    close() {
+      if (this._closed) return;
+      this._closed = true;
+      this._listeners.clear();
+      this._channel?.close();
+      this._stopWaiting(new Error("Closed"));
+      this._disconnect();
+    }
+    _remember(topics) {
+      for (const topic of topics) this._memory.set(topic.topicId, topic);
+    }
+    /** Run a call when those made before it are done, so a slow one can't undo a later one. */
+    _run(...call) {
+      const next = () => this._runNow(...call);
+      this._lastCall = this._lastCall.then(next, next);
+      return this._lastCall;
+    }
+    /**
+     * Run one transaction, then `onSaved` with what `work` passed to `done`. If the database can't
+     * be used, run `inMemory` instead.
+     */
+    async _runNow(mode, work, onSaved, inMemory) {
+      if (!this._mayUseDatabase()) {
+        inMemory();
+        return;
+      }
+      let result;
       try {
-        return JSON.parse(getValue(key, "null"));
-      } catch {
+        await this._saveUnsaved();
+        result = await this._transact(mode, work);
+      } catch (error) {
+        this._fallBack(error);
+        inMemory();
+        return;
+      }
+      onSaved(result);
+    }
+    _mayUseDatabase() {
+      if (this._inMemoryOnly || this._closed) return false;
+      if (this._pausedAt === null) return true;
+      const elapsed = this._timers.now() - this._pausedAt;
+      if (elapsed >= 0 && elapsed < RETRY_AFTER_MS) return false;
+      this._pausedAt = null;
+      return true;
+    }
+    /** Save the topics put while the database was left alone. */
+    async _saveUnsaved() {
+      if (!this._unsavedIds.size) return;
+      const ids = [...this._unsavedIds];
+      const topics = ids.map((id2) => this._memory.get(id2));
+      const merged = [];
+      await this._transact("readwrite", (store) => putMerged(store, topics, merged));
+      this._unsavedIds.clear();
+      this._remember(merged);
+      this._tell(ids);
+    }
+    /** Run one transaction. Resolves with what `work` passed to `done`. */
+    async _transact(mode, work) {
+      const checkOpen = () => {
+        if (this._closed) throw new Error("Closed");
+      };
+      checkOpen();
+      this._connection ??= this._open();
+      const db = await this._connection;
+      checkOpen();
+      let transaction;
+      let result;
+      await this._limited(
+        (resolve, reject) => {
+          transaction = db.transaction(STORE_NAME, mode);
+          transaction.oncomplete = () => resolve();
+          transaction.onabort = () => reject(transaction.error ?? new Error("Aborted"));
+          work(transaction.objectStore(STORE_NAME), (value) => result = value);
+        },
+        () => {
+          try {
+            transaction.abort();
+          } catch {
+          }
+        }
+      );
+      return result;
+    }
+    /**
+     * Like `new Promise(start)`, but fails after the time limit, and when the store closes. The
+     * functions given to `start` return whether the promise was still waiting.
+     */
+    _limited(start, onTimeLimit = () => {
+    }) {
+      return new Promise((resolve, reject) => {
+        let isWaiting = true;
+        let timer = null;
+        const settleWith = (settle) => (value) => {
+          if (!isWaiting) return false;
+          isWaiting = false;
+          this._timers.clearTimeout(timer);
+          settle(value);
+          return true;
+        };
+        const fail = settleWith(reject);
+        this._stopWaiting = fail;
+        timer = this._timers.setTimeout(() => {
+          if (fail(timeLimitError())) onTimeLimit();
+        }, TIME_LIMIT_MS);
+        try {
+          start(settleWith(resolve), fail);
+        } catch (error) {
+          fail(error);
+        }
+      });
+    }
+    /** Go on from memory: for a while after a time limit, else for as long as the page is open. */
+    _fallBack(error) {
+      if (this._closed) return;
+      if (error?.isTimeLimit) this._pausedAt = this._timers.now();
+      else this._inMemoryOnly = true;
+      this._disconnect();
+      if (this._hasWarned) return;
+      this._hasWarned = true;
+      console.warn("Topic posts can't be saved now, so they are kept in memory:", error);
+    }
+    _disconnect() {
+      this._connection?.then(
+        (db) => db.close(),
+        () => {
+        }
+      );
+      this._connection = null;
+    }
+    /** Open the database, creating it if needed. */
+    _open() {
+      return this._limited((resolve, reject) => {
+        if (!this._indexedDB) throw new Error("No IndexedDB");
+        const request = this._indexedDB.open(COLLECTION_DB_NAME, DB_VERSION);
+        request.onupgradeneeded = () => {
+          const db = request.result;
+          if (!db.objectStoreNames.contains(STORE_NAME)) {
+            db.createObjectStore(STORE_NAME, { keyPath: "topicId" });
+          }
+        };
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => {
+          const db = request.result;
+          db.onversionchange = () => {
+            db.close();
+            this._connection = null;
+          };
+          db.onclose = () => {
+            this._connection = null;
+          };
+          if (!resolve(db)) db.close();
+        };
+      });
+    }
+    _tell(changedIds2) {
+      if (!this._closed) this._channel?.postMessage({ changedIds: changedIds2 });
+    }
+    _onMessage(data) {
+      const ids = data?.changedIds;
+      if (!Array.isArray(ids) || !ids.every((id2) => typeof id2 === "string")) return;
+      for (const cb of this._listeners) {
+        try {
+          cb(ids);
+        } catch (error) {
+          console.warn("Topic change listener failed:", error);
+        }
+      }
+    }
+  }
+  const COLLECT_MS = 100;
+  const BATCH_SIZE = 25;
+  const MAX_POSTS = 5e3;
+  const RETRY_MS = 60 * 1e3;
+  const LOGIN_RETRY_MS = 10 * 60 * 1e3;
+  const HANDLE = /^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]([a-z0-9-]*[a-z0-9])?$/;
+  const DID = /^did:[a-z]+:[A-Za-z0-9._:%-]*[A-Za-z0-9._-]$/;
+  const RKEY = /^[A-Za-z0-9._:~-]{1,512}$/;
+  const POST_URI = /^at:\/\/([^/]+)\/app\.bsky\.feed\.post\/([^/]+)$/;
+  const INVALID_HANDLE = "handle.invalid";
+  const isDid = (actor) => actor.startsWith("did:");
+  const normalizeActor = (actor) => isDid(actor) ? actor : actor.toLowerCase();
+  function validRef({ actor, rkey }) {
+    if (typeof actor !== "string" || typeof rkey !== "string" || !RKEY.test(rkey)) return null;
+    const normalized = normalizeActor(actor);
+    const isValid2 = isDid(normalized) ? DID.test(normalized) : HANDLE.test(normalized) && normalized !== INVALID_HANDLE;
+    return isValid2 ? { actor: normalized, rkey } : null;
+  }
+  function ownThreadRoot({ authorDid, replyRoot }) {
+    const [, did2, rkey] = replyRoot?.match(POST_URI) ?? [];
+    return did2 && did2 === authorDid ? validRef({ actor: did2, rkey }) : null;
+  }
+  class PostFacts {
+    /**
+     * @param {object} options
+     * @param {import('../api.js').BlueskyAPI|object} [options.api] or one from createPublicApi()
+     * @param {{setTimeout: Function, clearTimeout: Function, now: () => number}} [options.timers]
+     * @param {{isHidden: () => boolean, onChange: Function}} [options.visibility]
+     * @param {() => boolean} [options.isWanted] asked before each request; if false, everything
+     *   waiting is dropped
+     * @param {(uri: string) => boolean} [options.isListed] whether a topic lists the post, so that
+     *   it needs no lookup
+     */
+    constructor({
+      api,
+      timers = REAL_TIMERS,
+      visibility = REAL_VISIBILITY,
+      isWanted = () => true,
+      isListed = () => false
+    } = {}) {
+      this._api = api;
+      this._timers = timers;
+      this._visibility = visibility;
+      this._isWanted = isWanted;
+      this._isListed = isListed;
+      this._listeners = /* @__PURE__ */ new Set();
+      this._facts = /* @__PURE__ */ new Map();
+      this._dids = /* @__PURE__ */ new Map();
+      this._answered = /* @__PURE__ */ new Set();
+      this._reopened = /* @__PURE__ */ new Set();
+      this._failedAt = /* @__PURE__ */ new Map();
+      this._loginFailedAt = null;
+      this._queue = /* @__PURE__ */ new Map();
+      this._start = null;
+      this._run = null;
+      if (api) {
+        visibility.onChange(() => {
+          if (this._queue.size > 0) this._schedule(0);
+        });
+      }
+    }
+    /**
+     * @param {string} uri with the author's DID
+     * @returns {object|undefined} PostFacts, if known
+     */
+    get(uri2) {
+      return this._facts.get(uri2);
+    }
+    /**
+     * The same as `get`, and keeps the post from being the next to be dropped when there are too many.
+     * @param {string} uri
+     * @returns {object|undefined} PostFacts, if known
+     */
+    use(uri2) {
+      const facts = this._facts.get(uri2);
+      if (facts) {
+        this._facts.delete(uri2);
+        this._facts.set(uri2, facts);
+      }
+      return facts;
+    }
+    /**
+     * The URI of a post known by its page's address.
+     * @param {{actor: string, rkey: string}} ref `actor` is a handle or DID
+     * @returns {string|null} null while the handle's account isn't known
+     */
+    uriOf({ actor, rkey }) {
+      const did2 = isDid(actor) ? actor : this._dids.get(normalizeActor(actor));
+      return did2 ? `at://${did2}/app.bsky.feed.post/${rkey}` : null;
+    }
+    /**
+     * Take in posts that are already at hand, without any request.
+     * @param {object[]} postViews PostView[]; anything else in it is skipped
+     */
+    learn(postViews) {
+      const learned = [];
+      const dids = /* @__PURE__ */ new Map();
+      for (const view of postViews) {
+        const { did: did2, handle: handle2 } = view?.author ?? {};
+        if (!did2 || !view.record) continue;
+        if (handle2 && handle2 !== INVALID_HANDLE) dids.set(normalizeActor(handle2), did2);
+        const facts = factsOf(view);
+        if (!facts.uri || this._facts.has(facts.uri)) continue;
+        this._facts.set(facts.uri, facts);
+        learned.push(facts.uri);
+      }
+      for (const uri2 of this._facts.keys()) {
+        if (this._facts.size <= MAX_POSTS) break;
+        this._facts.delete(uri2);
+        if (!this._reopened.has(uri2) && this._answered.delete(uri2)) this._reopened.add(uri2);
+      }
+      this._tell([...learned, ...this._setDids(dids)]);
+    }
+    /**
+     * Ask for a post, and if it is its author's own reply, for the post that starts the thread.
+     * Does nothing for what is known, waiting or not to be asked for (again) now.
+     * @param {{actor: string, rkey: string}} ref `actor` is a handle or DID
+     */
+    want(ref) {
+      const valid = this._api && validRef(ref);
+      if (!valid) return;
+      this._enqueue(valid);
+      if (this._queue.size > 0) this._schedule(COLLECT_MS);
+    }
+    /**
+     * Hear about posts that have become known, or can now be found by their author's handle.
+     * @param {(uris: string[]) => void} cb
+     * @returns {() => void} stops it
+     */
+    onLearned(cb) {
+      this._listeners.add(cb);
+      return () => this._listeners.delete(cb);
+    }
+    /** Drop everything waiting to be looked up, and any answers still on their way. */
+    cancel() {
+      this._run = null;
+      this._queue.clear();
+      this._unschedule();
+    }
+    _tell(uris) {
+      const distinct = [...new Set(uris)];
+      if (distinct.length > 0) this._listeners.forEach((cb) => cb(distinct));
+    }
+    /**
+     * Note the accounts of handles.
+     * @param {Map<string, string|null>} dids by handle
+     * @returns {string[]} the URIs of the known posts by accounts whose handle is new
+     */
+    _setDids(dids) {
+      const found = /* @__PURE__ */ new Set();
+      for (const [handle2, did2] of dids) {
+        if (did2 && this._dids.get(handle2) !== did2) found.add(did2);
+        this._dids.set(handle2, did2);
+      }
+      if (found.size === 0) return [];
+      return [...this._facts.values()].filter((f) => found.has(f.authorDid)).map((f) => f.uri);
+    }
+    _failedLately(name) {
+      const elapsed = this._timers.now() - this._failedAt.get(name);
+      return elapsed >= 0 && elapsed < RETRY_MS;
+    }
+    /** Whether a post is to be looked up now. */
+    _isOpen(ref) {
+      if (this._dids.get(ref.actor) === null) return false;
+      const uri2 = this.uriOf(ref);
+      if (this._facts.has(uri2) || this._answered.has(uri2) || this._isListed(uri2)) return false;
+      return !this._failedLately(ref.actor) && !this._failedLately(uri2);
+    }
+    /** Queue a post if it is to be looked up; if it is known, the root of its thread instead. */
+    _enqueue(ref) {
+      if (this._isOpen(ref)) {
+        this._queue.set(`${ref.actor}/${ref.rkey}`, ref);
+        return;
+      }
+      const facts = this._facts.get(this.uriOf(ref));
+      const root = facts && ownThreadRoot(facts);
+      if (root && this._isOpen(root)) this._queue.set(`${root.actor}/${root.rkey}`, root);
+    }
+    /** Take out of the queue what has been answered, listed or has failed, adding roots now called for. */
+    _dropSettled() {
+      for (const [key, ref] of [...this._queue]) {
+        if (this._isOpen(ref)) continue;
+        this._queue.delete(key);
+        this._enqueue(ref);
+      }
+    }
+    /** Start the lookups after `ms`, or sooner if that was already planned. */
+    _schedule(ms) {
+      if (this._run || this._visibility.isHidden()) return;
+      const at = this._timers.now() + ms;
+      if (this._start && this._start.at <= at) return;
+      this._unschedule();
+      const id2 = this._timers.setTimeout(() => {
+        this._start = null;
+        this._lookUp();
+      }, ms);
+      this._start = { id: id2, at };
+    }
+    _unschedule() {
+      if (this._start) this._timers.clearTimeout(this._start.id);
+      this._start = null;
+    }
+    /** Look up everything waiting, one request at a time, for as long as requests may be made. */
+    async _lookUp() {
+      const run = {};
+      this._run = run;
+      let pauseMs = 0;
+      this._dropSettled();
+      while (this._queue.size > 0) {
+        pauseMs = await this._msUntilReady();
+        if (this._run !== run) return;
+        if (pauseMs > 0) break;
+        this._dropSettled();
+        if (this._queue.size === 0) break;
+        await this._requestNext(run);
+        if (this._run !== run) return;
+        this._dropSettled();
+      }
+      this._run = null;
+      if (this._queue.size > 0) this._schedule(pauseMs);
+    }
+    /** How long until a request may be made; 0 for now. Logs in if needed. */
+    async _msUntilReady() {
+      if (!this._isWanted()) {
+        this.cancel();
+        return Infinity;
+      }
+      if (this._visibility.isHidden()) return Infinity;
+      if (this._api.isRateLimited()) return Math.max(1, this._api.getRateLimitRemaining()) * 1e3;
+      if (this._api.isPublic || this._api.agent?.session) return 0;
+      const sinceFailed = this._loginFailedAt === null ? Infinity : this._timers.now() - this._loginFailedAt;
+      if (sinceFailed >= 0 && sinceFailed < LOGIN_RETRY_MS) return LOGIN_RETRY_MS - sinceFailed;
+      try {
+        await withTimeout(this._timers, this._api.login());
+        if (!this._api.agent?.session) throw new Error("No session");
+      } catch (error) {
+        console.warn("Login for looking up posts failed:", error);
+        this._loginFailedAt = this._timers.now();
+        return LOGIN_RETRY_MS;
+      }
+      return this._msUntilReady();
+    }
+    /** Make the next request: for the accounts of the first posts waiting, or for the posts. */
+    async _requestNext(run) {
+      const refs = [...this._queue.values()];
+      const next = refs.slice(0, BATCH_SIZE);
+      if (next.some((ref) => !this.uriOf(ref))) {
+        const actors = refs.filter((ref) => !this.uriOf(ref)).map((ref) => ref.actor);
+        await this._resolveHandles(run, [...new Set(actors)].slice(0, BATCH_SIZE));
+      } else {
+        await this._fetchPosts(run, [...new Set(next.map((ref) => this.uriOf(ref)))]);
+      }
+    }
+    async _resolveHandles(run, handles) {
+      const profiles = await this._ask(run, handles, () => this._api.getProfiles(handles));
+      if (!profiles) return;
+      const answers = new Map(profiles.map((p) => [normalizeActor(p.handle), p.did]));
+      const open = handles.filter((handle2) => !this._dids.get(handle2));
+      this._tell(this._setDids(new Map(open.map((handle2) => [handle2, answers.get(handle2) ?? null]))));
+    }
+    async _fetchPosts(run, uris) {
+      const posts = await this._ask(run, uris, () => this._api.getPosts(uris));
+      if (!posts) return;
+      uris.forEach((uri2) => this._answered.add(uri2));
+      this.learn(posts);
+    }
+    /**
+     * Make a request for these handles or URIs, noting them as failed if it fails. One stopped by a
+     * rate limit doesn't count, so it is made again.
+     * @returns {Promise<object[]|null>} null if there is no answer, or none that is still wanted
+     */
+    async _ask(run, names, request) {
+      try {
+        const answer = await withTimeout(this._timers, request());
+        return this._run === run ? answer : null;
+      } catch (error) {
+        if (this._run !== run || this._api.isRateLimited()) return null;
+        console.warn("Looking up posts failed:", error);
+        const nowMs = this._timers.now();
+        names.forEach((name) => this._failedAt.set(name, nowMs));
         return null;
       }
     }
-    const isMine = () => read2()?.tabId === tabId;
-    async function take() {
-      setValue(key, JSON.stringify({ startedAt: timers.now(), tabId }));
-      await new Promise((resolve) => timers.setTimeout(resolve, CLAIM_SETTLE_MS));
-      return isMine();
-    }
-    return { take, isMine, read: read2 };
   }
-  const HOUR_MS$1 = 60 * 60 * 1e3;
-  const DAY_MS = 24 * HOUR_MS$1;
-  const MAX_ACTIVE_TOPICS = 20;
-  const MAX_TOPICS = 50;
-  const MAX_KNOWN_POSTS = 1e3;
-  const MAX_TOPIC_POSTS = 200;
-  const BUSY_POSTS_PER_HOUR = 10;
-  const BUSY_DUE_MS = 3 * HOUR_MS$1;
-  const DUE_MS = HOUR_MS$1;
-  const TOPIC_ENDED_MS = DAY_MS;
-  const ENDED_CHECK_MS = HOUR_MS$1;
-  const ENDED_CHECK_FOR_MS = 7 * DAY_MS;
-  const SEEN_LISTED_MS = DAY_MS;
-  const TOPIC_TOMBSTONE_TTL_MS = 30 * DAY_MS;
-  function isoOf(ms) {
-    return new Date(ms).toISOString();
-  }
-  function laterOf(a, b) {
-    if (!a) return b || null;
-    if (!b) return a;
-    const diff = timeOf(b) - timeOf(a);
-    if (diff !== 0) return diff > 0 ? b : a;
-    return b > a ? b : a;
-  }
-  function earlierOf(a, b) {
-    if (!a || !b) return a || b || null;
-    return laterOf(a, b) === a ? b : a;
-  }
-  function knownOf(record) {
-    return Array.isArray(record.known) ? record.known : [];
-  }
-  function postsOf(record) {
-    return Array.isArray(record.posts) ? record.posts : [];
-  }
-  function withLists(record) {
-    if (Array.isArray(record.known) && Array.isArray(record.posts)) return record;
-    return { ...record, known: knownOf(record), posts: postsOf(record) };
-  }
-  function compare(a, b) {
-    return a < b ? -1 : a > b ? 1 : 0;
-  }
-  function newestFirst(atField) {
-    return (a, b) => timeOf(b[atField]) - timeOf(a[atField]) || compare(a.uri, b.uri);
-  }
-  function boundKnown(entries, knownBefore) {
-    const after = (before2) => (entry) => !before2 || timeOf(entry.at) > timeOf(before2);
-    let known = entries.filter(after(knownBefore)).sort(newestFirst("at"));
-    let before = knownBefore;
-    if (known.length > MAX_KNOWN_POSTS) {
-      before = laterOf(before, known[MAX_KNOWN_POSTS].at);
-      known = known.slice(0, MAX_KNOWN_POSTS).filter(after(before));
-    }
-    return { known, knownBefore: before };
-  }
-  function flagHidden(posts, authorDids) {
-    const dids = new Set(authorDids);
-    const flags = (p) => !p.hidden && dids.has(p.authorDid);
-    return posts.some(flags) ? posts.map((p) => flags(p) ? { ...p, hidden: true } : p) : posts;
-  }
-  function boundPosts(posts) {
-    const newest = [...posts].sort(newestFirst("indexedAt"));
-    if (newest.length <= MAX_TOPIC_POSTS) return newest;
-    return [...newest.filter((p) => !p.hidden), ...newest.filter((p) => p.hidden)].slice(0, MAX_TOPIC_POSTS).sort(newestFirst("indexedAt"));
-  }
-  function storedPost(post) {
-    return {
-      uri: post.uri,
-      authorDid: post.authorDid ?? null,
-      authorHandle: post.authorHandle ?? null,
-      authorName: post.authorName ?? null,
-      authorAvatar: post.authorAvatar ?? null,
-      text: post.text ?? "",
-      indexedAt: post.indexedAt,
-      likeCount: post.likeCount ?? 0,
-      seenAt: post.seenAt ?? null,
-      reportedAt: post.reportedAt ?? null,
-      unfiltered: Boolean(post.unfiltered),
-      hidden: Boolean(post.hidden)
-    };
-  }
-  function createTopicWatch(trend, nowIso) {
-    return {
-      topicId: trend.topicId,
-      name: trend.name ?? "",
-      category: trend.category ?? "",
-      watchedAt: nowIso,
-      updatedAt: nowIso,
-      removedAt: null,
-      clearedAt: null,
-      endedAt: null,
-      lastAlertAt: null,
-      lastNewestAt: null,
-      lastCheckedAt: null,
-      baselined: false,
-      knownBefore: null,
-      known: [],
-      posts: []
-    };
-  }
-  function removeTopicWatch(record, nowIso) {
-    return {
-      ...createTopicWatch(record, record.watchedAt),
-      updatedAt: nowIso,
-      removedAt: nowIso
-    };
-  }
-  function isLiveTopic(record) {
-    return Boolean(record) && !record.removedAt;
-  }
-  function isEnded(record) {
-    return Boolean(record?.endedAt);
-  }
-  function applyTopicFeed(record, posts, nowMs, { hiddenAuthors = [], partial = false } = {}) {
-    if (!isLiveTopic(record)) return record;
-    const nowIso = isoOf(nowMs);
-    const knownUris = new Set(knownOf(record).map((k) => k.uri));
-    const stored = new Map(postsOf(record).map((p) => [p.uri, p]));
-    const added = [];
-    let lastNewestAt = record.lastNewestAt;
-    let changed = !record.baselined;
-    for (const post of posts) {
-      lastNewestAt = laterOf(lastNewestAt, post.indexedAt);
-      const old = stored.get(post.uri);
-      if (old) {
-        const unfiltered = old.unfiltered && Boolean(post.unfiltered);
-        if (unfiltered !== old.unfiltered) changed = true;
-        stored.set(post.uri, {
-          ...storedPost(post),
-          seenAt: old.seenAt,
-          reportedAt: old.reportedAt,
-          unfiltered,
-          hidden: Boolean(old.hidden || post.hidden)
-        });
-      }
-      const isKnown = knownUris.has(post.uri) || record.knownBefore && timeOf(post.indexedAt) <= timeOf(record.knownBefore);
-      if (isKnown) continue;
-      knownUris.add(post.uri);
-      added.push({ uri: post.uri, at: post.indexedAt });
-      changed = true;
-      if (!old && timeOf(post.indexedAt) > timeOf(record.watchedAt)) {
-        stored.set(post.uri, storedPost(post));
-      }
-    }
-    const found = [...stored.values()];
-    const kept = flagHidden(found, hiddenAuthors);
-    if (kept !== found) changed = true;
-    const stale = nowMs - timeOf(lastNewestAt ?? record.watchedAt) > TOPIC_ENDED_MS;
-    const settled = record.endedAt && timeOf(lastNewestAt) <= timeOf(record.lastNewestAt);
-    let endedAt = record.endedAt;
-    if (!settled && !stale) endedAt = null;
-    else if (!settled && !partial) endedAt = record.endedAt ?? nowIso;
-    if (endedAt !== record.endedAt) changed = true;
-    return {
-      ...record,
-      ...boundKnown([...knownOf(record), ...added], record.knownBefore),
-      posts: boundPosts(kept),
-      baselined: true,
-      endedAt,
-      lastNewestAt,
-      lastCheckedAt: nowIso,
-      updatedAt: changed ? nowIso : record.updatedAt
-    };
-  }
-  function endTopic(record, nowMs) {
-    if (!isLiveTopic(record)) return record;
-    const nowIso = isoOf(nowMs);
-    return {
-      ...record,
-      endedAt: record.endedAt ?? nowIso,
-      lastCheckedAt: nowIso,
-      updatedAt: record.endedAt ? record.updatedAt : nowIso
-    };
-  }
-  function isBusy(record, nowMs) {
-    const recent = knownOf(record).filter((k) => nowMs - timeOf(k.at) <= HOUR_MS$1);
-    return recent.length >= BUSY_POSTS_PER_HOUR;
-  }
-  function isShown(post, { includeUnfiltered = false } = {}) {
-    return !post.hidden && (includeUnfiltered || !post.unfiltered);
-  }
-  function unreported(record, options) {
-    if (!isLiveTopic(record)) return [];
-    return postsOf(record).filter((p) => !p.seenAt && !p.reportedAt && isShown(p, options));
-  }
-  function isDue(record, nowMs, joinMs = 0, options) {
-    if (unreported(record, options).length === 0) return false;
-    const wait2 = isBusy(record, nowMs) ? BUSY_DUE_MS : DUE_MS;
-    return nowMs - timeOf(record.lastAlertAt ?? record.watchedAt) >= wait2 - joinMs;
-  }
-  function needsCheck(record, nowMs, trendingIds) {
-    if (!isLiveTopic(record)) return false;
-    if (!isEnded(record) || trendingIds.has(record.topicId)) return true;
-    return nowMs - timeOf(record.endedAt) <= ENDED_CHECK_FOR_MS && nowMs - timeOf(record.lastCheckedAt) >= ENDED_CHECK_MS;
-  }
-  function unseenPosts(record, options) {
-    return postsOf(record).filter((p) => !p.seenAt && isShown(p, options)).sort(newestFirst("indexedAt"));
-  }
-  function listedPosts(record, nowMs, options) {
-    const listed = (p) => isEnded(record) || nowMs - timeOf(p.seenAt) <= SEEN_LISTED_MS;
-    const seen = postsOf(record).filter((p) => p.seenAt && isShown(p, options) && listed(p));
-    return [...unseenPosts(record, options), ...seen.sort(newestFirst("indexedAt"))];
-  }
-  function markPostsSeen(record, uris, nowIso) {
-    const wanted = new Set(uris);
-    const marks = (p) => wanted.has(p.uri) && !p.seenAt;
-    if (!postsOf(record).some(marks)) return record;
-    return {
-      ...record,
-      posts: postsOf(record).map((p) => marks(p) ? { ...p, seenAt: nowIso } : p),
-      updatedAt: nowIso
-    };
-  }
-  function hidePostsBy(record, authorDids, nowIso) {
-    const before = postsOf(record);
-    const posts = flagHidden(before, authorDids);
-    return posts === before ? record : { ...record, posts, updatedAt: nowIso };
-  }
-  function markReported(record, nowIso, { uris, includeUnfiltered } = {}) {
-    if (!isLiveTopic(record)) return record;
-    const covered = uris && new Set(uris);
-    const reported = new Set(
-      unreported(record, { includeUnfiltered }).map((p) => p.uri).filter((uri2) => !covered || covered.has(uri2))
-    );
-    return {
-      ...record,
-      posts: postsOf(record).map((p) => reported.has(p.uri) ? { ...p, reportedAt: nowIso } : p),
-      lastAlertAt: nowIso,
-      updatedAt: nowIso
-    };
-  }
-  function mergePost(a, b) {
-    const content = (p) => JSON.stringify([p.text, p.authorHandle, p.authorName, p.authorAvatar]);
-    const order = a.likeCount - b.likeCount || compare(content(a), content(b));
-    return {
-      ...order >= 0 ? a : b,
-      seenAt: earlierOf(a.seenAt, b.seenAt),
-      reportedAt: earlierOf(a.reportedAt, b.reportedAt),
-      unfiltered: a.unfiltered && b.unfiltered,
-      hidden: Boolean(a.hidden || b.hidden)
-    };
-  }
-  function unionByUri(a, b, combine) {
-    const byUri = /* @__PURE__ */ new Map();
-    for (const entry of [...a, ...b]) {
-      const old = byUri.get(entry.uri);
-      byUri.set(entry.uri, old ? combine(old, entry) : entry);
-    }
-    return [...byUri.values()];
-  }
-  function newerValue(a, b, field) {
-    const order = timeOf(a.updatedAt) - timeOf(b.updatedAt) || compare(a[field], b[field]);
-    return order >= 0 ? a[field] : b[field];
-  }
-  function mergeEndedAt(a, b) {
-    const order = timeOf(a.lastNewestAt) - timeOf(b.lastNewestAt);
-    if (order !== 0) return order > 0 ? a.endedAt : b.endedAt;
-    return earlierOf(a.endedAt, b.endedAt);
-  }
-  function mergeTopicWatch(a, b) {
-    if (!a || !b) return a || b ? withLists(a || b) : void 0;
-    const cleared = [a.removedAt, a.clearedAt, b.removedAt, b.clearedAt].reduce(laterOf, null);
-    const survives = (c) => !c.removedAt && (!cleared || timeOf(c.watchedAt) > timeOf(cleared));
-    const names = () => ({
-      topicId: a.topicId,
-      name: newerValue(a, b, "name"),
-      category: newerValue(a, b, "category")
-    });
-    if (!survives(a)) {
-      if (survives(b)) return { ...withLists(b), clearedAt: cleared };
-      return removeTopicWatch({ ...names(), watchedAt: laterOf(a.watchedAt, b.watchedAt) }, cleared);
-    }
-    if (!survives(b)) return { ...withLists(a), clearedAt: cleared };
-    const known = unionByUri(
-      knownOf(a),
-      knownOf(b),
-      (x, y) => laterOf(x.at, y.at) === x.at ? x : y
-    );
-    return {
-      ...names(),
-      watchedAt: laterOf(a.watchedAt, b.watchedAt),
-      clearedAt: cleared,
-      updatedAt: laterOf(a.updatedAt, b.updatedAt),
-      removedAt: null,
-      endedAt: mergeEndedAt(a, b),
-      lastAlertAt: laterOf(a.lastAlertAt, b.lastAlertAt),
-      lastNewestAt: laterOf(a.lastNewestAt, b.lastNewestAt),
-      lastCheckedAt: laterOf(a.lastCheckedAt, b.lastCheckedAt),
-      baselined: a.baselined || b.baselined,
-      ...boundKnown(known, laterOf(a.knownBefore, b.knownBefore)),
-      posts: boundPosts(unionByUri(postsOf(a), postsOf(b), mergePost))
-    };
-  }
-  function mergeTopicMaps(a, b) {
-    const result = {};
-    const ids = /* @__PURE__ */ new Set([...Object.keys(a || {}), ...Object.keys(b || {})]);
-    const own = (map, id2) => map && Object.hasOwn(map, id2) ? map[id2] : void 0;
-    for (const id2 of ids) result[id2] = mergeTopicWatch(own(a, id2), own(b, id2));
-    return result;
-  }
-  function pruneTopics(map, nowMs) {
-    return Object.fromEntries(
-      Object.entries(map || {}).filter(
-        ([, r]) => isLiveTopic(r) || nowMs - timeOf(r.removedAt) <= TOPIC_TOMBSTONE_TTL_MS
-      )
-    );
-  }
-  function canAddTopic(map) {
-    const live = Object.values(map || {}).filter(isLiveTopic);
-    return live.length < MAX_TOPICS && live.filter((r) => !isEnded(r)).length < MAX_ACTIVE_TOPICS;
-  }
-  function sortTopics(map, options) {
-    const hasUnseen = (r) => unseenPosts(r, options).length > 0;
-    return Object.values(map || {}).filter(isLiveTopic).sort(
-      (a, b) => isEnded(a) - isEnded(b) || hasUnseen(b) - hasUnseen(a) || timeOf(b.lastNewestAt) - timeOf(a.lastNewestAt) || compare(a.topicId, b.topicId)
-    );
-  }
-  const ROUND_GM_KEY = "bluesky_navigator_topic_round";
-  const ROUND_INTERVAL_MS = 10 * 60 * 1e3;
-  const REQUEST_GAP_MS = 2e3;
-  const DUE_FIRST_AFTER_MS = 30 * 60 * 1e3;
-  const RETRY_MS = 60 * 1e3;
-  function createRoundClaim({ getValue, setValue, timers = REAL_TIMERS, tabId }) {
-    const { read: read2, take } = createTabClaim({ key: ROUND_GM_KEY, getValue, setValue, timers, tabId });
-    function lastStartedAt() {
-      const startedAt = read2()?.startedAt;
-      return Number.isFinite(startedAt) && startedAt <= timers.now() ? startedAt : null;
-    }
-    async function claim() {
-      const last = lastStartedAt();
-      if (last !== null && timers.now() - last < ROUND_INTERVAL_MS) return false;
-      return take();
-    }
-    return { claim, lastStartedAt };
-  }
-  class TopicPoller {
-    /**
-     * @param {object} options
-     * @param {object} options.source from `createTopicSource`
-     * @param {() => object[]} options.getTopics the watched topics (TopicWatch[])
-     * @param {() => Set<string>} [options.getDueIds] the ids of the topics due for an alert, which
-     *   a round reads first
-     * @param {(trends: object[]) => void} options.onTrends
-     * @param {(topicId: string, result: {status: 'ok' | 'gone', posts: object[],
-     *   hiddenAuthors: string[], partial: boolean}) => void} options.onFeed what the source's
-     *   `getPosts` returned
-     * @param {() => void} options.onRoundDone after a round this tab ran, complete or cut short
-     * @param {(status: 'ok' | 'loginFailed' | 'public') => void} options.onStatus
-     * @param {{claim: () => Promise<boolean>, lastStartedAt: () => number | null}} options.claim
-     *   from `createRoundClaim`
-     * @param {object} [options.timers]
-     * @param {object} [options.visibility]
-     */
-    constructor({
-      source,
-      getTopics,
-      getDueIds = () => /* @__PURE__ */ new Set(),
-      onTrends,
-      onFeed,
-      onRoundDone,
-      onStatus,
-      claim,
-      timers = REAL_TIMERS,
-      visibility = REAL_VISIBILITY
-    }) {
-      this.source = source;
-      this.getTopics = getTopics;
-      this.getDueIds = getDueIds;
-      this.onTrends = onTrends;
-      this.onFeed = onFeed;
-      this.onRoundDone = onRoundDone;
-      this.onStatus = onStatus;
-      this.claim = claim;
-      this.timers = timers;
-      this.timeouts = new PollerTimeouts(timers);
-      this.visibility = visibility;
-      this.started = false;
-      this.roundRunning = false;
-      this.unsubscribe = null;
-      this.epoch = 0;
-      this.queue = Promise.resolve();
-      this.lastRequestAt = -Infinity;
-      this.waiting = { read: 0, check: 0 };
-      this.nextKind = "check";
-      this.loginFailedAt = null;
-      this.trendingIds = /* @__PURE__ */ new Set();
-      this.lastTriedAt = /* @__PURE__ */ new Map();
-    }
-    /** Run a round now if one is due, then every 10 minutes while the page is visible. */
-    start() {
-      if (this.started) return;
-      this.started = true;
-      this.unsubscribe = this.visibility.onChange(() => this._onVisibilityChange());
-      this._tick();
-    }
-    /** Stop polling. A running round makes no more requests. */
-    stop() {
-      this.started = false;
-      this.epoch++;
-      this.timeouts.unschedule();
-      this.timeouts.wakeAll();
-      this.unsubscribe?.();
-      this.unsubscribe = null;
-    }
-    /**
-     * Read the trends and every topic that needs a check, if a round is due and no other tab
-     * takes it.
-     * @returns {Promise<{checked: number, skipped?: string}>}
-     */
-    async runRound() {
-      if (this.roundRunning) return { checked: 0, skipped: "busy" };
-      const blocked = this._blocked(this.epoch);
-      if (blocked) return { checked: 0, skipped: blocked };
-      if (this._msUntilDue() > 0) return { checked: 0, skipped: "notDue" };
-      this.roundRunning = true;
-      try {
-        const { epoch } = this;
-        return await this._inTurn(() => this._round(epoch));
-      } finally {
-        this.roundRunning = false;
-      }
-    }
-    /**
-     * Check one topic without waiting for a round to be due, after any round or check that is
-     * already running. Does nothing while the page is hidden or requests are rate limited.
-     * @param {string} topicId
-     */
-    async checkNow(topicId) {
-      const { epoch } = this;
-      await this._inTurn(async () => {
-        if (this._blocked(epoch) || !await this._ready()) return;
-        if (!await this._gap(epoch)) return;
-        if (this._isWatched(topicId)) await this._checkOne(topicId, epoch);
-      });
-    }
-    /**
-     * Which of these accounts are muted or blocked now. The requests keep the gap to others, and
-     * may come between those of a round, which can take minutes.
-     * @param {string[]} dids
-     * @returns {Promise<string[]>} rejects if that can't be found out now
-     */
-    async hiddenAuthors(dids) {
-      const { epoch } = this;
-      const sinceFailed = this.timers.now() - this.loginFailedAt;
-      const failedLately = this.loginFailedAt !== null && sinceFailed >= 0 && sinceFailed < ROUND_INTERVAL_MS;
-      if (failedLately || !await this._ready()) throw new Error("Not logged in");
-      return this.source.getHiddenAuthors(dids, async (request) => {
-        if (!await this._gap(epoch, "check")) throw new Error("No requests can be made now");
-        try {
-          return await request();
-        } finally {
-          this.lastRequestAt = this.timers.now();
-        }
-      });
-    }
-    async _round(epoch) {
-      if (!await this._ready()) return { checked: 0, skipped: "login" };
-      const blocked = this._blocked(epoch);
-      if (blocked) return { checked: 0, skipped: blocked };
-      if (!await this.claim.claim()) return { checked: 0, skipped: "claimed" };
-      let checked = 0;
-      try {
-        checked = await this._readAll(epoch);
-      } catch (error) {
-        console.warn("Topic round failed:", error);
-      }
-      this._notify("onRoundDone");
-      return { checked };
-    }
-    /** @returns {Promise<number>} how many topics were read */
-    async _readAll(epoch) {
-      if (!await this._gap(epoch)) return 0;
-      if (await this._readTrends() === "stop") return 0;
-      const topics = this._topicsToCheck();
-      let checked = 0;
-      for (const { topicId } of topics) {
-        if (!await this._gap(epoch)) break;
-        if (!this._isWatched(topicId)) continue;
-        const outcome = await this._checkOne(topicId, epoch);
-        if (outcome === "stop") break;
-        if (outcome === "done") checked++;
-      }
-      return checked;
-    }
-    /**
-     * The topics this round should read: those an alert waits for, then those tried longest ago. A
-     * round is often cut short, so one that always read the same topics first might never reach the
-     * others. That is why a due topic goes first only if its last try worked and is a while ago.
-     */
-    _topicsToCheck() {
-      const nowMs = this.timers.now();
-      const watched = this.getTopics().filter(isLiveTopic);
-      const watchedIds = new Set(watched.map((t) => t.topicId));
-      for (const id2 of this.lastTriedAt.keys()) {
-        if (!watchedIds.has(id2)) this.lastTriedAt.delete(id2);
-      }
-      const pastOnly = (ms) => ms <= nowMs ? ms : 0;
-      const triedMs = (t) => Math.max(pastOnly(Date.parse(t.lastCheckedAt)), pastOnly(this.lastTriedAt.get(t.topicId)));
-      const dueIds = this.getDueIds();
-      const failedLast = (t) => pastOnly(this.lastTriedAt.get(t.topicId)) > pastOnly(Date.parse(t.lastCheckedAt));
-      const goesFirst = (t) => dueIds.has(t.topicId) && nowMs - triedMs(t) >= DUE_FIRST_AFTER_MS && !failedLast(t);
-      return watched.filter((t) => needsCheck(t, nowMs, this.trendingIds)).map((topic) => ({ topic, first: goesFirst(topic), triedMs: triedMs(topic) })).sort((a, b) => b.first - a.first || a.triedMs - b.triedMs).map(({ topic }) => topic);
-    }
-    /** @returns {Promise<'done' | 'skip' | 'stop'>} */
-    async _readTrends() {
-      const { outcome, value } = await this._request("trends", () => this.source.getTrends());
-      if (outcome === "done") {
-        this.trendingIds = new Set(value.map((trend) => trend.topicId));
-        this._notify("onTrends", value);
-      }
-      return outcome;
-    }
-    /** @returns {Promise<'done' | 'skip' | 'stop'>} */
-    async _checkOne(topicId, epoch) {
-      this.lastTriedAt.set(topicId, this.timers.now());
-      const sleep = async () => {
-        this.lastRequestAt = this.timers.now();
-        return this._gap(epoch);
-      };
-      const { outcome, value } = await this._request(
-        topicId,
-        () => this.source.getPosts(topicId, sleep)
-      );
-      if (outcome === "done") this._notify("onFeed", topicId, value);
-      return outcome;
-    }
-    /** Run one read; a rate limit or a lost login means the round must stop. */
-    async _request(what, read2) {
-      try {
-        return { outcome: "done", value: await read2() };
-      } catch (error) {
-        if (error?.status === 429 || error?.isRateLimitCooldown || error?.isNotLoggedIn) {
-          return { outcome: "stop" };
-        }
-        console.warn("Topic check failed:", what, error);
-        return { outcome: "skip" };
-      } finally {
-        this.lastRequestAt = this.timers.now();
-      }
-    }
-    async _ready() {
-      const ready = await this.source.ready();
-      this.loginFailedAt = ready ? null : this.timers.now();
-      const okStatus = this.source.mode === "public" ? "public" : "ok";
-      this._notify("onStatus", ready ? okStatus : "loginFailed");
-      return ready;
-    }
-    /** Call a callback; one that throws must not end the round. */
-    _notify(name, ...args) {
-      try {
-        this[name]?.(...args);
-      } catch (error) {
-        console.warn(`Topic ${name} failed:`, error);
-      }
-    }
-    _isWatched(topicId) {
-      return this.getTopics().some((t) => t.topicId === topicId && isLiveTopic(t));
-    }
-    /** Why no request may be made now for work begun in `epoch`, or null. */
-    _blocked(epoch) {
-      if (epoch !== this.epoch) return "stopped";
-      if (this.visibility.isHidden()) return "hidden";
-      if (this.source.isRateLimited()) return "rateLimited";
-      return null;
-    }
-    /**
-     * Wait until 2 s after the last request; false if the next one must not be made. If a feed read
-     * and an author check both wait, they take turns, the check first: a toast depends on it.
-     * @param {number} epoch
-     * @param {'read' | 'check'} [kind]
-     */
-    async _gap(epoch, kind = "read") {
-      const other = kind === "read" ? "check" : "read";
-      this.waiting[kind]++;
-      try {
-        while (!this._blocked(epoch)) {
-          const nowMs = this.timers.now();
-          this.lastRequestAt = Math.min(this.lastRequestAt, nowMs);
-          const wait2 = this.lastRequestAt + REQUEST_GAP_MS - nowMs;
-          const isOthersTurn = this.waiting[other] > 0 && this.nextKind === other;
-          if (wait2 <= 0 && !isOthersTurn) {
-            this.lastRequestAt = nowMs;
-            this.nextKind = other;
-            return true;
-          }
-          await this.timeouts.sleep(wait2 > 0 ? wait2 : REQUEST_GAP_MS);
-        }
-        return false;
-      } finally {
-        this.waiting[kind]--;
-      }
-    }
-    /** Run `work` once everything queued before it has finished. */
-    _inTurn(work) {
-      const result = this.queue.then(work);
-      this.queue = result.catch(() => {
-      });
-      return result;
-    }
-    /** Time until the shared last round is 10 minutes old; 0 or less when a round is due. */
-    _msUntilDue() {
-      const last = this.claim.lastStartedAt();
-      return last === null ? 0 : last + ROUND_INTERVAL_MS - this.timers.now();
-    }
-    _schedule(ms) {
-      this.timeouts.schedule(() => this._tick(), ms);
-    }
-    async _tick() {
-      let skipped;
-      try {
-        ({ skipped } = await this.runRound());
-      } catch (error) {
-        console.warn("Topic round failed:", error);
-      }
-      if (!this.started || this.visibility.isHidden()) return;
-      const untilDue = this._msUntilDue();
-      if (skipped === "login") this._schedule(ROUND_INTERVAL_MS);
-      else this._schedule(untilDue > 0 ? untilDue : RETRY_MS);
-    }
-    _onVisibilityChange() {
-      this.timeouts.unschedule();
-      if (this.visibility.isHidden()) return;
-      const untilDue = this._msUntilDue();
-      if (untilDue > 0) this._schedule(untilDue);
-      else this._tick();
-    }
-  }
-  const DIGEST_TOPICS = 3;
-  const HOURLY_NAMES = 5;
-  const MAX_MATCH_TOASTS = 3;
-  function topicToast({ openTopicId = null, author, action, preview = "", time }) {
-    return {
-      type: "watch",
-      kind: "topic",
-      openTopicId,
-      url: WATCHED_TAB_URL,
-      author,
-      handle: null,
-      avatar: "",
-      action,
-      preview,
-      time,
-      indexedAt: ""
-    };
-  }
-  const count = (n, noun) => `${n} ${noun}${n === 1 ? "" : "s"}`;
-  function nameList(trends, max) {
-    const names = trends.slice(0, max).map((t) => t.name);
-    if (trends.length > max) names.push(`and ${trends.length - max} more`);
-    return names.join(" \xB7 ");
-  }
-  function topicDigestToast(records, nowMs, options) {
-    const topics = records.map((record) => ({ record, posts: unreported(record, options) })).filter(({ posts }) => posts.length > 0);
-    if (topics.length === 0) return null;
-    const lines = topics.slice(0, DIGEST_TOPICS).map(({ record, posts }) => `${record.name}: ${count(posts.length, "new post")}`);
-    if (topics.length > DIGEST_TOPICS) {
-      lines.push(`and ${count(topics.length - DIGEST_TOPICS, "more topic")}`);
-    }
-    const [author, ...others] = lines;
-    const mostLiked = topics[0].posts.filter((p) => p.text?.trim()).sort((a, b) => b.likeCount - a.likeCount)[0];
-    const newest = topics.flatMap(({ posts }) => posts.map((p) => p.indexedAt)).reduce((best, at) => Date.parse(at) > Date.parse(best) ? at : best);
-    return topicToast({
-      openTopicId: topics[0].record.topicId,
-      author,
-      action: others.join(" \xB7 ") || "in a topic you're watching",
-      preview: mostLiked?.text,
-      time: relativeTime(newest, nowMs)
-    });
-  }
-  function matchToasts(trends, nowMs) {
-    const time = relativeTime(new Date(nowMs).toISOString(), nowMs);
-    if (trends.length > MAX_MATCH_TOASTS) {
-      return [
-        topicToast({
-          author: `${trends.length} new trending topics match your filters`,
-          action: nameList(trends, HOURLY_NAMES),
-          time
-        })
-      ];
-    }
-    return trends.map(
-      (trend) => topicToast({
-        author: trend.name,
-        action: "New trending topic matching your filters",
-        preview: trend.description,
-        time
-      })
-    );
-  }
-  function newTopicsToast(trends, nowMs) {
-    if (trends.length === 0) return null;
-    return topicToast({
-      author: count(trends.length, "new trending topic"),
-      action: nameList(
-        [...trends].sort((a, b) => a.rank - b.rank),
-        HOURLY_NAMES
-      ),
-      time: relativeTime(new Date(nowMs).toISOString(), nowMs)
-    });
-  }
-  const TOPIC_WATCHES_GM_KEY = "bluesky_navigator_topic_watches";
-  const TOPIC_ID_RE = /^[a-zA-Z0-9]+$/;
-  function isValidTopicId(topicId) {
-    return typeof topicId === "string" && TOPIC_ID_RE.test(topicId);
-  }
-  function topicRecordId(topicId) {
-    return `topicwatch:\`${topicId}\``;
-  }
-  const { isValidRecord, buildUpserts, buildSelect, buildCleanup } = recordQueries({
-    table: "topicwatch",
-    idField: "topicId",
-    isValidId: isValidTopicId,
-    recordId: topicRecordId,
-    tombstoneTtlMs: TOPIC_TOMBSTONE_TTL_MS
-  });
-  function textOr(value, fallback) {
-    return typeof value === "string" ? value : fallback;
-  }
-  function timeOrNull(value) {
-    return isValidTimestamp(value) ? normalizeTime(value) : null;
-  }
-  function parseKnown(entries) {
-    if (!Array.isArray(entries)) return [];
-    return entries.filter((k) => typeof k?.uri === "string" && isValidTimestamp(k.at)).map((k) => ({ uri: k.uri, at: normalizeTime(k.at) }));
-  }
-  function parsePosts(posts) {
-    if (!Array.isArray(posts)) return [];
-    return posts.filter((p) => typeof p?.uri === "string" && isValidTimestamp(p.indexedAt)).map((p) => ({
-      uri: p.uri,
-      authorDid: textOr(p.authorDid, null),
-      authorHandle: textOr(p.authorHandle, null),
-      authorName: textOr(p.authorName, null),
-      authorAvatar: textOr(p.authorAvatar, null),
-      text: textOr(p.text, ""),
-      indexedAt: normalizeTime(p.indexedAt),
-      likeCount: Number.isFinite(p.likeCount) ? p.likeCount : 0,
-      seenAt: timeOrNull(p.seenAt),
-      reportedAt: timeOrNull(p.reportedAt),
-      unfiltered: Boolean(p.unfiltered),
-      hidden: Boolean(p.hidden)
-    }));
-  }
-  function parseRows(rows) {
-    const map = {};
-    for (const row of rows || []) {
-      if (!isValidRecord(row)) continue;
-      map[row.topicId] = {
-        topicId: row.topicId,
-        name: textOr(row.name, ""),
-        category: textOr(row.category, ""),
-        watchedAt: normalizeTime(row.watchedAt),
-        updatedAt: normalizeTime(row.updatedAt),
-        removedAt: timeOrNull(row.removedAt),
-        clearedAt: timeOrNull(row.clearedAt),
-        endedAt: timeOrNull(row.endedAt),
-        lastAlertAt: timeOrNull(row.lastAlertAt),
-        lastNewestAt: timeOrNull(row.lastNewestAt),
-        lastCheckedAt: timeOrNull(row.lastCheckedAt),
-        baselined: Boolean(row.baselined),
-        knownBefore: timeOrNull(row.knownBefore),
-        known: parseKnown(row.known),
-        posts: parsePosts(row.posts)
-      };
-    }
-    return map;
-  }
-  function sortedByUri(entries) {
-    return [...entries].sort((a, b) => a.uri < b.uri ? -1 : a.uri > b.uri ? 1 : 0);
-  }
-  function comparablePost(post) {
-    return { ...post, likeCount: 0, authorHandle: null, authorName: null, authorAvatar: null };
-  }
-  function comparable(record) {
-    if (!record) return "";
-    const parsed = parseRows([record])[record.topicId];
-    if (!parsed) return JSON.stringify(record);
-    return JSON.stringify({
-      ...parsed,
-      lastCheckedAt: null,
-      known: sortedByUri(parsed.known),
-      posts: sortedByUri(parsed.posts).map(comparablePost)
-    });
-  }
-  function changedIds(before, after) {
-    const ids = /* @__PURE__ */ new Set([...Object.keys(before || {}), ...Object.keys(after || {})]);
-    const textOf = (map, id2) => comparable(map && Object.hasOwn(map, id2) ? map[id2] : void 0);
-    return new Set([...ids].filter((id2) => textOf(before, id2) !== textOf(after, id2)));
-  }
-  const topicAdapter = {
-    gmKey: TOPIC_WATCHES_GM_KEY,
-    // From SurrealDB 3.0 on, selecting from a table that doesn't exist is an error
-    setupQuery: "DEFINE TABLE IF NOT EXISTS topicwatch;",
-    mapKey: "topics",
-    logNames: { store: "TopicStore", one: "topic", many: "topics" },
-    idOf: (record) => record.topicId,
-    merge: mergeTopicWatch,
-    mergeMaps: mergeTopicMaps,
-    changedIds,
-    prune: pruneTopics,
-    buildUpserts,
-    buildSelect,
-    parseRows,
-    buildCleanup
-  };
-  const TRENDING_DID = "did:plc:qrz3lhbyuxbeilrc6nekdqme";
-  const HOUR_MS = 60 * 60 * 1e3;
-  const ID_TTL_MS = 30 * 24 * HOUR_MS;
-  const HELD_TTL_MS = 24 * HOUR_MS;
-  const PENDING_TTL_MS = 24 * HOUR_MS;
-  const MEMORY_VERSION = 1;
-  const SPACELESS = ["Han", "Hiragana", "Katakana", "Thai", "Lao", "Khmer", "Myanmar", "Hangul"].map((script) => `\\p{Script_Extensions=${script}}`).join("");
-  const WORD_CHAR = "[\\p{L}\\p{M}\\p{N}]";
-  const NEIGHBOR = `(?![${SPACELESS}])${WORD_CHAR}`;
-  const NEEDS_EDGE = new RegExp(`^${NEIGHBOR}`, "u");
-  const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
-  function isMemory(memory) {
-    return memory?.version === MEMORY_VERSION && isObject(memory.ids) && Array.isArray(memory.pending);
-  }
-  function isWholeTrend(t) {
-    return typeof t?.topicId === "string" && typeof t.name === "string" && Number.isFinite(t.rank);
-  }
-  function pendingEntry(trend, nowMs) {
-    return { ...trend, at: new Date(nowMs).toISOString() };
-  }
-  function pendingTrends(memory, nowMs) {
-    return memory.pending.filter(
-      (t) => isWholeTrend(t) && nowMs - Date.parse(t.at) <= PENDING_TTL_MS
-    );
-  }
-  function heldMatches(memory) {
-    if (!Array.isArray(memory.held)) return [];
-    return memory.held.filter((h) => isWholeTrend(h?.trend) && Number.isFinite(Date.parse(h.at)));
-  }
-  const fold = (text) => text.normalize().replace(/[‘’]/g, "'");
-  function parseTrends(data) {
-    return (data?.trends ?? []).filter((t) => t?.topic).map((t, i) => ({
-      topicId: t.topic,
-      name: t.displayName || t.topic,
-      description: t.description ?? "",
-      category: t.category ?? "",
-      status: t.status ?? "",
-      link: t.link ?? "",
-      postCount: t.postCount ?? 0,
-      rank: i + 1
-    }));
-  }
-  function parseFilterList(text) {
-    return String(text ?? "").split(",").map((part) => part.trim()).filter(Boolean);
-  }
-  function keywordPattern(keyword) {
-    const chars = [...keyword];
-    const source = keyword.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").split(/\s+/).join("\\s+");
-    const before = NEEDS_EDGE.test(chars[0]) ? `(?<!${NEIGHBOR})` : "";
-    const after = NEEDS_EDGE.test(chars[chars.length - 1]) ? `(?!${NEIGHBOR})` : "";
-    return new RegExp(before + source + after, "iu");
-  }
-  function matchesFilters(trend, { keywords = [], categories = [] } = {}) {
-    const category = (trend.category ?? "").toLowerCase();
-    if (category && categories.some((c) => c.toLowerCase() === category)) return true;
-    const texts = [trend.name, trend.description].map((t) => fold(t ?? ""));
-    return keywords.some((keyword) => {
-      const wanted = fold(keyword).trim();
-      if (!wanted) return false;
-      const pattern = keywordPattern(wanted);
-      return texts.some((text) => pattern.test(text));
-    });
-  }
-  function noteTrends(memory, trends, { nowMs, filters, watchedIds, alertsOn }) {
-    const known = isMemory(memory) ? Object.entries(memory.ids).filter(([, seen]) => Number.isFinite(Date.parse(seen?.lastSeenAt))) : [];
-    const first = known.length === 0;
-    if (first && trends.length === 0) return { memory, matches: [] };
-    const nowIso = new Date(nowMs).toISOString();
-    const ids = Object.fromEntries(
-      known.filter(([, seen]) => nowMs - Date.parse(seen.lastSeenAt) <= ID_TTL_MS)
-    );
-    const pending2 = new Map((first ? [] : pendingTrends(memory, nowMs)).map((t) => [t.topicId, t]));
-    const matches = [];
-    for (const trend of trends) {
-      const { topicId } = trend;
-      const isNew = !Object.hasOwn(ids, topicId);
-      ids[topicId] = { firstSeenAt: ids[topicId]?.firstSeenAt ?? nowIso, lastSeenAt: nowIso };
-      if (pending2.has(topicId)) pending2.set(topicId, pendingEntry(trend, nowMs));
-      if (first || !isNew || !alertsOn || watchedIds.has(topicId)) continue;
-      if (matchesFilters(trend, filters)) {
-        matches.push(trend);
-        pending2.delete(topicId);
-      } else {
-        pending2.set(topicId, pendingEntry(trend, nowMs));
-      }
-    }
-    return {
-      memory: {
-        version: MEMORY_VERSION,
-        ids,
-        pending: alertsOn ? [...pending2.values()].filter((t) => !watchedIds.has(t.topicId)) : [],
-        held: first || !alertsOn ? [] : heldMatches(memory),
-        lastDigestAt: first ? nowIso : memory.lastDigestAt
-      },
-      matches
-    };
-  }
-  function holdMatches(memory, matches, nowMs) {
-    const at = new Date(nowMs).toISOString();
-    return { ...memory, held: [...heldMatches(memory), ...matches.map((trend) => ({ trend, at }))] };
-  }
-  function takeHeldMatches(memory, { nowMs, watchedIds }) {
-    const held = isMemory(memory) ? heldMatches(memory) : [];
-    if (held.length === 0) return { memory, matches: [] };
-    const wanted = held.filter(({ trend }) => !watchedIds.has(trend.topicId));
-    const isFresh = ({ at }) => nowMs - Date.parse(at) <= HELD_TTL_MS;
-    const expired = wanted.filter((h) => !isFresh(h)).map(({ trend }) => pendingEntry(trend, nowMs));
-    return {
-      memory: { ...memory, pending: [...memory.pending, ...expired], held: [] },
-      matches: wanted.filter(isFresh).map(({ trend }) => trend)
-    };
-  }
-  function takeHourlyDigest(memory, nowMs, watchedIds = /* @__PURE__ */ new Set()) {
-    const nowIso = new Date(nowMs).toISOString();
-    if (!isMemory(memory)) {
-      return {
-        memory: { version: MEMORY_VERSION, ids: {}, pending: [], lastDigestAt: nowIso },
-        topics: []
-      };
-    }
-    if (nowMs - Date.parse(memory.lastDigestAt) < HOUR_MS) return { memory, topics: [] };
-    return {
-      memory: { ...memory, pending: [], lastDigestAt: nowIso },
-      topics: pendingTrends(memory, nowMs).filter((t) => !watchedIds.has(t.topicId)).sort((a, b) => a.rank - b.rank)
-    };
-  }
-  const TOPICS_CHANGED_EVENT = "bsky-nav-topics-changed";
-  const TRENDING_GM_KEY = "bluesky_navigator_topic_trending";
-  const MEMORY_GM_KEY = "bluesky_navigator_topic_memory";
-  const OPENED_GM_KEY = "bluesky_navigator_topic_opened";
-  const MATCHES_CLAIM_GM_KEY = "bluesky_navigator_topic_matches_claim";
-  const ALERT_CLAIM_GM_KEY = "bluesky_navigator_topic_alert_claim";
-  const TRENDING_VERSION = 1;
-  const CATCH_UP_MS = 60 * 1e3;
-  const VISIT_GAP_MS = 30 * 60 * 1e3;
-  const ROUND_WAIT_MS = 25 * 1e3;
-  const JOIN_MS = 30 * 60 * 1e3;
-  const NO_FILTERS = { keywords: [], categories: [] };
-  function authorsOf(posts) {
-    return [...new Set(posts.map((p) => p.authorDid).filter(Boolean))];
-  }
-  class TopicService {
-    constructor() {
-      this.store = null;
-      this.source = null;
-      this.enabled = false;
-      this.tabEnabled = false;
-      this.alertsOn = false;
-      this.filters = NO_FILTERS;
-      this.toastsOn = false;
-      this.map = {};
-      this.mapText = null;
-      this.poller = null;
-      this.timeouts = null;
-      this.synced = null;
-      this.alerting = false;
-      this.alertWanted = false;
-      this.visibleSince = -Infinity;
-      this.finishedRoundAt = null;
-      this.visitBoundary = null;
-      this.notifiedTexts = [];
-      this.parsed = /* @__PURE__ */ new Map();
-      this.remembered = null;
-    }
-    /**
-     * Load the watched topics and, when enabled, start polling.
-     * @param {object} options
-     * @param {import('../watch/RecordStore.js').RecordStore} options.store with `topicAdapter`
-     * @param {object} options.source from `createTopicSource`
-     * @param {boolean} options.enabled
-     * @param {boolean} options.alertsOn whether to alert about new trending topics
-     * @param {{keywords: string[], categories: string[]}} options.filters
-     * @param {boolean} options.toastsOn
-     * @param {() => {enabled: boolean, alertsOn: boolean, filters: object, toastsOn: boolean}}
-     *   options.getSettings the same four settings as stored now, which another tab may have saved
-     * @param {(toasts: object[]) => void} options.showToasts
-     * @param {() => void} options.notify dispatches TOPICS_CHANGED_EVENT
-     * @param {(key: string, fallback: any) => any} options.getValue GM_getValue
-     * @param {(key: string, value: string) => void} options.setValue GM_setValue
-     * @param {object} [options.timers]
-     * @param {() => number} [options.now]
-     * @param {object} [options.visibility]
-     */
-    init({
-      store,
-      source,
-      enabled,
-      alertsOn,
-      filters,
-      toastsOn,
-      getSettings,
-      showToasts,
-      notify: notify2,
-      getValue,
-      setValue,
-      timers = REAL_TIMERS,
-      now = timers.now,
-      visibility = REAL_VISIBILITY
-    }) {
-      this.store = store;
-      this.source = source;
-      this.getSettings = getSettings;
-      this.showToasts = showToasts;
-      this.notify = notify2;
-      this.getValue = getValue;
-      this.setValue = setValue;
-      this.now = now;
-      this.timers = timers;
-      this.visibility = visibility;
-      const tab = { getValue, setValue, timers, tabId: Math.random().toString(36).slice(2) };
-      this.matchesClaim = createTabClaim({ ...tab, key: MATCHES_CLAIM_GM_KEY });
-      this.alertClaim = createTabClaim({ ...tab, key: ALERT_CLAIM_GM_KEY });
-      this._refresh();
-      this.notifiedTexts = this._storedTexts();
-      this.visitBoundary = this._nextVisitBoundary();
-      this.timeouts = new PollerTimeouts(timers);
-      this.roundClaim = createRoundClaim(tab);
-      this.visibleSince = now();
-      visibility.onChange(() => {
-        this.timeouts.wakeAll();
-        if (visibility.isHidden()) {
-          this.timeouts.unschedule();
-          return;
-        }
-        this.visibleSince = this.now();
-        this._loadSettings();
-        this._refresh();
-        this._changed();
-        this._showMatches();
-        this._alert();
-        this._scheduleCatchUp();
-      });
-      this.poller = new TopicPoller({
-        source,
-        getTopics: () => this._liveTopics(),
-        getDueIds: () => new Set(this.toastsOn ? this._dueTopics().map((r) => r.topicId) : []),
-        onTrends: (trends) => this._handleTrends(trends),
-        onFeed: (topicId, result) => this._handleFeed(topicId, result),
-        onRoundDone: () => this._handleRoundDone(),
-        onStatus: (status) => this._handleStatus(status),
-        claim: this.roundClaim,
-        timers,
-        visibility
-      });
-      this.applyConfig({ enabled, alertsOn, filters, toastsOn });
-      if (!visibility.isHidden()) this._scheduleCatchUp();
-    }
-    /** Apply settings loaded or saved by this tab, starting or stopping the checks. */
-    applyConfig(settings) {
-      this.tabEnabled = Boolean(settings.enabled);
-      this._applySettings(settings);
-      this._showMatches();
-      this._alert();
-    }
-    /**
-     * Merge the remote topics into local storage. Alerts wait for this, so that posts another
-     * device has reported aren't reported again.
-     */
-    startSync() {
-      this.synced = this.store.syncRemote().then(() => {
-        if (this._refresh()) this._changed();
-      });
-      return this.synced;
-    }
-    // Queries
-    isEnabled() {
-      return this.enabled;
-    }
-    /**
-     * Whether posts can be read, and how: `loginFailed` if a login is set up but doesn't work,
-     * `public` if none is set up.
-     * @returns {'ok' | 'loginFailed' | 'public'}
-     */
-    status() {
-      if (this.source.mode === "public") return "public";
-      return this._trending().status === "loginFailed" ? "loginFailed" : "ok";
-    }
-    /** The options for every `topicRecords` and `topicCopy` helper that reads posts. */
-    postOptions() {
-      return { includeUnfiltered: this.source.mode === "public" };
-    }
-    isWatched(topicId) {
-      return isLiveTopic(this._topic(topicId));
-    }
-    /** @returns {object[]} the watched topics (TopicWatch[]) in display order */
-    getTopics() {
-      this._refresh();
-      return sortTopics(this.map, this.postOptions());
-    }
-    /** @returns {object[]} Trend[] by rank, as last read by any tab */
-    getTrends() {
-      return this._trending().trends;
-    }
-    /**
-     * Whether a topic first appeared after the last opening of the trending list before this
-     * visit. The topics on the first list ever read aren't new.
-     * @param {string} topicId
-     * @returns {boolean}
-     */
-    isNewSinceOpened(topicId) {
-      const { ids, firstMs } = this._remembered();
-      const seenMs = Date.parse(ids[topicId]?.firstSeenAt);
-      return seenMs > firstMs && !(seenMs <= Date.parse(this.visitBoundary));
-    }
-    // Actions
-    /**
-     * Start watching a topic and check it right away.
-     * @param {object} trend Trend
-     * @returns {{ok: true} | {ok: false, reason: 'limit' | 'disabled'}}
-     */
-    watch(trend) {
-      this._loadSettings();
-      if (!this.enabled) return { ok: false, reason: "disabled" };
-      const { topicId } = trend;
-      this._refresh();
-      if (this.isWatched(topicId)) return { ok: true };
-      if (!canAddTopic(this.map)) return { ok: false, reason: "limit" };
-      const removedMs = Date.parse(this._topic(topicId)?.removedAt ?? "");
-      const watchedMs = isNaN(removedMs) ? this.now() : Math.max(this.now(), removedMs + 1);
-      const record = createTopicWatch(trend, new Date(watchedMs).toISOString());
-      this.map = mergeTopicMaps(this.map, { [topicId]: record });
-      this._commit();
-      this.poller.checkNow(topicId).catch((error) => console.warn("Topic check failed:", topicId, error));
-      return { ok: true };
-    }
-    /** Stop watching a topic (leaves a tombstone so the removal syncs). */
-    unwatch(topicId) {
-      this._refresh();
-      const record = this._topic(topicId);
-      if (!isLiveTopic(record)) return;
-      const removedMs = Math.max(this.now(), Date.parse(record.watchedAt));
-      this._setTopic(removeTopicWatch(record, new Date(removedMs).toISOString()));
-    }
-    /**
-     * Mark the posts now listed for a topic as seen. Those by accounts muted or blocked since they
-     * were found disappear once that is known.
-     * @param {string} topicId
-     * @param {Iterable<string>} uris
-     */
-    markListed(topicId, uris) {
-      this._refresh();
-      const record = this._topic(topicId);
-      if (!isLiveTopic(record)) return;
-      const listed = new Set(uris);
-      const marked = markPostsSeen(record, listed, this._nowIso());
-      if (marked !== record) this._setTopic(marked);
-      this._hidePostsByHidden(authorsOf(marked.posts.filter((p) => listed.has(p.uri)))).catch(
-        (error) => console.warn("Checking the authors of listed posts failed:", error)
-      );
-    }
-    /**
-     * Note that the trending list was opened, fixing what is new for this visit. Going back to it
-     * soon after leaving, which can reload the page, continues the visit.
-     */
-    trendsOpened() {
-      this.visitBoundary = this._nextVisitBoundary();
-      const visit = { boundary: this.visitBoundary, lastOpenedAt: this._nowIso() };
-      this._write(OPENED_GM_KEY, visit);
-    }
-    // Poller callbacks. They can still come after topics are turned off, here or in another tab,
-    // and do nothing then.
-    /** Called before each round's claim, so topics turned off elsewhere stop the round here. */
-    _handleStatus(status) {
-      this._loadSettings();
-      const trending = this._trending();
-      if (!this.enabled || trending.status === status) return;
-      this._write(TRENDING_GM_KEY, { ...trending, status });
-      this._changed();
-    }
-    _handleTrends(trends) {
-      this._loadSettings();
-      if (!this.enabled) return;
-      this._write(TRENDING_GM_KEY, { ...this._trending(), trends });
-      this._refresh();
-      const { memory, matches } = noteTrends(this._read(MEMORY_GM_KEY), trends, {
-        nowMs: this.now(),
-        // With toasts off, matches wait with the rest for the hourly digest
-        filters: this.toastsOn ? this.filters : NO_FILTERS,
-        watchedIds: this._watchedIds(),
-        alertsOn: this.alertsOn
-      });
-      if (memory) this._write(MEMORY_GM_KEY, holdMatches(memory, matches, this.now()));
-      this._changed();
-      this._showMatches();
-    }
-    _handleFeed(topicId, { status, posts, hiddenAuthors, partial }) {
-      this._loadSettings();
-      if (!this.enabled) return;
-      this._refresh();
-      const record = this._topic(topicId);
-      if (!isLiveTopic(record)) return;
-      const nowMs = this.now();
-      this._setTopic(
-        status === "gone" ? endTopic(record, nowMs) : applyTopicFeed(record, posts, nowMs, { hiddenAuthors, partial })
-      );
-    }
-    _handleRoundDone() {
-      const digest = this._newTopicsDigest();
-      if (digest && digest.topics.length === 0) this._write(MEMORY_GM_KEY, digest.memory);
-      this.finishedRoundAt = this.roundClaim.lastStartedAt();
-      this.timeouts.wakeAll();
-      this._alert();
-    }
-    /** Show the matches being held, if this is a moment for it and no other tab does. */
-    _showMatches() {
-      this._takeMatches().then((matches) => {
-        if (matches.length > 0) this.showToasts(matchToasts(matches, this.now()));
-      }).catch((error) => console.warn("Topic match alerts failed:", error));
-    }
-    /** @returns {Promise<object[]>} Trend[] this tab must show now */
-    async _takeMatches() {
-      await this._firstSync();
-      const take = () => {
-        if (!this._canToast() || !this.alertsOn) return null;
-        const before = this._read(MEMORY_GM_KEY);
-        this._refresh();
-        const taken2 = takeHeldMatches(before, { nowMs: this.now(), watchedIds: this._watchedIds() });
-        return taken2.memory === before ? null : taken2;
-      };
-      if (!take() || !await this.matchesClaim.take()) return [];
-      const taken = take();
-      if (!taken) return [];
-      this._write(MEMORY_GM_KEY, taken.memory);
-      return taken.matches;
-    }
-    /**
-     * Show what is due, if anything: one toast for watched topics and the hourly one for new
-     * topics. Asked for after a round, when the page becomes visible and every minute, so that a
-     * short visit gets them too. One run at a time; asked for during one, it runs again after it.
-     */
-    async _alert() {
-      this.alertWanted = true;
-      if (this.alerting) return;
-      this.alerting = true;
-      try {
-        while (this.alertWanted) {
-          this.alertWanted = false;
-          await this._showDue();
-        }
-      } catch (error) {
-        console.warn("Topic alerts failed:", error);
-      } finally {
-        this.alerting = false;
-      }
-    }
-    async _showDue() {
-      const askedMs = this.now();
-      await this._firstSync();
-      if (!this._isAnythingDue()) return;
-      await this._waitForRound(askedMs);
-      if (!this._isAnythingDue() || !await this.alertClaim.take()) return;
-      const toasts = [await this._takeTopicDigest(), this._takeNewTopicsDigest()].filter(Boolean);
-      if (toasts.length > 0) this.showToasts(toasts);
-    }
-    /**
-     * Wait for a round that is due or running, in any tab, to finish: an alert without what it finds
-     * would hold that back until the topic is due again, in 1 to 3 hours. Ends 25 seconds after
-     * `sinceMs` at the latest, so that a short visit during a long round still brings
-     * something, and at once if the page is hidden.
-     */
-    async _waitForRound(sinceMs) {
-      while (this._canToast()) {
-        const nowMs = this.now();
-        const untilMs = Math.min(this._roundExpectedUntil(), sinceMs + ROUND_WAIT_MS);
-        if (nowMs >= untilMs || nowMs < sinceMs) return;
-        await this.timeouts.sleep(untilMs - nowMs);
-      }
-    }
-    /**
-     * Until when to expect more from the present round (ms). Tabs share only when a round began, so
-     * one in another tab, or one that can't begin, counts for 25 seconds.
-     */
-    _roundExpectedUntil() {
-      const startedAt = this.roundClaim.lastStartedAt();
-      const dueAt = startedAt === null ? -Infinity : startedAt + ROUND_INTERVAL_MS;
-      if (this.now() >= dueAt) return Math.max(dueAt, this.visibleSince) + ROUND_WAIT_MS;
-      return startedAt === this.finishedRoundAt ? -Infinity : startedAt + ROUND_WAIT_MS;
-    }
-    _isAnythingDue() {
-      if (!this._canToast()) return false;
-      this._refresh();
-      return this._dueTopics().length > 0 || this._newTopicsDigest()?.topics.length > 0;
-    }
-    /** Whether this tab may show what is due: another one may have taken over the alerts. */
-    _mayAlert() {
-      return this._canToast() && this.alertClaim.isMine();
-    }
-    /** @returns {Promise<object|null>} the toast for the due topics, now marked reported */
-    async _takeTopicDigest() {
-      const due = await this._checkedDueTopics();
-      const options = this.postOptions();
-      const toast = topicDigestToast(due, this.now(), options);
-      if (!toast) return null;
-      const nowIso = this._nowIso();
-      this.map = { ...this.map };
-      for (const record of due) {
-        const uris = unreported(record, options).map((p) => p.uri);
-        this.map[record.topicId] = markReported(record, nowIso, { ...options, uris });
-      }
-      this._commit();
-      this.store.pushPending().catch((error) => console.warn("Failed to push reported topics:", error));
-      return toast;
-    }
-    /**
-     * The topics a digest should cover now, once their synced copies have been read and none of
-     * their unreported posts is by an account now muted or blocked. While this waits, rounds and
-     * other tabs can change what is due, so it starts over until nothing is left to check.
-     * @returns {Promise<object[]>} TopicWatch[], none if this tab may not alert or a check fails
-     */
-    async _checkedDueTopics() {
-      const options = this.postOptions();
-      const pulled = /* @__PURE__ */ new Set();
-      const checked = /* @__PURE__ */ new Set();
-      for (; ; ) {
-        if (!this._mayAlert()) return [];
-        if (this._refresh()) this._changed();
-        const due = this._dueTopics();
-        const toPull = due.map((r) => r.topicId).filter((id2) => !pulled.has(id2));
-        const authors = authorsOf(due.flatMap((r) => unreported(r, options)));
-        const toCheck = authors.filter((did2) => !checked.has(did2));
-        if (toPull.length > 0) {
-          await this.store.pull(toPull);
-          toPull.forEach((id2) => pulled.add(id2));
-        } else if (toCheck.length > 0) {
-          try {
-            await this._hidePostsByHidden(toCheck);
-          } catch (error) {
-            console.warn("Topic digest put off: its posts' authors can't be checked:", error);
-            return [];
-          }
-          toCheck.forEach((did2) => checked.add(did2));
-        } else {
-          return due;
-        }
-      }
-    }
-    /**
-     * Flag the stored posts of those of these authors who are now muted or blocked. Bluesky leaves
-     * their posts out of feeds, so a round doesn't show whose earlier posts to hide.
-     * @param {string[]} dids
-     */
-    async _hidePostsByHidden(dids) {
-      if (dids.length === 0 || !this.enabled) return;
-      const hidden2 = await this.poller.hiddenAuthors(dids);
-      if (hidden2.length === 0 || !this.enabled) return;
-      this._refresh();
-      const nowIso = this._nowIso();
-      const changed = this._liveTopics().map((record) => [record, hidePostsBy(record, hidden2, nowIso)]).filter(([before, after]) => after !== before).map(([, after]) => [after.topicId, after]);
-      if (changed.length === 0) return;
-      this.map = { ...this.map, ...Object.fromEntries(changed) };
-      this._commit();
-    }
-    /** @returns {object|null} the hourly toast for new topics, if its time has come */
-    _takeNewTopicsDigest() {
-      if (!this._mayAlert()) return null;
-      const digest = this._newTopicsDigest();
-      if (!digest || digest.topics.length === 0) return null;
-      this._write(MEMORY_GM_KEY, digest.memory);
-      return newTopicsToast(digest.topics, this.now());
-    }
-    /**
-     * The hourly digest of new topics that could be taken now.
-     * @returns {{memory: object, topics: object[]}|null} null if the hour isn't over
-     */
-    _newTopicsDigest() {
-      const before = this._read(MEMORY_GM_KEY);
-      if (!before || !this._canToast() || !this.alertsOn) return null;
-      const digest = takeHourlyDigest(before, this.now(), this._watchedIds());
-      return digest.memory === before ? null : digest;
-    }
-    // Internals
-    /** Wait until the first remote sync has settled. `init` comes just before `startSync`. */
-    async _firstSync() {
-      await Promise.resolve();
-      await this.synced?.catch(() => {
-      });
-    }
-    /** Take on settings, starting or stopping the checks. */
-    _applySettings({ enabled, alertsOn, filters, toastsOn }) {
-      this.enabled = this.tabEnabled && Boolean(enabled);
-      this.alertsOn = Boolean(alertsOn);
-      this.filters = filters ?? NO_FILTERS;
-      this.toastsOn = Boolean(toastsOn);
-      if (this.enabled) this.poller.start();
-      else this.poller.stop();
-    }
-    /**
-     * Take on the settings as stored now. Tabs share what they remember about topics, so one with
-     * old settings would lose alerts for the others. Topics turned on elsewhere stay off here if
-     * this tab loaded with them off, as its page doesn't show them.
-     */
-    _loadSettings() {
-      const wasEnabled = this.enabled;
-      this._applySettings(this.getSettings());
-      if (this.enabled !== wasEnabled) this._changed();
-    }
-    /** Once a minute while visible, pick up what other tabs read or changed. */
-    _scheduleCatchUp() {
-      this.timeouts.schedule(() => {
-        this._loadSettings();
-        this._refresh();
-        const texts = this._storedTexts();
-        if (texts.some((text, i) => text !== this.notifiedTexts[i])) this._changed();
-        this._showMatches();
-        if (!this.poller.roundRunning) this._alert();
-        this._scheduleCatchUp();
-      }, CATCH_UP_MS);
-    }
-    _storedTexts() {
-      return [TOPIC_WATCHES_GM_KEY, TRENDING_GM_KEY].map((key) => this.getValue(key, null));
-    }
-    /** Tell the page that something changed. */
-    _changed() {
-      this.notifiedTexts = this._storedTexts();
-      this.notify();
-    }
-    /** The boundary of a visit that begins or continues now (see `trendsOpened`). */
-    _nextVisitBoundary() {
-      const visit = this._read(OPENED_GM_KEY);
-      const sinceMs = this.now() - Date.parse(visit?.lastOpenedAt);
-      const continues = sinceMs >= 0 && sinceMs <= VISIT_GAP_MS;
-      return (continues ? visit.boundary : visit?.lastOpenedAt) ?? null;
-    }
-    /**
-     * Whether a toast may be shown now, by the settings as stored now. In a hidden page it would
-     * time out unseen.
-     */
-    _canToast() {
-      this._loadSettings();
-      return this.enabled && this.toastsOn && !this.visibility.isHidden();
-    }
-    /** The topics an alert should cover now: if any is due, also those due soon. */
-    _dueTopics() {
-      const nowMs = this.now();
-      const options = this.postOptions();
-      const topics = sortTopics(this.map, options);
-      if (!topics.some((r) => isDue(r, nowMs, 0, options))) return [];
-      return topics.filter((r) => isDue(r, nowMs, JOIN_MS, options));
-    }
-    /** The record of a topic, or undefined. */
-    _topic(topicId) {
-      return Object.hasOwn(this.map, topicId) ? this.map[topicId] : void 0;
-    }
-    _liveTopics() {
-      return Object.values(this.map).filter(isLiveTopic);
-    }
-    _watchedIds() {
-      return new Set(this._liveTopics().map((r) => r.topicId));
-    }
-    _nowIso() {
-      return new Date(this.now()).toISOString();
-    }
-    _setTopic(record) {
-      this.map = { ...this.map, [record.topicId]: record };
-      this._commit();
-    }
-    _commit() {
-      this.map = this.store.save(this.map);
-      this.mapText = this.getValue(TOPIC_WATCHES_GM_KEY, null);
-      this._changed();
-    }
-    /**
-     * Pick up what other tabs or a sync stored since this tab last read it.
-     * @returns {boolean} whether there was anything
-     */
-    _refresh() {
-      const text = this.getValue(TOPIC_WATCHES_GM_KEY, null);
-      if (text === this.mapText) return false;
-      this.mapText = text;
-      this.map = mergeTopicMaps(this.store.load(), this.map);
-      return true;
-    }
-    /** @returns {{version: number, trends: object[], status: string|undefined}} */
-    _trending() {
-      const stored = this._read(TRENDING_GM_KEY);
-      const trends = stored?.version === TRENDING_VERSION && Array.isArray(stored.trends) ? stored.trends : [];
-      return {
-        version: TRENDING_VERSION,
-        trends: trends.filter((t) => typeof t?.topicId === "string"),
-        status: stored?.status
-      };
-    }
-    /** The remembered topics by id, and when the first of them was seen (ms). */
-    _remembered() {
-      const memory = this._read(MEMORY_GM_KEY);
-      if (!this.remembered || this.remembered.memory !== memory) {
-        const ids = memory?.ids ?? {};
-        const firstMs = Object.values(ids).map((seen) => Date.parse(seen?.firstSeenAt)).reduce((first, ms) => ms < first ? ms : first, Infinity);
-        this.remembered = { memory, ids, firstMs };
-      }
-      return this.remembered;
-    }
-    /** Read JSON from GM storage, parsing it again only if it changed. Unreadable is null. */
-    _read(key) {
-      const text = this.getValue(key, null);
-      const last = this.parsed.get(key);
-      if (last && last.text === text) return last.value;
-      let value = null;
-      try {
-        value = JSON.parse(text);
-      } catch {
-      }
-      this.parsed.set(key, { text, value });
-      return value;
-    }
-    _write(key, value) {
-      this.setValue(key, JSON.stringify(value));
-    }
-  }
-  const topicService = new TopicService();
   const PUBLIC_API = "https://public.api.bsky.app/xrpc/";
+  const PAUSE_MS = 60 * 1e3;
+  function createPublicApi({ fetch: fetch2, timers = REAL_TIMERS }) {
+    let pausedAt = -Infinity;
+    const pauseLeftMs = () => {
+      const elapsed = timers.now() - pausedAt;
+      return elapsed >= 0 && elapsed < PAUSE_MS ? PAUSE_MS - elapsed : 0;
+    };
+    async function send(method, params2) {
+      if (pauseLeftMs() > 0) {
+        throw Object.assign(new Error("Rate limited"), { status: 429, isRateLimitCooldown: true });
+      }
+      const url = new URL(PUBLIC_API + method);
+      for (const [name, value] of Object.entries(params2)) {
+        for (const item of [value].flat()) url.searchParams.append(name, item);
+      }
+      const response = await fetch2(url.href, { credentials: "omit" });
+      if (response.ok) return response.json();
+      if (response.status === 429) pausedAt = timers.now();
+      const body = await response.json().catch(() => null);
+      throw Object.assign(new Error(body?.message || `${method} failed: ${response.status}`), {
+        status: response.status,
+        error: body?.error
+      });
+    }
+    const request = (method, params2) => withTimeout(timers, send(method, params2));
+    return {
+      isPublic: true,
+      ready: async () => true,
+      isRateLimited: () => pauseLeftMs() > 0,
+      /** Seconds until requests may be made again. */
+      getRateLimitRemaining: () => Math.ceil(pauseLeftMs() / 1e3),
+      getTrends: (limit) => request("app.bsky.unspecced.getTrends", { limit }),
+      getFeed: (uri2, { cursor, limit }) => request("app.bsky.feed.getFeed", { feed: uri2, limit, ...cursor && { cursor } }),
+      /** Post views for up to 25 URIs; posts that are gone are left out. */
+      getPosts: async (uris) => (await request("app.bsky.feed.getPosts", { uris })).posts ?? [],
+      /** Profiles of up to 25 accounts; those that are gone are left out. */
+      getProfiles: async (actors) => (await request("app.bsky.actor.getProfiles", { actors })).profiles ?? []
+    };
+  }
   const TOPIC_FEED_PREFIX = `at://${TRENDING_DID}/app.bsky.feed.generator/`;
   const TRENDS_LIMIT = 25;
   const FEED_PAGE_SIZE = 100;
   const PROFILES_PER_REQUEST = 25;
   const AUTHOR_TTL_MS = 10 * 60 * 1e3;
-  const PUBLIC_PAUSE_MS = 60 * 1e3;
-  const REQUEST_TIMEOUT_MS = 30 * 1e3;
   const HIDING_VIEWER_FIELDS = ["muted", "mutedByList", "blocking", "blockingByList", "blockedBy"];
   const LOGGED_IN_ONLY_LABEL = "!no-unauthenticated";
-  async function withTimeout(timers, request) {
-    let id2;
-    const timeout = new Promise((_, reject) => {
-      id2 = timers.setTimeout(() => reject(new Error("Request timed out")), REQUEST_TIMEOUT_MS);
-    });
-    try {
-      return await Promise.race([request, timeout]);
-    } finally {
-      timers.clearTimeout(id2);
-    }
-  }
   function loginClient(api, timers) {
     const requireSession = () => {
       if (api.agent?.session) return;
@@ -96545,35 +99129,6 @@ ${piece.url}`;
         requireSession();
         return withTimeout(timers, api.getProfiles(dids));
       }
-    };
-  }
-  function publicClient(fetch2, timers) {
-    let pausedAt = -Infinity;
-    const isRateLimited = () => {
-      const elapsed = timers.now() - pausedAt;
-      return elapsed >= 0 && elapsed < PUBLIC_PAUSE_MS;
-    };
-    async function send(method, params2) {
-      if (isRateLimited()) {
-        throw Object.assign(new Error("Rate limited"), { status: 429, isRateLimitCooldown: true });
-      }
-      const url = new URL(PUBLIC_API + method);
-      for (const [name, value] of Object.entries(params2)) url.searchParams.set(name, value);
-      const response = await fetch2(url.href, { credentials: "omit" });
-      if (response.ok) return response.json();
-      if (response.status === 429) pausedAt = timers.now();
-      const body = await response.json().catch(() => null);
-      throw Object.assign(new Error(body?.message || `${method} failed: ${response.status}`), {
-        status: response.status,
-        error: body?.error
-      });
-    }
-    const request = (method, params2) => withTimeout(timers, send(method, params2));
-    return {
-      ready: async () => true,
-      isRateLimited,
-      getTrends: (limit) => request("app.bsky.unspecced.getTrends", { limit }),
-      getFeed: (uri2, { cursor, limit }) => request("app.bsky.feed.getFeed", { feed: uri2, limit, ...cursor && { cursor } })
     };
   }
   function isGoneError(error) {
@@ -96613,6 +99168,9 @@ ${piece.url}`;
       unfiltered
     };
   }
+  function postFacts(post) {
+    return { ...factsOf(post), at: Date.parse(post.indexedAt) || 0 };
+  }
   function filterForLogin(views) {
     const hiddenAuthors = /* @__PURE__ */ new Set();
     const posts = [];
@@ -96626,9 +99184,14 @@ ${piece.url}`;
     const posts = views.filter((post) => !isLoggedInOnly(post)).map((post) => topicPost(post, true));
     return { posts, hiddenAuthors: [] };
   }
-  function createTopicSource({ api, fetch: fetch2, timers = REAL_TIMERS }) {
+  function createTopicSource({
+    api,
+    fetch: fetch2,
+    timers = REAL_TIMERS,
+    publicApi = createPublicApi({ fetch: fetch2, timers })
+  }) {
     const isPublic = !api;
-    const client = isPublic ? publicClient(fetch2, timers) : loginClient(api, timers);
+    const client = isPublic ? publicApi : loginClient(api, timers);
     const filterViews = isPublic ? filterForPublic : filterForLogin;
     const authors = /* @__PURE__ */ new Map();
     function rememberAuthor(did2, viewer) {
@@ -96668,7 +99231,7 @@ ${piece.url}`;
           first = await readPage(topicId);
         } catch (error) {
           if (isGoneError(error)) {
-            return { status: "gone", posts: [], hiddenAuthors: [], partial: false };
+            return { status: "gone", posts: [], hiddenAuthors: [], facts: [], partial: false };
           }
           throw error;
         }
@@ -96683,7 +99246,13 @@ ${piece.url}`;
             if (author?.viewer) rememberAuthor(author.did, author.viewer);
           }
         }
-        return { status: "ok", ...filterViews([...views.values()]), partial: second === null };
+        const posts = [...views.values()];
+        return {
+          status: "ok",
+          ...filterViews(posts),
+          facts: posts.map(postFacts),
+          partial: second === null
+        };
       },
       async getHiddenAuthors(dids, inTurn) {
         if (isPublic) return [];
@@ -96709,356 +99278,6 @@ ${piece.url}`;
         return hidden2;
       }
     };
-  }
-  const WATCHED_EMPTY_MESSAGE = "No watched threads. Press w on a post, or click its bell, to watch it for new replies.";
-  const SAFE_PATH_BASE = "https://bsky.app";
-  const SAFE_PATH_RE = /^\/(?![/\\])[^\s\\\u0000-\u001f\u007f]*$/;
-  function safeAppPath(path) {
-    if (typeof path !== "string" || !SAFE_PATH_RE.test(path)) return "#";
-    try {
-      return new URL(path, SAFE_PATH_BASE).origin === SAFE_PATH_BASE ? path : "#";
-    } catch {
-      return "#";
-    }
-  }
-  function buildWatchedEntries(watches, nowMs, follow) {
-    return watches.map((record) => ({
-      postId: record.postId,
-      kinds: resolveKinds(record, follow),
-      href: safeAppPath(record.url),
-      author: record.authorHandle ? `@${record.authorHandle}` : record.authorDid || "",
-      snippet: record.snippet || "",
-      watchedLabel: `Watched ${relativeTime(record.watchedAt, nowMs)}`,
-      unavailable: Boolean(record.unavailable),
-      replies: (record.unseen || []).map((reply) => postEntry(reply, nowMs)),
-      quotes: (record.quotes?.unseen || []).map((quote) => postEntry(quote, nowMs)),
-      reposts: (record.reposts?.unseen || []).map((repost) => ({
-        href: safeAppPath(profileUrl(repost)),
-        name: repost.name || repost.handle || "",
-        handle: repost.handle ? `@${repost.handle}` : "",
-        time: relativeTime(repost.foundAt, nowMs)
-      })),
-      summary: activitySummary({
-        replies: (record.unseen || []).length,
-        reposts: (record.reposts?.unseen || []).length,
-        quotes: (record.quotes?.unseen || []).length
-      })
-    }));
-  }
-  function postEntry(post, nowMs) {
-    return {
-      href: safeAppPath(replyUrl(post)),
-      name: post.authorName || post.authorHandle || "",
-      handle: post.authorHandle ? `@${post.authorHandle}` : "",
-      text: post.text || "",
-      time: relativeTime(post.indexedAt, nowMs)
-    };
-  }
-  function repostHtml(repost) {
-    return `
-      <li class="bsky-nav-watched-reply bsky-nav-watched-repost">
-        <a class="bsky-nav-watched-reply-link" href="${escapeHtml(repost.href)}">
-          <span class="bsky-nav-watched-reply-head">
-            <span class="bsky-nav-watched-reply-name">${escapeHtml(repost.name)}</span>
-            <span class="bsky-nav-watched-reply-handle">${escapeHtml(repost.handle)}</span>
-            <span class="bsky-nav-watched-reply-time">${escapeHtml(repost.time)}</span>
-            <span class="bsky-nav-watched-kind">Reposted</span>
-          </span>
-        </a>
-      </li>`;
-  }
-  function replyHtml(reply, kind = "reply") {
-    const extraClass = kind === "quote" ? " bsky-nav-watched-quote" : "";
-    const kindLabel = kind === "quote" ? '<span class="bsky-nav-watched-kind">Quoted</span>' : "";
-    return `
-      <li class="bsky-nav-watched-reply${extraClass}">
-        <a class="bsky-nav-watched-reply-link" href="${escapeHtml(reply.href)}">
-          <span class="bsky-nav-watched-reply-head">
-            <span class="bsky-nav-watched-reply-name">${escapeHtml(reply.name)}</span>
-            <span class="bsky-nav-watched-reply-handle">${escapeHtml(reply.handle)}</span>
-            <span class="bsky-nav-watched-reply-time">${escapeHtml(reply.time)}</span>
-            ${kindLabel}
-          </span>
-          <span class="bsky-nav-watched-reply-text">${escapeHtml(reply.text)}</span>
-        </a>
-      </li>`;
-  }
-  function kindsHtml(entry) {
-    const kinds = entry.kinds || { replies: true, reposts: false, quotes: false };
-    const boxes = WATCH_KINDS.map(
-      (kind) => `
-        <label class="bsky-nav-watched-kind-toggle">
-          <input type="checkbox" data-watched-kind="${kind}"${kinds[kind] ? " checked" : ""}>
-          ${escapeHtml(KIND_LABELS[kind])}
-        </label>`
-    ).join("");
-    return `
-    <fieldset class="bsky-nav-watched-kinds">
-      <legend class="bsky-nav-watched-kinds-legend">Watch for</legend>${boxes}
-    </fieldset>`;
-  }
-  function entryHtml(entry) {
-    const reposts = entry.reposts || [];
-    const quotes = entry.quotes || [];
-    const hasUnseen = entry.replies.length + reposts.length + quotes.length > 0;
-    const classes = ["bsky-nav-watched-entry"];
-    if (hasUnseen) classes.push("bsky-nav-watched-entry-unseen");
-    if (entry.unavailable) classes.push("bsky-nav-watched-entry-unavailable");
-    const unavailable = entry.unavailable ? '<span class="bsky-nav-watched-unavailable">Post unavailable</span>' : "";
-    const replies = entry.replies.length > 0 ? `<ul class="bsky-nav-watched-replies">${entry.replies.map((r) => replyHtml(r)).join("")}</ul>` : "";
-    const quoteList = quotes.length > 0 ? `<ul class="bsky-nav-watched-replies bsky-nav-watched-quotes" aria-label="New quotes">${quotes.map((q) => replyHtml(q, "quote")).join("")}</ul>` : "";
-    const repostList = reposts.length > 0 ? `<ul class="bsky-nav-watched-replies bsky-nav-watched-reposts" aria-label="New reposts">${reposts.map(repostHtml).join("")}</ul>` : "";
-    const summary = hasUnseen && entry.summary ? `<span class="bsky-nav-watched-summary">${escapeHtml(entry.summary)}</span>` : "";
-    const markSeen = hasUnseen ? '<button type="button" class="bsky-nav-watched-btn" data-watched-action="mark-seen">Mark seen</button>' : "";
-    return `
-  <li class="${classes.join(" ")}" data-post-id="${escapeHtml(entry.postId)}">
-    <a class="bsky-nav-watched-entry-link" href="${escapeHtml(entry.href)}">
-      <span class="bsky-nav-watched-author">${escapeHtml(entry.author)}</span>
-      <span class="bsky-nav-watched-snippet">${escapeHtml(entry.snippet)}</span>
-    </a>
-    <div class="bsky-nav-watched-meta">
-      <span class="bsky-nav-watched-since">${escapeHtml(entry.watchedLabel)}</span>
-      ${summary}
-      ${unavailable}
-    </div>
-    ${replies}
-    ${quoteList}
-    ${repostList}
-    ${kindsHtml(entry)}
-    <div class="bsky-nav-watched-actions">
-      ${markSeen}
-      <button type="button" class="bsky-nav-watched-btn" data-watched-action="unwatch">Stop watching</button>
-    </div>
-  </li>`;
-  }
-  function watchedPanelHtml({ entries, hasApi }) {
-    const notice = hasApi ? "" : `<p class="bsky-nav-watched-notice">${escapeHtml(NEEDS_LOGIN_MESSAGE)}</p>`;
-    if (entries.length === 0) {
-      return `${notice}<p class="bsky-nav-watched-empty">${escapeHtml(WATCHED_EMPTY_MESSAGE)}</p>`;
-    }
-    return `${notice}<ul class="bsky-nav-watched-list">${entries.map(entryHtml).join("")}</ul>`;
-  }
-  const POSTS_PER_PAGE = 50;
-  const LIMIT_MESSAGE = `You can watch up to ${MAX_ACTIVE_TOPICS} active topics (${MAX_TOPICS} with ended ones). Stop watching one first.`;
-  const TOPICS_EMPTY_MESSAGE = "No watched topics. Click the bell by a trending topic to follow its new posts.";
-  const TOPICS_OFF_MESSAGE = "Trending topics are off in settings.";
-  const TRENDS_EMPTY_MESSAGE = "Trending topics aren't available right now.";
-  const STATUS_NOTICES = {
-    loginFailed: "The app-password login in settings isn't working, so topics aren't being checked for new posts.",
-    public: "Without the app-password login in settings, posts by accounts you've muted or blocked can't be left out."
-  };
-  const TOPIC_FEEDS_PATH = `/profile/${TRENDING_DID}/feed/`;
-  const LIMIT_NOTICE_ID = "bsky-nav-topic-limit";
-  const BELL_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path class="bsky-nav-watched-topic-bell-body" d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9Z"></path><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"></path></svg>';
-  function openPage(record, nowMs, options) {
-    return {
-      uris: listedPosts(record, nowMs, options).map((p) => p.uri),
-      shown: POSTS_PER_PAGE
-    };
-  }
-  function refreshPage(page, record, nowMs, options) {
-    const fresh = openPage(record, nowMs, options);
-    const listed = fresh.uris;
-    const listedSet = new Set(listed);
-    if (!shownUris(page).some((uri2) => listedSet.has(uri2))) return fresh;
-    const known = new Set(page.uris);
-    const added = listed.filter((uri2) => !known.has(uri2));
-    const goneFromShown = shownUris(page).filter((uri2) => !listedSet.has(uri2)).length;
-    return {
-      uris: [...added, ...page.uris.filter((uri2) => listedSet.has(uri2))],
-      shown: page.shown + added.length - goneFromShown
-    };
-  }
-  function morePage(page) {
-    return { ...page, shown: page.shown + POSTS_PER_PAGE };
-  }
-  function shownUris(page) {
-    return page.uris.slice(0, page.shown);
-  }
-  function orderTopics(order, topics) {
-    const byId = new Map(topics.map((t) => [t.topicId, t]));
-    const drawn = new Set(order);
-    return [
-      ...topics.filter((t) => !drawn.has(t.topicId)),
-      ...order.filter((id2) => byId.has(id2)).map((id2) => byId.get(id2))
-    ];
-  }
-  function emptyView() {
-    return { expanded: /* @__PURE__ */ new Set(), pages: /* @__PURE__ */ new Map(), order: [], scrollY: 0 };
-  }
-  function updateView(view, topics, nowMs, options) {
-    const ordered = orderTopics(view.order, topics);
-    const open = ordered.filter((t) => view.expanded.has(t.topicId));
-    const pageOf = (record) => {
-      const page = view.pages.get(record.topicId);
-      return page ? refreshPage(page, record, nowMs, options) : openPage(record, nowMs, options);
-    };
-    return {
-      ...view,
-      expanded: new Set(open.map((t) => t.topicId)),
-      pages: new Map(open.map((t) => [t.topicId, pageOf(t)])),
-      order: ordered.map((t) => t.topicId)
-    };
-  }
-  function serializeView(view) {
-    return JSON.stringify({
-      expanded: [...view.expanded],
-      pages: [...view.pages],
-      order: view.order,
-      scrollY: view.scrollY
-    });
-  }
-  const isStrings = (value) => Array.isArray(value) && value.every((v) => typeof v === "string");
-  const isPageEntry = (entry) => Array.isArray(entry) && typeof entry[0] === "string" && isStrings(entry[1]?.uris) && Number.isInteger(entry[1].shown);
-  function parseView(text) {
-    let data = null;
-    try {
-      data = JSON.parse(text);
-    } catch {
-      return emptyView();
-    }
-    const usable = isStrings(data?.expanded) && isStrings(data.order) && Array.isArray(data.pages) && data.pages.every(isPageEntry) && Number.isFinite(data.scrollY);
-    if (!usable) return emptyView();
-    return {
-      expanded: new Set(data.expanded),
-      pages: new Map(data.pages),
-      order: data.order,
-      scrollY: data.scrollY
-    };
-  }
-  function parseTarget(text) {
-    let data = null;
-    try {
-      data = JSON.parse(text);
-    } catch {
-      return null;
-    }
-    if (typeof data?.topicId === "string") return { topicId: data.topicId };
-    return data?.section === "trending" ? { section: "trending" } : null;
-  }
-  function topicHref(topicId, trend) {
-    return safeAppPath(trend?.link || TOPIC_FEEDS_PATH + topicId);
-  }
-  function bellHtml(name, watched, describedBy = "") {
-    return `
-      <button type="button" class="bsky-nav-watched-topic-bell" data-topic-action="${watched ? "unwatch" : "watch"}"
-        aria-pressed="${watched}" aria-label="${escapeHtml(`Watch ${name}`)}"
-        title="${watched ? "Stop watching" : "Watch for new posts"}"${describedBy}>${BELL_SVG}</button>`;
-  }
-  function postHtml(post, nowMs) {
-    const rkey = post.uri.split("/").pop();
-    const href = safeAppPath(`/profile/${post.authorDid}/post/${rkey}`);
-    const seen = post.seenAt ? " bsky-nav-watched-topic-post-seen" : "";
-    const handle2 = post.authorHandle ? `@${post.authorHandle}` : "";
-    const likes = `${post.likeCount} ${post.likeCount === 1 ? "like" : "likes"}`;
-    return `
-        <li class="bsky-nav-watched-reply${seen}" data-topic-post="${escapeHtml(post.uri)}">
-          <a class="bsky-nav-watched-reply-link" href="${escapeHtml(href)}">
-            <span class="bsky-nav-watched-reply-head">
-              <span class="bsky-nav-watched-reply-name">${escapeHtml(post.authorName || post.authorHandle)}</span>
-              <span class="bsky-nav-watched-reply-handle">${escapeHtml(handle2)}</span>
-              <span class="bsky-nav-watched-reply-time">${escapeHtml(relativeTime(post.indexedAt, nowMs))}</span>
-              <span class="bsky-nav-watched-topic-likes"><span aria-hidden="true">\u2665 ${escapeHtml(post.likeCount)}</span><span class="sr-only">${escapeHtml(likes)}</span></span>
-            </span>
-            <span class="bsky-nav-watched-reply-text">${escapeHtml(post.text)}</span>
-          </a>
-        </li>`;
-  }
-  function topicBodyHtml(record, trend, { page, nowMs }) {
-    const byUri = new Map(record.posts.filter((p) => !p.hidden).map((p) => [p.uri, p]));
-    const shown = shownUris(page).filter((uri2) => byUri.has(uri2));
-    const rest = page.uris.slice(page.shown).filter((uri2) => byUri.has(uri2)).length;
-    const list = shown.length > 0 ? `<ul class="bsky-nav-watched-replies">${shown.map((uri2) => postHtml(byUri.get(uri2), nowMs)).join("")}</ul>` : '<p class="bsky-nav-watched-topic-empty">No new posts.</p>';
-    const more = rest > 0 ? `<button type="button" class="bsky-nav-watched-btn" data-topic-action="more">and ${rest} more</button>` : "";
-    return `
-      ${list}
-      <div class="bsky-nav-watched-actions">
-        ${more}
-        <a class="bsky-nav-watched-topic-page" href="${escapeHtml(topicHref(record.topicId, trend))}">Open topic page \u2192</a>
-      </div>`;
-  }
-  function standing(record, trend, hasTrends) {
-    if (isEnded(record)) return "Ended";
-    if (trend) return trend.status;
-    return hasTrends ? "off the list" : "";
-  }
-  function watchedTopicHtml(record, trend, { expanded, page, hasTrends, nowMs, postOptions }) {
-    const unseen = unseenPosts(record, postOptions).length;
-    const unseenClass = unseen > 0 ? " bsky-nav-watched-entry-unseen" : "";
-    const count2 = unseen > 0 ? `<span class="bsky-nav-watched-topic-count">${unseen} new</span>` : "";
-    const status = standing(record, trend, hasTrends);
-    const body = expanded ? topicBodyHtml(record, trend, { page: page ?? openPage(record, nowMs, postOptions), nowMs }) : "";
-    return `
-    <li class="bsky-nav-watched-entry${unseenClass}" data-topic-id="${escapeHtml(record.topicId)}">
-      <div class="bsky-nav-watched-topic-row">
-        <h3 class="bsky-nav-watched-topic-heading">
-          <button type="button" class="bsky-nav-watched-topic-toggle" data-topic-action="toggle" aria-expanded="${expanded}">
-            <span class="bsky-nav-watched-topic-name">${escapeHtml(record.name)}</span>
-            ${count2}
-            ${status ? `<span class="bsky-nav-watched-topic-status">${escapeHtml(status)}</span>` : ""}
-          </button>
-        </h3>${bellHtml(record.name, true)}
-      </div>${body}
-    </li>`;
-  }
-  function trendHtml(trend, { watched, isNew, limited }) {
-    const describedBy = limited ? ` aria-describedby="${LIMIT_NOTICE_ID}"` : "";
-    const notice = limited ? `<p class="bsky-nav-watched-topic-limit" id="${LIMIT_NOTICE_ID}" role="status">${escapeHtml(LIMIT_MESSAGE)}</p>` : "";
-    return `
-    <li class="bsky-nav-watched-trend" data-topic-id="${escapeHtml(trend.topicId)}">
-      <div class="bsky-nav-watched-topic-row">
-        <span class="bsky-nav-watched-trend-rank">${escapeHtml(trend.rank)}</span>
-        <div class="bsky-nav-watched-trend-main">
-          <a class="bsky-nav-watched-trend-link" href="${escapeHtml(topicHref(trend.topicId, trend))}" title="${escapeHtml(trend.description)}">${escapeHtml(trend.name)}</a>
-          ${isNew ? '<span class="bsky-nav-watched-topic-count">New</span>' : ""}
-          <span class="bsky-nav-watched-topic-status">${escapeHtml(trend.category)}</span>
-        </div>${bellHtml(trend.name, watched, describedBy)}
-      </div>${notice}
-    </li>`;
-  }
-  function sectionHtml(name, heading, body) {
-    const id2 = `bsky-nav-topics-${name}`;
-    return `
-<section class="bsky-nav-watched-section" data-topic-section="${name}" aria-labelledby="${id2}">
-  <h2 class="bsky-nav-watched-section-heading" id="${id2}">${escapeHtml(heading)}</h2>
-  ${body}
-</section>`;
-  }
-  const emptyHtml = (message2) => `<p class="bsky-nav-watched-section-empty">${escapeHtml(message2)}</p>`;
-  const topicsOffHtml = () => emptyHtml(TOPICS_OFF_MESSAGE);
-  function topicsPanelHtml({
-    topics,
-    trends,
-    expandedIds,
-    pages,
-    status,
-    nowMs,
-    isNew,
-    postOptions,
-    limitTopicId = null
-  }) {
-    const trendsById = new Map(trends.map((t) => [t.topicId, t]));
-    const watchedIds = new Set(topics.map((t) => t.topicId));
-    const notice = Object.hasOwn(STATUS_NOTICES, status) ? `<p class="bsky-nav-watched-notice">${escapeHtml(STATUS_NOTICES[status])}</p>` : "";
-    const watchedItems = topics.map(
-      (record) => watchedTopicHtml(record, trendsById.get(record.topicId), {
-        expanded: expandedIds.has(record.topicId),
-        page: pages.get(record.topicId),
-        hasTrends: trends.length > 0,
-        nowMs,
-        postOptions
-      })
-    );
-    const trendItems = trends.map(
-      (trend) => trendHtml(trend, {
-        watched: watchedIds.has(trend.topicId),
-        isNew: isNew(trend.topicId),
-        limited: trend.topicId === limitTopicId
-      })
-    );
-    const watched = watchedItems.length ? `<ul class="bsky-nav-watched-list">${watchedItems.join("")}</ul>` : emptyHtml(TOPICS_EMPTY_MESSAGE);
-    const trending = trendItems.length ? `<ol class="bsky-nav-watched-list">${trendItems.join("")}</ol>` : emptyHtml(TRENDS_EMPTY_MESSAGE);
-    return notice + sectionHtml("watched", "Topics you're watching", watched) + sectionHtml("trending", "Trending now", trending);
   }
   const NOTIF_SELECTORS = {
     /** The notifications screen root. */
@@ -97157,6 +99376,9 @@ ${piece.url}`;
       this.limitTopicId = null;
       this.trendsNoted = false;
       this._onWatchChanged = () => this._scheduleRender();
+      this._onTagsChanged = () => {
+        if (this.active && this.panelEl) this._updateTaggedLine();
+      };
       this._onOpen = (event) => this.open(event.detail);
       this._onScroll = () => {
         if (this.active && !this.scrollGoal && this._onNotificationsPage()) {
@@ -97199,6 +99421,7 @@ ${piece.url}`;
       }
       document.addEventListener(WATCH_CHANGED_EVENT, this._onWatchChanged);
       document.addEventListener(TOPICS_CHANGED_EVENT, this._onWatchChanged);
+      document.addEventListener(TAGS_CHANGED_EVENT, this._onTagsChanged);
       document.addEventListener(OPEN_WATCHED_TAB_EVENT, this._onOpen);
       window.addEventListener("hashchange", this._onHashChange);
       window.addEventListener("popstate", this._onPopState);
@@ -97223,6 +99446,7 @@ ${piece.url}`;
       this.pendingOpen = false;
       document.removeEventListener(WATCH_CHANGED_EVENT, this._onWatchChanged);
       document.removeEventListener(TOPICS_CHANGED_EVENT, this._onWatchChanged);
+      document.removeEventListener(TAGS_CHANGED_EVENT, this._onTagsChanged);
       document.removeEventListener(OPEN_WATCHED_TAB_EVENT, this._onOpen);
       window.removeEventListener("hashchange", this._onHashChange);
       window.removeEventListener("popstate", this._onPopState);
@@ -97347,6 +99571,7 @@ ${piece.url}`;
       const changed = this.parts.filter((part, i) => part.html !== html[i]);
       if (changed.length === 0) {
         this.focusAfterRender = null;
+        this._updateTaggedLine();
         this._settleScroll();
         return;
       }
@@ -97357,6 +99582,7 @@ ${piece.url}`;
         part.html = html[i];
         part.el.innerHTML = html[i];
       });
+      this._renderTaggedLine();
       this._restoreFocus(focused);
       this._holdScroll(anchors);
       this._settleScroll();
@@ -97846,6 +100072,20 @@ ${piece.url}`;
       this.view.expanded.delete(topicId);
       this.view.pages.delete(topicId);
     }
+    /** Say how many posts are tagged, while tags are on. The line's text is all that changes. */
+    _renderTaggedLine() {
+      const line = this.panelEl.querySelector(`#${TAGGED_LINE_ID}`);
+      if (!line) return;
+      line.hidden = !tagService.isEnabled();
+      const text = line.hidden ? "" : taggedPostsText(tagService.counts());
+      if (line.textContent !== text) line.textContent = text;
+    }
+    /** The same without the rest, keeping the page in place if the line grows. */
+    _updateTaggedLine() {
+      const anchors = this._scrollAnchors();
+      this._renderTaggedLine();
+      this._holdScroll(anchors);
+    }
     _renderCount() {
       const pill = this.tabEl?.querySelector(".bsky-nav-watched-tab-count");
       if (!pill) return;
@@ -98302,10 +100542,15 @@ ${piece.url}`;
         toastsOn: config2.get("toastNotifications")
       };
     }
-    function storedTopicSettings() {
-      const stored = readStoredConfig();
-      return topicSettings({ get: (key) => stored[key] ?? config.defaults[key] });
+    function tagSettings(config2) {
+      const badgesOn = Boolean(config2.get("topicBadges"));
+      return { enabled: badgesOn && Boolean(config2.get("trendingTopics")), badgesOn };
     }
+    function storedConfig() {
+      const stored = readStoredConfig();
+      return { get: (key) => stored[key] ?? config.defaults[key] };
+    }
+    const storedTopicSettings = () => topicSettings(storedConfig());
     let watchedTab = null;
     function syncWatchedTab() {
       if (config.get("watchThreads") || config.get("trendingTopics")) watchedTab?.start();
@@ -98355,6 +100600,7 @@ ${piece.url}`;
       });
       document.dispatchEvent(new window.CustomEvent(WATCH_CHANGED_EVENT));
       topicService.applyConfig(topicSettings(config));
+      tagService.applyConfig(tagSettings(config));
       syncWatchedTab();
       document.dispatchEvent(new window.CustomEvent(TOPICS_CHANGED_EVENT));
       syncWatchBadge();
@@ -98943,15 +101189,17 @@ ${piece.url}`;
       watchService.startSync().catch((error) => {
         console.error("Failed to sync watched threads:", error);
       });
+      const publicApi = createPublicApi({
+        fetch: (...args) => window.fetch(...args),
+        timers: storage.timers
+      });
       topicService.init({
         store: new RecordStore({ ...storage, adapter: topicAdapter }),
-        source: createTopicSource({
-          api,
-          fetch: (...args) => window.fetch(...args),
-          timers: storage.timers
-        }),
+        source: createTopicSource({ api, publicApi, timers: storage.timers }),
         ...topicSettings(config),
         getSettings: storedTopicSettings,
+        getTagReads: () => tagService.getTagReads(),
+        areTagsOn: () => tagService.isEnabled(),
         // Clicking a topic toast opens its topic in the Watched tab, or the trending list
         showToasts: (toasts) => {
           if (!toastContainer) createToastContainer({ topicsOnly: true });
@@ -98970,6 +101218,20 @@ ${piece.url}`;
       });
       topicService.startSync().catch((error) => {
         console.error("Failed to sync watched topics:", error);
+      });
+      tagService.init({
+        createStore: () => new CollectionStore({ timers: storage.timers }),
+        facts: new PostFacts({
+          api: api ?? publicApi,
+          timers: storage.timers,
+          isWanted: () => tagService.isEnabled(),
+          isListed: (uri2) => tagService.isListed(uri2)
+        }),
+        topics: topicService,
+        ...tagSettings(config),
+        getSettings: () => tagSettings(storedConfig()),
+        notify: () => document.dispatchEvent(new window.CustomEvent(TAGS_CHANGED_EVENT)),
+        timers: storage.timers
       });
       watchedTab = new WatchedTab({ service: watchService, topics: topicService, config });
       syncWatchedTab();

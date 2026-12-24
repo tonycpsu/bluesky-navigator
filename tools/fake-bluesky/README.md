@@ -52,6 +52,11 @@ walkthrough answers it through this hook (`tools/walkthrough/card-route.mjs`).
   group a custom feed's posts by thread. The feed is longer than bsky.app's first page of 30 items, so the oldest posts
   load only when scrolled to. Writes (likes, posts, follows) change the world. `ENDPOINTS.md` lists
   what bsky.app calls and what the fake answers.
+- **Trending topics** (`withTrends`): `getTrends` lists them, and each has a feed of posts that stay
+  out of the timeline. For what the builder has no method for, `withEdit((world, refs) => …)`
+  changes the finished world, e.g. to have a topic list a feed post
+  (`world.topicFeeds.get(id).push(uri)`), to add a post replying to or quoting a listed one, or to
+  save posts (`world.bookmarks`); what it returns is added to `refs()`.
 - **Reposts and quotes of a post**: `getRepostedBy` lists the reposts the world recorded
   (`world.reposts`: `addRepost`, demo.test's own reposts, and `addReposter({uri, by, createdAt |
 minutesAgo, timeline?})`, which also raises the post's `repostCount`, as a repost made while the

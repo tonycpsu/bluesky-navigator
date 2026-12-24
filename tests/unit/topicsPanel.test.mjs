@@ -13,6 +13,7 @@ import {
   refreshPage,
   serializeView,
   shownUris,
+  taggedPostsText,
   topicsPanelHtml,
   updateView,
 } from '../../src/topics/topicsPanel.js';
@@ -343,4 +344,36 @@ test('the view survives storage, and bad stored data gives an empty one', () => 
   for (const bad of [null, '', '{', 'null', '[]', '{"expanded":3,"pages":[1],"order":{}}']) {
     assert.deepEqual(parseView(bad), emptyView());
   }
+});
+
+test('the count line gives the share of posts tagged and each reason that has any', () => {
+  const counts = (overrides = {}) => ({
+    posts: 260,
+    tagged: 0,
+    listed: 0,
+    thread: 0,
+    quote: 0,
+    link: 0,
+    ...overrides,
+  });
+  assert.equal(
+    taggedPostsText(counts({ tagged: 41, listed: 25, thread: 9, quote: 4, link: 3 })),
+    '41 of 260 posts tagged: 25 listed, 9 by thread, 4 by quote, 3 by link'
+  );
+  assert.equal(
+    taggedPostsText(counts({ tagged: 5, listed: 3, link: 2 })),
+    '5 of 260 posts tagged: 3 listed, 2 by link'
+  );
+  assert.equal(
+    taggedPostsText(counts({ posts: 1, tagged: 1, quote: 1 })),
+    '1 of 1 post tagged: 1 by quote'
+  );
+  assert.equal(taggedPostsText(counts()), 'No posts tagged yet.');
+  assert.equal(taggedPostsText(counts({ posts: 0 })), 'No posts tagged yet.');
+});
+
+test('the trending section has a place for the count line, hidden until it is filled in', () => {
+  const html = panel({ trends: [trend('a')] });
+  assert.doesNotMatch(section(html, 'watched'), /bsky-nav-topics-tagged/);
+  assert.match(section(html, 'trending'), /<p [^>]*id="bsky-nav-topics-tagged" hidden><\/p>/);
 });

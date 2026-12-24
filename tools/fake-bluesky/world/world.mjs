@@ -90,7 +90,7 @@ export class World {
     this.customFeed = null;
     this.follows = new Set();
     // Muted and blocked DIDs: their profiles say so in `viewer`. Topic feeds leave out their
-    // posts, as Bluesky does; no other answer does.
+    // posts, and getPosts those of blocked ones, as Bluesky does; no other answer does.
     this.mutes = new Set();
     this.blocks = new Set();
     // Trending topics (getTrends), in list order: `{id, name, category, description, status,
@@ -99,6 +99,8 @@ export class World {
     this.servesTopics = false;
     this.trends = [];
     this.topicFeeds = new Map();
+    // The user's saved posts (getBookmarks), as URIs in the order the page lists them.
+    this.bookmarks = [];
     this.lists = new Map();
     this.notifications = [];
     // Link-card metadata cardyb answers with: url -> {title, description, imageKey?}.

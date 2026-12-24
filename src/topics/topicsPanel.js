@@ -24,6 +24,9 @@ export const TOPICS_EMPTY_MESSAGE =
 export const TOPICS_OFF_MESSAGE = 'Trending topics are off in settings.';
 export const TRENDS_EMPTY_MESSAGE = "Trending topics aren't available right now.";
 
+/** The id of the line saying how many posts are tagged, which WatchedTab.js fills in. */
+export const TAGGED_LINE_ID = 'bsky-nav-topics-tagged';
+
 const STATUS_NOTICES = {
   loginFailed:
     "The app-password login in settings isn't working, so topics aren't being checked for new posts.",
@@ -322,6 +325,26 @@ function sectionHtml(name, heading, body) {
 </section>`;
 }
 
+/**
+ * How many of the posts seen on Home are tagged with a topic, and by which reason.
+ * @param {{posts: number, tagged: number, listed: number, thread: number, quote: number,
+ *   link: number}} counts from the TagService's `counts`
+ * @returns {string}
+ */
+export function taggedPostsText({ posts, tagged, listed, thread, quote, link }) {
+  if (tagged === 0) return 'No posts tagged yet.';
+  const reasons = [
+    [listed, 'listed'],
+    [thread, 'by thread'],
+    [quote, 'by quote'],
+    [link, 'by link'],
+  ]
+    .filter(([count]) => count > 0)
+    .map(([count, reason]) => `${count} ${reason}`)
+    .join(', ');
+  return `${tagged} of ${posts} ${posts === 1 ? 'post' : 'posts'} tagged: ${reasons}`;
+}
+
 const emptyHtml = (message) =>
   `<p class="bsky-nav-watched-section-empty">${escapeHtml(message)}</p>`;
 
@@ -384,9 +407,11 @@ export function topicsPanelHtml({
   const trending = trendItems.length
     ? `<ol class="bsky-nav-watched-list">${trendItems.join('')}</ol>`
     : emptyHtml(TRENDS_EMPTY_MESSAGE);
+  // Filled in apart from the rest, as its numbers change while the lists stay the same
+  const taggedLine = `<p class="bsky-nav-watched-section-empty" id="${TAGGED_LINE_ID}" hidden></p>`;
   return (
     notice +
     sectionHtml('watched', "Topics you're watching", watched) +
-    sectionHtml('trending', 'Trending now', trending)
+    sectionHtml('trending', 'Trending now', taggedLine + trending)
   );
 }

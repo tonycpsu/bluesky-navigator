@@ -345,6 +345,7 @@ test('a missing feed is gone, in both modes', async () => {
         status: 'gone',
         posts: [],
         hiddenAuthors: [],
+        facts: [],
         partial: false,
       });
     }
@@ -398,6 +399,7 @@ test('an empty feed is ok', async () => {
     status: 'ok',
     posts: [],
     hiddenAuthors: [],
+    facts: [],
     partial: false,
   });
 });
@@ -529,4 +531,31 @@ test('public mode checks no authors', async () => {
   const { source, calls } = publicSource(() => assert.fail('no request expected'));
   assert.deepEqual(await source.getHiddenAuthors(['did:plc:a1'], inTurn), []);
   assert.deepEqual(calls, []);
+});
+
+test('facts cover every post read once, also those that must not be shown', async () => {
+  const quoted = 'at://did:plc:q/app.bsky.feed.post/q';
+  const muted = view(1, {
+    viewer: { muted: true },
+    embed: { $type: 'app.bsky.embed.record#view', record: { uri: quoted } },
+  });
+  const loggedInOnly = view(2, { labels: [{ val: '!no-unauthenticated' }] });
+  const getFeed = (cursor) =>
+    cursor ? { feed: [loggedInOnly, view(3)] } : { feed: [muted, loggedInOnly], cursor: 'c2' };
+  const login = loginSource({ getFeed: ({ cursor }) => getFeed(cursor) });
+  const open = publicSource((url) => [200, getFeed(url.searchParams.get('cursor'))]);
+  for (const { source } of [login, open]) {
+    const { facts } = await source.getPosts('t1', noGap);
+    assert.deepEqual(uris(facts), ['p1', 'p2', 'p3']);
+    assert.deepEqual(facts[0], {
+      uri: 'at://did:plc:a1/app.bsky.feed.post/p1',
+      authorDid: 'did:plc:a1',
+      replyRoot: null,
+      replyParent: null,
+      quote: quoted,
+      links: [],
+      at: Date.parse('2026-12-20T12:00:01.000Z'),
+    });
+  }
+  assert.deepEqual(uris((await login.source.getPosts('t1', noGap)).posts), ['p2', 'p3']);
 });

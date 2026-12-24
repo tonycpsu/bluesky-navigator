@@ -176,8 +176,9 @@ async function jump(page: Page, ms: number, { topic, trend }: { topic?: string; 
 async function changeSettings(page: Page, values: Record<string, boolean | string>) {
   await new FeedPage(page).pressKey('Alt+.');
   const modal = page.locator('.config-modal');
-  await modal.getByRole('tab', { name: /Notifications/i }).click();
   for (const [name, value] of Object.entries(values)) {
+    const section = name === 'toastNotifications' ? 'Notifications' : 'Topics';
+    await modal.getByRole('tab', { name: section }).click();
     const input = modal.locator(`input[name="${name}"]`);
     if (typeof value === 'boolean') await input.setChecked(value);
     else await input.fill(value);

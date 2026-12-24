@@ -79,7 +79,7 @@ export class TopicService {
     this.alertWanted = false;
     // When this page last became visible (ms)
     this.visibleSince = -Infinity;
-    // `startedAt` of the last round this tab finished
+    // `startedAt` of the last round whose watched topics this tab finished
     this.finishedRoundAt = null;
     // Topics first seen after this are new for the current visit (ISO), or null
     this.visitBoundary = null;
@@ -88,6 +88,9 @@ export class TopicService {
     // What `_read` and `_remembered` last worked out, reused until storage changes
     this.parsed = new Map();
     this.remembered = null;
+    // What `onFeedRead` and `onTrendsRead` were given
+    this.feedListeners = new Set();
+    this.trendsListeners = new Set();
   }
 
   /**
@@ -101,6 +104,9 @@ export class TopicService {
    * @param {boolean} options.toastsOn
    * @param {() => {enabled: boolean, alertsOn: boolean, filters: object, toastsOn: boolean}}
    *   options.getSettings the same four settings as stored now, which another tab may have saved
+   * @param {() => string[]} [options.getTagReads] the ids of the topics to read for tags after the
+   *   watched ones, in order (see `TopicPoller`); none while tags are off as stored now
+   * @param {() => boolean} [options.areTagsOn] whether tags are on as stored now
    * @param {(toasts: object[]) => void} options.showToasts
    * @param {() => void} options.notify dispatches TOPICS_CHANGED_EVENT
    * @param {(key: string, fallback: any) => any} options.getValue GM_getValue
@@ -117,6 +123,8 @@ export class TopicService {
     filters,
     toastsOn,
     getSettings,
+    getTagReads = () => [],
+    areTagsOn = () => false,
     showToasts,
     notify,
     getValue,
@@ -165,9 +173,17 @@ export class TopicService {
       source,
       getTopics: () => this._liveTopics(),
       getDueIds: () => new Set(this.toastsOn ? this._dueTopics().map((r) => r.topicId) : []),
+      getTagReads: () => {
+        const topicIds = getTagReads();
+        // Topics may have been turned off in another tab since the last read
+        if (topicIds.length > 0) this._loadSettings();
+        return this.enabled ? topicIds : [];
+      },
+      needsTrends: () => areTagsOn() && this.getTrends().length === 0,
       onTrends: (trends) => this._handleTrends(trends),
       onFeed: (topicId, result) => this._handleFeed(topicId, result),
-      onRoundDone: () => this._handleRoundDone(),
+      onTagFeed: (topicId, result) => this._handleTagFeed(topicId, result),
+      onWatchedDone: () => this._handleRoundDone(),
       onStatus: (status) => this._handleStatus(status),
       claim: this.roundClaim,
       timers,
@@ -244,6 +260,28 @@ export class TopicService {
     return seenMs > firstMs && !(seenMs <= Date.parse(this.visitBoundary));
   }
 
+  /**
+   * Call `cb(topicId, { status, facts, partial })` after each read of a topic's feed by this tab,
+   * watched or for tags.
+   * @param {(topicId: string, result: {status: 'ok' | 'gone', facts: object[],
+   *   partial: boolean}) => void} cb
+   * @returns {() => void} unsubscribes
+   */
+  onFeedRead(cb) {
+    this.feedListeners.add(cb);
+    return () => this.feedListeners.delete(cb);
+  }
+
+  /**
+   * Call `cb(trends)` after each read of the trends by this tab, before it reads any topic.
+   * @param {(trends: object[]) => void} cb
+   * @returns {() => void} unsubscribes
+   */
+  onTrendsRead(cb) {
+    this.trendsListeners.add(cb);
+    return () => this.trendsListeners.delete(cb);
+  }
+
   // Actions
 
   /**
@@ -279,6 +317,16 @@ export class TopicService {
     // Not before the watch began, or the merge would keep the watch
     const removedMs = Math.max(this.now(), Date.parse(record.watchedAt));
     this._setTopic(removeTopicWatch(record, new Date(removedMs).toISOString()));
+  }
+
+  /**
+   * Read what `getTagReads` lists right away, not at the next round. For the tab in which tags are
+   * turned on, once `getTagReads` can answer.
+   */
+  readTagsNow() {
+    this._loadSettings();
+    if (!this.enabled) return;
+    this.poller.readTagsNow().catch((error) => console.warn('Reading for tags failed:', error));
   }
 
   /**
@@ -325,6 +373,7 @@ export class TopicService {
     this._loadSettings();
     if (!this.enabled) return;
     this._write(TRENDING_GM_KEY, { ...this._trending(), trends });
+    this._tell(this.trendsListeners, trends);
     this._refresh();
     const { memory, matches } = noteTrends(this._read(MEMORY_GM_KEY), trends, {
       nowMs: this.now(),
@@ -339,9 +388,10 @@ export class TopicService {
     this._showMatches();
   }
 
-  _handleFeed(topicId, { status, posts, hiddenAuthors, partial }) {
+  _handleFeed(topicId, { status, posts, hiddenAuthors, facts, partial }) {
     this._loadSettings();
     if (!this.enabled) return;
+    this._tell(this.feedListeners, topicId, { status, facts, partial });
     this._refresh();
     const record = this._topic(topicId);
     if (!isLiveTopic(record)) return;
@@ -353,6 +403,13 @@ export class TopicService {
     );
   }
 
+  /** A topic that isn't watched was read for tags. */
+  _handleTagFeed(topicId, { status, facts, partial }) {
+    this._loadSettings();
+    if (this.enabled) this._tell(this.feedListeners, topicId, { status, facts, partial });
+  }
+
+  /** The round is through with the watched topics. Tag reads, which may follow, delay no alert. */
   _handleRoundDone() {
     const digest = this._newTopicsDigest();
     // An hour without new topics ends here, after a round, and not in the other alert steps:
@@ -593,14 +650,25 @@ export class TopicService {
       const texts = this._storedTexts();
       if (texts.some((text, i) => text !== this.notifiedTexts[i])) this._changed();
       this._showMatches();
-      // The end of a round covers all its topics in one toast
-      if (!this.poller.roundRunning) this._alert();
+      // The end of a round's watched part covers all its topics in one toast
+      if (!this.poller.watchedPartRunning) this._alert();
       this._scheduleCatchUp();
     }, CATCH_UP_MS);
   }
 
   _storedTexts() {
     return [TOPIC_WATCHES_GM_KEY, TRENDING_GM_KEY].map((key) => this.getValue(key, null));
+  }
+
+  /** Call every listener; one that throws must not stop the others or the round. */
+  _tell(listeners, ...args) {
+    for (const listener of [...listeners]) {
+      try {
+        listener(...args);
+      } catch (error) {
+        console.warn('Topic listener failed:', error);
+      }
+    }
   }
 
   /** Tell the page that something changed. */

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { HARMLESS } from '../fake/allowlist.mjs';
 import { KNOWN_NUXS, createFakeBluesky } from '../fake/xrpc.mjs';
 import { worldBuilder } from '../world/builders.mjs';
-import { TOPIC_FEED_PREFIX, WALKTHROUGH_NOW, createWorld } from '../world/world.mjs';
+import { TOPIC_FEED_PREFIX, WALKTHROUGH_NOW, createWorld, textFacets } from '../world/world.mjs';
 
 function setup(extraPosts = 0) {
   const world = createWorld();
@@ -844,4 +844,90 @@ test('a world without trends answers getTrends and topic feeds with nothing', ()
     status: 200,
     json: { feed: [] },
   });
+});
+
+test('posts are looked up with what they reply to, quote and link to', () => {
+  const { world, call, topicFeed } = topicSetup([
+    { id: '111', name: 'Busy', posts: [{ author: 'orla.test' }] },
+  ]);
+  const [listed] = world.topicFeeds.get('111');
+  const link = 'https://news.example.test/bridge-attack';
+  const text = `More at ${link}`;
+  const add = (spec) => world.addPost({ author: 'tobias.test', minutesAgo: 1, text, ...spec });
+  const reply = add({ replyTo: listed });
+  const nested = add({ replyTo: reply });
+  const quote = world.addQuote({ uri: listed, author: 'tobias.test', text, minutesAgo: 1 });
+  const card = add({ embed: { type: 'external', uri: link, title: 'News', description: '' } });
+  const inText = add({ facets: textFacets(world, text) });
+  const uris = [reply, nested, quote, card, inText];
+  world.topicFeeds.get('111').push(...uris);
+
+  const records = (posts) => posts.map(({ record }) => record);
+  const looked = records(call('app.bsky.feed.getPosts', { uris }).json.posts);
+  assert.deepEqual([looked[0].reply.root.uri, looked[0].reply.parent.uri], [listed, listed]);
+  assert.deepEqual([looked[1].reply.root.uri, looked[1].reply.parent.uri], [listed, reply]);
+  assert.equal(looked[2].embed.record.uri, listed);
+  assert.equal(looked[3].embed.external.uri, link);
+  assert.equal(looked[4].facets[0].features[0].uri, link);
+  // The topic's feed says the same of them
+  const inFeed = topicFeed('111').json.feed.map((item) => item.post);
+  assert.deepEqual(records(inFeed.filter((post) => uris.includes(post.uri))), looked);
+
+  const { profiles } = call('app.bsky.actor.getProfiles', {
+    actors: ['orla.test', 'gone.test'],
+  }).json;
+  assert.deepEqual(
+    profiles.map(({ did, handle }) => [did, handle]),
+    [[world.resolve('orla.test'), 'orla.test']]
+  );
+});
+
+test('lookups take 25 posts or accounts at most, and leave out posts by blocked accounts', () => {
+  const { world, call } = topicSetup([]);
+  const [mine, theirs] = ['orla.test', 'tobias.test'].map((author) =>
+    world.addPost({ author, minutesAgo: 1, text: 'Hello.' })
+  );
+  const found = () =>
+    call('app.bsky.feed.getPosts', { uris: [mine, theirs] }).json.posts.map(({ uri }) => uri);
+  assert.deepEqual(found(), [mine, theirs]);
+  world.mutes.add(world.resolve('orla.test'));
+  world.blocks.add(world.resolve('tobias.test'));
+  assert.deepEqual(found(), [mine]);
+
+  for (const [nsid, name, item] of [
+    ['app.bsky.feed.getPosts', 'uris', mine],
+    ['app.bsky.actor.getProfiles', 'actors', 'orla.test'],
+  ]) {
+    assert.equal(call(nsid, { [name]: Array(25).fill(item) }).status, 200);
+    const tooMany = call(nsid, { [name]: Array(26).fill(item) });
+    assert.equal(tooMany.status, 400);
+    assert.equal(tooMany.json.error, 'InvalidRequest');
+  }
+});
+
+test("a trending topic's page has its feed's name, while the feed exists", () => {
+  const { world, call } = topicSetup([{ id: '111', name: 'Comet watch', posts: 1 }]);
+  const feed = `${TOPIC_FEED_PREFIX}111`;
+  const { view } = call('app.bsky.feed.getFeedGenerator', { feed }).json;
+  assert.equal(view.uri, feed);
+  assert.equal(view.displayName, 'Comet watch');
+  assert.equal(view.creator.did, TOPIC_FEED_PREFIX.split('/')[2]);
+  const views = call('app.bsky.feed.getFeedGenerators', { feeds: [feed] }).json.feeds;
+  assert.deepEqual(views, [view]);
+  world.topicFeeds.delete('111');
+  assert.equal(call('app.bsky.feed.getFeedGenerator', { feed }).status, 400);
+});
+
+test('getBookmarks lists the saved posts in order, in pages', () => {
+  const { world, call } = topicSetup([]);
+  const bookmarks = (params) => call('app.bsky.bookmark.getBookmarks', params).json;
+  assert.deepEqual(bookmarks().bookmarks, []);
+  world.bookmarks.push(...world.timeline);
+  const first = bookmarks({ limit: '1' });
+  assert.equal(first.bookmarks[0].item.uri, world.timeline[0]);
+  assert.equal(first.bookmarks[0].item.viewer.bookmarked, true);
+  assert.equal(first.bookmarks[0].subject.uri, world.timeline[0]);
+  const second = bookmarks({ limit: '1', cursor: first.cursor });
+  assert.equal(second.bookmarks[0].item.uri, world.timeline[1]);
+  assert.equal(second.cursor, undefined);
 });

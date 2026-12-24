@@ -1,35 +1,19 @@
 // Reads trending topics and their feeds, with the app-password login when there is one, else
 // from the public API. Both leave out posts that must not be shown.
-import { REAL_TIMERS } from '../watch/pollerTools.js';
+import { REAL_TIMERS, withTimeout } from '../watch/pollerTools.js';
 import { postInfo } from '../watch/replyTree.js';
+import { createPublicApi } from './publicApi.js';
+import { factsOf } from './topicSignals.js';
 import { TRENDING_DID, parseTrends } from './topicTrends.js';
 
-const PUBLIC_API = 'https://public.api.bsky.app/xrpc/';
 const TOPIC_FEED_PREFIX = `at://${TRENDING_DID}/app.bsky.feed.generator/`;
 const TRENDS_LIMIT = 25;
 const FEED_PAGE_SIZE = 100;
 const PROFILES_PER_REQUEST = 25;
 /** How long an answer to whether an account is muted or blocked is used again. */
 const AUTHOR_TTL_MS = 10 * 60 * 1000;
-/** How long public mode makes no requests after a 429. */
-const PUBLIC_PAUSE_MS = 60 * 1000;
-/** How long a request may take before it counts as failed. */
-const REQUEST_TIMEOUT_MS = 30 * 1000;
 const HIDING_VIEWER_FIELDS = ['muted', 'mutedByList', 'blocking', 'blockingByList', 'blockedBy'];
 const LOGGED_IN_ONLY_LABEL = '!no-unauthenticated';
-
-/** Settle as `request` does, or fail after 30 seconds. */
-async function withTimeout(timers, request) {
-  let id;
-  const timeout = new Promise((_, reject) => {
-    id = timers.setTimeout(() => reject(new Error('Request timed out')), REQUEST_TIMEOUT_MS);
-  });
-  try {
-    return await Promise.race([request, timeout]);
-  } finally {
-    timers.clearTimeout(id);
-  }
-}
 
 /** Requests through the logged-in BlueskyAPI. */
 function loginClient(api, timers) {
@@ -62,42 +46,6 @@ function loginClient(api, timers) {
       requireSession();
       return withTimeout(timers, api.getProfiles(dids));
     },
-  };
-}
-
-/** Requests to the public API, with no credentials. Pauses by itself after a 429. */
-function publicClient(fetch, timers) {
-  let pausedAt = -Infinity;
-  const isRateLimited = () => {
-    const elapsed = timers.now() - pausedAt;
-    // Negative if the clock was set back: the pause is taken as over, not made longer
-    return elapsed >= 0 && elapsed < PUBLIC_PAUSE_MS;
-  };
-
-  async function send(method, params) {
-    if (isRateLimited()) {
-      throw Object.assign(new Error('Rate limited'), { status: 429, isRateLimitCooldown: true });
-    }
-    const url = new URL(PUBLIC_API + method);
-    for (const [name, value] of Object.entries(params)) url.searchParams.set(name, value);
-    const response = await fetch(url.href, { credentials: 'omit' });
-    if (response.ok) return response.json();
-    if (response.status === 429) pausedAt = timers.now();
-    const body = await response.json().catch(() => null);
-    throw Object.assign(new Error(body?.message || `${method} failed: ${response.status}`), {
-      status: response.status,
-      error: body?.error,
-    });
-  }
-
-  const request = (method, params) => withTimeout(timers, send(method, params));
-
-  return {
-    ready: async () => true,
-    isRateLimited,
-    getTrends: (limit) => request('app.bsky.unspecced.getTrends', { limit }),
-    getFeed: (uri, { cursor, limit }) =>
-      request('app.bsky.feed.getFeed', { feed: uri, limit, ...(cursor && { cursor }) }),
   };
 }
 
@@ -148,6 +96,11 @@ function topicPost(post, unfiltered) {
   };
 }
 
+/** What a post says about its topic, and when it was indexed (ms; 0 if unknown). */
+function postFacts(post) {
+  return { ...factsOf(post), at: Date.parse(post.indexedAt) || 0 };
+}
+
 /** Choose what a login may show, noting whose posts were dropped as muted or blocked. */
 function filterForLogin(views) {
   const hiddenAuthors = new Set();
@@ -176,8 +129,11 @@ function filterForPublic(views) {
  *   before the second one, and resolves to false if it must not be requested. Throws if the
  *   first page fails, unless that is because the feed no longer exists (`gone`).
  *   `hiddenAuthors` are the DIDs whose posts were dropped as muted or blocked (login mode
- *   only); Bluesky mostly leaves such posts out itself, so this says little about posts read
- *   earlier. `partial` means there is a second page that wasn't read.
+ *   only). Bluesky itself leaves such posts out with a login, so this is a safeguard and says
+ *   little about posts read earlier. `facts` are PostFacts with the time indexed as `at` (ms),
+ *   for every post Bluesky returned, so mostly without those posts too. Any that are left out of
+ *   `posts` must never be shown.
+ *   `partial` means there is a second page that wasn't read.
  * - `getHiddenAuthors(dids, inTurn)`: which of these accounts are muted or blocked now; none in
  *   public mode, where that isn't known. `inTurn(request)` runs each request when it may be made,
  *   and rejects if it may not. Answers, also those that came with a feed, are used for 10 minutes.
@@ -185,18 +141,25 @@ function filterForPublic(views) {
  * @param {object} options
  * @param {import('../api.js').BlueskyAPI} [options.api] undefined without an app password
  * @param {typeof fetch} [options.fetch] used only without an api
+ * @param {object} [options.publicApi] from createPublicApi(), if others share it; used in place
+ *   of `fetch`
  * @param {{setTimeout: Function, clearTimeout: Function, now: () => number}} [options.timers]
  * @returns {{mode: 'login' | 'public', ready: () => Promise<boolean>,
  *   isRateLimited: () => boolean, getTrends: () => Promise<object[]>,
  *   getPosts: (topicId: string, sleep: () => Promise<boolean>) =>
  *     Promise<{status: 'ok' | 'gone', posts: object[], hiddenAuthors: string[],
- *       partial: boolean}>,
+ *       facts: object[], partial: boolean}>,
  *   getHiddenAuthors: (dids: string[],
  *     inTurn: (request: () => Promise<any>) => Promise<any>) => Promise<string[]>}}
  */
-export function createTopicSource({ api, fetch, timers = REAL_TIMERS }) {
+export function createTopicSource({
+  api,
+  fetch,
+  timers = REAL_TIMERS,
+  publicApi = createPublicApi({ fetch, timers }),
+}) {
   const isPublic = !api;
-  const client = isPublic ? publicClient(fetch, timers) : loginClient(api, timers);
+  const client = isPublic ? publicApi : loginClient(api, timers);
   const filterViews = isPublic ? filterForPublic : filterForLogin;
   // DID -> { hidden, at }: whether the account is muted or blocked, and when that was read (ms)
   const authors = new Map();
@@ -245,7 +208,7 @@ export function createTopicSource({ api, fetch, timers = REAL_TIMERS }) {
         first = await readPage(topicId);
       } catch (error) {
         if (isGoneError(error)) {
-          return { status: 'gone', posts: [], hiddenAuthors: [], partial: false };
+          return { status: 'gone', posts: [], hiddenAuthors: [], facts: [], partial: false };
         }
         throw error;
       }
@@ -260,7 +223,13 @@ export function createTopicSource({ api, fetch, timers = REAL_TIMERS }) {
           if (author?.viewer) rememberAuthor(author.did, author.viewer);
         }
       }
-      return { status: 'ok', ...filterViews([...views.values()]), partial: second === null };
+      const posts = [...views.values()];
+      return {
+        status: 'ok',
+        ...filterViews(posts),
+        facts: posts.map(postFacts),
+        partial: second === null,
+      };
     },
     async getHiddenAuthors(dids, inTurn) {
       if (isPublic) return [];

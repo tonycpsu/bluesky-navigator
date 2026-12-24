@@ -3,8 +3,10 @@
 // DOM work lives here; the markup comes from watchedList.js and topics/topicsPanel.js.
 
 import { waitForElement } from '../utils.js';
+import { TAGS_CHANGED_EVENT, tagService } from '../topics/TagService.js';
 import { TOPICS_CHANGED_EVENT } from '../topics/TopicService.js';
 import {
+  TAGGED_LINE_ID,
   emptyView,
   morePage,
   openPage,
@@ -13,6 +15,7 @@ import {
   parseView,
   serializeView,
   shownUris,
+  taggedPostsText,
   topicsOffHtml,
   topicsPanelHtml,
   updateView,
@@ -155,6 +158,9 @@ export class WatchedTab {
     this.trendsNoted = false;
 
     this._onWatchChanged = () => this._scheduleRender();
+    this._onTagsChanged = () => {
+      if (this.active && this.panelEl) this._updateTaggedLine();
+    };
     this._onOpen = (event) => this.open(event.detail);
     this._onScroll = () => {
       if (this.active && !this.scrollGoal && this._onNotificationsPage()) {
@@ -201,6 +207,7 @@ export class WatchedTab {
     }
     document.addEventListener(WATCH_CHANGED_EVENT, this._onWatchChanged);
     document.addEventListener(TOPICS_CHANGED_EVENT, this._onWatchChanged);
+    document.addEventListener(TAGS_CHANGED_EVENT, this._onTagsChanged);
     document.addEventListener(OPEN_WATCHED_TAB_EVENT, this._onOpen);
     window.addEventListener('hashchange', this._onHashChange);
     window.addEventListener('popstate', this._onPopState);
@@ -227,6 +234,7 @@ export class WatchedTab {
     this.pendingOpen = false;
     document.removeEventListener(WATCH_CHANGED_EVENT, this._onWatchChanged);
     document.removeEventListener(TOPICS_CHANGED_EVENT, this._onWatchChanged);
+    document.removeEventListener(TAGS_CHANGED_EVENT, this._onTagsChanged);
     document.removeEventListener(OPEN_WATCHED_TAB_EVENT, this._onOpen);
     window.removeEventListener('hashchange', this._onHashChange);
     window.removeEventListener('popstate', this._onPopState);
@@ -364,6 +372,7 @@ export class WatchedTab {
     const changed = this.parts.filter((part, i) => part.html !== html[i]);
     if (changed.length === 0) {
       this.focusAfterRender = null;
+      this._updateTaggedLine();
       this._settleScroll();
       return;
     }
@@ -376,6 +385,7 @@ export class WatchedTab {
       part.html = html[i];
       part.el.innerHTML = html[i];
     });
+    this._renderTaggedLine();
     this._restoreFocus(focused);
     this._holdScroll(anchors);
     this._settleScroll();
@@ -942,6 +952,22 @@ export class WatchedTab {
   _collapseTopic(topicId) {
     this.view.expanded.delete(topicId);
     this.view.pages.delete(topicId);
+  }
+
+  /** Say how many posts are tagged, while tags are on. The line's text is all that changes. */
+  _renderTaggedLine() {
+    const line = this.panelEl.querySelector(`#${TAGGED_LINE_ID}`);
+    if (!line) return;
+    line.hidden = !tagService.isEnabled();
+    const text = line.hidden ? '' : taggedPostsText(tagService.counts());
+    if (line.textContent !== text) line.textContent = text;
+  }
+
+  /** The same without the rest, keeping the page in place if the line grows. */
+  _updateTaggedLine() {
+    const anchors = this._scrollAnchors();
+    this._renderTaggedLine();
+    this._holdScroll(anchors);
   }
 
   _renderCount() {

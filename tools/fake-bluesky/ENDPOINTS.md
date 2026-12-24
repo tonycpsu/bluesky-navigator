@@ -452,8 +452,11 @@ shows content in the scenes:
   (`world.topicFeeds`), or answers 400 `UnknownFeed` for a topic with no feed there. As on the
   real service, posts by accounts the user has muted or blocked (`world.mutes`, `world.blocks`)
   are left out of a topic's feed, after paging, so nothing in it tells whose they were;
-  `app.bsky.actor.getProfiles` does (`viewer.muted`, `viewer.blocking`). A topic's own page
-  (`getFeedGenerator` for its feed) is not answered
+  `app.bsky.actor.getProfiles` does (`viewer.muted`, `viewer.blocking`). For a topic's
+  own page, `getFeedGenerator` answers with the topic's name while it has a feed there
+- `app.bsky.feed.getPosts` and `app.bsky.actor.getProfiles` → 400 `InvalidRequest` for more than 25
+  posts or accounts; `getPosts` leaves out posts by blocked accounts (`world.blocks`)
+- `app.bsky.bookmark.getBookmarks` → the posts in `world.bookmarks` (none by default), in that order
 - `app.bsky.labeler.getServices` → `{"views": []}` (or the default moderation labeler with no labels)
 - `app.bsky.graph.getSuggestedFollowsByActor` → `{"suggestions": [], "recIdStr": "0"}`
 - `app.bsky.draft.getDrafts` → `{"drafts": [], "cursor": ""}`

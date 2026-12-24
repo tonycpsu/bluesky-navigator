@@ -253,7 +253,8 @@ function interactionUri(world, flag, collection, uri) {
 export function postView(world, uri) {
   const post = world.posts.get(uri);
   if (!post) throw new Error(`Unknown post: ${uri}`);
-  const viewer = { bookmarked: false, threadMuted: false, embeddingDisabled: false };
+  const bookmarked = world.bookmarks.includes(uri);
+  const viewer = { bookmarked, threadMuted: false, embeddingDisabled: false };
   if (post.viewer.like)
     viewer.like = interactionUri(world, post.viewer.like, 'app.bsky.feed.like', uri);
   if (post.viewer.repost)

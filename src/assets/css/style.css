@@ -8377,6 +8377,140 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
 }
 
 /* ==========================================================================
+   Topic badge: the trending topics a post is in, on a line of its own at the top of the post
+   (src/topics/topicBadge.js)
+   ========================================================================== */
+
+.bsky-nav-topic-slot {
+  display: flex;
+  min-width: 0;
+  padding-bottom: 4px;
+  /* Not part of a post's copied text */
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.bsky-nav-topic-badge {
+  position: relative;
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  height: 17px;
+  margin: 0;
+  padding: 0 6px;
+  border: 1px solid color-mix(in srgb, var(--bsky-nav-text-medium) 60%, transparent);
+  border-radius: var(--bsky-nav-radius-full);
+  background: transparent;
+  color: var(--bsky-nav-text-medium);
+  font-family: var(--bsky-nav-font-family);
+  font-size: var(--bsky-nav-font-xs);
+  font-weight: 500;
+  line-height: 15px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.bsky-nav-topic-badge-guessed {
+  border-style: dashed;
+}
+
+/* A taller target than the pill shows */
+.bsky-nav-topic-badge::after {
+  content: '';
+  position: absolute;
+  inset: -4px 0;
+}
+
+.bsky-nav-topic-badge:hover,
+.bsky-nav-topic-badge[aria-expanded="true"] {
+  background: var(--bsky-nav-bg-muted);
+  color: var(--bsky-nav-text);
+}
+
+.bsky-nav-topic-badge:focus-visible {
+  outline: var(--bsky-nav-ring-width) solid var(--bsky-nav-accent);
+  outline-offset: 1px;
+}
+
+.bsky-nav-topic-badge-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bsky-nav-topic-badge-more {
+  flex: none;
+}
+
+.bsky-nav-topic-badge-more:empty {
+  display: none;
+}
+
+/* The badge's menu (src/topics/topicMenu.js), placed by script against the badge, with the look
+   of .bsky-nav-menu-feedback-menu */
+.bsky-nav-topic-menu {
+  position: fixed;
+  z-index: var(--z-tooltip);
+  box-sizing: border-box;
+  width: 300px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  font-family: var(--bsky-nav-font-family);
+  font-size: var(--bsky-nav-font-md);
+}
+
+.bsky-nav-topic-menu-topic + .bsky-nav-topic-menu-topic {
+  border-top: 1px solid var(--bsky-nav-border);
+}
+
+.bsky-nav-topic-menu-name {
+  padding: 12px 16px 0;
+  font-weight: 600;
+  line-height: var(--bsky-nav-leading-snug);
+  overflow-wrap: anywhere;
+}
+
+.bsky-nav-topic-menu-description {
+  padding: 4px 16px 0;
+  color: var(--bsky-nav-text-medium);
+  font-size: var(--bsky-nav-font-sm);
+  line-height: var(--bsky-nav-leading-snug);
+  overflow-wrap: anywhere;
+}
+
+.bsky-nav-topic-menu .bsky-nav-topic-menu-item {
+  display: block;
+  padding: 10px 16px;
+  color: var(--bsky-nav-text);
+  text-decoration: none;
+  outline: none;
+}
+
+.bsky-nav-topic-menu-description + .bsky-nav-topic-menu-item,
+.bsky-nav-topic-menu-name + .bsky-nav-topic-menu-item {
+  margin-top: 8px;
+}
+
+.bsky-nav-topic-menu .bsky-nav-topic-menu-item:focus-visible {
+  box-shadow: inset 0 0 0 var(--bsky-nav-ring-width) var(--bsky-nav-accent);
+}
+
+.bsky-nav-topic-menu-notice:not(:empty) {
+  position: sticky;
+  bottom: 0;
+  background: var(--bsky-nav-surface);
+  padding: 10px 16px 12px;
+  border-top: 1px solid var(--bsky-nav-border);
+  color: var(--bsky-nav-negative-text);
+  font-size: var(--bsky-nav-font-sm);
+  line-height: var(--bsky-nav-leading-snug);
+}
+
+/* ==========================================================================
    Media viewer: an unrolled thread's images, videos and link previews (MediaViewer.js)
    ========================================================================== */
 

@@ -390,6 +390,11 @@ const CONFIG_SCHEMA = {
         help: 'New watches also report new quote posts of the post (one extra request when its quote count grows). Change it per post from the watch menu: right-click or long-press the bell, or Alt+w',
         showWhen: { watchThreads: true },
       },
+    },
+  },
+  Topics: {
+    icon: '📈',
+    fields: {
       trendingTopics: {
         label: 'Trending topics',
         type: 'checkbox',
@@ -418,6 +423,13 @@ const CONFIG_SCHEMA = {
         placeholder: 'politics, science-tech',
         help: 'Separate with commas. Includes politics, entertainment, science-tech, culture, business and other',
         showWhen: { trendingTopics: true, topicAlerts: true },
+      },
+      topicBadges: {
+        label: 'Show topic badges on posts',
+        type: 'checkbox',
+        default: false,
+        help: 'Mark posts that belong to a trending topic. Uses about 5 MB of data an hour while Bluesky is open and visible, plus lookups of the posts you see',
+        showWhen: { trendingTopics: true },
       },
     },
   },

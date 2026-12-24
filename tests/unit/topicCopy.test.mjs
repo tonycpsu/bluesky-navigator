@@ -75,6 +75,17 @@ test('the preview skips reported, unfiltered and textless posts', () => {
   assert.equal(topicDigestToast([watch('B', [post(1, { text: '' })])], NOW).preview, '');
 });
 
+test('found posts count, but a listed one with text is previewed if there is any', () => {
+  const found = [post(8, { via: 'quote' }), post(9, { via: 'reply' })];
+  const toast = topicDigestToast([watch('A', [...found, post(1), post(2)])], NOW);
+  assert.equal(toast.author, 'A: 4 new posts');
+  assert.equal(toast.preview, 'post 2');
+  const textless = topicDigestToast([watch('A', [...found, post(10, { text: ' ' })])], NOW);
+  assert.equal(textless.author, 'A: 3 new posts');
+  assert.equal(textless.preview, 'post 9');
+  assert.equal(topicDigestToast([watch('A', found)], NOW).preview, 'post 9');
+});
+
 test('topics with nothing to report are left out', () => {
   const empty = watch('A', []);
   assert.equal(topicDigestToast([empty, watch('B', [post(1)])], NOW).openTopicId, 'id-B');

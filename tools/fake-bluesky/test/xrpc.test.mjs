@@ -931,3 +931,122 @@ test('getBookmarks lists the saved posts in order, in pages', () => {
   assert.equal(second.bookmarks[0].item.uri, world.timeline[1]);
   assert.equal(second.cursor, undefined);
 });
+
+const SEARCH = 'app.bsky.feed.searchPostsV2';
+const LOGIN = { auth: 'Bearer x', host: 'pds.walkthrough.test' };
+const SIGNED_OUT = { host: 'api.bsky.app' };
+
+/** A world with two posts to refer to, and searches of it. `find` gives the texts found. */
+function searchSetup() {
+  const { world, fake } = topicSetup([]);
+  let minutesAgo = 60;
+  // Each is newer than the one before
+  const add = (text, spec = {}) =>
+    world.addPost({ author: 'tobias.test', text, minutesAgo: minutesAgo--, ...spec });
+  const search = (params, from = LOGIN) =>
+    fake.handle({ method: 'GET', nsid: SEARCH, params, ...from });
+  const find = (params, from) => search(params, from).json.posts.map((p) => p.record.text);
+  return { world, add, search, find, first: add('First'), second: add('Second') };
+}
+const card = (uri) => ({ type: 'external', uri, title: 'News', description: '' });
+
+test('searchPostsV2 finds the posts that quote any of the given ones, newest first', () => {
+  const { add, find, first, second } = searchSetup();
+  const quote = (uri) => ({ embed: { type: 'quote', uri } });
+  const media = card('https://news.example.test/a');
+  add('Quotes the second', quote(second));
+  add('Quotes the first', quote(first));
+  add('Quotes it with a link', { embed: { type: 'recordWithMedia', uri: first, media } });
+  add('Replies to it', { replyTo: first });
+  assert.deepEqual(find({ embeddedAtUris: first }), ['Quotes it with a link', 'Quotes the first']);
+  assert.deepEqual(find({ embeddedAtUris: [first, second] }), [
+    'Quotes it with a link',
+    'Quotes the first',
+    'Quotes the second',
+  ]);
+});
+
+test('searchPostsV2 finds the posts that link to any of the given pages', () => {
+  const { world, add, find, first } = searchSetup();
+  const page = 'https://news.example.test/a';
+  const inText = `Read ${page}`;
+  add('As a card', { embed: card(page) });
+  add(inText, { facets: textFacets(world, inText) });
+  add('Beside a quote', { embed: { type: 'recordWithMedia', uri: first, media: card(page) } });
+  add('Spelled otherwise', { embed: card('https://www.news.example.test/a/?utm_source=x') });
+  add('Without encryption', { embed: card('http://news.example.test/a') });
+  add('Another page', { embed: card('https://news.example.test/b') });
+  add('The page of a number', { embed: card('https://news.example.test/a?id=1') });
+  const same = ['Spelled otherwise', 'Beside a quote', inText, 'As a card'];
+  assert.deepEqual(find({ urls: page }), same);
+  assert.deepEqual(find({ urls: 'https://www.news.example.test/a/?utm_medium=y' }), same);
+  assert.deepEqual(find({ urls: [page, 'https://news.example.test/b'] }), [
+    'Another page',
+    ...same,
+  ]);
+  assert.deepEqual(find({ urls: 'http://news.example.test/a' }), ['Without encryption']);
+});
+
+test("searchPostsV2 finds all replies in a thread, but not the thread's first post", () => {
+  const { add, find, first, second } = searchSetup();
+  const reply = add('Reply', { replyTo: first });
+  add('Nested', { replyTo: reply });
+  add('Elsewhere', { replyTo: second });
+  assert.deepEqual(find({ threadRootUri: first }), ['Nested', 'Reply']);
+});
+
+test('searchPostsV2 pages with a login, and gives only the first page without one', () => {
+  const { add, search, first } = searchSetup();
+  for (let i = 0; i < 5; i++) add(`Quote ${i}`, { embed: { type: 'quote', uri: first } });
+  const params = { embeddedAtUris: first, limit: '2' };
+  const texts = [];
+  let cursor;
+  do {
+    const { status, json } = search({ ...params, ...(cursor && { cursor }) });
+    assert.equal(status, 200);
+    assert.ok(json.posts.length <= 2);
+    texts.push(...json.posts.map((p) => p.record.text));
+    cursor = json.cursor;
+  } while (cursor);
+  assert.deepEqual(texts, ['Quote 4', 'Quote 3', 'Quote 2', 'Quote 1', 'Quote 0']);
+
+  const page = search(params, SIGNED_OUT);
+  assert.equal(page.json.posts.length, 2);
+  assert.ok(page.json.cursor);
+  const next = search({ ...params, cursor: page.json.cursor }, SIGNED_OUT);
+  assert.deepEqual([next.status, next.json.error], [403, 'Forbidden']);
+  const elsewhere = search(params, { host: 'public.api.bsky.app' });
+  assert.deepEqual([elsewhere.status, elsewhere.json.error], [403, 'Forbidden']);
+});
+
+test('searchPostsV2 refuses what Bluesky refuses', () => {
+  const { search, first } = searchSetup();
+  const since = '2026-06-01T00:00:00.000Z';
+  for (const params of [
+    {},
+    { sort: 'recent' },
+    { embeddedAtUris: first, since },
+    { urls: 'https://news.example.test/a', since },
+    { urls: 'news.example.test/a' },
+    { urls: ['https://news.example.test/a', 'at://news.example.test/a'] },
+  ]) {
+    const { status, json } = search(params);
+    assert.deepEqual([status, json.error], [400, 'InvalidRequest'], JSON.stringify(params));
+  }
+  assert.equal(search({ urls: 'https://news.example.test/a' }).status, 200);
+});
+
+test('searchPostsV2 lists muted and blocked authors, and says so only with a login', () => {
+  const { world, add, search, first } = searchSetup();
+  const embed = { type: 'quote', uri: first };
+  add('Muted', { author: 'orla.test', embed });
+  add('Blocked', { author: 'pellmill.test', embed });
+  world.mutes.add(world.resolve('orla.test'));
+  world.blocks.add(world.resolve('pellmill.test'));
+  const viewers = (from) =>
+    search({ embeddedAtUris: first }, from).json.posts.map(({ author }) => author.viewer);
+  const [blocked, muted] = viewers(LOGIN);
+  assert.ok(blocked.blocking);
+  assert.equal(muted.muted, true);
+  assert.deepEqual(viewers(SIGNED_OUT), [undefined, undefined]);
+});

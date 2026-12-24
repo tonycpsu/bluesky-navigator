@@ -34,6 +34,9 @@ const STATUS_NOTICES = {
     "Without the app-password login in settings, posts by accounts you've muted or blocked can't be left out.",
 };
 
+/** What the list says of a post found by a search, by its `via`. */
+const VIA_LABELS = { quote: 'Quote', link: 'Shared link', reply: 'Reply' };
+
 const TOPIC_FEEDS_PATH = `/profile/${TRENDING_DID}/feed/`;
 const LIMIT_NOTICE_ID = 'bsky-nav-topic-limit';
 
@@ -227,6 +230,12 @@ function bellHtml(name, watched, describedBy = '') {
         title="${watched ? 'Stop watching' : 'Watch for new posts'}"${describedBy}>${BELL_SVG}</button>`;
 }
 
+function viaHtml(via) {
+  if (!Object.hasOwn(VIA_LABELS, via)) return '';
+  return `
+              <span class="bsky-nav-watched-topic-via">${escapeHtml(VIA_LABELS[via])}</span>`;
+}
+
 function postHtml(post, nowMs) {
   const rkey = post.uri.split('/').pop();
   const href = safeAppPath(`/profile/${post.authorDid}/post/${rkey}`);
@@ -239,7 +248,7 @@ function postHtml(post, nowMs) {
             <span class="bsky-nav-watched-reply-head">
               <span class="bsky-nav-watched-reply-name">${escapeHtml(post.authorName || post.authorHandle)}</span>
               <span class="bsky-nav-watched-reply-handle">${escapeHtml(handle)}</span>
-              <span class="bsky-nav-watched-reply-time">${escapeHtml(relativeTime(post.indexedAt, nowMs))}</span>
+              <span class="bsky-nav-watched-reply-time">${escapeHtml(relativeTime(post.indexedAt, nowMs))}</span>${viaHtml(post.via)}
               <span class="bsky-nav-watched-topic-likes"><span aria-hidden="true">♥ ${escapeHtml(post.likeCount)}</span><span class="sr-only">${escapeHtml(likes)}</span></span>
             </span>
             <span class="bsky-nav-watched-reply-text">${escapeHtml(post.text)}</span>

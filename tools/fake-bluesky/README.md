@@ -64,6 +64,8 @@ minutesAgo, timeline?})`, which also raises the post's `repostCount`, as a repos
   `getQuotes` lists the posts whose quote embed points at the post; `addQuote({uri, author, text,
 createdAt | minutesAgo, timeline?})` adds one (and raises `quoteCount`). Both answer newest
   first and page with a cursor.
+- **Searches** (`searchPostsV2`) work on the world's posts, by what they quote, link to or reply
+  to, and answer differently without a login; `ENDPOINTS.md` has the rules.
 - **Skylens** (`fake/skylens.mjs`): the script's request for Skylens' public stats file
   (`https://skylens.redflag.ps/stats.json`) is answered from the world too: its all-time and
   last-24-hours most-blocked lists (`teasers.alltime.blocked` and `top.blocked24h`) list the

@@ -89,6 +89,15 @@ test('xrpcRequest parses the NSID and turns repeated query keys into arrays', ()
   assert.equal(blob.body.length, 3);
 });
 
+test('xrpcRequest says which server was asked, and with what login', () => {
+  const url = 'https://api.bsky.app/xrpc/app.bsky.feed.searchPostsV2?limit=1';
+  const signedOut = xrpcRequest({ url, method: 'GET', headers: {} });
+  assert.equal(signedOut.host, 'api.bsky.app');
+  assert.equal(signedOut.auth, undefined);
+  const headers = { authorization: 'Bearer x' };
+  assert.equal(xrpcRequest({ url, method: 'GET', headers }).auth, 'Bearer x');
+});
+
 const JPEG_START = [0xff, 0xd8, 0xff];
 
 test('imageResponse serves the vendored JPEG for every kind of image URL', () => {

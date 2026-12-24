@@ -56,9 +56,10 @@ export function topicDigestToast(records, nowMs, options) {
     lines.push(`and ${count(topics.length - DIGEST_TOPICS, 'more topic')}`);
   }
   const [author, ...others] = lines;
+  // A listed post stands for the topic better than one found by search
   const mostLiked = topics[0].posts
     .filter((p) => p.text?.trim())
-    .sort((a, b) => b.likeCount - a.likeCount)[0];
+    .sort((a, b) => Boolean(a.via) - Boolean(b.via) || b.likeCount - a.likeCount)[0];
   const newest = topics
     .flatMap(({ posts }) => posts.map((p) => p.indexedAt))
     .reduce((best, at) => (Date.parse(at) > Date.parse(best) ? at : best));

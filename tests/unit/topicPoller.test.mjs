@@ -1217,3 +1217,277 @@ test('a round that becomes due waits only for the read that readTagsNow is makin
     assert.ok(!tab.eventNames().slice(0, 4).includes('tagFeed'));
   }
 });
+
+// Searches: after the tag reads, for the topics whose feeds the round read
+
+const TARGETS = { quoted: ['q'], urls: ['u'], threads: [] };
+const feedWith = (targets) => ({ status: 'ok', posts: [], targets });
+const foundPage = (fields) => ({
+  posts: [],
+  hiddenAuthors: [],
+  cursor: null,
+  oldestAt: null,
+  ...fields,
+});
+
+/**
+ * A tab whose feeds give each topic its quotes to search for, logged as 'quote:a'. `tab.search`
+ * and `tab.replies` are the options; `answers` also applies to searches.
+ */
+function makeSearchTab({ tagIds = [], answers = {}, ...options } = {}) {
+  const tab = makeTagTab(tagIds, { ...options, answers });
+  tab.searchOptions = { search: true, replies: false };
+  const { getPosts } = tab.source;
+  tab.source.getPosts = async (id, sleep) => ({
+    ...(await getPosts(id, sleep)),
+    targets: { quoted: [id], urls: [], threads: [{ uri: id, replyCount: 1 }] },
+  });
+  tab.source.search = async (filter, via) => {
+    const name = `${via}:${[Object.values(filter)[0]].flat().join()}`;
+    tab.requests.push([(tab.timers.now() - T0) / SEC, name]);
+    return answers[name] ? answers[name]() : foundPage();
+  };
+  tab.poller.getSearchOptions = () => tab.searchOptions;
+  tab.poller.onFound = (id, result) => tab.events.push(['found', id, result]);
+  tab.found = () => tab.events.filter(([name]) => name === 'found').map(([, id]) => id);
+  return tab;
+}
+
+test('without searches, a round makes the same requests and ends as soon', async () => {
+  const plain = makeTagTab(['x']);
+  const byDefault = makeTagTab(['x'], {
+    answers: { a: () => feedWith(TARGETS), b: () => feedWith(TARGETS) },
+  });
+  const off = makeSearchTab({ tagIds: ['x'] });
+  off.searchOptions = { search: false, replies: false };
+  await plain.round();
+  for (const tab of [byDefault, off]) {
+    assert.deepEqual(await tab.round(), { checked: 2 });
+    assert.deepEqual(tab.requests, plain.requests);
+    assert.deepEqual(tab.eventNames(), plain.eventNames());
+    assert.equal(tab.poller.round, null);
+  }
+});
+
+test('searches come after the tag reads, 2 seconds apart', async () => {
+  const tab = makeSearchTab({ tagIds: ['x'] });
+  tab.searchOptions = { search: true, replies: true };
+  assert.deepEqual(await tab.round(), { checked: 2 });
+  assert.deepEqual(tab.requests, [
+    [0.1, 'trends'],
+    [2.1, 'a'],
+    [4.1, 'b'],
+    [6.1, 'x'],
+    [8.1, 'quote:a'],
+    [10.1, 'reply:a'],
+    [12.1, 'quote:b'],
+    [14.1, 'reply:b'],
+  ]);
+  assert.deepEqual(tab.eventNames().slice(4), [
+    'watchedDone',
+    'tagFeed',
+    'found',
+    'found',
+    'found',
+    'found',
+  ]);
+  assert.deepEqual(tab.events[6], [
+    'found',
+    'a',
+    { posts: [], hiddenAuthors: [], searchedAt: new Date(T0 + 8100).toISOString() },
+  ]);
+});
+
+test('a round cut short makes no searches', async () => {
+  for (const failure of [error(429), error(401, { isNotLoggedIn: true })]) {
+    for (const name of ['trends', 'b', 'x']) {
+      const tab = makeSearchTab({ tagIds: ['x'], answers: { [name]: failWith(failure) } });
+      await tab.round();
+      assert.equal(tab.names().at(-1), name);
+      assert.equal(tab.poller.round, null);
+    }
+  }
+});
+
+test('only feeds that this round read give something to search for', async () => {
+  const tab = makeSearchTab();
+  await tab.round();
+  await tab.timers.advance(ROUND_INTERVAL_MS);
+  tab.source.getPosts = async (id) => {
+    if (id === 'a') throw error(500);
+    return feedWith(TARGETS);
+  };
+  tab.requests.length = 0;
+  await tab.round();
+  assert.deepEqual(tab.names(), ['trends', 'quote:q', 'link:u']);
+  assert.deepEqual(tab.found().slice(2), ['b', 'b']);
+});
+
+test('a topic read by checkNow waits for the next round to be searched', async () => {
+  const tab = makeSearchTab({ tagIds: ['x'] });
+  tab.poller.runRound();
+  await tab.timers.advance(5 * SEC);
+  tab.topics = [...tab.topics, topic('c')];
+  tab.poller.checkNow('c');
+  await tab.timers.advance(MIN);
+  assert.deepEqual(tab.names(), ['trends', 'a', 'b', 'c', 'x', 'quote:a', 'quote:b']);
+});
+
+test('a failed search, or a throwing callback, does not stop the next', async () => {
+  const tab = makeSearchTab({ answers: { 'quote:a': failWith(error(500)) } });
+  await tab.round();
+  assert.deepEqual(tab.names().slice(3), ['quote:a', 'quote:b']);
+  assert.deepEqual(tab.found(), ['b']);
+
+  const other = makeSearchTab();
+  other.poller.onFound = failWith(new Error('callback'));
+  await other.round();
+  assert.deepEqual(other.names().slice(3), ['quote:a', 'quote:b']);
+
+  const broken = makeSearchTab();
+  broken.poller.getSearchOptions = failWith(new Error('settings'));
+  assert.deepEqual(await broken.round(), { checked: 2 });
+  assert.equal(broken.poller.round, null);
+});
+
+test('a refused search ends searching until the page is loaded again', async () => {
+  const refuse = failWith(error(400, { error: 'InvalidRequest' }));
+  const tab = makeSearchTab({ answers: { 'quote:a': refuse } });
+  await tab.round();
+  assert.deepEqual(tab.names().slice(3), ['quote:a']);
+  await tab.timers.advance(ROUND_INTERVAL_MS);
+  tab.requests.length = 0;
+  await tab.round();
+  assert.deepEqual(tab.names(), ['trends', 'a', 'b']);
+});
+
+/** A read that takes a second. */
+const slow = (tab, value) => () =>
+  new Promise((resolve) => {
+    tab.timers.setTimeout(() => resolve(value), SEC);
+  });
+
+test('tag reads and checkNow go ahead of the searches that are left', async () => {
+  // During the gap before a search, and during one
+  for (const askedAt of [5 * SEC, 6 * SEC + 500]) {
+    const answers = {};
+    const tab = makeSearchTab({ answers });
+    answers['quote:a'] = slow(tab, foundPage());
+    tab.poller.start();
+    await tab.timers.advance(askedAt);
+    tab.tagIds = ['x', 'a', 'y'];
+    tab.poller.readTagsNow();
+    tab.topics = [...tab.topics, topic('c')];
+    tab.poller.checkNow('c');
+    await tab.timers.advance(MIN);
+    const expected =
+      askedAt < 6 * SEC
+        ? ['c', 'x', 'y', 'quote:a', 'quote:b']
+        : ['quote:a', 'c', 'x', 'y', 'quote:b'];
+    assert.deepEqual(tab.names(), ['trends', 'a', 'b', ...expected]);
+    const times = tab.requests.map(([at]) => at);
+    times.slice(1).forEach((at, i) => assert.ok(at - times[i] >= 1.999, `${times}`));
+  }
+});
+
+test('tags turned on during the last search are read in the same round', async () => {
+  const answers = {};
+  const tab = makeSearchTab({ topics: [topic('a')], answers });
+  answers['quote:a'] = slow(tab, foundPage());
+  tab.poller.start();
+  await tab.timers.advance(4 * SEC + 500);
+  assert.equal(tab.names().at(-1), 'quote:a');
+  tab.tagIds = ['x'];
+  tab.poller.readTagsNow();
+  await tab.timers.advance(MIN);
+  assert.deepEqual(tab.names(), ['trends', 'a', 'quote:a', 'x']);
+});
+
+test('a rate-limited tag read or search ends the searches', async () => {
+  const search = makeSearchTab({ answers: { 'quote:a': failWith(error(429)) } });
+  await search.round();
+  assert.deepEqual(search.names().slice(3), ['quote:a']);
+
+  const answers = { x: failWith(error(429)) };
+  const tag = makeSearchTab({ answers });
+  answers['quote:a'] = () => {
+    tag.tagIds = ['x', 'y'];
+    return foundPage();
+  };
+  await tag.round();
+  assert.deepEqual(tag.names().slice(3), ['quote:a', 'x']);
+  assert.equal(tag.poller.round, null);
+});
+
+test('hiding the page or stopping ends the searches', async () => {
+  for (const end of [(tab) => tab.visibility.set(true), (tab) => tab.poller.stop()]) {
+    const tab = makeSearchTab();
+    tab.poller.start();
+    await tab.timers.advance(7 * SEC);
+    assert.deepEqual(tab.names().slice(3), ['quote:a']);
+    end(tab);
+    await tab.timers.advance(5 * MIN);
+    assert.deepEqual(tab.names().slice(3), ['quote:a']);
+    assert.equal(tab.poller.round, null);
+  }
+});
+
+test('a topic stopped, or the option turned off, during the gap is not searched', async () => {
+  for (const [change, expected] of [
+    [(tab) => (tab.topics = [topic('b')]), ['quote:b']],
+    [(tab) => (tab.searchOptions = { search: false, replies: false }), []],
+  ]) {
+    const tab = makeSearchTab();
+    tab.poller.runRound();
+    await tab.timers.advance(5 * SEC);
+    change(tab);
+    await tab.timers.advance(MIN);
+    assert.deepEqual(tab.names().slice(3), expected);
+  }
+});
+
+test('slow searches give way once the next round is due', async () => {
+  const ids = Array.from({ length: 25 }, (_, i) => `t${i}`);
+  const tab = makeSearchTab({ topics: ids.map(topic) });
+  tab.source.search = () =>
+    new Promise((resolve, reject) => {
+      tab.requests.push([(tab.timers.now() - T0) / SEC, 'search']);
+      tab.timers.setTimeout(() => reject(new Error('Request timed out')), 30 * SEC);
+    });
+  tab.poller.start();
+  await tab.timers.advance(11 * MIN);
+  const rounds = tab.requests.filter(([, name]) => name === 'trends').map(([at]) => at);
+  assert.equal(rounds.length, 2);
+  // The last search may begin just before the round is due, and take 30 seconds
+  assert.ok(rounds[1] <= 10 * 60 + 33, `${rounds}`);
+  const isLate = ([at, name]) => name === 'search' && at > 600.1 && at < rounds[1];
+  assert.ok(!tab.requests.some(isLate));
+});
+
+test('a search that never answers is given up when the page is back, its result ignored', async () => {
+  for (const awayMs of [5 * SEC, 15 * HOUR]) {
+    let answer;
+    const answers = { 'quote:a': () => new Promise((resolve) => (answer = resolve)) };
+    const tab = makeSearchTab({ answers });
+    tab.poller.start();
+    await tab.timers.advance(7 * SEC);
+    assert.equal(tab.names().at(-1), 'quote:a');
+    tab.visibility.set(true);
+    await tab.timers.advance(awayMs);
+    tab.requests.length = 0;
+    const backAt = (tab.timers.now() - T0) / SEC;
+    tab.visibility.set(false);
+    await tab.timers.advance(100);
+    answer(foundPage());
+    delete answers['quote:a'];
+    await tab.timers.advance(MIN);
+    if (awayMs < MIN) {
+      assert.deepEqual(tab.names(), ['quote:b']);
+      assert.deepEqual(tab.found(), ['b']);
+    } else {
+      assert.deepEqual(tab.names(), ['trends', 'a', 'b', 'quote:b', 'quote:a']);
+      assert.deepEqual(tab.found(), ['b', 'a']);
+      assert.ok(tab.requests[0][0] - backAt < 3);
+    }
+  }
+});

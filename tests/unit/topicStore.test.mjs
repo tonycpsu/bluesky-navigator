@@ -21,6 +21,7 @@ function record(topicId, overrides = {}) {
     lastAlertAt: null,
     lastNewestAt: null,
     lastCheckedAt: null,
+    searchedAt: null,
     baselined: true,
     knownBefore: null,
     known: [],

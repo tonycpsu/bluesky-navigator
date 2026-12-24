@@ -171,6 +171,26 @@ test('dims only seen posts', () => {
   );
 });
 
+test('says in the heading line how a post was found, but not for listed ones', () => {
+  const vias = ['quote', 'link', 'reply', undefined, 'other', 'constructor'];
+  const found = vias.map((via, i) => post(`p${i}`, i + 1, via ? { via } : {}));
+  const html = panel({ topics: [watch('a', { posts: found })], expandedIds: new Set(['a']) });
+  const labels = html
+    .split('data-topic-post=')
+    .slice(1)
+    .map((item) => {
+      const head = item.slice(
+        item.indexOf('bsky-nav-watched-reply-head'),
+        item.indexOf('bsky-nav-watched-reply-text')
+      );
+      const all = [...item.matchAll(/<span class="bsky-nav-watched-topic-via">([^<]*)<\/span>/g)];
+      for (const [span] of all) assert.ok(head.includes(span));
+      return all.map(([, label]) => label);
+    });
+  assert.deepEqual(labels, [['Quote'], ['Shared link'], ['Reply'], [], [], []]);
+  assert.equal(count(html, 'bsky-nav-watched-topic-via'), 3);
+});
+
 test('toggles and bells carry their state and the topic name', () => {
   const html = panel({
     topics: [watch('a'), watch('b')],

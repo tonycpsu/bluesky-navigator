@@ -7,6 +7,7 @@ import { ROUND_INTERVAL_MS, TopicPoller, createRoundClaim } from './TopicPoller.
 import { createTabClaim } from './tabClaim.js';
 import { matchToasts, newTopicsToast, topicDigestToast } from './topicCopy.js';
 import {
+  applyFoundPosts,
   applyTopicFeed,
   canAddTopic,
   createTopicWatch,
@@ -49,6 +50,12 @@ const ROUND_WAIT_MS = 25 * 1000;
 
 /** How early a topic may join another one's toast. */
 const JOIN_MS = 30 * 60 * 1000;
+/**
+ * The least time between two digests of watched topics. Searches go on for minutes after a round's
+ * digest, and each topic they find posts for would otherwise bring one more. A little under the
+ * time between rounds, so that the next round's digest isn't held back.
+ */
+const DIGEST_GAP_MS = 9 * 60 * 1000;
 const NO_FILTERS = { keywords: [], categories: [] };
 
 /** The accounts that posts are by, each once. */
@@ -66,6 +73,9 @@ export class TopicService {
     this.alertsOn = false;
     this.filters = NO_FILTERS;
     this.toastsOn = false;
+    // Whether to search for more posts on the watched topics, and for replies to theirs
+    this.searchOn = false;
+    this.repliesOn = false;
     this.map = {};
     // The stored text `map` was last read from
     this.mapText = null;
@@ -102,8 +112,12 @@ export class TopicService {
    * @param {boolean} options.alertsOn whether to alert about new trending topics
    * @param {{keywords: string[], categories: string[]}} options.filters
    * @param {boolean} options.toastsOn
-   * @param {() => {enabled: boolean, alertsOn: boolean, filters: object, toastsOn: boolean}}
-   *   options.getSettings the same four settings as stored now, which another tab may have saved
+   * @param {boolean} [options.searchOn] whether to search for posts that quote a watched topic's
+   *   posts or share its links
+   * @param {boolean} [options.repliesOn] whether to search for replies to a watched topic's posts
+   * @param {() => {enabled: boolean, alertsOn: boolean, filters: object, toastsOn: boolean,
+   *   searchOn?: boolean, repliesOn?: boolean}} options.getSettings the same settings as stored
+   *   now, which another tab may have saved
    * @param {() => string[]} [options.getTagReads] the ids of the topics to read for tags after the
    *   watched ones, in order (see `TopicPoller`); none while tags are off as stored now
    * @param {() => boolean} [options.areTagsOn] whether tags are on as stored now
@@ -122,6 +136,8 @@ export class TopicService {
     alertsOn,
     filters,
     toastsOn,
+    searchOn = false,
+    repliesOn = false,
     getSettings,
     getTagReads = () => [],
     areTagsOn = () => false,
@@ -184,12 +200,20 @@ export class TopicService {
       onFeed: (topicId, result) => this._handleFeed(topicId, result),
       onTagFeed: (topicId, result) => this._handleTagFeed(topicId, result),
       onWatchedDone: () => this._handleRoundDone(),
+      getSearchOptions: () => {
+        this._loadSettings();
+        return {
+          search: this.enabled && this.searchOn,
+          replies: this.enabled && this.repliesOn,
+        };
+      },
+      onFound: (topicId, result) => this._handleFound(topicId, result),
       onStatus: (status) => this._handleStatus(status),
       claim: this.roundClaim,
       timers,
       visibility,
     });
-    this.applyConfig({ enabled, alertsOn, filters, toastsOn });
+    this.applyConfig({ enabled, alertsOn, filters, toastsOn, searchOn, repliesOn });
     if (!visibility.isHidden()) this._scheduleCatchUp();
   }
 
@@ -403,6 +427,18 @@ export class TopicService {
     );
   }
 
+  /** A search found posts for a watched topic. They aren't in its feed, so no listener hears. */
+  _handleFound(topicId, { posts, hiddenAuthors, searchedAt }) {
+    this._loadSettings();
+    if (!this.enabled) return;
+    this._refresh();
+    const record = this._topic(topicId);
+    if (!isLiveTopic(record)) return;
+    const applied = applyFoundPosts(record, posts, this.now(), { hiddenAuthors, searchedAt });
+    // Most pages of a search bring nothing new, and saving writes every topic
+    if (applied !== record) this._setTopic(applied);
+  }
+
   /** A topic that isn't watched was read for tags. */
   _handleTagFeed(topicId, { status, facts, partial }) {
     this._loadSettings();
@@ -451,7 +487,8 @@ export class TopicService {
   /**
    * Show what is due, if anything: one toast for watched topics and the hourly one for new
    * topics. Asked for after a round, when the page becomes visible and every minute, so that a
-   * short visit gets them too. One run at a time; asked for during one, it runs again after it.
+   * short visit gets them too, and a digest held back comes once it may. One run at a time; asked
+   * for during one, it runs again after it.
    */
   async _alert() {
     this.alertWanted = true;
@@ -511,7 +548,7 @@ export class TopicService {
   _isAnythingDue() {
     if (!this._canToast()) return false;
     this._refresh();
-    return this._dueTopics().length > 0 || this._newTopicsDigest()?.topics.length > 0;
+    return this._topicsToAlert().length > 0 || this._newTopicsDigest()?.topics.length > 0;
   }
 
   /** Whether this tab may show what is due: another one may have taken over the alerts. */
@@ -551,7 +588,7 @@ export class TopicService {
     for (;;) {
       if (!this._mayAlert()) return [];
       if (this._refresh()) this._changed();
-      const due = this._dueTopics();
+      const due = this._topicsToAlert();
       const toPull = due.map((r) => r.topicId).filter((id) => !pulled.has(id));
       const authors = authorsOf(due.flatMap((r) => unreported(r, options)));
       const toCheck = authors.filter((did) => !checked.has(did));
@@ -622,11 +659,13 @@ export class TopicService {
   }
 
   /** Take on settings, starting or stopping the checks. */
-  _applySettings({ enabled, alertsOn, filters, toastsOn }) {
+  _applySettings({ enabled, alertsOn, filters, toastsOn, searchOn, repliesOn }) {
     this.enabled = this.tabEnabled && Boolean(enabled);
     this.alertsOn = Boolean(alertsOn);
     this.filters = filters ?? NO_FILTERS;
     this.toastsOn = Boolean(toastsOn);
+    this.searchOn = Boolean(searchOn);
+    this.repliesOn = Boolean(repliesOn);
     if (this.enabled) this.poller.start();
     else this.poller.stop();
   }
@@ -694,7 +733,21 @@ export class TopicService {
     return this.enabled && this.toastsOn && !this.visibility.isHidden();
   }
 
-  /** The topics an alert should cover now: if any is due, also those due soon. */
+  /**
+   * The topics a digest should cover now: none until 9 minutes after the last one, in any tab or on
+   * any device whose alerts have reached this one.
+   */
+  _topicsToAlert() {
+    const nowMs = this.now();
+    const isRecent = ({ lastAlertAt }) => {
+      const sinceMs = nowMs - Date.parse(lastAlertAt);
+      // Before the alert only if a clock was set back, which must not silence every topic
+      return sinceMs >= 0 && sinceMs < DIGEST_GAP_MS;
+    };
+    return this._liveTopics().some(isRecent) ? [] : this._dueTopics();
+  }
+
+  /** The topics that are due for an alert: if any is, also those due soon. */
   _dueTopics() {
     const nowMs = this.now();
     const options = this.postOptions();

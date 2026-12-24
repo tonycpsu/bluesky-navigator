@@ -1,9 +1,15 @@
+/* global TextDecoder */
 // Pure helpers for telling which trending topics a post belongs to, and why: what a post refers
 // to, an index of what the topics' listed posts refer to, and matching one against the other.
 
 /** How many accounts' listed posts must share a quote or a link before it stands for their topic. */
 const MIN_SHARING_ACCOUNTS = 3;
+/** A post that links to more pages than this is a list of links, not about the topic. */
+const MAX_LINKED_PAGES = 3;
 const POST_URI = /^at:\/\/[^/]+\/app\.bsky\.feed\.post\/[^/]+$/;
+/** Link text that is an address, also one without its scheme or shortened with an ellipsis. */
+const ADDRESS_TEXT =
+  /^(?:https?:\/\/)?(?:[\p{L}\p{N}_-]+\.)+\p{L}[\p{L}\p{N}-]+(?:(?:[/:?#…]|\.{3})\S*)?$/iu;
 const LINK_FEATURE = 'app.bsky.richtext.facet#link';
 /** Hosts of GIFs, which people share whatever the topic. */
 const GIF_HOSTS = ['tenor.com', 'klipy.com', 'giphy.com'];
@@ -66,12 +72,17 @@ function cardIn(embed) {
   return embedType(media) === 'app.bsky.embed.external' ? stringOrNull(media.external?.uri) : null;
 }
 
-/** The URLs of the links in a post's text. */
-function textLinks(record) {
-  return arrayOrEmpty(record?.facets)
-    .flatMap((facet) => arrayOrEmpty(facet?.features))
-    .filter((feature) => feature?.$type === LINK_FEATURE)
-    .map((feature) => feature.uri);
+/** The links among a facet's features. */
+function linkFeatures(facet) {
+  return arrayOrEmpty(facet?.features).filter((feature) => feature?.$type === LINK_FEATURE);
+}
+
+/** The URLs a post links to, as it gives them: its link card's, then those in its text. */
+function linksIn(postView) {
+  const record = postView?.record;
+  const card = cardIn(record?.embed) ?? cardIn(postView?.embed);
+  const inText = arrayOrEmpty(record?.facets).flatMap(linkFeatures);
+  return [card, ...inText.map((feature) => feature.uri)];
 }
 
 /** The id of the video a YouTube link plays, or null. `path` has no trailing slash. */
@@ -167,8 +178,7 @@ export function normalizeLink(url) {
  */
 export function factsOf(postView) {
   const record = postView?.record;
-  const card = cardIn(record?.embed) ?? cardIn(postView?.embed);
-  const links = [card, ...textLinks(record)].map(normalizeLink).filter(Boolean);
+  const links = linksIn(postView).map(normalizeLink).filter(Boolean);
   return {
     uri: stringOrNull(postView?.uri),
     authorDid: stringOrNull(postView?.author?.did),
@@ -193,11 +203,67 @@ function addSharer(sharers, key, did) {
   else sharers.set(key, new Set([did]));
 }
 
+/** What enough accounts share, from the sets of those that shared each thing. */
+function sharedKeys(sharers) {
+  return [...sharers.keys()].filter((key) => sharers.get(key).size >= MIN_SHARING_ACCOUNTS);
+}
+
 /** Add a topic to the entries of what enough accounts share in it. */
 function addShared(map, sharers, topic) {
-  for (const [key, accounts] of sharers) {
-    if (accounts.size >= MIN_SHARING_ACCOUNTS) addTo(map, key, topic);
+  for (const key of sharedKeys(sharers)) addTo(map, key, topic);
+}
+
+/**
+ * The addresses of the pages that enough accounts link to. Links are compared by
+ * `normalizeLink`, but Bluesky can only be searched for full addresses, so each spelling of a
+ * page is given.
+ * @param {object[]} postViews a topic's posts
+ * @returns {string[]} distinct addresses, those of the pages that most accounts share first
+ */
+export function sharedUrls(postViews) {
+  const sharers = new Map();
+  const addresses = new Map();
+  for (const postView of postViews) {
+    const did = stringOrNull(postView?.author?.did);
+    if (!did) continue;
+    for (const url of linksIn(postView)) {
+      const page = normalizeLink(url);
+      if (!page) continue;
+      addSharer(sharers, page, did);
+      addTo(addresses, page, new URL(url).href);
+    }
   }
+  const pages = sharedKeys(sharers).sort((a, b) => sharers.get(b).size - sharers.get(a).size);
+  return [...new Set(pages.flatMap((page) => addresses.get(page)))];
+}
+
+/** Whether a post's text says anything besides the addresses it links to. */
+function hasOwnWords(record) {
+  const text = new TextEncoder().encode(stringOrNull(record?.text) ?? '');
+  const rest = text.slice();
+  for (const facet of arrayOrEmpty(record?.facets)) {
+    // In UTF-8 bytes
+    const { byteStart, byteEnd } = facet?.index ?? {};
+    if (!Number.isInteger(byteStart) || !Number.isInteger(byteEnd)) continue;
+    if (byteStart < 0 || byteStart >= byteEnd) continue;
+    if (linkFeatures(facet).length === 0) continue;
+    const linkText = new TextDecoder().decode(text.subarray(byteStart, byteEnd));
+    if (ADDRESS_TEXT.test(linkText)) rest.fill(0x20, byteStart, byteEnd);
+  }
+  const words = new TextDecoder().decode(rest).replace(/https?:\/\/\S+/gi, ' ');
+  return /[\p{L}\p{N}]/u.test(words);
+}
+
+/**
+ * Whether a post found by a search says enough to be listed in a topic: it links to few pages,
+ * and one found by its link has words of its own.
+ * @param {object} postView a PostView
+ * @param {'quote'|'link'|'reply'} via how the post was found
+ * @returns {boolean}
+ */
+export function isWorthListing(postView, via) {
+  if (factsOf(postView).links.length > MAX_LINKED_PAGES) return false;
+  return via !== 'link' || hasOwnWords(postView?.record);
 }
 
 /**

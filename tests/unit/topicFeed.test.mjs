@@ -51,6 +51,8 @@ const view = (n, { viewer = { muted: false }, authorLabels, labels, ...extra } =
     ...extra,
   },
 });
+/** What a topic's feed gives to search for when nothing in it was quoted, shared or answered. */
+const NO_TARGETS = { quoted: [], urls: [], threads: [] };
 const uris = (posts) => posts.map((p) => p.uri.split('/').pop());
 
 const xrpcError = (status, error, message = error) =>
@@ -64,14 +66,15 @@ function loginSource({
   getFeed = () => ({ feed: [] }),
   getTrends = () => ({ trends: [] }),
   getProfiles = () => ({ profiles: [] }),
+  searchPosts = () => ({ posts: [] }),
   login,
   session = { did: 'did:me' },
 } = {}) {
   const api = new BlueskyAPI('https://pds.example', 'me', 'pw');
   const calls = [];
   const timers = makeTimers();
-  const answer = (name, fn) => async (params) => {
-    calls.push([name, params]);
+  const answer = (name, fn) => async (params, options) => {
+    calls.push(options ? [name, params, options] : [name, params]);
     return { data: await fn(params) };
   };
   api.agent = {
@@ -80,7 +83,10 @@ function loginSource({
     login: login ?? (async () => (api.agent.session = { did: 'did:me' })),
     app: {
       bsky: {
-        feed: { getFeed: answer('getFeed', getFeed) },
+        feed: {
+          getFeed: answer('getFeed', getFeed),
+          searchPostsV2: answer('searchPostsV2', searchPosts),
+        },
         unspecced: { getTrends: answer('getTrends', getTrends) },
       },
     },
@@ -347,6 +353,7 @@ test('a missing feed is gone, in both modes', async () => {
         hiddenAuthors: [],
         facts: [],
         partial: false,
+        targets: NO_TARGETS,
       });
     }
   }
@@ -401,6 +408,7 @@ test('an empty feed is ok', async () => {
     hiddenAuthors: [],
     facts: [],
     partial: false,
+    targets: NO_TARGETS,
   });
 });
 
@@ -558,4 +566,279 @@ test('facts cover every post read once, also those that must not be shown', asyn
     });
   }
   assert.deepEqual(uris((await login.source.getPosts('t1', noGap)).posts), ['p2', 'p3']);
+});
+
+const uriOf = (n) => `at://did:plc:a${n}/app.bsky.feed.post/p${n}`;
+const card = (uri) => ({ $type: 'app.bsky.embed.external#view', external: { uri } });
+const quoteEmbed = {
+  $type: 'app.bsky.embed.record#view',
+  record: { uri: 'at://did:plc:q/app.bsky.feed.post/q' },
+};
+/** Post views as a search returns them, from arguments for `view`. */
+const found = (...args) => args.map((arg) => view(...arg).post);
+
+test('targets are the listed posts with quotes or replies, and the links 3 accounts share', async () => {
+  const story = 'https://www.news.test/story/';
+  const feed = [
+    view(1, { quoteCount: 2, replyCount: 0, embed: card(story) }),
+    view(2, { quoteCount: 0, replyCount: 7, embed: card(story) }),
+    view(3, { quoteCount: 1, replyCount: 1, embed: card('http://news.test/story') }),
+    view(4),
+  ];
+  const expected = {
+    quoted: [uriOf(1), uriOf(3)],
+    urls: [story, 'http://news.test/story'],
+    threads: [
+      { uri: uriOf(2), replyCount: 7 },
+      { uri: uriOf(3), replyCount: 1 },
+    ],
+  };
+  const login = loginSource({ getFeed: () => ({ feed }) });
+  const open = publicSource(() => [200, { feed }]);
+  for (const { source } of [login, open]) {
+    assert.deepEqual((await source.getPosts('t1', noGap)).targets, expected);
+  }
+});
+
+test('targets leave out posts that must not be shown', async () => {
+  const counts = { quoteCount: 5, replyCount: 5, embed: card('https://news.test/story') };
+  const feed = [
+    view(1, { ...counts, viewer: { muted: true } }),
+    view(2, { ...counts, viewer: { blockedBy: true } }),
+    view(3, { ...counts, labels: [{ val: '!no-unauthenticated' }] }),
+    view(4, counts),
+  ];
+  const login = loginSource({ getFeed: () => ({ feed }) });
+  const { targets } = await login.source.getPosts('t1', noGap);
+  assert.deepEqual(targets.quoted, [uriOf(3), uriOf(4)]);
+  assert.deepEqual(
+    targets.threads.map(({ uri }) => uri),
+    [uriOf(3), uriOf(4)]
+  );
+  assert.deepEqual(targets.urls, []);
+
+  const open = publicSource(() => [200, { feed }]);
+  assert.deepEqual((await open.source.getPosts('t1', noGap)).targets.quoted, [1, 2, 4].map(uriOf));
+});
+
+test('replies are no threads to search, but can be quoted', async () => {
+  const other = { uri: uriOf(9) };
+  const counts = { quoteCount: 1, replyCount: 3 };
+  const replying = (reply) => ({ ...counts, record: { text: 'Reply', reply } });
+  const feed = [
+    view(1, replying({ root: other, parent: other })),
+    view(2, replying({ root: other })),
+    view(3, replying({ parent: other })),
+    view(4, counts),
+  ];
+  const { source } = loginSource({ getFeed: () => ({ feed }) });
+  const { targets } = await source.getPosts('t1', noGap);
+  assert.deepEqual(targets.threads, [{ uri: uriOf(4), replyCount: 3 }]);
+  assert.deepEqual(targets.quoted, [1, 2, 3, 4].map(uriOf));
+});
+
+/** How long values are in a request's address, with the parameter's name, `=` and `&` for each. */
+const encodedLength = (name, values) =>
+  values.reduce((sum, value) => sum + `&${name}=${encodeURIComponent(value)}`.length, 0);
+
+test('quoted posts are cut to what fits in a request, the most quoted first', async () => {
+  // Out of order: 7 and 100 have no common factor
+  const counts = Array.from({ length: 100 }, (_, i) => ((i * 7) % 100) + 1);
+  const feed = counts.map((quoteCount) => view(quoteCount, { quoteCount }));
+  const { source } = loginSource({ getFeed: () => ({ feed }) });
+  const { quoted } = (await source.getPosts('t1', noGap)).targets;
+  assert.deepEqual(
+    quoted,
+    quoted.map((_, i) => uriOf(100 - i))
+  );
+  assert.ok(quoted.length < 100);
+  assert.ok(encodedLength('embeddedAtUris', quoted) <= 6500);
+  const oneMore = [...quoted, uriOf(100 - quoted.length)];
+  assert.ok(encodedLength('embeddedAtUris', oneMore) > 6500);
+});
+
+test('shared links are cut to what fits in a request, the most shared first', async () => {
+  // Long only once encoded
+  const tooLong = `https://news.test/long?q=${'%C3%A9'.repeat(700)}`;
+  assert.ok(tooLong.length < 6500);
+  const pages = Array.from(
+    { length: 60 },
+    (_, i) => `https://news.test/${i}?q=${'%26'.repeat(30)}`
+  );
+  const facets = (uris) =>
+    uris.map((uri) => ({ features: [{ $type: 'app.bsky.richtext.facet#link', uri }] }));
+  // The last page is shared by one more account than the others, the one too long by two more
+  const sharedBy = [
+    [...pages, tooLong],
+    [...pages, tooLong],
+    [...pages, tooLong],
+  ];
+  sharedBy.push([pages[59], tooLong], [tooLong]);
+  const feed = sharedBy.map((uris, i) => view(i, { record: { text: '', facets: facets(uris) } }));
+  const { source } = loginSource({ getFeed: () => ({ feed }) });
+  const { urls } = (await source.getPosts('t1', noGap)).targets;
+  assert.deepEqual(urls, [pages[59], ...pages.slice(0, urls.length - 1)]);
+  assert.ok(urls.length > 1 && urls.length < 60);
+  assert.ok(encodedLength('urls', urls) <= 6500);
+  assert.ok(encodedLength('urls', [...urls, pages[urls.length - 1]]) > 6500);
+});
+
+test('a login searches through the appview, a page at a time', async () => {
+  const { source, calls } = loginSource({
+    searchPosts: ({ cursor }) => ({ posts: found([1]), ...(!cursor && { cursor: 'c2' }) }),
+  });
+  const filter = { embeddedAtUris: [uriOf(8), uriOf(9)] };
+  const first = await source.search(filter, 'quote');
+  assert.equal(first.cursor, 'c2');
+  assert.equal((await source.search(filter, 'quote', first.cursor)).cursor, null);
+  const options = { headers: { 'atproto-proxy': 'did:web:api.bsky.app#bsky_appview' } };
+  assert.deepEqual(calls, [
+    ['searchPostsV2', { ...filter, sort: 'recent', limit: 100 }, options],
+    ['searchPostsV2', { ...filter, sort: 'recent', limit: 100, cursor: 'c2' }, options],
+  ]);
+});
+
+test('public mode searches at api.bsky.app, for the first page only', async () => {
+  const { source, calls } = publicSource(() => [200, { posts: found([1]), cursor: 'c2' }]);
+  const urls = ['https://news.test/a?b=1&c=2', 'http://news.test/d'];
+  assert.equal((await source.search({ urls }, 'link')).cursor, null);
+  await source.search({ threadRootUri: uriOf(9) }, 'reply');
+  const [{ url, options }, thread] = calls;
+  assert.equal(url.origin + url.pathname, 'https://api.bsky.app/xrpc/app.bsky.feed.searchPostsV2');
+  assert.deepEqual(
+    [...url.searchParams],
+    [
+      ['urls', urls[0]],
+      ['urls', urls[1]],
+      ['sort', 'recent'],
+      ['limit', '100'],
+    ]
+  );
+  assert.equal(thread.url.searchParams.get('threadRootUri'), uriOf(9));
+  assert.deepEqual(options, { credentials: 'omit' });
+});
+
+test('found posts are TopicPosts marked with how they were found', async () => {
+  const views = found([1], [2, { viewer: null }]);
+  const { source } = loginSource({
+    getFeed: () => ({ feed: views.map((post) => ({ post })) }),
+    searchPosts: () => ({ posts: views }),
+  });
+  const { posts: listed } = await source.getPosts('t1', noGap);
+  assert.deepEqual(
+    listed.map((post) => 'via' in post),
+    [false, false]
+  );
+  const { posts } = await source.search({ threadRootUri: uriOf(9) }, 'reply');
+  assert.deepEqual(
+    posts,
+    listed.map((post) => ({ ...post, via: 'reply' }))
+  );
+});
+
+test('a search drops posts that must not be shown, and still counts them in oldestAt', async () => {
+  const labels = [{ val: '!no-unauthenticated' }];
+  const views = found(
+    [5],
+    [4, { labels }],
+    [3, { viewer: { muted: false, mutedOnlyQuoteposts: true }, embed: quoteEmbed }],
+    [2, { viewer: { blockedBy: true } }],
+    [1, { viewer: { muted: true } }]
+  );
+  const filter = { embeddedAtUris: [quoteEmbed.record.uri] };
+  const login = loginSource({ searchPosts: () => ({ posts: views }) });
+  const signedIn = await login.source.search(filter, 'quote');
+  assert.deepEqual(uris(signedIn.posts), ['p5', 'p4']);
+  assert.deepEqual(signedIn.hiddenAuthors, ['did:plc:a2', 'did:plc:a1']);
+  assert.equal(signedIn.oldestAt, Date.parse('2026-12-20T12:00:01.000Z'));
+
+  const open = publicSource(() => [200, { posts: views.slice(0, 2) }]);
+  const signedOut = await open.source.search(filter, 'quote');
+  assert.deepEqual(uris(signedOut.posts), ['p5']);
+  assert.deepEqual(signedOut.hiddenAuthors, []);
+  assert.equal(signedOut.oldestAt, Date.parse('2026-12-20T12:00:04.000Z'));
+});
+
+test("a search leaves out the user's own posts and those not worth listing", async () => {
+  const views = found(
+    [1],
+    [2, { record: { text: '' } }],
+    [3, { record: { text: '' }, viewer: { muted: true } }]
+  );
+  const { source } = loginSource({
+    session: { did: 'did:plc:a1' },
+    searchPosts: () => ({ posts: views }),
+  });
+  const byLink = await source.search({ urls: ['https://news.test/story'] }, 'link');
+  assert.deepEqual(byLink.posts, []);
+  assert.deepEqual(byLink.hiddenAuthors, ['did:plc:a3']);
+  assert.equal(byLink.oldestAt, Date.parse('2026-12-20T12:00:01.000Z'));
+  const byQuote = await source.search({ embeddedAtUris: [uriOf(9)] }, 'quote');
+  assert.deepEqual(uris(byQuote.posts), ['p2']);
+});
+
+test("the user's own posts stay out when the session ends during the search", async () => {
+  const { source, api } = loginSource({
+    session: { did: 'did:plc:a1' },
+    searchPosts: () => {
+      api.agent.session = null;
+      return { posts: found([1], [2]) };
+    },
+  });
+  const { posts } = await source.search({ threadRootUri: uriOf(9) }, 'reply');
+  assert.deepEqual(uris(posts), ['p2']);
+});
+
+test('an empty search is a page without an oldest time', async () => {
+  const { source } = loginSource();
+  assert.deepEqual(await source.search({ threadRootUri: uriOf(9) }, 'reply'), {
+    posts: [],
+    hiddenAuthors: [],
+    cursor: null,
+    oldestAt: null,
+  });
+});
+
+test('a search throws on an unreadable answer, a server error or a lost session', async () => {
+  const filter = { threadRootUri: uriOf(9) };
+  await assert.rejects(
+    loginSource({ searchPosts: () => ({}) }).source.search(filter, 'reply'),
+    /Unreadable/
+  );
+  await assert.rejects(publicSource(() => [200, {}]).source.search(filter, 'reply'), /Unreadable/);
+  await assert.rejects(publicSource(() => [500, {}]).source.search(filter, 'reply'), {
+    status: 500,
+  });
+  const { source, api, calls } = loginSource();
+  api.agent.session = null;
+  await assert.rejects(source.search(filter, 'reply'), { isNotLoggedIn: true });
+  assert.deepEqual(calls, []);
+});
+
+test('a search that never settles fails after 30 seconds, in both modes', async () => {
+  for (const { source, timers } of [loginSource({ searchPosts: never }), publicSource(never)]) {
+    const failure = assert.rejects(
+      source.search({ threadRootUri: uriOf(9) }, 'reply'),
+      /timed out/i
+    );
+    await timers.advance(30_000);
+    await failure;
+  }
+});
+
+test('a 429 on a search pauses the other requests too, in both modes', async () => {
+  const login = loginSource({
+    searchPosts: () => {
+      throw xrpcError(429, 'RateLimitExceeded');
+    },
+  });
+  const open = publicSource(() => [429, {}]);
+  for (const { source, calls } of [login, open]) {
+    const search = () => source.search({ threadRootUri: uriOf(9) }, 'reply');
+    await quietly(() => assert.rejects(search(), { status: 429 }));
+    assert.equal(source.isRateLimited(), true);
+    await assert.rejects(source.getPosts('t1', noGap), { isRateLimitCooldown: true });
+    await assert.rejects(search(), { isRateLimitCooldown: true });
+    assert.equal(calls.length, 1);
+  }
 });

@@ -5,6 +5,7 @@ import { isValidTimestamp } from '../StateManager.js';
 import { recordQueries } from '../watch/recordQueries.js';
 import { normalizeTime } from '../watch/watchRemote.js';
 import {
+  FOUND_VIA,
   TOPIC_TOMBSTONE_TTL_MS,
   mergeTopicMaps,
   mergeTopicWatch,
@@ -43,11 +44,18 @@ function timeOrNull(value) {
   return isValidTimestamp(value) ? normalizeTime(value) : null;
 }
 
+/** `known` entries, with the state of a post dropped at the cap only where there is any. */
 function parseKnown(entries) {
   if (!Array.isArray(entries)) return [];
   return entries
     .filter((k) => typeof k?.uri === 'string' && isValidTimestamp(k.at))
-    .map((k) => ({ uri: k.uri, at: normalizeTime(k.at) }));
+    .map((k) => ({
+      uri: k.uri,
+      at: normalizeTime(k.at),
+      ...(k.hidden === true ? { hidden: true } : {}),
+      ...(isValidTimestamp(k.seenAt) ? { seenAt: normalizeTime(k.seenAt) } : {}),
+      ...(isValidTimestamp(k.reportedAt) ? { reportedAt: normalizeTime(k.reportedAt) } : {}),
+    }));
 }
 
 function parsePosts(posts) {
@@ -67,6 +75,7 @@ function parsePosts(posts) {
       reportedAt: timeOrNull(p.reportedAt),
       unfiltered: Boolean(p.unfiltered),
       hidden: Boolean(p.hidden),
+      ...(FOUND_VIA.includes(p.via) ? { via: p.via } : {}),
     }));
 }
 
@@ -91,6 +100,7 @@ function parseRows(rows) {
       lastAlertAt: timeOrNull(row.lastAlertAt),
       lastNewestAt: timeOrNull(row.lastNewestAt),
       lastCheckedAt: timeOrNull(row.lastCheckedAt),
+      searchedAt: timeOrNull(row.searchedAt),
       baselined: Boolean(row.baselined),
       knownBefore: timeOrNull(row.knownBefore),
       known: parseKnown(row.known),
@@ -111,8 +121,8 @@ function comparablePost(post) {
 
 /**
  * A record as text that is equal for equal records: `known` and `posts` compare as sets by URI.
- * `lastCheckedAt`, like counts and authors' profiles are left out, so a check that finds nothing
- * new isn't pushed; they go along with the next change that is.
+ * `lastCheckedAt`, `searchedAt`, like counts and authors' profiles are left out, so a check or
+ * search that finds nothing new isn't pushed; they go along with the next change that is.
  */
 function comparable(record) {
   if (!record) return '';
@@ -122,6 +132,7 @@ function comparable(record) {
   return JSON.stringify({
     ...parsed,
     lastCheckedAt: null,
+    searchedAt: null,
     known: sortedByUri(parsed.known),
     posts: sortedByUri(parsed.posts).map(comparablePost),
   });

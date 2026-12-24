@@ -128,7 +128,8 @@ const deferred = () => {
  * One tab: the service over a real store and poller, with a fake source. Tabs share `values`
  * (GM storage), `timers` and `stored` (the saved settings). `tab.trends` and `tab.feeds[id]` (or a function) are what the
  * source returns; `records` seeds the stored topics. `tab.hidden` are the DIDs muted or blocked,
- * and `tab.checkAuthors` answers the checks, which `tab.checks` logs.
+ * and `tab.checkAuthors` answers the checks, which `tab.checks` logs. `tab.found[via]` (or a function)
+ * are the posts a search finds, and `tab.searches` logs the searches.
  */
 function makeTab({
   records = [],
@@ -146,6 +147,8 @@ function makeTab({
   tab.visibility = makeVisibility();
   tab.hidden = new Set();
   tab.checks = [];
+  tab.found = {};
+  tab.searches = [];
   tab.checkAuthors = async (dids) => dids.filter((did) => tab.hidden.has(did));
   const getValue = (key, fallback) => values[key] ?? fallback;
   const setValue = (key, value) => (values[key] = value);
@@ -166,6 +169,11 @@ function makeTab({
     async getPosts(id) {
       tab.requests.push(id);
       return answer(tab.feeds[id] ?? feed([]));
+    },
+    async search(filter, via) {
+      tab.searches.push(via);
+      const posts = ((await answer(tab.found[via])) ?? []).map((p) => ({ ...p, via }));
+      return { posts, hiddenAuthors: [], cursor: null, oldestAt: null };
     },
     getHiddenAuthors(dids, inTurn) {
       tab.checks.push(dids);
@@ -1614,4 +1622,300 @@ test('readTagsNow does nothing while topics are off', async () => {
   tab.service.readTagsNow();
   await tab.timers.advance(MIN);
   assert.deepEqual(tab.requests, []);
+});
+
+// Posts found by search
+
+/** A feed that gives a post to search quotes of, a link and a thread. */
+const searchable = (posts) =>
+  feed(posts, {
+    targets: {
+      quoted: [uriOf('root')],
+      urls: ['https://news.test/story'],
+      threads: [{ uri: uriOf('root'), replyCount: 3 }],
+    },
+  });
+const viaOf = (tab, id) => tab.topic('a').posts.find((p) => p.uri === uriOf(id))?.via;
+
+test('a digest does not wait for searches; the next one shows what they found', async () => {
+  const quotes = deferred();
+  const tab = makeTab({
+    searchOn: true,
+    records: [watchedSince('a', T0 - 2 * HOUR)],
+    feeds: { a: searchable([post('p1', T0 - MIN)]) },
+  });
+  tab.found.quote = () => quotes.promise;
+  await tab.timers.advance(10 * SEC);
+  assert.deepEqual(tab.searches, ['quote']);
+  assert.deepEqual(headlines(tab), ['Topic a: 1 new post']);
+
+  const { changes } = tab;
+  quotes.resolve([post('q1', T0 - MIN), post('q2', T0 - MIN)]);
+  await flush();
+  assert.equal(viaOf(tab, 'q1'), 'quote');
+  assert.ok(tab.changes > changes);
+  assert.equal(tab.topic('a').searchedAt, null);
+  await tab.timers.advance(10 * SEC);
+  assert.deepEqual(tab.searches, ['quote', 'link']);
+  const searchedAt = Date.parse(tab.topic('a').searchedAt);
+  assert.ok(searchedAt > T0 && searchedAt < T0 + 10 * SEC);
+
+  await tab.timers.advance(50 * MIN);
+  assert.equal(tab.toasts.length, 1);
+  await tab.timers.advance(20 * MIN);
+  assert.deepEqual(headlines(tab), ['Topic a: 1 new post', 'Topic a: 2 new posts']);
+});
+
+test('found posts are ignored for a topic stopped meanwhile and while topics are off', async () => {
+  const stored = {};
+  const shared = { timers: makeTimers(), values: {}, stored };
+  const records = [watchedSince('a', T0), watchedSince('b', T0)];
+  const one = makeTab({ ...shared, records });
+  const two = makeTab(shared);
+  await one.timers.advance(MIN);
+  const found = {
+    posts: [post('q1', T0 + 1, { via: 'quote' })],
+    hiddenAuthors: [],
+    searchedAt: iso(T0 + 1),
+  };
+
+  two.service.unwatch('a');
+  const { changes } = one;
+  one.service._handleFound('a', found);
+  one.service._handleFound('never', found);
+  assert.equal(one.changes, changes);
+  assert.equal(one.service.isWatched('a'), false);
+
+  stored.enabled = false;
+  one.service._handleFound('b', found);
+  assert.deepEqual(one.topic('b').posts, []);
+  assert.equal(one.topic('b').searchedAt, null);
+  stored.enabled = true;
+  one.service._handleFound('b', found);
+  assert.equal(one.topic('b').posts.length, 1);
+});
+
+test('a search page that brings nothing new saves nothing and notifies nobody', async () => {
+  const tab = makeTab({ records: [watchedSince('a', T0)] });
+  await tab.timers.advance(MIN);
+  let saves = 0;
+  const save = tab.store.save.bind(tab.store);
+  tab.store.save = (map) => {
+    saves++;
+    return save(map);
+  };
+  const { changes } = tab;
+  const page = {
+    posts: [post('q1', T0 + 1, { via: 'quote' })],
+    hiddenAuthors: [],
+    searchedAt: null,
+  };
+  tab.service._handleFound('a', page);
+  assert.deepEqual([saves, tab.changes - changes], [1, 1]);
+  tab.service._handleFound('a', page);
+  tab.service._handleFound('a', { ...page, posts: [] });
+  assert.deepEqual([saves, tab.changes - changes], [1, 1]);
+  tab.service._handleFound('a', { ...page, searchedAt: iso(tab.timers.now()) });
+  assert.deepEqual([saves, tab.changes - changes], [2, 2]);
+  assert.deepEqual(listed(tab, 'a'), [uriOf('q1')]);
+});
+
+test('authors a search shows to be muted or blocked have their stored posts hidden', async () => {
+  const tab = makeTab({
+    records: [watchedSince('a', T0 - 10 * MIN)],
+    feeds: { a: feed([postBy('bob'), postBy('eve')]) },
+  });
+  await tab.timers.advance(MIN);
+  tab.service._handleFound('a', { posts: [], hiddenAuthors: ['did:plc:eve'], searchedAt: null });
+  assert.deepEqual(listed(tab, 'a'), [uriOf('bob')]);
+});
+
+for (const [settings, searches] of [
+  [{ searchOn: true, repliesOn: true }, ['quote', 'link', 'reply']],
+  [{ searchOn: true, repliesOn: false }, ['quote', 'link']],
+  [{ searchOn: false, repliesOn: true }, ['reply']],
+  [{ searchOn: false, repliesOn: false }, []],
+]) {
+  test(`searches made with ${JSON.stringify(settings)}`, async () => {
+    const tab = makeTab({
+      ...settings,
+      records: [watchedSince('a', T0)],
+      feeds: { a: searchable([]) },
+    });
+    await tab.timers.advance(MIN);
+    assert.deepEqual(tab.searches, searches);
+  });
+}
+
+test('search settings saved in another tab apply to the next request', async () => {
+  const stored = { searchOn: true, repliesOn: false };
+  const quotes = deferred();
+  const tab = makeTab({
+    stored,
+    records: [watchedSince('a', T0)],
+    feeds: { a: searchable([]) },
+  });
+  tab.found.quote = () => quotes.promise;
+  await tab.timers.advance(10 * SEC);
+  assert.deepEqual(tab.searches, ['quote']);
+  Object.assign(stored, { searchOn: false, repliesOn: true });
+  quotes.resolve([]);
+  await tab.timers.advance(MIN);
+  assert.deepEqual(tab.searches, ['quote', 'reply']);
+});
+
+test('topics turned off in another tab end the searches', async () => {
+  const stored = { searchOn: true, repliesOn: true };
+  const tab = makeTab({
+    stored,
+    records: [watchedSince('a', T0)],
+    feeds: { a: searchable([]) },
+  });
+  while (tab.searches.length === 0 && tab.timers.now() < T0 + MIN) await tab.timers.advance(100);
+  assert.deepEqual(tab.searches, ['quote']);
+  stored.enabled = false;
+  await tab.timers.advance(MIN);
+  assert.deepEqual(tab.searches, ['quote']);
+  assert.equal(tab.service.isEnabled(), false);
+});
+
+test('feed listeners are not told about found posts', async () => {
+  const tab = makeTab({
+    searchOn: true,
+    records: [watchedSince('a', T0)],
+    feeds: { a: searchable([]) },
+  });
+  tab.found.quote = [post('q1', T0 + 1)];
+  const reads = [];
+  tab.service.onFeedRead((id) => reads.push(id));
+  await tab.timers.advance(MIN);
+  assert.equal(viaOf(tab, 'q1'), 'quote');
+  assert.deepEqual(reads, ['a']);
+});
+
+test('a digest checks the authors of found posts for mutes too', async () => {
+  const tab = makeTab({
+    searchOn: true,
+    records: [watchedSince('a', T0 - 55 * MIN)],
+    feeds: { a: searchable([postBy('bob')]) },
+  });
+  tab.found.quote = [postBy('eve')];
+  await tab.timers.advance(MIN);
+  assert.deepEqual(tab.toasts, []);
+  assert.equal(viaOf(tab, 'eve'), 'quote');
+  tab.hidden.add('did:plc:eve');
+  tab.found.quote = [];
+  await tab.timers.advance(10 * MIN);
+  assert.deepEqual(tab.checks.flat().sort(), ['did:plc:bob', 'did:plc:eve']);
+  assert.deepEqual(headlines(tab), ['Topic a: 1 new post']);
+  assert.deepEqual(listed(tab, 'a'), [uriOf('bob')]);
+});
+
+// The least time between two digests
+
+/** The digests shown so far, and the ms of each, collected every second for `ms`. */
+async function digestTimes(tabs, ms) {
+  const { timers } = tabs[0];
+  const count = () => tabs.reduce((sum, tab) => sum + tab.toasts.length, 0);
+  const times = [];
+  for (const end = timers.now() + ms; timers.now() < end; ) {
+    await timers.advance(SEC);
+    while (times.length < count()) times.push(timers.now() - T0);
+  }
+  return times;
+}
+
+test('what searches find over some minutes gives one digest, and the rest one more', async () => {
+  const ids = Array.from({ length: 20 }, (_, i) => `t${i}`);
+  const tab = makeTab({
+    searchOn: true,
+    records: ids.map((id) => watchedSince(id, T0 - 2 * HOUR)),
+    feeds: Object.fromEntries(ids.map((id) => [id, searchable([])])),
+  });
+  let finds = 0;
+  // Each topic's search finds one post
+  tab.found.quote = () => (finds < 20 ? [post(`q${finds++}`, T0 - MIN)] : []);
+  const times = await digestTimes([tab], 40 * MIN);
+  assert.equal(finds, 20);
+  assert.equal(times.length, 2, `digests at ${times}`);
+  assert.ok(times[0] < 3 * MIN);
+  assert.ok(times[1] - times[0] >= 9 * MIN && times[1] - times[0] <= 11 * MIN, `${times}`);
+  for (const id of ids) assert.equal(tab.reported(id), 1);
+});
+
+test('a digest held back is shown within a minute of its time, without a round', async () => {
+  const tab = makeTab({
+    records: [dueTopic(), { ...watchedSince('b', T0 - DAY), lastAlertAt: iso(T0 - 6 * MIN) }],
+    values: roundJustRun(),
+  });
+  assert.deepEqual(await digestTimes([tab], 3 * MIN - SEC), []);
+  const [shownAt] = await digestTimes([tab], 2 * MIN);
+  assert.ok(shownAt >= 3 * MIN && shownAt <= 4 * MIN + SEC, `shown at ${shownAt}`);
+  assert.deepEqual(tab.requests, []);
+  assert.equal(tab.reported('a'), 1);
+});
+
+test('a last alert in the future holds no digest back', async () => {
+  const future = { ...watchedSince('b', T0 - DAY), lastAlertAt: iso(T0 + DAY) };
+  const tab = makeTab({ records: [dueTopic(), future], values: roundJustRun() });
+  await tab.timers.advance(SEC);
+  assert.equal(tab.toasts.length, 1);
+
+  // Nor does it hide a recent one
+  const recent = { ...watchedSince('c', T0 - DAY), lastAlertAt: iso(T0 - MIN) };
+  const held = makeTab({ records: [dueTopic(), future, recent], values: roundJustRun() });
+  await held.timers.advance(5 * MIN);
+  assert.deepEqual(held.toasts, []);
+});
+
+test('a second tab waits after a digest of the first, and both show the next one once', async () => {
+  const shared = { timers: makeTimers(), values: roundJustRun() };
+  const one = makeTab({ ...shared, records: [dueTopic()] });
+  await one.timers.advance(SEC);
+  assert.equal(one.toasts.length, 1);
+  const two = makeTab(shared);
+  two.store.save({ ...two.store.load(), b: dueTopic('b') });
+  const times = await digestTimes([one, two], 20 * MIN);
+  // The first digest is counted in the first second
+  assert.equal(times.length, 2);
+  assert.ok(times[1] >= 9 * MIN && times[1] <= 11 * MIN, `${times}`);
+  assert.equal(two.reported('b'), 1);
+});
+
+test('a digest on another device, found while reading the synced copies, holds the rest back', async () => {
+  const remote = fakeRemote();
+  const tab = makeTab({ remote, records: [dueTopic(), dueTopic('b')], values: roundJustRun() });
+  await tab.service.startSync();
+  remote.table.a = { ...dueTopic(), lastAlertAt: iso(T0 - MIN), updatedAt: iso(T0 - MIN) };
+  remote.table.a.posts = [post('a', T0 - MIN, { reportedAt: iso(T0 - MIN) })];
+  await tab.timers.advance(5 * MIN);
+  assert.deepEqual(tab.toasts, []);
+  await tab.timers.advance(6 * MIN);
+  assert.deepEqual(headlines(tab), ['Topic b: 1 new post']);
+});
+
+test('a due topic whose digest is held back is still read first', async () => {
+  const tab = makeTab({
+    records: [
+      { ...watchedSince('b', T0 - DAY), lastAlertAt: iso(T0 - MIN) },
+      { ...dueTopic(), lastCheckedAt: iso(T0 - HOUR) },
+    ],
+  });
+  await tab.timers.advance(MIN);
+  assert.deepEqual(tab.requests, ['trends', 'a', 'b']);
+  assert.deepEqual(tab.toasts, []);
+});
+
+test('a digest held back does not hold back the hourly one for new trending topics', async () => {
+  const tab = makeTab({ alertsOn: true, records: [dueTopic()], trends: [trend('x')] });
+  const b = watchedSince('b', T0 - DAY);
+  tab.store.save({ ...tab.store.load(), b: { ...b, lastAlertAt: iso(T0) } });
+  // `b` is alerted about again and again, in another tab
+  for (let minute = 1; minute <= 75; minute++) {
+    await tab.timers.advance(MIN);
+    if (minute === 5) tab.trends = [trend('x'), trend('n', 2)];
+    tab.store.save({ ...tab.store.load(), b: { ...b, lastAlertAt: iso(tab.timers.now()) } });
+  }
+  assert.deepEqual(headlines(tab), ['1 new trending topic']);
+  assert.equal(tab.reported('a'), 0);
 });

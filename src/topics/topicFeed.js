@@ -1,14 +1,18 @@
+/* global URLSearchParams */
 // Reads trending topics and their feeds, with the app-password login when there is one, else
 // from the public API. Both leave out posts that must not be shown.
 import { REAL_TIMERS, withTimeout } from '../watch/pollerTools.js';
 import { postInfo } from '../watch/replyTree.js';
 import { createPublicApi } from './publicApi.js';
-import { factsOf } from './topicSignals.js';
+import { factsOf, isWorthListing, sharedUrls } from './topicSignals.js';
 import { TRENDING_DID, parseTrends } from './topicTrends.js';
 
 const TOPIC_FEED_PREFIX = `at://${TRENDING_DID}/app.bsky.feed.generator/`;
 const TRENDS_LIMIT = 25;
 const FEED_PAGE_SIZE = 100;
+const SEARCH_PAGE_SIZE = 100;
+/** Room for a search's values in its address. Bluesky refuses one that is too long (414). */
+const MAX_FILTER_LENGTH = 6500;
 const PROFILES_PER_REQUEST = 25;
 /** How long an answer to whether an account is muted or blocked is used again. */
 const AUTHOR_TTL_MS = 10 * 60 * 1000;
@@ -41,6 +45,10 @@ function loginClient(api, timers) {
     async getFeed(uri, options) {
       requireSession();
       return withTimeout(timers, api.getFeed(uri, options));
+    },
+    async searchPosts(filter, options) {
+      requireSession();
+      return withTimeout(timers, api.searchPosts(filter, options));
     },
     async getProfiles(dids) {
       requireSession();
@@ -101,21 +109,67 @@ function postFacts(post) {
   return { ...factsOf(post), at: Date.parse(post.indexedAt) || 0 };
 }
 
-/** Choose what a login may show, noting whose posts were dropped as muted or blocked. */
+/** Post views by URI, each once. */
+function distinctViews(posts) {
+  const views = new Map();
+  for (const post of posts) {
+    if (post?.uri) views.set(post.uri, post);
+  }
+  return [...views.values()];
+}
+
+/** Choose the views a login may show, noting whose were dropped as muted or blocked. */
 function filterForLogin(views) {
   const hiddenAuthors = new Set();
-  const posts = [];
+  const shown = [];
   for (const post of views) {
     if (isHiding(post.author?.viewer)) hiddenAuthors.add(post.author.did);
-    // Without a viewer, nothing says the author isn't muted or blocked
-    else if (!isMutedQuote(post)) posts.push(topicPost(post, !post.author?.viewer));
+    else if (!isMutedQuote(post)) shown.push(post);
   }
-  return { posts, hiddenAuthors: [...hiddenAuthors] };
+  return { shown, hiddenAuthors: [...hiddenAuthors] };
 }
 
 function filterForPublic(views) {
-  const posts = views.filter((post) => !isLoggedInOnly(post)).map((post) => topicPost(post, true));
-  return { posts, hiddenAuthors: [] };
+  return { shown: views.filter((post) => !isLoggedInOnly(post)), hiddenAuthors: [] };
+}
+
+/** The values that fit in one request as a repeated parameter; earlier ones are preferred. */
+function fitInRequest(name, values) {
+  let room = MAX_FILTER_LENGTH;
+  return values.filter((value) => {
+    // With the `&` before it
+    const length = new URLSearchParams([[name, value]]).toString().length + 1;
+    if (length > room) return false;
+    room -= length;
+    return true;
+  });
+}
+
+/** Whether a post is a reply, so that no thread starts with it. */
+function isReply(post) {
+  const { replyRoot, replyParent } = factsOf(post);
+  return Boolean(replyRoot || replyParent);
+}
+
+/** What to search for to find more posts on the topic these views are listed in. */
+function targetsOf(views) {
+  const quoted = views
+    .filter((post) => post.quoteCount > 0)
+    .sort((a, b) => b.quoteCount - a.quoteCount)
+    .map((post) => post.uri);
+  return {
+    quoted: fitInRequest('embeddedAtUris', quoted),
+    urls: fitInRequest('urls', sharedUrls(views)),
+    threads: views
+      .filter((post) => post.replyCount > 0 && !isReply(post))
+      .map(({ uri, replyCount }) => ({ uri, replyCount })),
+  };
+}
+
+/** When the oldest of these views was indexed (ms), or null if that isn't known. */
+function oldestOf(views) {
+  const times = views.map((post) => Date.parse(post.indexedAt)).filter(Number.isFinite);
+  return times.length > 0 ? Math.min(...times) : null;
 }
 
 /**
@@ -133,7 +187,15 @@ function filterForPublic(views) {
  *   little about posts read earlier. `facts` are PostFacts with the time indexed as `at` (ms),
  *   for every post Bluesky returned, so mostly without those posts too. Any that are left out of
  *   `posts` must never be shown.
- *   `partial` means there is a second page that wasn't read.
+ *   `partial` means there is a second page that wasn't read. `targets` are what to search for,
+ *   from `posts` only: those that were quoted, most quoted first; the links they share, most
+ *   shared first; and those with replies that aren't replies themselves. The first two are cut to
+ *   what fits in one request.
+ * - `search(filter, via, cursor)`: one page of the posts that match a filter, newest first, each
+ *   marked with `via`. Leaves out posts that must not be shown, the user's own, those that say
+ *   nothing besides a link they were found by, and those with many links. `oldestAt` (ms) is
+ *   from all posts Bluesky returned. The `cursor` for the next page is null after the last one,
+ *   and always in public mode, where only the first can be read. Throws if the request fails.
  * - `getHiddenAuthors(dids, inTurn)`: which of these accounts are muted or blocked now; none in
  *   public mode, where that isn't known. `inTurn(request)` runs each request when it may be made,
  *   and rejects if it may not. Answers, also those that came with a feed, are used for 10 minutes.
@@ -148,7 +210,13 @@ function filterForPublic(views) {
  *   isRateLimited: () => boolean, getTrends: () => Promise<object[]>,
  *   getPosts: (topicId: string, sleep: () => Promise<boolean>) =>
  *     Promise<{status: 'ok' | 'gone', posts: object[], hiddenAuthors: string[],
- *       facts: object[], partial: boolean}>,
+ *       facts: object[], partial: boolean,
+ *       targets: {quoted: string[], urls: string[],
+ *         threads: {uri: string, replyCount: number}[]}}>,
+ *   search: (filter: {embeddedAtUris: string[]} | {urls: string[]} | {threadRootUri: string},
+ *     via: 'quote' | 'link' | 'reply', cursor?: string | null) =>
+ *     Promise<{posts: object[], hiddenAuthors: string[], cursor: string | null,
+ *       oldestAt: number | null}>,
  *   getHiddenAuthors: (dids: string[],
  *     inTurn: (request: () => Promise<any>) => Promise<any>) => Promise<string[]>}}
  */
@@ -167,6 +235,18 @@ export function createTopicSource({
   function rememberAuthor(did, viewer) {
     authors.set(did, { hidden: isHiding(viewer), at: timers.now() });
   }
+
+  /** Remember what a login's answer says about the authors of the posts in it. */
+  function rememberAuthorsOf(views) {
+    if (isPublic) return;
+    forgetOldAuthors();
+    for (const { author } of views) {
+      if (author?.viewer) rememberAuthor(author.did, author.viewer);
+    }
+  }
+
+  // Without a viewer, nothing says the author isn't muted or blocked
+  const toTopicPost = (post) => topicPost(post, isPublic || !post.author?.viewer);
 
   function forgetOldAuthors() {
     for (const [did, { at }] of authors) {
@@ -208,27 +288,45 @@ export function createTopicSource({
         first = await readPage(topicId);
       } catch (error) {
         if (isGoneError(error)) {
-          return { status: 'gone', posts: [], hiddenAuthors: [], facts: [], partial: false };
+          return {
+            status: 'gone',
+            posts: [],
+            hiddenAuthors: [],
+            facts: [],
+            partial: false,
+            targets: targetsOf([]),
+          };
         }
         throw error;
       }
       const second = first.cursor ? await readSecondPage(topicId, first.cursor, sleep) : [];
-      const views = new Map();
-      for (const { post } of [...first.feed, ...(second ?? [])]) {
-        if (post?.uri) views.set(post.uri, post);
-      }
-      if (!isPublic) {
-        forgetOldAuthors();
-        for (const { author } of views.values()) {
-          if (author?.viewer) rememberAuthor(author.did, author.viewer);
-        }
-      }
-      const posts = [...views.values()];
+      const views = distinctViews([...first.feed, ...(second ?? [])].map(({ post }) => post));
+      rememberAuthorsOf(views);
+      const { shown, hiddenAuthors } = filterViews(views);
       return {
         status: 'ok',
-        ...filterViews(posts),
-        facts: posts.map(postFacts),
+        posts: shown.map(toTopicPost),
+        hiddenAuthors,
+        facts: views.map(postFacts),
         partial: second === null,
+        targets: targetsOf(shown),
+      };
+    },
+    async search(filter, via, cursor = null) {
+      // Read first, since the session can end during the request
+      const ownDid = api?.agent?.session?.did;
+      const data = await client.searchPosts(filter, { cursor, limit: SEARCH_PAGE_SIZE });
+      if (!Array.isArray(data?.posts)) throw new Error('Unreadable search results');
+      const views = distinctViews(data.posts);
+      rememberAuthorsOf(views);
+      const { shown, hiddenAuthors } = filterViews(views);
+      return {
+        posts: shown
+          .filter((post) => post.author?.did !== ownDid && isWorthListing(post, via))
+          .map((post) => ({ ...toTopicPost(post), via })),
+        hiddenAuthors,
+        cursor: (!isPublic && data.cursor) || null,
+        oldestAt: oldestOf(views),
       };
     },
     async getHiddenAuthors(dids, inTurn) {

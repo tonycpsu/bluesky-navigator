@@ -424,6 +424,20 @@ const CONFIG_SCHEMA = {
         help: 'Separate with commas. Includes politics, entertainment, science-tech, culture, business and other',
         showWhen: { trendingTopics: true, topicAlerts: true },
       },
+      topicSearch: {
+        label: 'Find more posts in watched topics',
+        type: 'checkbox',
+        default: true,
+        help: "Also list new posts that quote a watched topic's posts or share its links. Usually uses one or two more requests per topic every 10 minutes",
+        showWhen: { trendingTopics: true },
+      },
+      topicReplies: {
+        label: "Include replies to the topic's posts",
+        type: 'checkbox',
+        default: false,
+        help: "Also list new replies in the topic's most active threads. Uses up to 5 more requests per topic every 10 minutes",
+        showWhen: { trendingTopics: true },
+      },
       topicBadges: {
         label: 'Show topic badges on posts',
         type: 'checkbox',

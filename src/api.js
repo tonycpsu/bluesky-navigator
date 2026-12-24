@@ -1,5 +1,8 @@
 import { AtpAgent } from '@atproto/api';
 
+/** Sends a request on to Bluesky's own appview, whatever the account's server would use. */
+const BLUESKY_APPVIEW_HEADERS = { 'atproto-proxy': 'did:web:api.bsky.app#bsky_appview' };
+
 export class BlueskyAPI {
   constructor(service = 'https://bsky.social', identifier, password) {
     this.service = service;
@@ -314,6 +317,29 @@ export class BlueskyAPI {
       if (limit !== undefined) params.limit = limit;
       const { data } = await this.agent.app.bsky.feed.getFeed(params);
       return data;
+    } catch (error) {
+      this.handleApiError(error);
+    }
+  }
+
+  /**
+   * One page of the posts that match a filter (app.bsky.feed.searchPostsV2), newest first.
+   * @param {{embeddedAtUris: string[]}|{urls: string[]}|{threadRootUri: string}} filter - Posts
+   *   that quote any of these posts, link to any of these full addresses, or are in this thread
+   * @param {{cursor?: string, limit?: number}} [options] - `limit` is 1-100
+   * @returns {Promise<{posts: Object[], cursor?: string}>}
+   */
+  async searchPosts(filter, { cursor, limit } = {}) {
+    this.checkRateLimit();
+
+    try {
+      const params = { ...filter, sort: 'recent' };
+      if (limit !== undefined) params.limit = limit;
+      if (cursor) params.cursor = cursor;
+      const { data } = await this.agent.app.bsky.feed.searchPostsV2(params, {
+        headers: BLUESKY_APPVIEW_HEADERS,
+      });
+      return { posts: data.posts, cursor: data.cursor };
     } catch (error) {
       this.handleApiError(error);
     }

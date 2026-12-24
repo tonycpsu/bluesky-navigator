@@ -8057,9 +8057,16 @@ html[data-bsky-nav-theme="dark"] {
   font-weight: 600;
 }
 
-.bsky-nav-watched-topic-status {
+.bsky-nav-watched-topic-status,
+.bsky-nav-watched-topic-via {
   color: var(--bsky-nav-text-medium);
   font-size: var(--bsky-nav-font-xs);
+}
+
+/* How a post was found; long names make way for it */
+.bsky-nav-watched-topic-via {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .bsky-nav-watched-topic-bell {
@@ -8104,6 +8111,7 @@ html[data-bsky-nav-theme="dark"] {
 /* Seen posts stay listed for a day, dimmed */
 .bsky-nav-watched-topic-post-seen .bsky-nav-watched-reply-name,
 .bsky-nav-watched-topic-post-seen .bsky-nav-watched-reply-handle,
+.bsky-nav-watched-topic-post-seen .bsky-nav-watched-topic-via,
 .bsky-nav-watched-topic-post-seen .bsky-nav-watched-reply-text {
   color: var(--bsky-nav-text-low);
 }

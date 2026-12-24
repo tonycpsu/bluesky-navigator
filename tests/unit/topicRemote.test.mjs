@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { topicAdapter } from '../../src/topics/topicRemote.js';
+import {
+  applyFoundPosts,
+  applyTopicFeed,
+  createTopicWatch,
+  mergeTopicWatch,
+} from '../../src/topics/topicRecords.js';
 
 const { buildUpserts, buildSelect, parseRows, buildCleanup, changedIds } = topicAdapter;
 
@@ -39,6 +45,7 @@ function record(topicId, overrides = {}) {
     lastAlertAt: null,
     lastNewestAt: NOW,
     lastCheckedAt: NOW,
+    searchedAt: null,
     baselined: true,
     knownBefore: null,
     known: [{ uri: post(1).uri, at: NOW }],
@@ -214,4 +221,126 @@ test('buildCleanup deletes tombstones older than 30 days', () => {
     buildCleanup(NOW_MS),
     `DELETE topicwatch WHERE removedAt != NONE AND removedAt != NULL AND removedAt < "${cutoff}";`
   );
+});
+
+test('parseRows keeps a valid via and drops any other', () => {
+  const vias = ['quote', 'link', 'reply', 'feed', '', null, 7, ['quote'], 'constructor'];
+  const posts = vias.map((via, i) => post(i, { via }));
+  const parsed = parseRows([record('aa', { posts })]).aa.posts;
+  assert.deepEqual(
+    parsed,
+    vias.map((via, i) => (i < 3 ? post(i, { via }) : post(i)))
+  );
+  const full = record('aa', { searchedAt: NOW, posts: [post(1, { via: 'link' }), post(2)] });
+  const { statements } = buildUpserts([full]);
+  assert.deepEqual(parseRows([contentOf(statements[0])]).aa, full);
+});
+
+test('parseRows normalizes searchedAt, and reads a row without a valid one as null', () => {
+  const searchedAtOf = (row) => parseRows([row]).aa.searchedAt;
+  assert.equal(searchedAtOf(record('aa', { searchedAt: '2026-12-23T12:00:00Z' })), NOW);
+  assert.equal(searchedAtOf(record('aa', { searchedAt: 'soon' })), null);
+  assert.equal(searchedAtOf(record('aa', { searchedAt: undefined })), null);
+});
+
+test('a change of searchedAt alone queues no upload, a change of via does', () => {
+  const a = record('aa');
+  const changed = (over) => [...changedIds({ aa: a }, { aa: { ...a, ...over } })];
+  assert.deepEqual(changed({ searchedAt: NOW }), []);
+  assert.deepEqual(changed({ searchedAt: undefined }), []);
+  assert.deepEqual(changed({ posts: [post(1, { via: 'quote' })] }), ['aa']);
+  const viaQuote = { aa: record('aa', { posts: [post(1, { via: 'quote' })] }) };
+  const viaLink = { aa: record('aa', { posts: [post(1, { via: 'link' })] }) };
+  assert.deepEqual([...changedIds(viaQuote, viaLink)], ['aa']);
+  assert.deepEqual([...changedIds(viaQuote, { aa: a })], ['aa']);
+});
+
+test('known entries keep the valid state of a dropped post, and a change of it is pushed', () => {
+  const uri = post(1).uri;
+  const known = (state) => record('aa', { known: [{ uri, at: NOW, ...state }] });
+  const parsed = (state) => parseRows([known(state)]).aa.known[0];
+  const state = { hidden: true, seenAt: NOW, reportedAt: NOW };
+  assert.deepEqual(parsed(state), { uri, at: NOW, ...state });
+  assert.deepEqual(parsed({ seenAt: '2026-12-23T12:00:00Z' }), { uri, at: NOW, seenAt: NOW });
+  assert.deepEqual(parsed({ hidden: 'yes', seenAt: 'soon', reportedAt: null }), { uri, at: NOW });
+  for (const [field, value] of Object.entries(state)) {
+    const after = { aa: known({ [field]: value }) };
+    assert.deepEqual([...changedIds({ aa: known({}) }, after)], ['aa'], field);
+  }
+});
+
+test('devices with different hidden authors settle at the cap', () => {
+  const start = NOW_MS - DAY / 2;
+  const feed = Array.from({ length: 260 }, (_, i) =>
+    post(i, {
+      authorDid: `did:plc:a${i % 9}`,
+      indexedAt: new Date(start + 1000 + i).toISOString(),
+    })
+  );
+  const watched = createTopicWatch({ topicId: 'aa' }, new Date(start).toISOString());
+  const devices = [
+    { muted: ['did:plc:a0'], feed: feed.slice(0, 200) },
+    { muted: ['did:plc:a1'], feed: feed.slice(60) },
+  ].map((d) => ({ ...d, record: watched }));
+  let remote = watched;
+  const uploads = [];
+  for (let round = 0; round < 12; round++) {
+    const device = devices[round % 2];
+    const local = mergeTopicWatch(device.record, remote);
+    const applied = applyTopicFeed(local, device.feed, NOW_MS + round, {
+      hiddenAuthors: device.muted,
+    });
+    device.record = mergeTopicWatch(local, applied);
+    if (changedIds({ aa: remote }, { aa: device.record }).size > 0) {
+      remote = mergeTopicWatch(remote, device.record);
+      uploads.push(round);
+    }
+  }
+  // Round 2 is when the first device sees, and hides some of, the other one's posts
+  assert.deepEqual(uploads, [0, 1, 2]);
+  assert.equal(remote.posts.length, 200);
+  const visible = remote.posts.filter((p) => !p.hidden).map((p) => p.authorDid);
+  assert.ok(!visible.includes('did:plc:a0') && !visible.includes('did:plc:a1'));
+});
+
+test('devices that check at different times settle as seen posts expire at the cap', () => {
+  const HOUR = DAY / 24;
+  const start = NOW_MS - 3 * DAY;
+  const at = (ms) => new Date(ms).toISOString();
+  const watched = createTopicWatch({ topicId: 'aa' }, at(start));
+  const old = Array.from({ length: 200 }, (_, i) => post(i, { indexedAt: at(start + 1000 + i) }));
+  let shared = applyTopicFeed(watched, old, start + HOUR);
+  // They stop being listed one after the other, from round 0 to round 7
+  shared = {
+    ...shared,
+    posts: shared.posts.map((p, i) => ({ ...p, seenAt: at(NOW_MS - DAY + (i % 8) * HOUR - 1) })),
+    updatedAt: at(NOW_MS - HOUR),
+  };
+  const devices = [0, 1].map((d) => ({
+    record: shared,
+    feed: [post(1000 + d, { indexedAt: at(NOW_MS - HOUR) })],
+    found: Array.from({ length: 60 }, (_, i) =>
+      post(2000 + 100 * d + i, { indexedAt: at(NOW_MS - HOUR + i), via: 'quote' })
+    ),
+  }));
+  let remote = shared;
+  const uploads = [];
+  for (let round = 0; round < 24; round++) {
+    const device = devices[round % 2];
+    const nowMs = NOW_MS + round * HOUR * 0.5;
+    const local = mergeTopicWatch(device.record, remote);
+    const read = mergeTopicWatch(local, applyTopicFeed(local, device.feed, nowMs));
+    device.record = mergeTopicWatch(read, applyFoundPosts(read, device.found, nowMs));
+    if (changedIds({ aa: remote }, { aa: device.record }).size > 0) {
+      remote = mergeTopicWatch(remote, device.record);
+      uploads.push(round);
+    }
+  }
+  assert.ok(uploads.length > 0 && uploads.at(-1) <= 3, `uploads in rounds ${uploads}`);
+  for (const { record } of devices) {
+    assert.equal(changedIds({ aa: remote }, { aa: record }).size, 0);
+  }
+  for (const n of [1000, 1001]) {
+    assert.ok(remote.posts.some((p) => p.uri === post(n).uri));
+  }
 });

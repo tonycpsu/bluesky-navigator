@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        bluesky-navigator
 // @description Adds Vim-like navigation, read/unread post-tracking, and other features to Bluesky
-// @version     1.0.82+723.45942cb1
+// @version     1.0.83+724.0c26e0e9
 // @author      https://bsky.app/profile/tonyc.org
 // @namespace   https://tonyc.org/
 // @match       https://bsky.app/*
@@ -3803,9 +3803,9 @@
       return { valid: true, data: a };
     } else if (aType === ZodParsedType.object && bType === ZodParsedType.object) {
       const bKeys = util$1.objectKeys(b);
-      const sharedKeys = util$1.objectKeys(a).filter((key) => bKeys.indexOf(key) !== -1);
+      const sharedKeys2 = util$1.objectKeys(a).filter((key) => bKeys.indexOf(key) !== -1);
       const newObj = { ...a, ...b };
-      for (const key of sharedKeys) {
+      for (const key of sharedKeys2) {
         const sharedValue = mergeValues(a[key], b[key]);
         if (!sharedValue.valid) {
           return { valid: false };
@@ -50287,6 +50287,7 @@
     return headers.get("Content-Type")?.split(";")[0]?.trim();
   }
   new Lexicons(lexicons);
+  const BLUESKY_APPVIEW_HEADERS = { "atproto-proxy": "did:web:api.bsky.app#bsky_appview" };
   class BlueskyAPI {
     constructor(service2 = "https://bsky.social", identifier, password) {
       this.service = service2;
@@ -50546,6 +50547,27 @@
         if (limit !== void 0) params2.limit = limit;
         const { data } = await this.agent.app.bsky.feed.getFeed(params2);
         return data;
+      } catch (error) {
+        this.handleApiError(error);
+      }
+    }
+    /**
+     * One page of the posts that match a filter (app.bsky.feed.searchPostsV2), newest first.
+     * @param {{embeddedAtUris: string[]}|{urls: string[]}|{threadRootUri: string}} filter - Posts
+     *   that quote any of these posts, link to any of these full addresses, or are in this thread
+     * @param {{cursor?: string, limit?: number}} [options] - `limit` is 1-100
+     * @returns {Promise<{posts: Object[], cursor?: string}>}
+     */
+    async searchPosts(filter, { cursor, limit } = {}) {
+      this.checkRateLimit();
+      try {
+        const params2 = { ...filter, sort: "recent" };
+        if (limit !== void 0) params2.limit = limit;
+        if (cursor) params2.cursor = cursor;
+        const { data } = await this.agent.app.bsky.feed.searchPostsV2(params2, {
+          headers: BLUESKY_APPVIEW_HEADERS
+        });
+        return { posts: data.posts, cursor: data.cursor };
       } catch (error) {
         this.handleApiError(error);
       }
@@ -51676,6 +51698,20 @@
           placeholder: "politics, science-tech",
           help: "Separate with commas. Includes politics, entertainment, science-tech, culture, business and other",
           showWhen: { trendingTopics: true, topicAlerts: true }
+        },
+        topicSearch: {
+          label: "Find more posts in watched topics",
+          type: "checkbox",
+          default: true,
+          help: "Also list new posts that quote a watched topic's posts or share its links. Usually uses one or two more requests per topic every 10 minutes",
+          showWhen: { trendingTopics: true }
+        },
+        topicReplies: {
+          label: "Include replies to the topic's posts",
+          type: "checkbox",
+          default: false,
+          help: "Also list new replies in the topic's most active threads. Uses up to 5 more requests per topic every 10 minutes",
+          showWhen: { trendingTopics: true }
         },
         topicBadges: {
           label: "Show topic badges on posts",
@@ -62691,9 +62727,16 @@ html[data-bsky-nav-theme="dark"] {
   font-weight: 600;
 }
 
-.bsky-nav-watched-topic-status {
+.bsky-nav-watched-topic-status,
+.bsky-nav-watched-topic-via {
   color: var(--bsky-nav-text-medium);
   font-size: var(--bsky-nav-font-xs);
+}
+
+/* How a post was found; long names make way for it */
+.bsky-nav-watched-topic-via {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .bsky-nav-watched-topic-bell {
@@ -62738,6 +62781,7 @@ html[data-bsky-nav-theme="dark"] {
 /* Seen posts stay listed for a day, dimmed */
 .bsky-nav-watched-topic-post-seen .bsky-nav-watched-reply-name,
 .bsky-nav-watched-topic-post-seen .bsky-nav-watched-reply-handle,
+.bsky-nav-watched-topic-post-seen .bsky-nav-watched-topic-via,
 .bsky-nav-watched-topic-post-seen .bsky-nav-watched-reply-text {
   color: var(--bsky-nav-text-low);
 }
@@ -77841,7 +77885,9 @@ ${MENU_HINT}`;
     };
   }
   const MIN_SHARING_ACCOUNTS = 3;
+  const MAX_LINKED_PAGES = 3;
   const POST_URI$1 = /^at:\/\/[^/]+\/app\.bsky\.feed\.post\/[^/]+$/;
+  const ADDRESS_TEXT = /^(?:https?:\/\/)?(?:[\p{L}\p{N}_-]+\.)+\p{L}[\p{L}\p{N}-]+(?:(?:[/:?#…]|\.{3})\S*)?$/iu;
   const LINK_FEATURE$1 = "app.bsky.richtext.facet#link";
   const GIF_HOSTS$1 = ["tenor.com", "klipy.com", "giphy.com"];
   const YOUTUBE_HOSTS = ["youtube.com", "m.youtube.com"];
@@ -77885,8 +77931,14 @@ ${MENU_HINT}`;
     const media = embedType(embed2) === "app.bsky.embed.recordWithMedia" ? embed2.media : embed2;
     return embedType(media) === "app.bsky.embed.external" ? stringOrNull(media.external?.uri) : null;
   }
-  function textLinks(record) {
-    return arrayOrEmpty(record?.facets).flatMap((facet) => arrayOrEmpty(facet?.features)).filter((feature) => feature?.$type === LINK_FEATURE$1).map((feature) => feature.uri);
+  function linkFeatures(facet) {
+    return arrayOrEmpty(facet?.features).filter((feature) => feature?.$type === LINK_FEATURE$1);
+  }
+  function linksIn(postView) {
+    const record = postView?.record;
+    const card = cardIn(record?.embed) ?? cardIn(postView?.embed);
+    const inText = arrayOrEmpty(record?.facets).flatMap(linkFeatures);
+    return [card, ...inText.map((feature) => feature.uri)];
   }
   function youtubeVideoId(host2, path, params2) {
     if (host2 === "youtu.be") return path.split("/")[1] || null;
@@ -77950,8 +78002,7 @@ ${MENU_HINT}`;
   }
   function factsOf(postView) {
     const record = postView?.record;
-    const card = cardIn(record?.embed) ?? cardIn(postView?.embed);
-    const links = [card, ...textLinks(record)].map(normalizeLink).filter(Boolean);
+    const links = linksIn(postView).map(normalizeLink).filter(Boolean);
     return {
       uri: stringOrNull(postView?.uri),
       authorDid: stringOrNull(postView?.author?.did),
@@ -77971,10 +78022,45 @@ ${MENU_HINT}`;
     if (accounts) accounts.add(did2);
     else sharers.set(key, /* @__PURE__ */ new Set([did2]));
   }
+  function sharedKeys(sharers) {
+    return [...sharers.keys()].filter((key) => sharers.get(key).size >= MIN_SHARING_ACCOUNTS);
+  }
   function addShared(map, sharers, topic) {
-    for (const [key, accounts] of sharers) {
-      if (accounts.size >= MIN_SHARING_ACCOUNTS) addTo(map, key, topic);
+    for (const key of sharedKeys(sharers)) addTo(map, key, topic);
+  }
+  function sharedUrls(postViews) {
+    const sharers = /* @__PURE__ */ new Map();
+    const addresses = /* @__PURE__ */ new Map();
+    for (const postView of postViews) {
+      const did2 = stringOrNull(postView?.author?.did);
+      if (!did2) continue;
+      for (const url of linksIn(postView)) {
+        const page = normalizeLink(url);
+        if (!page) continue;
+        addSharer(sharers, page, did2);
+        addTo(addresses, page, new URL(url).href);
+      }
     }
+    const pages = sharedKeys(sharers).sort((a, b) => sharers.get(b).size - sharers.get(a).size);
+    return [...new Set(pages.flatMap((page) => addresses.get(page)))];
+  }
+  function hasOwnWords(record) {
+    const text = new TextEncoder().encode(stringOrNull(record?.text) ?? "");
+    const rest = text.slice();
+    for (const facet of arrayOrEmpty(record?.facets)) {
+      const { byteStart, byteEnd } = facet?.index ?? {};
+      if (!Number.isInteger(byteStart) || !Number.isInteger(byteEnd)) continue;
+      if (byteStart < 0 || byteStart >= byteEnd) continue;
+      if (linkFeatures(facet).length === 0) continue;
+      const linkText = new TextDecoder().decode(text.subarray(byteStart, byteEnd));
+      if (ADDRESS_TEXT.test(linkText)) rest.fill(32, byteStart, byteEnd);
+    }
+    const words = new TextDecoder().decode(rest).replace(/https?:\/\/\S+/gi, " ");
+    return /[\p{L}\p{N}]/u.test(words);
+  }
+  function isWorthListing(postView, via) {
+    if (factsOf(postView).links.length > MAX_LINKED_PAGES) return false;
+    return via !== "link" || hasOwnWords(postView?.record);
   }
   function buildTopicIndex(topics) {
     const index2 = {
@@ -78653,6 +78739,7 @@ ${MENU_HINT}`;
   const MAX_ACTIVE_TOPICS = 20;
   const MAX_TOPICS = 50;
   const MAX_KNOWN_POSTS = 1e3;
+  const MAX_DROPPED_STATES = 500;
   const MAX_TOPIC_POSTS = 200;
   const BUSY_POSTS_PER_HOUR = 10;
   const BUSY_DUE_MS = 3 * HOUR_MS$1;
@@ -78662,6 +78749,7 @@ ${MENU_HINT}`;
   const ENDED_CHECK_FOR_MS = 7 * DAY_MS;
   const SEEN_LISTED_MS = DAY_MS;
   const TOPIC_TOMBSTONE_TTL_MS = 30 * DAY_MS;
+  const FOUND_VIA = ["quote", "link", "reply"];
   function isoOf(ms) {
     return new Date(ms).toISOString();
   }
@@ -78692,25 +78780,75 @@ ${MENU_HINT}`;
   function newestFirst(atField) {
     return (a, b) => timeOf(b[atField]) - timeOf(a[atField]) || compare$1(a.uri, b.uri);
   }
+  function hasState(entry) {
+    return Boolean(entry.hidden || entry.seenAt || entry.reportedAt);
+  }
+  function joinState(a, b) {
+    return {
+      seenAt: earlierOf(a.seenAt, b.seenAt),
+      reportedAt: earlierOf(a.reportedAt, b.reportedAt),
+      hidden: Boolean(a.hidden || b.hidden)
+    };
+  }
+  function knownEntry(uri2, at, { hidden: hidden2, seenAt, reportedAt } = {}) {
+    return {
+      uri: uri2,
+      at,
+      ...hidden2 ? { hidden: true } : {},
+      ...seenAt ? { seenAt } : {},
+      ...reportedAt ? { reportedAt } : {}
+    };
+  }
   function boundKnown(entries, knownBefore) {
-    const after = (before2) => (entry) => !before2 || timeOf(entry.at) > timeOf(before2);
-    let known = entries.filter(after(knownBefore)).sort(newestFirst("at"));
-    let before = knownBefore;
-    if (known.length > MAX_KNOWN_POSTS) {
-      before = laterOf(before, known[MAX_KNOWN_POSTS].at);
-      known = known.slice(0, MAX_KNOWN_POSTS).filter(after(before));
-    }
-    return { known, knownBefore: before };
+    const newest = [...entries].sort(newestFirst("at"));
+    const hiddenFirst = newest.filter(hasState).sort((a, b) => Boolean(b.hidden) - Boolean(a.hidden));
+    const states = new Set(hiddenFirst.slice(0, MAX_DROPPED_STATES));
+    const isAfter = (entry, before2) => !before2 || timeOf(entry.at) > timeOf(before2);
+    const others = newest.filter((k) => !states.has(k) && isAfter(k, knownBefore));
+    const firstLeftOut = others[MAX_KNOWN_POSTS - states.size];
+    const before = firstLeftOut ? laterOf(knownBefore, firstLeftOut.at) : knownBefore;
+    return {
+      known: newest.filter((k) => states.has(k) || isAfter(k, before)),
+      knownBefore: before
+    };
+  }
+  function isSeenListed(post, nowMs, endedAt) {
+    return Boolean(endedAt) || nowMs - timeOf(post.seenAt) <= SEEN_LISTED_MS;
   }
   function flagHidden(posts, authorDids) {
     const dids = new Set(authorDids);
     const flags = (p) => !p.hidden && dids.has(p.authorDid);
     return posts.some(flags) ? posts.map((p) => flags(p) ? { ...p, hidden: true } : p) : posts;
   }
-  function boundPosts(posts) {
+  function boundPosts(posts, { endedAt, lastCheckedAt, updatedAt }) {
     const newest = [...posts].sort(newestFirst("indexedAt"));
     if (newest.length <= MAX_TOPIC_POSTS) return newest;
-    return [...newest.filter((p) => !p.hidden), ...newest.filter((p) => p.hidden)].slice(0, MAX_TOPIC_POSTS).sort(newestFirst("indexedAt"));
+    const asOfMs = timeOf(laterOf(lastCheckedAt, updatedAt));
+    const isUnlisted = (p) => p.seenAt && !isSeenListed(p, asOfMs, endedAt);
+    const dropOrder = (p) => p.hidden ? 3 : isUnlisted(p) ? 2 : p.via ? 1 : 0;
+    return newest.sort((a, b) => dropOrder(a) - dropOrder(b)).slice(0, MAX_TOPIC_POSTS).sort(newestFirst("indexedAt"));
+  }
+  function boundLists(posts, entries, record) {
+    const byUri = new Map(entries.map((k) => [k.uri, k]));
+    const withState = posts.map((p) => {
+      const entry = byUri.get(p.uri);
+      return entry && hasState(entry) ? { ...p, ...joinState(p, entry) } : p;
+    });
+    const kept = boundPosts(withState, record);
+    const keptUris = new Set(kept.map((p) => p.uri));
+    for (const p of withState) {
+      const at = byUri.get(p.uri)?.at ?? p.indexedAt;
+      if (!keptUris.has(p.uri)) byUri.set(p.uri, knownEntry(p.uri, at, p));
+      else if (byUri.has(p.uri)) byUri.set(p.uri, knownEntry(p.uri, at));
+    }
+    return { ...boundKnown([...byUri.values()], record.knownBefore), posts: kept };
+  }
+  function sameEntries(a, b) {
+    const same = (x, y) => {
+      const keys = Object.keys(x);
+      return keys.length === Object.keys(y).length && keys.every((key) => x[key] === y[key]);
+    };
+    return a.length === b.length && a.every((entry, i) => same(entry, b[i]));
   }
   function storedPost(post) {
     return {
@@ -78741,6 +78879,7 @@ ${MENU_HINT}`;
       lastAlertAt: null,
       lastNewestAt: null,
       lastCheckedAt: null,
+      searchedAt: null,
       baselined: false,
       knownBefore: null,
       known: [],
@@ -78760,27 +78899,28 @@ ${MENU_HINT}`;
   function isEnded(record) {
     return Boolean(record?.endedAt);
   }
-  function applyTopicFeed(record, posts, nowMs, { hiddenAuthors = [], partial = false } = {}) {
-    if (!isLiveTopic(record)) return record;
-    const nowIso = isoOf(nowMs);
+  function refreshedPost(old, post, found) {
+    const content = found && !old.via ? old : storedPost(post);
+    return {
+      ...content,
+      ...found && old.via ? { via: old.via } : {},
+      seenAt: old.seenAt,
+      reportedAt: old.reportedAt,
+      unfiltered: old.unfiltered && Boolean(post.unfiltered),
+      hidden: Boolean(old.hidden || post.hidden)
+    };
+  }
+  function storePosts(record, posts, nowMs, { hiddenAuthors, found, endedAt }) {
     const knownUris = new Set(knownOf(record).map((k) => k.uri));
     const stored = new Map(postsOf(record).map((p) => [p.uri, p]));
     const added = [];
-    let lastNewestAt = record.lastNewestAt;
-    let changed = !record.baselined;
+    let changed = false;
     for (const post of posts) {
-      lastNewestAt = laterOf(lastNewestAt, post.indexedAt);
       const old = stored.get(post.uri);
       if (old) {
-        const unfiltered = old.unfiltered && Boolean(post.unfiltered);
-        if (unfiltered !== old.unfiltered) changed = true;
-        stored.set(post.uri, {
-          ...storedPost(post),
-          seenAt: old.seenAt,
-          reportedAt: old.reportedAt,
-          unfiltered,
-          hidden: Boolean(old.hidden || post.hidden)
-        });
+        const refreshed = refreshedPost(old, post, found);
+        if (refreshed.unfiltered !== old.unfiltered || refreshed.via !== old.via) changed = true;
+        stored.set(post.uri, refreshed);
       }
       const isKnown = knownUris.has(post.uri) || record.knownBefore && timeOf(post.indexedAt) <= timeOf(record.knownBefore);
       if (isKnown) continue;
@@ -78788,27 +78928,58 @@ ${MENU_HINT}`;
       added.push({ uri: post.uri, at: post.indexedAt });
       changed = true;
       if (!old && timeOf(post.indexedAt) > timeOf(record.watchedAt)) {
-        stored.set(post.uri, storedPost(post));
+        stored.set(post.uri, { ...storedPost(post), ...found ? { via: post.via } : {} });
       }
     }
-    const found = [...stored.values()];
-    const kept = flagHidden(found, hiddenAuthors);
-    if (kept !== found) changed = true;
+    const all = [...stored.values()];
+    const kept = flagHidden(all, hiddenAuthors);
+    const updated = { ...record, endedAt, updatedAt: laterOf(record.updatedAt, isoOf(nowMs)) };
+    return {
+      lists: boundLists(kept, [...knownOf(record), ...added], updated),
+      changed: changed || kept !== all
+    };
+  }
+  function applyTopicFeed(record, posts, nowMs, { hiddenAuthors = [], partial = false } = {}) {
+    if (!isLiveTopic(record)) return record;
+    const nowIso = isoOf(nowMs);
+    const lastNewestAt = posts.map((p) => p.indexedAt).reduce(laterOf, record.lastNewestAt);
     const stale = nowMs - timeOf(lastNewestAt ?? record.watchedAt) > TOPIC_ENDED_MS;
     const settled = record.endedAt && timeOf(lastNewestAt) <= timeOf(record.lastNewestAt);
     let endedAt = record.endedAt;
     if (!settled && !stale) endedAt = null;
     else if (!settled && !partial) endedAt = record.endedAt ?? nowIso;
-    if (endedAt !== record.endedAt) changed = true;
+    const { lists, changed: stored } = storePosts(record, posts, nowMs, {
+      hiddenAuthors,
+      found: false,
+      endedAt
+    });
+    const changed = stored || !record.baselined || endedAt !== record.endedAt;
     return {
       ...record,
-      ...boundKnown([...knownOf(record), ...added], record.knownBefore),
-      posts: boundPosts(kept),
+      ...lists,
       baselined: true,
       endedAt,
       lastNewestAt,
       lastCheckedAt: nowIso,
       updatedAt: changed ? nowIso : record.updatedAt
+    };
+  }
+  function applyFoundPosts(record, posts, nowMs, { hiddenAuthors = [], searchedAt = null } = {}) {
+    if (!isLiveTopic(record) || isEnded(record)) return record;
+    const valid = posts.filter((p) => FOUND_VIA.includes(p.via));
+    const { lists, changed } = storePosts(record, valid, nowMs, {
+      hiddenAuthors,
+      found: true,
+      endedAt: null
+    });
+    const lastSearchedAt = laterOf(record.searchedAt, searchedAt);
+    const isSame = lastSearchedAt === record.searchedAt && lists.knownBefore === record.knownBefore && sameEntries(lists.known, knownOf(record)) && sameEntries(lists.posts, postsOf(record));
+    if (isSame) return record;
+    return {
+      ...record,
+      ...lists,
+      searchedAt: lastSearchedAt,
+      updatedAt: changed ? isoOf(nowMs) : record.updatedAt
     };
   }
   function endTopic(record, nowMs) {
@@ -78846,7 +79017,7 @@ ${MENU_HINT}`;
     return postsOf(record).filter((p) => !p.seenAt && isShown$1(p, options)).sort(newestFirst("indexedAt"));
   }
   function listedPosts(record, nowMs, options) {
-    const listed = (p) => isEnded(record) || nowMs - timeOf(p.seenAt) <= SEEN_LISTED_MS;
+    const listed = (p) => isSeenListed(p, nowMs, record.endedAt);
     const seen = postsOf(record).filter((p) => p.seenAt && isShown$1(p, options) && listed(p));
     return [...unseenPosts(record, options), ...seen.sort(newestFirst("indexedAt"))];
   }
@@ -78881,13 +79052,14 @@ ${MENU_HINT}`;
   function mergePost(a, b) {
     const content = (p) => JSON.stringify([p.text, p.authorHandle, p.authorName, p.authorAvatar]);
     const order = a.likeCount - b.likeCount || compare$1(content(a), content(b));
-    return {
+    const merged = {
       ...order >= 0 ? a : b,
-      seenAt: earlierOf(a.seenAt, b.seenAt),
-      reportedAt: earlierOf(a.reportedAt, b.reportedAt),
-      unfiltered: a.unfiltered && b.unfiltered,
-      hidden: Boolean(a.hidden || b.hidden)
+      ...joinState(a, b),
+      unfiltered: a.unfiltered && b.unfiltered
     };
+    if (a.via && b.via) merged.via = FOUND_VIA.find((v) => v === a.via || v === b.via);
+    else delete merged.via;
+    return merged;
   }
   function unionByUri(a, b, combine) {
     const byUri = /* @__PURE__ */ new Map();
@@ -78923,9 +79095,9 @@ ${MENU_HINT}`;
     const known = unionByUri(
       knownOf(a),
       knownOf(b),
-      (x, y) => laterOf(x.at, y.at) === x.at ? x : y
+      (x, y) => knownEntry(x.uri, laterOf(x.at, y.at), joinState(x, y))
     );
-    return {
+    const merged = {
       ...names(),
       watchedAt: laterOf(a.watchedAt, b.watchedAt),
       clearedAt: cleared,
@@ -78935,10 +79107,12 @@ ${MENU_HINT}`;
       lastAlertAt: laterOf(a.lastAlertAt, b.lastAlertAt),
       lastNewestAt: laterOf(a.lastNewestAt, b.lastNewestAt),
       lastCheckedAt: laterOf(a.lastCheckedAt, b.lastCheckedAt),
+      searchedAt: laterOf(a.searchedAt, b.searchedAt),
       baselined: a.baselined || b.baselined,
-      ...boundKnown(known, laterOf(a.knownBefore, b.knownBefore)),
-      posts: boundPosts(unionByUri(postsOf(a), postsOf(b), mergePost))
+      knownBefore: laterOf(a.knownBefore, b.knownBefore)
     };
+    const posts = unionByUri(postsOf(a), postsOf(b), mergePost);
+    return { ...merged, ...boundLists(posts, known, merged) };
   }
   function mergeTopicMaps(a, b) {
     const result = {};
@@ -78963,6 +79137,108 @@ ${MENU_HINT}`;
     return Object.values(map || {}).filter(isLiveTopic).sort(
       (a, b) => isEnded(a) - isEnded(b) || hasUnseen(b) - hasUnseen(a) || timeOf(b.lastNewestAt) - timeOf(a.lastNewestAt) || compare$1(a.topicId, b.topicId)
     );
+  }
+  const MAX_PAGES = 3;
+  const INDEXED_LATE_MS = 10 * 60 * 1e3;
+  const MAX_THREADS = 5;
+  function isRefusal(error) {
+    return error?.status === 403 || error?.error === "InvalidRequest" || error?.error === "Forbidden";
+  }
+  function createTopicSearch({ source, timers }) {
+    const targets = /* @__PURE__ */ new Map();
+    const triedAt = /* @__PURE__ */ new Map();
+    const readCounts = /* @__PURE__ */ new Map();
+    let isRefused = false;
+    function forgetUnwatched(topics) {
+      const watchedIds = new Set(topics.filter(isLiveTopic).map((t) => t.topicId));
+      for (const map of [triedAt, readCounts]) {
+        for (const id2 of map.keys()) {
+          if (!watchedIds.has(id2)) map.delete(id2);
+        }
+      }
+    }
+    function inOrder(topics) {
+      const nowMs = timers.now();
+      const pastOnly = (ms) => ms <= nowMs ? ms : 0;
+      const triedMs = (t) => Math.max(pastOnly(Date.parse(t.searchedAt)), pastOnly(triedAt.get(t.topicId)));
+      return topics.filter((t) => targets.has(t.topicId)).map((topic) => ({ topic, ms: triedMs(topic) })).sort((a, b) => a.ms - b.ms).map(({ topic }) => topic);
+    }
+    function threadsToRead(topicId) {
+      const counts = readCounts.get(topicId);
+      return targets.get(topicId).threads.map((thread) => ({
+        ...thread,
+        growth: thread.replyCount - (counts?.get(thread.uri) ?? 0)
+      })).filter(({ growth }) => growth > 0).sort((a, b) => b.growth - a.growth).slice(0, MAX_THREADS);
+    }
+    function noteRead(topicId, { uri: uri2, replyCount }) {
+      if (!readCounts.has(topicId)) readCounts.set(topicId, /* @__PURE__ */ new Map());
+      readCounts.get(topicId).set(uri2, replyCount);
+    }
+    async function run({ getTopics, getOptions, request, onFound }) {
+      let isStopped = false;
+      const isWanted = (topicId, option) => !isStopped && !isRefused && getOptions()[option] && getTopics().some((t) => t.topicId === topicId && isLiveTopic(t) && !isEnded(t));
+      async function readPage(topicId, option, filter, via, cursor = null) {
+        if (!isWanted(topicId, option)) return null;
+        let askedAt;
+        const { outcome, value, error } = await request(`${topicId} (${via})`, async () => {
+          if (!isWanted(topicId, option)) return null;
+          askedAt = timers.now();
+          triedAt.set(topicId, askedAt);
+          return source.search(filter, via, cursor);
+        });
+        if (outcome === "stop") isStopped = true;
+        if (isRefusal(error)) isRefused = true;
+        if (outcome !== "done" || !value || !isWanted(topicId, option)) return null;
+        return { ...value, askedAt };
+      }
+      async function searchTopic({ topicId, searchedAt, watchedAt }) {
+        const { quoted, urls } = targets.get(topicId);
+        const searches = [];
+        if (quoted.length > 0) searches.push({ filter: { embeddedAtUris: quoted }, via: "quote" });
+        if (urls.length > 0) searches.push({ filter: { urls }, via: "link" });
+        const readBackTo = Date.parse(searchedAt ?? watchedAt) - INDEXED_LATE_MS;
+        let incomplete = searches.length;
+        let startedAt = null;
+        for (const { filter, via } of searches) {
+          let cursor = null;
+          for (let pages = 1; pages <= MAX_PAGES; pages++) {
+            const page = await readPage(topicId, "search", filter, via, cursor);
+            if (!page) break;
+            startedAt ??= page.askedAt;
+            cursor = page.cursor;
+            const isLast = !cursor || pages === MAX_PAGES || page.oldestAt !== null && page.oldestAt <= readBackTo;
+            if (isLast) incomplete--;
+            onFound(topicId, {
+              posts: page.posts,
+              hiddenAuthors: page.hiddenAuthors,
+              searchedAt: incomplete === 0 ? new Date(startedAt).toISOString() : null
+            });
+            if (isLast) break;
+          }
+        }
+      }
+      async function readReplies(topicId) {
+        for (const thread of threadsToRead(topicId)) {
+          const filter = { threadRootUri: thread.uri };
+          const page = await readPage(topicId, "replies", filter, "reply");
+          if (!page) continue;
+          noteRead(topicId, thread);
+          const { posts, hiddenAuthors } = page;
+          onFound(topicId, { posts, hiddenAuthors, searchedAt: null });
+        }
+      }
+      const topics = getTopics();
+      forgetUnwatched(topics);
+      for (const topic of inOrder(topics)) {
+        await searchTopic(topic);
+        await readReplies(topic.topicId);
+      }
+    }
+    return {
+      clear: () => targets.clear(),
+      noteTargets: (topicId, found) => targets.set(topicId, found),
+      run
+    };
   }
   const ROUND_GM_KEY = "bluesky_navigator_topic_round";
   const ROUND_INTERVAL_MS = 10 * 60 * 1e3;
@@ -79002,6 +79278,12 @@ ${MENU_HINT}`;
      *   read for tags; if it is watched, `onFeed` is called instead
      * @param {() => void} [options.onWatchedDone] once a round this tab ran is through with the
      *   watched topics, complete or cut short, and before it reads any for tags
+     * @param {() => {search: boolean, replies: boolean}} [options.getSearchOptions] whether to end
+     *   a round by searching for posts that quote those in the watched topics' feeds or share their
+     *   links, and for replies to them. Asked before each request.
+     * @param {(topicId: string, result: {posts: object[], hiddenAuthors: string[],
+     *   searchedAt: string | null}) => void} [options.onFound] a page of posts found for a watched
+     *   topic. `searchedAt` is when its search began, given once that is complete, else null.
      * @param {(status: 'ok' | 'loginFailed' | 'public') => void} options.onStatus
      * @param {{claim: () => Promise<boolean>, lastStartedAt: () => number | null}} options.claim
      *   from `createRoundClaim`
@@ -79018,6 +79300,8 @@ ${MENU_HINT}`;
       onFeed,
       onTagFeed,
       onWatchedDone,
+      getSearchOptions = () => ({ search: false, replies: false }),
+      onFound,
       onStatus,
       claim,
       timers = REAL_TIMERS,
@@ -79032,16 +79316,19 @@ ${MENU_HINT}`;
       this.onFeed = onFeed;
       this.onTagFeed = onTagFeed;
       this.onWatchedDone = onWatchedDone;
+      this.getSearchOptions = getSearchOptions;
+      this.onFound = onFound;
       this.onStatus = onStatus;
       this.claim = claim;
       this.timers = timers;
       this.timeouts = new PollerTimeouts(timers);
       this.visibility = visibility;
+      this.search = createTopicSearch({ source, timers });
       this.started = false;
       this.round = null;
       this.watchedPartRunning = false;
-      this.abandonTagRead = null;
-      this.tagReadsOverran = false;
+      this.abandonRead = null;
+      this.overran = false;
       this.unsubscribe = null;
       this.epoch = 0;
       this.queue = Promise.resolve();
@@ -79072,8 +79359,8 @@ ${MENU_HINT}`;
       this.unsubscribe = null;
     }
     /**
-     * Read the trends, every topic that needs a check and those to be read for tags, if a round is
-     * due and no other tab takes it.
+     * Read the trends, every topic that needs a check and those to be read for tags, then search for
+     * more posts, if a round is due and no other tab takes it.
      * @returns {Promise<{checked: number, skipped?: string}>}
      */
     async runRound() {
@@ -79112,8 +79399,8 @@ ${MENU_HINT}`;
     }
     /**
      * Check one topic without waiting for a round to be due, after any check that is already running
-     * and the watched topics of a round, but ahead of its remaining tag reads. Does nothing while the
-     * page is hidden or requests are rate limited.
+     * and the watched topics of a round, but ahead of its remaining tag reads and searches. Does
+     * nothing while the page is hidden or requests are rate limited.
      * @param {string} topicId
      */
     async checkNow(topicId) {
@@ -79122,7 +79409,7 @@ ${MENU_HINT}`;
         () => this._inTurn(async () => {
           if (this._blocked(epoch) || !await this._ready()) return;
           if (!await this._gap(epoch)) return;
-          if (this._isWatched(topicId)) await this._checkOne(topicId, epoch);
+          if (this._isWatched(topicId)) await this._checkOne(topicId, epoch, { inRound: false });
         })
       );
     }
@@ -79151,7 +79438,7 @@ ${MENU_HINT}`;
       try {
         const { cutShort, ...result } = await this._inTurn(() => this._watchedPart(epoch));
         if (result.skipped) return result;
-        if (!cutShort) await this._readTagTopics(epoch);
+        if (!cutShort && await this._readTagTopics(epoch)) await this._searchTopics(epoch);
         return result;
       } finally {
         this.watchedPartRunning = false;
@@ -79165,7 +79452,7 @@ ${MENU_HINT}`;
         if (this.needsTrends()) {
           if (!await this._idle(epoch)) return { checked: 0 };
           const outcome = await this._inTurn(
-            async () => await this._gap(epoch) ? this._unlessAbandoned((isWanted) => this._readTrends(isWanted)) : "stop"
+            async () => await this._gap(epoch) ? this._unlessAbandoned((isWanted) => this._readTrends(isWanted), "skip") : "stop"
           );
           if (outcome === "stop") return { checked: 0 };
         }
@@ -79187,6 +79474,7 @@ ${MENU_HINT}`;
       if (!await this.claim.claim()) return { checked: 0, skipped: "claimed" };
       this.roundStartedAt = this.claim.lastStartedAt();
       this.triedInRound.clear();
+      this.search.clear();
       let result = { checked: 0, cutShort: true };
       try {
         result = await this._readWatched(epoch);
@@ -79215,48 +79503,93 @@ ${MENU_HINT}`;
     /**
      * Read the topics wanted for tags. Each takes its own turn, so that a checkNow asked for
      * meanwhile goes next.
+     * @returns {Promise<boolean>} whether more requests may be made in this round
      */
     async _readTagTopics(epoch) {
       const readNext = async () => {
         if (!await this._gap(epoch)) return "stop";
         const topicId = this._nextTagRead();
-        if (topicId === void 0) return "stop";
-        return this._unlessAbandoned(
-          (isWanted) => this._checkOne(topicId, epoch, { callback: "onTagFeed", isWanted })
-        );
+        return topicId === void 0 ? "skip" : this._readForTags(topicId, epoch);
       };
       try {
-        if (this._nextTagRead() === void 0) return;
-        while (this._nextTagRead() !== void 0 && await this._idle(epoch)) {
-          if (await this._inTurn(readNext) === "stop") break;
+        if (this._nextTagRead() === void 0) return true;
+        let outcome;
+        while (outcome !== "stop" && this._nextTagRead() !== void 0) {
+          outcome = await this._idle(epoch) ? await this._inTurn(readNext) : "stop";
         }
-        this.tagReadsOverran = this._msUntilDue() <= 0;
+        this.overran = this._msUntilDue() <= 0;
+        return outcome !== "stop";
       } catch (error) {
         console.warn("Reading topics for tags failed:", error);
+        return false;
       }
     }
+    /** @returns {Promise<'done' | 'skip' | 'stop'>} */
+    _readForTags(topicId, epoch) {
+      return this._unlessAbandoned(
+        (isWanted) => this._checkOne(topicId, epoch, { callback: "onTagFeed", isWanted }),
+        "skip"
+      );
+    }
     /**
-     * Wait for a read, or until `abandonTagRead` is called; what it still brings is then ignored.
-     * @param {(isWanted: () => boolean) => Promise<'done' | 'skip' | 'stop'>} read
-     * @returns {Promise<'done' | 'skip' | 'stop'>}
+     * Search for more posts on the topics whose feeds this round read. Each request takes its own
+     * turn, after any checkNow and any topics to be read for tags by then.
      */
-    async _unlessAbandoned(read2) {
+    async _searchTopics(epoch) {
+      if (this._isRoundOver()) return;
+      let cutShort = false;
+      const request = async (what, read2) => {
+        for (; ; ) {
+          let isTagRead = false;
+          const takeTurn = async () => {
+            if (!await this._gap(epoch)) return { outcome: "stop" };
+            const topicId = this._nextTagRead();
+            isTagRead = topicId !== void 0;
+            if (isTagRead) return { outcome: await this._readForTags(topicId, epoch) };
+            return this._unlessAbandoned(() => this._request(what, read2), { outcome: "skip" });
+          };
+          const result = await this._idle(epoch) ? await this._inTurn(takeTurn) : { outcome: "stop" };
+          cutShort = result.outcome === "stop";
+          if (cutShort || !isTagRead) return result;
+        }
+      };
+      try {
+        await this.search.run({
+          getTopics: () => this.getTopics(),
+          getOptions: () => this.getSearchOptions(),
+          request,
+          onFound: (topicId, result) => this._notify("onFound", topicId, result)
+        });
+      } catch (error) {
+        console.warn("Searching for posts on topics failed:", error);
+      }
+      this.overran = this._msUntilDue() <= 0;
+      if (!cutShort) await this._readTagTopics(epoch);
+    }
+    /**
+     * Wait for a read, or until `abandonRead` is called; what it still brings is then ignored.
+     * @template T
+     * @param {(isWanted: () => boolean) => Promise<T>} read
+     * @param {T} otherwise what to return once abandoned
+     * @returns {Promise<T>}
+     */
+    async _unlessAbandoned(read2, otherwise) {
       let abandoned = false;
       const givenUp = new Promise((resolve) => {
-        this.abandonTagRead = () => {
+        this.abandonRead = () => {
           abandoned = true;
-          resolve("skip");
+          resolve(otherwise);
         };
       });
       try {
         return await Promise.race([read2(() => !abandoned), givenUp]);
       } finally {
-        this.abandonTagRead = null;
+        this.abandonRead = null;
       }
     }
     /**
-     * Whether the next round is due or another tab has begun one. Slow tag reads must not hold up
-     * either.
+     * Whether the next round is due or another tab has begun one. Slow tag reads and searches
+     * must not hold up either.
      */
     _isRoundOver() {
       return this._msUntilDue() <= 0 || this.claim.lastStartedAt() !== this.roundStartedAt;
@@ -79298,10 +79631,11 @@ ${MENU_HINT}`;
     }
     /**
      * Read a topic's posts and pass them to `callback`, or to `onFeed` if the topic is watched. Once
-     * `isWanted` says no, nothing more is asked for or passed on.
+     * `isWanted` says no, nothing more is asked for or passed on. The round searches for more posts
+     * on a watched topic, unless this read isn't part of it.
      * @returns {Promise<'done' | 'skip' | 'stop'>}
      */
-    async _checkOne(topicId, epoch, { callback = "onFeed", isWanted = () => true } = {}) {
+    async _checkOne(topicId, epoch, { callback = "onFeed", isWanted = () => true, inRound = true } = {}) {
       this.triedInRound.add(topicId);
       if (this._isWatched(topicId)) this.lastTriedAt.set(topicId, this.timers.now());
       const sleep = async () => {
@@ -79314,11 +79648,17 @@ ${MENU_HINT}`;
         () => this.source.getPosts(topicId, sleep)
       );
       if (outcome === "done" && isWanted()) {
-        this._notify(this._isWatched(topicId) ? "onFeed" : callback, topicId, value);
+        const isWatched = this._isWatched(topicId);
+        if (isWatched && inRound && value.targets) this.search.noteTargets(topicId, value.targets);
+        this._notify(isWatched ? "onFeed" : callback, topicId, value);
       }
       return outcome;
     }
-    /** Run one read; a rate limit or a lost login means the round must stop. */
+    /**
+     * Run one read; a rate limit or a lost login means the round must stop.
+     * @returns {Promise<{outcome: 'done' | 'skip' | 'stop', value?: any, error?: any}>} `error` if
+     *   the read failed but the round may go on
+     */
     async _request(what, read2) {
       try {
         return { outcome: "done", value: await read2() };
@@ -79327,7 +79667,7 @@ ${MENU_HINT}`;
           return { outcome: "stop" };
         }
         console.warn("Topic check failed:", what, error);
-        return { outcome: "skip" };
+        return { outcome: "skip", error };
       } finally {
         this.lastRequestAt = this.timers.now();
       }
@@ -79389,7 +79729,8 @@ ${MENU_HINT}`;
       return this.lastRequestAt + REQUEST_GAP_MS - nowMs;
     }
     /**
-     * Wait until a request may be made and nothing more urgent than a tag read is in progress.
+     * Wait until a request may be made and nothing more urgent than a tag read or search is in
+     * progress.
      * @returns {Promise<boolean>} false if the round is over, or no request may be made now for work
      *   begun in `epoch`
      */
@@ -79401,7 +79742,7 @@ ${MENU_HINT}`;
       }
       return false;
     }
-    /** Run `work`, letting no tag read begin until it has finished. */
+    /** Run `work`, letting no tag read or search begin until it has finished. */
     async _beforeTagReads(work) {
       this.urgentCalls++;
       try {
@@ -79432,8 +79773,8 @@ ${MENU_HINT}`;
       } catch (error) {
         console.warn("Topic round failed:", error);
       }
-      const overran = this.tagReadsOverran;
-      this.tagReadsOverran = false;
+      const { overran } = this;
+      this.overran = false;
       if (!this.started || this.visibility.isHidden()) return;
       const untilDue = this._msUntilDue();
       const retryMs = overran ? 0 : RETRY_MS$1;
@@ -79443,7 +79784,7 @@ ${MENU_HINT}`;
     _onVisibilityChange() {
       this.timeouts.unschedule();
       if (this.visibility.isHidden()) return;
-      this.abandonTagRead?.();
+      this.abandonRead?.();
       const untilDue = this._msUntilDue();
       if (untilDue > 0) this._schedule(untilDue);
       else this._tick();
@@ -79481,7 +79822,7 @@ ${MENU_HINT}`;
       lines.push(`and ${count(topics.length - DIGEST_TOPICS, "more topic")}`);
     }
     const [author, ...others] = lines;
-    const mostLiked = topics[0].posts.filter((p) => p.text?.trim()).sort((a, b) => b.likeCount - a.likeCount)[0];
+    const mostLiked = topics[0].posts.filter((p) => p.text?.trim()).sort((a, b) => Boolean(a.via) - Boolean(b.via) || b.likeCount - a.likeCount)[0];
     const newest = topics.flatMap(({ posts }) => posts.map((p) => p.indexedAt)).reduce((best, at) => Date.parse(at) > Date.parse(best) ? at : best);
     return topicToast({
       openTopicId: topics[0].record.topicId,
@@ -79656,7 +79997,13 @@ ${MENU_HINT}`;
   }
   function parseKnown(entries) {
     if (!Array.isArray(entries)) return [];
-    return entries.filter((k) => typeof k?.uri === "string" && isValidTimestamp(k.at)).map((k) => ({ uri: k.uri, at: normalizeTime(k.at) }));
+    return entries.filter((k) => typeof k?.uri === "string" && isValidTimestamp(k.at)).map((k) => ({
+      uri: k.uri,
+      at: normalizeTime(k.at),
+      ...k.hidden === true ? { hidden: true } : {},
+      ...isValidTimestamp(k.seenAt) ? { seenAt: normalizeTime(k.seenAt) } : {},
+      ...isValidTimestamp(k.reportedAt) ? { reportedAt: normalizeTime(k.reportedAt) } : {}
+    }));
   }
   function parsePosts(posts) {
     if (!Array.isArray(posts)) return [];
@@ -79672,7 +80019,8 @@ ${MENU_HINT}`;
       seenAt: timeOrNull(p.seenAt),
       reportedAt: timeOrNull(p.reportedAt),
       unfiltered: Boolean(p.unfiltered),
-      hidden: Boolean(p.hidden)
+      hidden: Boolean(p.hidden),
+      ...FOUND_VIA.includes(p.via) ? { via: p.via } : {}
     }));
   }
   function parseRows(rows) {
@@ -79691,6 +80039,7 @@ ${MENU_HINT}`;
         lastAlertAt: timeOrNull(row.lastAlertAt),
         lastNewestAt: timeOrNull(row.lastNewestAt),
         lastCheckedAt: timeOrNull(row.lastCheckedAt),
+        searchedAt: timeOrNull(row.searchedAt),
         baselined: Boolean(row.baselined),
         knownBefore: timeOrNull(row.knownBefore),
         known: parseKnown(row.known),
@@ -79712,6 +80061,7 @@ ${MENU_HINT}`;
     return JSON.stringify({
       ...parsed,
       lastCheckedAt: null,
+      searchedAt: null,
       known: sortedByUri(parsed.known),
       posts: sortedByUri(parsed.posts).map(comparablePost)
     });
@@ -79874,6 +80224,7 @@ ${MENU_HINT}`;
   const VISIT_GAP_MS = 30 * 60 * 1e3;
   const ROUND_WAIT_MS = 25 * 1e3;
   const JOIN_MS = 30 * 60 * 1e3;
+  const DIGEST_GAP_MS = 9 * 60 * 1e3;
   const NO_FILTERS = { keywords: [], categories: [] };
   function authorsOf(posts) {
     return [...new Set(posts.map((p) => p.authorDid).filter(Boolean))];
@@ -79887,6 +80238,8 @@ ${MENU_HINT}`;
       this.alertsOn = false;
       this.filters = NO_FILTERS;
       this.toastsOn = false;
+      this.searchOn = false;
+      this.repliesOn = false;
       this.map = {};
       this.mapText = null;
       this.poller = null;
@@ -79912,8 +80265,12 @@ ${MENU_HINT}`;
      * @param {boolean} options.alertsOn whether to alert about new trending topics
      * @param {{keywords: string[], categories: string[]}} options.filters
      * @param {boolean} options.toastsOn
-     * @param {() => {enabled: boolean, alertsOn: boolean, filters: object, toastsOn: boolean}}
-     *   options.getSettings the same four settings as stored now, which another tab may have saved
+     * @param {boolean} [options.searchOn] whether to search for posts that quote a watched topic's
+     *   posts or share its links
+     * @param {boolean} [options.repliesOn] whether to search for replies to a watched topic's posts
+     * @param {() => {enabled: boolean, alertsOn: boolean, filters: object, toastsOn: boolean,
+     *   searchOn?: boolean, repliesOn?: boolean}} options.getSettings the same settings as stored
+     *   now, which another tab may have saved
      * @param {() => string[]} [options.getTagReads] the ids of the topics to read for tags after the
      *   watched ones, in order (see `TopicPoller`); none while tags are off as stored now
      * @param {() => boolean} [options.areTagsOn] whether tags are on as stored now
@@ -79932,6 +80289,8 @@ ${MENU_HINT}`;
       alertsOn,
       filters,
       toastsOn,
+      searchOn = false,
+      repliesOn = false,
       getSettings,
       getTagReads = () => [],
       areTagsOn = () => false,
@@ -79990,12 +80349,20 @@ ${MENU_HINT}`;
         onFeed: (topicId, result) => this._handleFeed(topicId, result),
         onTagFeed: (topicId, result) => this._handleTagFeed(topicId, result),
         onWatchedDone: () => this._handleRoundDone(),
+        getSearchOptions: () => {
+          this._loadSettings();
+          return {
+            search: this.enabled && this.searchOn,
+            replies: this.enabled && this.repliesOn
+          };
+        },
+        onFound: (topicId, result) => this._handleFound(topicId, result),
         onStatus: (status) => this._handleStatus(status),
         claim: this.roundClaim,
         timers,
         visibility
       });
-      this.applyConfig({ enabled, alertsOn, filters, toastsOn });
+      this.applyConfig({ enabled, alertsOn, filters, toastsOn, searchOn, repliesOn });
       if (!visibility.isHidden()) this._scheduleCatchUp();
     }
     /** Apply settings loaded or saved by this tab, starting or stopping the checks. */
@@ -80178,6 +80545,16 @@ ${MENU_HINT}`;
         status === "gone" ? endTopic(record, nowMs) : applyTopicFeed(record, posts, nowMs, { hiddenAuthors, partial })
       );
     }
+    /** A search found posts for a watched topic. They aren't in its feed, so no listener hears. */
+    _handleFound(topicId, { posts, hiddenAuthors, searchedAt }) {
+      this._loadSettings();
+      if (!this.enabled) return;
+      this._refresh();
+      const record = this._topic(topicId);
+      if (!isLiveTopic(record)) return;
+      const applied = applyFoundPosts(record, posts, this.now(), { hiddenAuthors, searchedAt });
+      if (applied !== record) this._setTopic(applied);
+    }
     /** A topic that isn't watched was read for tags. */
     _handleTagFeed(topicId, { status, facts, partial }) {
       this._loadSettings();
@@ -80216,7 +80593,8 @@ ${MENU_HINT}`;
     /**
      * Show what is due, if anything: one toast for watched topics and the hourly one for new
      * topics. Asked for after a round, when the page becomes visible and every minute, so that a
-     * short visit gets them too. One run at a time; asked for during one, it runs again after it.
+     * short visit gets them too, and a digest held back comes once it may. One run at a time; asked
+     * for during one, it runs again after it.
      */
     async _alert() {
       this.alertWanted = true;
@@ -80269,7 +80647,7 @@ ${MENU_HINT}`;
     _isAnythingDue() {
       if (!this._canToast()) return false;
       this._refresh();
-      return this._dueTopics().length > 0 || this._newTopicsDigest()?.topics.length > 0;
+      return this._topicsToAlert().length > 0 || this._newTopicsDigest()?.topics.length > 0;
     }
     /** Whether this tab may show what is due: another one may have taken over the alerts. */
     _mayAlert() {
@@ -80304,7 +80682,7 @@ ${MENU_HINT}`;
       for (; ; ) {
         if (!this._mayAlert()) return [];
         if (this._refresh()) this._changed();
-        const due = this._dueTopics();
+        const due = this._topicsToAlert();
         const toPull = due.map((r) => r.topicId).filter((id2) => !pulled.has(id2));
         const authors = authorsOf(due.flatMap((r) => unreported(r, options)));
         const toCheck = authors.filter((did2) => !checked.has(did2));
@@ -80366,11 +80744,13 @@ ${MENU_HINT}`;
       });
     }
     /** Take on settings, starting or stopping the checks. */
-    _applySettings({ enabled, alertsOn, filters, toastsOn }) {
+    _applySettings({ enabled, alertsOn, filters, toastsOn, searchOn, repliesOn }) {
       this.enabled = this.tabEnabled && Boolean(enabled);
       this.alertsOn = Boolean(alertsOn);
       this.filters = filters ?? NO_FILTERS;
       this.toastsOn = Boolean(toastsOn);
+      this.searchOn = Boolean(searchOn);
+      this.repliesOn = Boolean(repliesOn);
       if (this.enabled) this.poller.start();
       else this.poller.stop();
     }
@@ -80429,7 +80809,19 @@ ${MENU_HINT}`;
       this._loadSettings();
       return this.enabled && this.toastsOn && !this.visibility.isHidden();
     }
-    /** The topics an alert should cover now: if any is due, also those due soon. */
+    /**
+     * The topics a digest should cover now: none until 9 minutes after the last one, in any tab or on
+     * any device whose alerts have reached this one.
+     */
+    _topicsToAlert() {
+      const nowMs = this.now();
+      const isRecent = ({ lastAlertAt }) => {
+        const sinceMs = nowMs - Date.parse(lastAlertAt);
+        return sinceMs >= 0 && sinceMs < DIGEST_GAP_MS;
+      };
+      return this._liveTopics().some(isRecent) ? [] : this._dueTopics();
+    }
+    /** The topics that are due for an alert: if any is, also those due soon. */
     _dueTopics() {
       const nowMs = this.now();
       const options = this.postOptions();
@@ -80518,6 +80910,7 @@ ${MENU_HINT}`;
     loginFailed: "The app-password login in settings isn't working, so topics aren't being checked for new posts.",
     public: "Without the app-password login in settings, posts by accounts you've muted or blocked can't be left out."
   };
+  const VIA_LABELS = { quote: "Quote", link: "Shared link", reply: "Reply" };
   const TOPIC_FEEDS_PATH = `/profile/${TRENDING_DID}/feed/`;
   const LIMIT_NOTICE_ID = "bsky-nav-topic-limit";
   const BELL_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path class="bsky-nav-watched-topic-bell-body" d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9Z"></path><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"></path></svg>';
@@ -80616,6 +81009,11 @@ ${MENU_HINT}`;
         aria-pressed="${watched}" aria-label="${escapeHtml(`Watch ${name}`)}"
         title="${watched ? "Stop watching" : "Watch for new posts"}"${describedBy2}>${BELL_SVG}</button>`;
   }
+  function viaHtml(via) {
+    if (!Object.hasOwn(VIA_LABELS, via)) return "";
+    return `
+              <span class="bsky-nav-watched-topic-via">${escapeHtml(VIA_LABELS[via])}</span>`;
+  }
   function postHtml(post, nowMs) {
     const rkey = post.uri.split("/").pop();
     const href = safeAppPath(`/profile/${post.authorDid}/post/${rkey}`);
@@ -80628,7 +81026,7 @@ ${MENU_HINT}`;
             <span class="bsky-nav-watched-reply-head">
               <span class="bsky-nav-watched-reply-name">${escapeHtml(post.authorName || post.authorHandle)}</span>
               <span class="bsky-nav-watched-reply-handle">${escapeHtml(handle2)}</span>
-              <span class="bsky-nav-watched-reply-time">${escapeHtml(relativeTime(post.indexedAt, nowMs))}</span>
+              <span class="bsky-nav-watched-reply-time">${escapeHtml(relativeTime(post.indexedAt, nowMs))}</span>${viaHtml(post.via)}
               <span class="bsky-nav-watched-topic-likes"><span aria-hidden="true">\u2665 ${escapeHtml(post.likeCount)}</span><span class="sr-only">${escapeHtml(likes)}</span></span>
             </span>
             <span class="bsky-nav-watched-reply-text">${escapeHtml(post.text)}</span>
@@ -95200,7 +95598,7 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
         }
       }
       const isRepost = $item.closest(".thread").find('svg[aria-label*="Reposted"]').length > 0 || $item.closest(".thread").find('a[aria-label*="Reposted by"]').length > 0;
-      const isReply = $item.find('div[data-testid*="replyLine"]').length > 0 || $item.closest(".thread").find('a[href*="/post/"][aria-label*="Reply"]').length > 0;
+      const isReply2 = $item.find('div[data-testid*="replyLine"]').length > 0 || $item.closest(".thread").find('a[href*="/post/"][aria-label*="Reply"]').length > 0;
       let isSelfThread = false;
       if (postId && this.selfThreadCache && this.selfThreadCache[postId]) {
         isSelfThread = true;
@@ -95229,7 +95627,7 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
           unrolledCount = unrolledInThread.find(".unrolled-reply").length;
         }
       }
-      if (!isSelfThread && !isReply && !isRepost) {
+      if (!isSelfThread && !isReply2 && !isRepost) {
         const threadLineDown = $item.find('.r-lchren[style*="margin-top"]');
         if (threadLineDown.length > 0) {
           const author = this.handleFromItem($item);
@@ -95278,7 +95676,7 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
         hasEmbed,
         hasMedia: hasImage || hasVideo,
         isRepost,
-        isReply,
+        isReply: isReply2,
         isSelfThread,
         isRatioed,
         avatarUrl,
@@ -99054,6 +99452,7 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
     }
   }
   const PUBLIC_API = "https://public.api.bsky.app/xrpc/";
+  const SEARCH_API = "https://api.bsky.app/xrpc/";
   const PAUSE_MS = 60 * 1e3;
   function createPublicApi({ fetch: fetch2, timers = REAL_TIMERS }) {
     let pausedAt = -Infinity;
@@ -99061,11 +99460,11 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       const elapsed = timers.now() - pausedAt;
       return elapsed >= 0 && elapsed < PAUSE_MS ? PAUSE_MS - elapsed : 0;
     };
-    async function send(method, params2) {
+    async function send(method, params2, base2) {
       if (pauseLeftMs() > 0) {
         throw Object.assign(new Error("Rate limited"), { status: 429, isRateLimitCooldown: true });
       }
-      const url = new URL(PUBLIC_API + method);
+      const url = new URL(base2 + method);
       for (const [name, value] of Object.entries(params2)) {
         for (const item of [value].flat()) url.searchParams.append(name, item);
       }
@@ -99078,7 +99477,7 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
         error: body?.error
       });
     }
-    const request = (method, params2) => withTimeout(timers, send(method, params2));
+    const request = (method, params2, base2 = PUBLIC_API) => withTimeout(timers, send(method, params2, base2));
     return {
       isPublic: true,
       ready: async () => true,
@@ -99087,6 +99486,17 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       getRateLimitRemaining: () => Math.ceil(pauseLeftMs() / 1e3),
       getTrends: (limit) => request("app.bsky.unspecced.getTrends", { limit }),
       getFeed: (uri2, { cursor, limit }) => request("app.bsky.feed.getFeed", { feed: uri2, limit, ...cursor && { cursor } }),
+      /** One page of the posts that match a SearchFilter, newest first. Only the first is public. */
+      async searchPosts(filter, { cursor, limit } = {}) {
+        const params2 = {
+          ...filter,
+          sort: "recent",
+          ...limit && { limit },
+          ...cursor && { cursor }
+        };
+        const data = await request("app.bsky.feed.searchPostsV2", params2, SEARCH_API);
+        return { posts: data.posts, cursor: data.cursor };
+      },
       /** Post views for up to 25 URIs; posts that are gone are left out. */
       getPosts: async (uris) => (await request("app.bsky.feed.getPosts", { uris })).posts ?? [],
       /** Profiles of up to 25 accounts; those that are gone are left out. */
@@ -99096,6 +99506,8 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
   const TOPIC_FEED_PREFIX = `at://${TRENDING_DID}/app.bsky.feed.generator/`;
   const TRENDS_LIMIT = 25;
   const FEED_PAGE_SIZE = 100;
+  const SEARCH_PAGE_SIZE = 100;
+  const MAX_FILTER_LENGTH = 6500;
   const PROFILES_PER_REQUEST = 25;
   const AUTHOR_TTL_MS = 10 * 60 * 1e3;
   const HIDING_VIEWER_FIELDS = ["muted", "mutedByList", "blocking", "blockingByList", "blockedBy"];
@@ -99124,6 +99536,10 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       async getFeed(uri2, options) {
         requireSession();
         return withTimeout(timers, api.getFeed(uri2, options));
+      },
+      async searchPosts(filter, options) {
+        requireSession();
+        return withTimeout(timers, api.searchPosts(filter, options));
       },
       async getProfiles(dids) {
         requireSession();
@@ -99171,18 +99587,49 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
   function postFacts(post) {
     return { ...factsOf(post), at: Date.parse(post.indexedAt) || 0 };
   }
+  function distinctViews(posts) {
+    const views = /* @__PURE__ */ new Map();
+    for (const post of posts) {
+      if (post?.uri) views.set(post.uri, post);
+    }
+    return [...views.values()];
+  }
   function filterForLogin(views) {
     const hiddenAuthors = /* @__PURE__ */ new Set();
-    const posts = [];
+    const shown = [];
     for (const post of views) {
       if (isHiding(post.author?.viewer)) hiddenAuthors.add(post.author.did);
-      else if (!isMutedQuote(post)) posts.push(topicPost(post, !post.author?.viewer));
+      else if (!isMutedQuote(post)) shown.push(post);
     }
-    return { posts, hiddenAuthors: [...hiddenAuthors] };
+    return { shown, hiddenAuthors: [...hiddenAuthors] };
   }
   function filterForPublic(views) {
-    const posts = views.filter((post) => !isLoggedInOnly(post)).map((post) => topicPost(post, true));
-    return { posts, hiddenAuthors: [] };
+    return { shown: views.filter((post) => !isLoggedInOnly(post)), hiddenAuthors: [] };
+  }
+  function fitInRequest(name, values) {
+    let room = MAX_FILTER_LENGTH;
+    return values.filter((value) => {
+      const length2 = new URLSearchParams([[name, value]]).toString().length + 1;
+      if (length2 > room) return false;
+      room -= length2;
+      return true;
+    });
+  }
+  function isReply(post) {
+    const { replyRoot, replyParent } = factsOf(post);
+    return Boolean(replyRoot || replyParent);
+  }
+  function targetsOf(views) {
+    const quoted = views.filter((post) => post.quoteCount > 0).sort((a, b) => b.quoteCount - a.quoteCount).map((post) => post.uri);
+    return {
+      quoted: fitInRequest("embeddedAtUris", quoted),
+      urls: fitInRequest("urls", sharedUrls(views)),
+      threads: views.filter((post) => post.replyCount > 0 && !isReply(post)).map(({ uri: uri2, replyCount }) => ({ uri: uri2, replyCount }))
+    };
+  }
+  function oldestOf(views) {
+    const times = views.map((post) => Date.parse(post.indexedAt)).filter(Number.isFinite);
+    return times.length > 0 ? Math.min(...times) : null;
   }
   function createTopicSource({
     api,
@@ -99197,6 +99644,14 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
     function rememberAuthor(did2, viewer) {
       authors.set(did2, { hidden: isHiding(viewer), at: timers.now() });
     }
+    function rememberAuthorsOf(views) {
+      if (isPublic) return;
+      forgetOldAuthors();
+      for (const { author } of views) {
+        if (author?.viewer) rememberAuthor(author.did, author.viewer);
+      }
+    }
+    const toTopicPost = (post) => topicPost(post, isPublic || !post.author?.viewer);
     function forgetOldAuthors() {
       for (const [did2, { at }] of authors) {
         const age = timers.now() - at;
@@ -99231,27 +99686,42 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
           first = await readPage(topicId);
         } catch (error) {
           if (isGoneError(error)) {
-            return { status: "gone", posts: [], hiddenAuthors: [], facts: [], partial: false };
+            return {
+              status: "gone",
+              posts: [],
+              hiddenAuthors: [],
+              facts: [],
+              partial: false,
+              targets: targetsOf([])
+            };
           }
           throw error;
         }
         const second = first.cursor ? await readSecondPage(topicId, first.cursor, sleep) : [];
-        const views = /* @__PURE__ */ new Map();
-        for (const { post } of [...first.feed, ...second ?? []]) {
-          if (post?.uri) views.set(post.uri, post);
-        }
-        if (!isPublic) {
-          forgetOldAuthors();
-          for (const { author } of views.values()) {
-            if (author?.viewer) rememberAuthor(author.did, author.viewer);
-          }
-        }
-        const posts = [...views.values()];
+        const views = distinctViews([...first.feed, ...second ?? []].map(({ post }) => post));
+        rememberAuthorsOf(views);
+        const { shown, hiddenAuthors } = filterViews(views);
         return {
           status: "ok",
-          ...filterViews(posts),
-          facts: posts.map(postFacts),
-          partial: second === null
+          posts: shown.map(toTopicPost),
+          hiddenAuthors,
+          facts: views.map(postFacts),
+          partial: second === null,
+          targets: targetsOf(shown)
+        };
+      },
+      async search(filter, via, cursor = null) {
+        const ownDid = api?.agent?.session?.did;
+        const data = await client.searchPosts(filter, { cursor, limit: SEARCH_PAGE_SIZE });
+        if (!Array.isArray(data?.posts)) throw new Error("Unreadable search results");
+        const views = distinctViews(data.posts);
+        rememberAuthorsOf(views);
+        const { shown, hiddenAuthors } = filterViews(views);
+        return {
+          posts: shown.filter((post) => post.author?.did !== ownDid && isWorthListing(post, via)).map((post) => ({ ...toTopicPost(post), via })),
+          hiddenAuthors,
+          cursor: !isPublic && data.cursor || null,
+          oldestAt: oldestOf(views)
         };
       },
       async getHiddenAuthors(dids, inTurn) {
@@ -100539,7 +101009,9 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
           keywords: parseFilterList(config2.get("topicKeywords")),
           categories: parseFilterList(config2.get("topicCategories"))
         },
-        toastsOn: config2.get("toastNotifications")
+        toastsOn: config2.get("toastNotifications"),
+        searchOn: config2.get("topicSearch"),
+        repliesOn: config2.get("topicReplies")
       };
     }
     function tagSettings(config2) {

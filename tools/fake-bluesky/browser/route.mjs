@@ -99,6 +99,7 @@ export function xrpcRequest({ url, method, headers, body }) {
   }
   return {
     method,
+    host: parsed.hostname,
     nsid,
     params,
     body: parsedBody,

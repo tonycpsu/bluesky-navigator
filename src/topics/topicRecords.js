@@ -13,6 +13,8 @@ export const MAX_ACTIVE_TOPICS = 20;
 export const MAX_TOPICS = 50;
 /** Most post URIs a topic keeps in `known`. */
 export const MAX_KNOWN_POSTS = 1000;
+/** Most of those kept, however old, for the state of a post that was dropped. */
+export const MAX_DROPPED_STATES = 500;
 /** Most new posts a topic keeps in `posts`. */
 export const MAX_TOPIC_POSTS = 200;
 /** A topic with this many posts indexed in the last hour is busy. */
@@ -31,6 +33,11 @@ export const ENDED_CHECK_FOR_MS = 7 * DAY_MS;
 export const SEEN_LISTED_MS = DAY_MS;
 /** How long a tombstone is kept so removals propagate before it is deleted. */
 export const TOPIC_TOMBSTONE_TTL_MS = 30 * DAY_MS;
+/**
+ * How a search can have found a post, as stored in its `via`. Listed posts have no `via`. Where
+ * merged copies differ, the earlier one here wins.
+ */
+export const FOUND_VIA = ['quote', 'link', 'reply'];
 
 function isoOf(ms) {
   return new Date(ms).toISOString();
@@ -76,19 +83,54 @@ function newestFirst(atField) {
   return (a, b) => timeOf(b[atField]) - timeOf(a[atField]) || compare(a.uri, b.uri);
 }
 
+/** Whether a post or `known` entry is hidden, seen or reported. */
+function hasState(entry) {
+  return Boolean(entry.hidden || entry.seenAt || entry.reportedAt);
+}
+
+/** The state of two copies of a post: hidden on either side, and seen and reported the earliest. */
+function joinState(a, b) {
+  return {
+    seenAt: earlierOf(a.seenAt, b.seenAt),
+    reportedAt: earlierOf(a.reportedAt, b.reportedAt),
+    hidden: Boolean(a.hidden || b.hidden),
+  };
+}
+
+/** A `known` entry, holding only the state that is set. */
+function knownEntry(uri, at, { hidden, seenAt, reportedAt } = {}) {
+  return {
+    uri,
+    at,
+    ...(hidden ? { hidden: true } : {}),
+    ...(seenAt ? { seenAt } : {}),
+    ...(reportedAt ? { reportedAt } : {}),
+  };
+}
+
 /**
- * Put `known` entries in canonical form: the newest `MAX_KNOWN_POSTS` of those after
+ * Put `known` entries in canonical form, `MAX_KNOWN_POSTS` at most: `MAX_DROPPED_STATES` that
+ * hold a dropped post's state, hidden ones first and then the newest, and the newest others after
  * `knownBefore`, which moves up to cover any that no longer fit.
  */
 function boundKnown(entries, knownBefore) {
-  const after = (before) => (entry) => !before || timeOf(entry.at) > timeOf(before);
-  let known = entries.filter(after(knownBefore)).sort(newestFirst('at'));
-  let before = knownBefore;
-  if (known.length > MAX_KNOWN_POSTS) {
-    before = laterOf(before, known[MAX_KNOWN_POSTS].at);
-    known = known.slice(0, MAX_KNOWN_POSTS).filter(after(before));
-  }
-  return { known, knownBefore: before };
+  const newest = [...entries].sort(newestFirst('at'));
+  // Losing a hidden one would show a muted author's post again. Sorting is stable.
+  const hiddenFirst = newest.filter(hasState).sort((a, b) => Boolean(b.hidden) - Boolean(a.hidden));
+  const states = new Set(hiddenFirst.slice(0, MAX_DROPPED_STATES));
+  const isAfter = (entry, before) => !before || timeOf(entry.at) > timeOf(before);
+  const others = newest.filter((k) => !states.has(k) && isAfter(k, knownBefore));
+  const firstLeftOut = others[MAX_KNOWN_POSTS - states.size];
+  const before = firstLeftOut ? laterOf(knownBefore, firstLeftOut.at) : knownBefore;
+  return {
+    known: newest.filter((k) => states.has(k) || isAfter(k, before)),
+    knownBefore: before,
+  };
+}
+
+/** Whether a seen post is still listed: for a day, or for good once its topic has ended. */
+function isSeenListed(post, nowMs, endedAt) {
+  return Boolean(endedAt) || nowMs - timeOf(post.seenAt) <= SEEN_LISTED_MS;
 }
 
 /** The posts, with those by these accounts flagged hidden; the same array if none are. */
@@ -98,16 +140,57 @@ function flagHidden(posts, authorDids) {
   return posts.some(flags) ? posts.map((p) => (flags(p) ? { ...p, hidden: true } : p)) : posts;
 }
 
-/** The posts that fit, newest first. Hidden ones are dropped first, then the oldest. */
-function boundPosts(posts) {
+/**
+ * The posts that fit, newest first. Hidden ones are dropped first, then ones seen too long ago to
+ * be listed, then ones found by search, then other listed ones, each oldest first.
+ * @param {object[]} posts TopicPost[]
+ * @param {object} record the TopicWatch they are for; its own times tell how long ago a post was
+ *   seen, so that every device drops the same ones
+ */
+function boundPosts(posts, { endedAt, lastCheckedAt, updatedAt }) {
   const newest = [...posts].sort(newestFirst('indexedAt'));
   if (newest.length <= MAX_TOPIC_POSTS) return newest;
-  return [...newest.filter((p) => !p.hidden), ...newest.filter((p) => p.hidden)]
+  const asOfMs = timeOf(laterOf(lastCheckedAt, updatedAt));
+  const isUnlisted = (p) => p.seenAt && !isSeenListed(p, asOfMs, endedAt);
+  const dropOrder = (p) => (p.hidden ? 3 : isUnlisted(p) ? 2 : p.via ? 1 : 0);
+  // Sorting is stable, so each group stays newest first
+  return newest
+    .sort((a, b) => dropOrder(a) - dropOrder(b))
     .slice(0, MAX_TOPIC_POSTS)
     .sort(newestFirst('indexedAt'));
 }
 
-/** A post as stored, from one found by a check. */
+/**
+ * A record's lists in canonical form. The state of a post that the cap drops moves to its `known`
+ * entry, and back if another copy still has the post; otherwise that copy would undo it.
+ * `record` is the one they are for, with its times and `knownBefore` already up to date.
+ */
+function boundLists(posts, entries, record) {
+  const byUri = new Map(entries.map((k) => [k.uri, k]));
+  const withState = posts.map((p) => {
+    const entry = byUri.get(p.uri);
+    return entry && hasState(entry) ? { ...p, ...joinState(p, entry) } : p;
+  });
+  const kept = boundPosts(withState, record);
+  const keptUris = new Set(kept.map((p) => p.uri));
+  for (const p of withState) {
+    const at = byUri.get(p.uri)?.at ?? p.indexedAt;
+    if (!keptUris.has(p.uri)) byUri.set(p.uri, knownEntry(p.uri, at, p));
+    else if (byUri.has(p.uri)) byUri.set(p.uri, knownEntry(p.uri, at));
+  }
+  return { ...boundKnown([...byUri.values()], record.knownBefore), posts: kept };
+}
+
+/** Whether two lists hold equal entries in the same order, whatever the order of their keys. */
+function sameEntries(a, b) {
+  const same = (x, y) => {
+    const keys = Object.keys(x);
+    return keys.length === Object.keys(y).length && keys.every((key) => x[key] === y[key]);
+  };
+  return a.length === b.length && a.every((entry, i) => same(entry, b[i]));
+}
+
+/** A post as stored, from one a check or search returned; without `via`. */
 function storedPost(post) {
   return {
     uri: post.uri,
@@ -144,6 +227,7 @@ export function createTopicWatch(trend, nowIso) {
     lastAlertAt: null,
     lastNewestAt: null,
     lastCheckedAt: null,
+    searchedAt: null,
     baselined: false,
     knownBefore: null,
     known: [],
@@ -184,11 +268,70 @@ export function isEnded(record) {
 }
 
 /**
+ * A stored post updated from a newly read copy. A listed copy takes the place of a found one's
+ * mark, while a found copy only tells a listed post whether it is still unfiltered.
+ */
+function refreshedPost(old, post, found) {
+  const content = found && !old.via ? old : storedPost(post);
+  return {
+    ...content,
+    ...(found && old.via ? { via: old.via } : {}),
+    seenAt: old.seenAt,
+    reportedAt: old.reportedAt,
+    unfiltered: old.unfiltered && Boolean(post.unfiltered),
+    hidden: Boolean(old.hidden || post.hidden),
+  };
+}
+
+/**
+ * Store posts from a topic's feed, or found by a search: unknown ones indexed after the topic
+ * was watched are added, earlier ones only recorded, and stored ones refreshed. `endedAt` is
+ * the topic's as of `nowMs`.
+ * @returns {{lists: object, changed: boolean}} `known`, `knownBefore` and `posts`, and whether
+ *   they changed in more than what every check can change
+ */
+function storePosts(record, posts, nowMs, { hiddenAuthors, found, endedAt }) {
+  const knownUris = new Set(knownOf(record).map((k) => k.uri));
+  const stored = new Map(postsOf(record).map((p) => [p.uri, p]));
+  const added = [];
+  let changed = false;
+
+  for (const post of posts) {
+    const old = stored.get(post.uri);
+    if (old) {
+      const refreshed = refreshedPost(old, post, found);
+      if (refreshed.unfiltered !== old.unfiltered || refreshed.via !== old.via) changed = true;
+      stored.set(post.uri, refreshed);
+    }
+    const isKnown =
+      knownUris.has(post.uri) ||
+      (record.knownBefore && timeOf(post.indexedAt) <= timeOf(record.knownBefore));
+    if (isKnown) continue;
+    knownUris.add(post.uri);
+    added.push({ uri: post.uri, at: post.indexedAt });
+    changed = true;
+    if (!old && timeOf(post.indexedAt) > timeOf(record.watchedAt)) {
+      stored.set(post.uri, { ...storedPost(post), ...(found ? { via: post.via } : {}) });
+    }
+  }
+
+  const all = [...stored.values()];
+  const kept = flagHidden(all, hiddenAuthors);
+  // As the record will be once this is stored. Posts go over the cap only if some were added,
+  // which moves `updatedAt`.
+  const updated = { ...record, endedAt, updatedAt: laterOf(record.updatedAt, isoOf(nowMs)) };
+  return {
+    lists: boundLists(kept, [...knownOf(record), ...added], updated),
+    changed: changed || kept !== all,
+  };
+}
+
+/**
  * Apply a successful read of a topic's feed. Unknown posts indexed after the topic was watched
  * are added; earlier ones are only recorded. A post stored as `unfiltered` loses the flag when a
- * check returns it without one. An active topic ends by the age of its newest post, or of the
- * watch itself if no post has ever been seen. An ended one resumes only when a check finds a
- * post newer than any before.
+ * check returns it without one, and one found by a search before loses its `via`. An active topic
+ * ends by the age of its newest post, or of the watch itself if no post has ever been seen. An
+ * ended one resumes only when a check finds a post newer than any before.
  *
  * Posts by `hiddenAuthors` are flagged `hidden` for good, not removed: a merge would bring a
  * removed post back.
@@ -203,41 +346,7 @@ export function isEnded(record) {
 export function applyTopicFeed(record, posts, nowMs, { hiddenAuthors = [], partial = false } = {}) {
   if (!isLiveTopic(record)) return record;
   const nowIso = isoOf(nowMs);
-  const knownUris = new Set(knownOf(record).map((k) => k.uri));
-  const stored = new Map(postsOf(record).map((p) => [p.uri, p]));
-  const added = [];
-  let lastNewestAt = record.lastNewestAt;
-  let changed = !record.baselined;
-
-  for (const post of posts) {
-    lastNewestAt = laterOf(lastNewestAt, post.indexedAt);
-    const old = stored.get(post.uri);
-    if (old) {
-      const unfiltered = old.unfiltered && Boolean(post.unfiltered);
-      if (unfiltered !== old.unfiltered) changed = true;
-      stored.set(post.uri, {
-        ...storedPost(post),
-        seenAt: old.seenAt,
-        reportedAt: old.reportedAt,
-        unfiltered,
-        hidden: Boolean(old.hidden || post.hidden),
-      });
-    }
-    const isKnown =
-      knownUris.has(post.uri) ||
-      (record.knownBefore && timeOf(post.indexedAt) <= timeOf(record.knownBefore));
-    if (isKnown) continue;
-    knownUris.add(post.uri);
-    added.push({ uri: post.uri, at: post.indexedAt });
-    changed = true;
-    if (!old && timeOf(post.indexedAt) > timeOf(record.watchedAt)) {
-      stored.set(post.uri, storedPost(post));
-    }
-  }
-
-  const found = [...stored.values()];
-  const kept = flagHidden(found, hiddenAuthors);
-  if (kept !== found) changed = true;
+  const lastNewestAt = posts.map((p) => p.indexedAt).reduce(laterOf, record.lastNewestAt);
 
   const stale = nowMs - timeOf(lastNewestAt ?? record.watchedAt) > TOPIC_ENDED_MS;
   // The same posts must not resume a topic, or it would flip against the stored copy
@@ -245,17 +354,66 @@ export function applyTopicFeed(record, posts, nowMs, { hiddenAuthors = [], parti
   let endedAt = record.endedAt;
   if (!settled && !stale) endedAt = null;
   else if (!settled && !partial) endedAt = record.endedAt ?? nowIso;
-  if (endedAt !== record.endedAt) changed = true;
+  const { lists, changed: stored } = storePosts(record, posts, nowMs, {
+    hiddenAuthors,
+    found: false,
+    endedAt,
+  });
+  const changed = stored || !record.baselined || endedAt !== record.endedAt;
 
   return {
     ...record,
-    ...boundKnown([...knownOf(record), ...added], record.knownBefore),
-    posts: boundPosts(kept),
+    ...lists,
     baselined: true,
     endedAt,
     lastNewestAt,
     lastCheckedAt: nowIso,
     updatedAt: changed ? nowIso : record.updatedAt,
+  };
+}
+
+/**
+ * Add posts found by a search, stored as by `applyTopicFeed` but with their `via`. They say
+ * nothing about the feed, so the topic's newest post, last check and end stay as they are. A
+ * listed post never gets a `via`, and one already found keeps its first. Posts without a valid
+ * `via` are skipped.
+ *
+ * Like `lastCheckedAt`, `searchedAt` doesn't move `updatedAt`.
+ * @param {object} record TopicWatch
+ * @param {object[]} posts TopicPost[] with `via`, in any order
+ * @param {number} nowMs
+ * @param {object} [options]
+ * @param {Iterable<string>} [options.hiddenAuthors] DIDs of accounts now muted or blocked
+ * @param {string|null} [options.searchedAt] start of the search, if it was complete; stored only
+ *   if later than the record's
+ * @returns {object} TopicWatch (the same one if nothing changed, or if the topic has ended or is
+ *   no longer watched)
+ */
+export function applyFoundPosts(
+  record,
+  posts,
+  nowMs,
+  { hiddenAuthors = [], searchedAt = null } = {}
+) {
+  if (!isLiveTopic(record) || isEnded(record)) return record;
+  const valid = posts.filter((p) => FOUND_VIA.includes(p.via));
+  const { lists, changed } = storePosts(record, valid, nowMs, {
+    hiddenAuthors,
+    found: true,
+    endedAt: null,
+  });
+  const lastSearchedAt = laterOf(record.searchedAt, searchedAt);
+  const isSame =
+    lastSearchedAt === record.searchedAt &&
+    lists.knownBefore === record.knownBefore &&
+    sameEntries(lists.known, knownOf(record)) &&
+    sameEntries(lists.posts, postsOf(record));
+  if (isSame) return record;
+  return {
+    ...record,
+    ...lists,
+    searchedAt: lastSearchedAt,
+    updatedAt: changed ? isoOf(nowMs) : record.updatedAt,
   };
 }
 
@@ -360,7 +518,7 @@ export function unseenPosts(record, options) {
  * @returns {object[]} TopicPost[]
  */
 export function listedPosts(record, nowMs, options) {
-  const listed = (p) => isEnded(record) || nowMs - timeOf(p.seenAt) <= SEEN_LISTED_MS;
+  const listed = (p) => isSeenListed(p, nowMs, record.endedAt);
   const seen = postsOf(record).filter((p) => p.seenAt && isShown(p, options) && listed(p));
   return [...unseenPosts(record, options), ...seen.sort(newestFirst('indexedAt'))];
 }
@@ -420,17 +578,21 @@ export function markReported(record, nowIso, { uris, includeUnfiltered } = {}) {
   };
 }
 
-/** Merge two copies of one post: seen, reported, filtered and hidden on either side win. */
+/**
+ * Merge two copies of one post: seen, reported, filtered, hidden and listed (without `via`) on
+ * either side win.
+ */
 function mergePost(a, b) {
   const content = (p) => JSON.stringify([p.text, p.authorHandle, p.authorName, p.authorAvatar]);
   const order = a.likeCount - b.likeCount || compare(content(a), content(b));
-  return {
+  const merged = {
     ...(order >= 0 ? a : b),
-    seenAt: earlierOf(a.seenAt, b.seenAt),
-    reportedAt: earlierOf(a.reportedAt, b.reportedAt),
+    ...joinState(a, b),
     unfiltered: a.unfiltered && b.unfiltered,
-    hidden: Boolean(a.hidden || b.hidden),
   };
+  if (a.via && b.via) merged.via = FOUND_VIA.find((v) => v === a.via || v === b.via);
+  else delete merged.via;
+  return merged;
 }
 
 /** Entries of both lists by URI, combining those in both. */
@@ -485,9 +647,9 @@ export function mergeTopicWatch(a, b) {
   if (!survives(b)) return { ...withLists(a), clearedAt: cleared };
 
   const known = unionByUri(knownOf(a), knownOf(b), (x, y) =>
-    laterOf(x.at, y.at) === x.at ? x : y
+    knownEntry(x.uri, laterOf(x.at, y.at), joinState(x, y))
   );
-  return {
+  const merged = {
     ...names(),
     watchedAt: laterOf(a.watchedAt, b.watchedAt),
     clearedAt: cleared,
@@ -497,10 +659,12 @@ export function mergeTopicWatch(a, b) {
     lastAlertAt: laterOf(a.lastAlertAt, b.lastAlertAt),
     lastNewestAt: laterOf(a.lastNewestAt, b.lastNewestAt),
     lastCheckedAt: laterOf(a.lastCheckedAt, b.lastCheckedAt),
+    searchedAt: laterOf(a.searchedAt, b.searchedAt),
     baselined: a.baselined || b.baselined,
-    ...boundKnown(known, laterOf(a.knownBefore, b.knownBefore)),
-    posts: boundPosts(unionByUri(postsOf(a), postsOf(b), mergePost)),
+    knownBefore: laterOf(a.knownBefore, b.knownBefore),
   };
+  const posts = unionByUri(postsOf(a), postsOf(b), mergePost);
+  return { ...merged, ...boundLists(posts, known, merged) };
 }
 
 /**

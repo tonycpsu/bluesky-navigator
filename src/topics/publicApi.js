@@ -2,6 +2,8 @@
 import { REAL_TIMERS, withTimeout } from '../watch/pollerTools.js';
 
 const PUBLIC_API = 'https://public.api.bsky.app/xrpc/';
+/** Answers searches, which the address above refuses. */
+const SEARCH_API = 'https://api.bsky.app/xrpc/';
 /** How long no requests are made after a 429. */
 const PAUSE_MS = 60 * 1000;
 
@@ -20,11 +22,11 @@ export function createPublicApi({ fetch, timers = REAL_TIMERS }) {
     return elapsed >= 0 && elapsed < PAUSE_MS ? PAUSE_MS - elapsed : 0;
   };
 
-  async function send(method, params) {
+  async function send(method, params, base) {
     if (pauseLeftMs() > 0) {
       throw Object.assign(new Error('Rate limited'), { status: 429, isRateLimitCooldown: true });
     }
-    const url = new URL(PUBLIC_API + method);
+    const url = new URL(base + method);
     for (const [name, value] of Object.entries(params)) {
       for (const item of [value].flat()) url.searchParams.append(name, item);
     }
@@ -38,7 +40,8 @@ export function createPublicApi({ fetch, timers = REAL_TIMERS }) {
     });
   }
 
-  const request = (method, params) => withTimeout(timers, send(method, params));
+  const request = (method, params, base = PUBLIC_API) =>
+    withTimeout(timers, send(method, params, base));
 
   return {
     isPublic: true,
@@ -49,6 +52,17 @@ export function createPublicApi({ fetch, timers = REAL_TIMERS }) {
     getTrends: (limit) => request('app.bsky.unspecced.getTrends', { limit }),
     getFeed: (uri, { cursor, limit }) =>
       request('app.bsky.feed.getFeed', { feed: uri, limit, ...(cursor && { cursor }) }),
+    /** One page of the posts that match a SearchFilter, newest first. Only the first is public. */
+    async searchPosts(filter, { cursor, limit } = {}) {
+      const params = {
+        ...filter,
+        sort: 'recent',
+        ...(limit && { limit }),
+        ...(cursor && { cursor }),
+      };
+      const data = await request('app.bsky.feed.searchPostsV2', params, SEARCH_API);
+      return { posts: data.posts, cursor: data.cursor };
+    },
     /** Post views for up to 25 URIs; posts that are gone are left out. */
     getPosts: async (uris) => (await request('app.bsky.feed.getPosts', { uris })).posts ?? [],
     /** Profiles of up to 25 accounts; those that are gone are left out. */

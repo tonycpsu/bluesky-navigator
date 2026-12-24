@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import {
   buildTopicIndex,
   factsOf,
+  isWorthListing,
   normalizeLink,
+  sharedUrls,
   tagsForFacts,
   tagsForId,
 } from '../../src/topics/topicSignals.js';
@@ -573,4 +575,151 @@ test('a topic is given once, with its strongest reason', () => {
   assert.deepEqual(check(without('replyParent')), ['a:quote']);
   assert.deepEqual(check(without('replyParent', 'quote')), ['a:link']);
   assert.deepEqual(check(without('replyParent', 'quote', 'links')), ['a:continues']);
+});
+
+/** A post by an account, with a link card and links in the text. */
+const sharing = (name, cardUri, ...textUris) =>
+  view({
+    author: { did: `did:plc:${name}` },
+    record: { text: 'Hello there', facets: textUris.map(linkFacet) },
+    ...(cardUri && {
+      embed: { $type: 'app.bsky.embed.external#view', external: { uri: cardUri } },
+    }),
+  });
+
+test('sharedUrls gives every address of a page that 3 accounts share', () => {
+  const one = 'https://www.news.test/story/?utm_source=x';
+  const two = 'http://news.test/story';
+  const posts = [sharing('a', one), sharing('b', null, two), sharing('c', one, two)];
+  assert.deepEqual(sharedUrls(posts), [one, two]);
+  assert.deepEqual(sharedUrls(posts.slice(0, 2)), []);
+  assert.deepEqual(sharedUrls([...posts.slice(0, 2), sharing('a', two)]), [], '3 posts by 2');
+  assert.deepEqual(
+    sharedUrls(['a', 'b', 'c'].map((name) => sharing(name, 'HTTPS://News.test/a b'))),
+    ['https://news.test/a%20b']
+  );
+});
+
+test('sharedUrls gives the pages that most accounts share first', () => {
+  const [three, five, four] = ['three', 'five', 'four'].map((name) => `https://news.test/${name}`);
+  const posts = ['a', 'b', 'c', 'd', 'e'].map((name, i) =>
+    sharing(name, null, ...(i < 3 ? [three] : []), five, ...(i < 4 ? [four] : []))
+  );
+  // More posts, but not more accounts
+  posts.push(...Array.from({ length: 5 }, () => sharing('a', three)));
+  assert.deepEqual(sharedUrls(posts), [five, four, three]);
+});
+
+test('sharedUrls leaves out what is no address, home pages and GIFs', () => {
+  const links = ['news.test/story', 'https://', 'https://news.test/', 'https://tenor.com/view/x'];
+  const posts = ['a', 'b', 'c'].map((name) => sharing(name, null, ...links, 5));
+  assert.deepEqual(sharedUrls(posts), []);
+  assert.deepEqual(sharedUrls([undefined, {}, ...posts]), []);
+});
+
+test('sharedUrls counts no post without a known author', () => {
+  const url = 'https://news.test/story';
+  const unknown = { ...sharing('x', url), author: undefined };
+  assert.deepEqual(sharedUrls([sharing('a', url), sharing('b', url), unknown]), []);
+});
+
+/** A post whose text has links, each given as the part of the text it covers. */
+const linkedPost = (text, ...linkTexts) => {
+  const bytes = (value) => new TextEncoder().encode(value).length;
+  const facets = linkTexts.map((linkText) => {
+    const byteStart = bytes(text.slice(0, text.indexOf(linkText)));
+    return {
+      ...linkFacet('https://www.bbc.com/news/articles/c123456'),
+      index: { byteStart, byteEnd: byteStart + bytes(linkText) },
+    };
+  });
+  return view({ record: { text, facets } });
+};
+
+test('a post that shares a link is worth listing only with words of its own', () => {
+  const full = 'https://www.bbc.com/news/articles/c123456';
+  const short = 'bbc.com/news/arti...';
+  for (const [text, ...links] of [
+    [''],
+    [' \n'],
+    ['\u{1F440} !'],
+    [full, full],
+    [short, short],
+    [`\u{1F449}\u{1F3FD} ${short} \u{1F448}`, short],
+    [`${short}\n${full}`, short, full],
+    ...[
+      'bbc.com',
+      'www.bbc.com…',
+      'bbc.com/news/…',
+      'news.bbc.co.uk:80/a',
+      'bbc.com?id=1',
+      'https://bbc.com#top',
+      'bücher.example/a',
+    ].map((address) => [address, address]),
+    [full],
+    [`\u{1F449} HTTP://news.test/one-two (${full})`],
+  ]) {
+    assert.equal(isWorthListing(linkedPost(text, ...links), 'link'), false, text);
+  }
+  for (const [text, ...links] of [
+    ['Read this'],
+    [`Wow ${short}`, short],
+    [`\u{1F449}\u{1F3FD} ${short} é`, short],
+    [`読む ${short}`, short],
+    [`${short} 2`, short],
+    ['Bridge attacked overnight', 'Bridge attacked overnight'],
+    ...['Story', 'Story...', 'U.S.', '3.55', '橋が一晩で攻撃された。', '大桥一夜之间遭到袭击'].map(
+      (words) => [words, words]
+    ),
+    ['橋が一晩で攻撃された。'],
+    [`${full} wow`],
+    [`Wow:\n${full}`],
+  ]) {
+    assert.equal(isWorthListing(linkedPost(text, ...links), 'link'), true, text);
+  }
+});
+
+test('only posts found by a link need words', () => {
+  for (const via of ['quote', 'reply']) assert.equal(isWorthListing(linkedPost(''), via), true);
+});
+
+test('a facet that is not a link, or is malformed, takes no words away', () => {
+  const tag = {
+    index: { byteStart: 0, byteEnd: 5 },
+    features: [{ $type: 'app.bsky.richtext.facet#tag', tag: 'news' }],
+  };
+  const withoutRange = { ...linkFacet('https://news.test/story'), index: undefined };
+  for (const facets of [[tag], [withoutRange], [null], {}]) {
+    assert.equal(isWorthListing(view({ record: { text: '#news', facets } }), 'link'), true);
+  }
+  assert.equal(isWorthListing({}, 'link'), false);
+});
+
+test('a link facet with an impossible range is ignored', () => {
+  const text = 'bbc.com/a';
+  const listing = (byteStart, byteEnd) => {
+    const facets = [{ ...linkFacet('https://bbc.com/a'), index: { byteStart, byteEnd } }];
+    return isWorthListing(view({ record: { text, facets } }), 'link');
+  };
+  assert.equal(listing(0, 9), false);
+  for (const range of [
+    [-9, 9],
+    [0, -0.5],
+    [0, 0],
+    [9, 0],
+    [0, '9'],
+    [0, undefined],
+  ]) {
+    assert.equal(listing(...range), true, String(range));
+  }
+});
+
+test('a post that links to more than 3 pages is not worth listing', () => {
+  const pages = ['a', 'b', 'c', 'd'].map((name) => `https://news.test/${name}`);
+  for (const via of ['quote', 'link', 'reply']) {
+    assert.equal(isWorthListing(sharing('x', ...pages), via), false, via);
+    assert.equal(isWorthListing(sharing('x', ...pages.slice(0, 3)), via), true, via);
+    const repeated = sharing('x', ...pages.slice(0, 3), 'https://www.news.test/a/');
+    assert.equal(isWorthListing(repeated, via), true, `${via}: 3 pages in 4 links`);
+  }
 });

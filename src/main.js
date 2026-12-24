@@ -459,6 +459,8 @@ function startNavigator() {
         categories: parseFilterList(config.get('topicCategories')),
       },
       toastsOn: config.get('toastNotifications'),
+      searchOn: config.get('topicSearch'),
+      repliesOn: config.get('topicReplies'),
     };
   }
 

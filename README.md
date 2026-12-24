@@ -224,9 +224,21 @@ Expand a watched topic to read its new posts, newest first, and click one to ope
 posts listed are marked seen and stay, dimmed, for 24 hours. New posts arrive as a digest toast,
 never one toast per post: about every 3 hours for a busy topic (10 or more posts in the last hour)
 and about hourly otherwise, counted from when you started watching. Topics due around the same time
-share a toast. A topic with no new posts for 24 hours is marked **Ended**; it keeps its posts, is
-still checked hourly for a week and whenever it trends again, and resumes if new posts appear. You
-can watch up to 20 active topics, and 50 including ended ones.
+share a toast, and there are at least 9 minutes between two of these toasts. A topic with no new
+posts for 24 hours is marked **Ended**; it keeps its posts, is still checked hourly for a week and
+whenever it trends again, and resumes if new posts appear. You can watch up to 20 active topics, and
+50 including ended ones.
+
+Bluesky lists only some of a topic's posts (about 150 of a busy one), so watched topics are also
+searched for new posts that quote the listed ones or share a link that at least 3 accounts in the
+topic have shared. They appear among the others, labeled **Quote** or **Shared link**, and count as
+new posts in the digests. Posts that share a link without any words of their own, or that link to
+more than 3 pages, are left out. Turn this off with **Find more posts in watched topics** (Topics
+settings, on by default). **Include replies to the topic's posts** (off by default) adds new replies
+in the topic's most active threads, labeled **Reply**, with or without the other setting. A topic
+keeps up to 200 posts; beyond that, posts you saw over a day ago go first (except in ended topics),
+then those found by searching. The number of posts here can differ from the count Bluesky shows for
+a topic: not every post it counts can be found, and some found here may not be in its count.
 
 Uses **Trending topics** (Topics settings, on by default). **Alert on new trending topics**
 (off by default) shows a toast when a topic new to the list matches **Topic keywords** (whole words
@@ -235,7 +247,8 @@ three matches at once share one toast, and the other new topics are collected in
 hour. Topic toasts need **Toast notifications**. Topics are checked every 10 minutes while a Bluesky
 tab is visible, and watched topics sync between devices when remote state sync is on. No App
 Password is needed, but without one (AT Protocol settings), posts by accounts you've muted or
-blocked can't be left out; with one that isn't working, topics aren't checked for new posts.
+blocked can't be left out, and each search for more posts finds only the newest 100; with one that
+isn't working, topics aren't checked for new posts.
 
 ### Topic badges
 

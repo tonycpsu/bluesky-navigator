@@ -26,6 +26,11 @@ const REPOST = 'app.bsky.feed.repost';
 const POST = 'app.bsky.feed.post';
 const LIST = 'app.bsky.graph.list';
 const LIST_ITEM = 'app.bsky.graph.listitem';
+const SEARCH = 'app.bsky.feed.searchPostsV2';
+/** The filters of a search the fake knows; the real one has many more. */
+const SEARCH_FILTERS = ['embeddedAtUris', 'urls', 'threadRootUri'];
+/** Refuses all searches, unlike `api.bsky.app`. */
+const PUBLIC_API_HOST = 'public.api.bsky.app';
 const NOTIFICATION_NS = 'app.bsky.notification.getGroupedNotifications';
 /**
  * bsky.app's announcement dialogs and banners ("NUXs"): every id of the `Nux` enum in its
@@ -68,6 +73,31 @@ const bad = (message, error = 'InvalidRequest') => new XrpcError(400, error, mes
 const ok = (json) => ({ status: 200, json });
 const first = (value) => (Array.isArray(value) ? value[0] : value);
 const many = (value) => (value === undefined ? [] : Array.isArray(value) ? value : [value]);
+/** Whether a post quotes another, if the quote can be shown. */
+const showsQuote = ({ embed }) =>
+  (embed?.type === 'quote' || embed?.type === 'recordWithMedia') && !embed.state;
+const newestFirst = (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt);
+
+/** The addresses a post links to: its link card's, then those in its text. */
+function linksOf({ embed, facets = [] }) {
+  const media = embed?.type === 'recordWithMedia' ? embed.media : embed;
+  const inText = facets.flatMap(({ features }) => features.map(({ uri }) => uri));
+  return [media?.type === 'external' ? media.uri : undefined, ...inText].filter(Boolean);
+}
+
+/**
+ * An address as a search compares it: `www.`, a final slash and `utm_` parameters don't count,
+ * the scheme does. Undefined without `http(s)`, or if it is no address.
+ */
+function searchedPage(address) {
+  if (!/^https?:/i.test(address) || !URL.canParse(address)) return undefined;
+  const url = new URL(address);
+  for (const name of [...url.searchParams.keys()]) {
+    if (name.startsWith('utm_')) url.searchParams.delete(name);
+  }
+  const path = url.pathname.replace(/\/$/, '');
+  return `${url.protocol}//${url.host.replace(/^www\./, '')}${path}${url.search}`;
+}
 
 function jwt(claims, typ) {
   const part = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -105,7 +135,9 @@ function paginate(items, params, { keyOf, timeOf, fallback }) {
  *
  * Request shape: `params` is the query as an object, repeated keys as arrays (`uris`,
  * `actors`); `body` is the parsed JSON body, or the raw bytes for `uploadBlob`;
- * `contentType` is only read by `uploadBlob`. `auth` and `method` are accepted and ignored.
+ * `contentType` is only read by `uploadBlob`. `auth` (the authorization header) and `host` (the
+ * server asked) are only read by searches, which answer differently without a login. `method` is
+ * accepted and ignored.
  *
  * Time for records created here: `options.now()` if given (return an ISO string), else
  * WALKTHROUGH_NOW plus one second per call, so every rebuild gets the same times.
@@ -526,13 +558,8 @@ export function createFakeBluesky(world, options = {}) {
     const uri = didFormUri(first(params.uri));
     if (!world.posts.has(uri)) throw bad(`Post not found: ${uri}`, 'NotFound');
     const quotes = [...world.posts.values()]
-      .filter(
-        (p) =>
-          (p.embed?.type === 'quote' || p.embed?.type === 'recordWithMedia') &&
-          p.embed.uri === uri &&
-          !p.embed.state
-      )
-      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+      .filter((p) => showsQuote(p) && p.embed.uri === uri)
+      .sort(newestFirst);
     const { slice, cursor } = paginate(quotes, params, {
       keyOf: (p) => p.uri,
       timeOf: (p) => p.createdAt,
@@ -543,6 +570,47 @@ export function createFakeBluesky(world, options = {}) {
       cid: world.posts.get(uri).cid,
       ...(cursor && { cursor }),
       posts: slice.map((p) => postView(world, p.uri)),
+    });
+  }
+
+  /** A test of whether a post matches all filters a search gives. */
+  function searchMatcher(params) {
+    const quoted = many(params.embeddedAtUris);
+    const pages = many(params.urls).map(searchedPage);
+    if (pages.includes(undefined)) throw bad('urls must be http or https URLs');
+    const root = first(params.threadRootUri);
+    return (post) =>
+      (quoted.length === 0 || (showsQuote(post) && quoted.includes(post.embed.uri))) &&
+      (pages.length === 0 || linksOf(post).some((link) => pages.includes(searchedPage(link)))) &&
+      (!root || post.reply?.root === root);
+  }
+
+  /**
+   * Posts that match a search's filters, newest first whatever the `sort`. Those by muted or
+   * blocked accounts are among them. Their `viewer` says so with a login; without one nothing has
+   * a `viewer`, and only the first page can be read, not at `public.api.bsky.app`.
+   */
+  function searchPosts(params, { auth, host }) {
+    if (!auth && (host === PUBLIC_API_HOST || params.cursor !== undefined)) {
+      throw new XrpcError(403, 'Forbidden', 'Search needs a login');
+    }
+    if (!SEARCH_FILTERS.some((name) => many(params[name]).length > 0)) {
+      throw bad('A query or at least one filter is required');
+    }
+    // Bluesky refuses it with the first two; the script must never send it
+    if (params.since !== undefined) throw bad('since cannot be combined with these filters');
+    const found = [...world.posts.values()].filter(searchMatcher(params)).sort(newestFirst);
+    const { slice, cursor } = paginate(found, params, {
+      keyOf: (p) => p.uri,
+      timeOf: (p) => p.createdAt,
+      fallback: 25,
+    });
+    const views = slice.map((p) => postView(world, p.uri));
+    const withoutViewer = (key, value) => (key === 'viewer' ? undefined : value);
+    return ok({
+      ...(cursor && { cursor }),
+      hitsTotal: found.length,
+      posts: auth ? views : JSON.parse(JSON.stringify(views, withoutViewer)),
     });
   }
 
@@ -1012,6 +1080,7 @@ export function createFakeBluesky(world, options = {}) {
     'app.bsky.feed.getPostThread': ({ params }) => getPostThread(params),
     'app.bsky.feed.getRepostedBy': ({ params }) => getRepostedBy(params),
     'app.bsky.feed.getQuotes': ({ params }) => getQuotes(params),
+    [SEARCH]: ({ params, auth, host }) => searchPosts(params, { auth, host }),
     'app.bsky.unspecced.getPostThreadV2': ({ params }) => getPostThreadV2(params),
     [TRENDS]: ({ params }) => getTrends(params),
     'app.bsky.graph.getFollows': ({ params }) => getFollows(params),
@@ -1033,6 +1102,8 @@ export function createFakeBluesky(world, options = {}) {
           params: request.params ?? {},
           body: request.body,
           contentType: request.contentType,
+          auth: request.auth,
+          host: request.host,
         });
       }
     } catch (error) {

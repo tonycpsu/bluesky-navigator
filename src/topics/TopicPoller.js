@@ -1,9 +1,10 @@
 // Reads the trending topics and each watched topic's feed every 10 minutes, then any other topics
-// to be read for tags, one request at a time. Tabs share the time of the last round, so only one
-// of them runs each round.
+// to be read for tags, then searches for more posts on the watched topics, one request at a time.
+// Tabs share the time of the last round, so only one of them runs each round.
 import { PollerTimeouts, REAL_TIMERS, REAL_VISIBILITY } from '../watch/pollerTools.js';
 import { createTabClaim } from './tabClaim.js';
 import { isLiveTopic, needsCheck } from './topicRecords.js';
+import { createTopicSearch } from './topicSearch.js';
 
 /** GM storage key for the last round's `{ startedAt, tabId }`. */
 export const ROUND_GM_KEY = 'bluesky_navigator_topic_round';
@@ -66,6 +67,12 @@ export class TopicPoller {
    *   read for tags; if it is watched, `onFeed` is called instead
    * @param {() => void} [options.onWatchedDone] once a round this tab ran is through with the
    *   watched topics, complete or cut short, and before it reads any for tags
+   * @param {() => {search: boolean, replies: boolean}} [options.getSearchOptions] whether to end
+   *   a round by searching for posts that quote those in the watched topics' feeds or share their
+   *   links, and for replies to them. Asked before each request.
+   * @param {(topicId: string, result: {posts: object[], hiddenAuthors: string[],
+   *   searchedAt: string | null}) => void} [options.onFound] a page of posts found for a watched
+   *   topic. `searchedAt` is when its search began, given once that is complete, else null.
    * @param {(status: 'ok' | 'loginFailed' | 'public') => void} options.onStatus
    * @param {{claim: () => Promise<boolean>, lastStartedAt: () => number | null}} options.claim
    *   from `createRoundClaim`
@@ -82,6 +89,8 @@ export class TopicPoller {
     onFeed,
     onTagFeed,
     onWatchedDone,
+    getSearchOptions = () => ({ search: false, replies: false }),
+    onFound,
     onStatus,
     claim,
     timers = REAL_TIMERS,
@@ -96,20 +105,23 @@ export class TopicPoller {
     this.onFeed = onFeed;
     this.onTagFeed = onTagFeed;
     this.onWatchedDone = onWatchedDone;
+    this.getSearchOptions = getSearchOptions;
+    this.onFound = onFound;
     this.onStatus = onStatus;
     this.claim = claim;
     this.timers = timers;
     this.timeouts = new PollerTimeouts(timers);
     this.visibility = visibility;
+    this.search = createTopicSearch({ source, timers });
     this.started = false;
     // The running round or `readTagsNow` (a promise), or null
     this.round = null;
     // Whether it isn't through with the watched topics yet
     this.watchedPartRunning = false;
-    // Stops waiting for the tag read in progress, if there is one
-    this.abandonTagRead = null;
-    // Whether the next round was already due when the last tag reads ended
-    this.tagReadsOverran = false;
+    // Stops waiting for the tag read or search in progress, if there is one
+    this.abandonRead = null;
+    // Whether the next round was already due when the last tag reads or searches ended
+    this.overran = false;
     this.unsubscribe = null;
     // Goes up on every stop, so work begun before one never carries on after a restart
     this.epoch = 0;
@@ -120,7 +132,7 @@ export class TopicPoller {
     // Requests waiting for their turn, and which kind goes first if both do (see `_gap`)
     this.waiting = { read: 0, check: 0 };
     this.nextKind = 'check';
-    // How many calls of checkNow and hiddenAuthors are in progress; tag reads wait for them
+    // How many calls of checkNow and hiddenAuthors are in progress; tag reads and searches wait
     this.urgentCalls = 0;
     // When the login last failed (ms), or null if it has worked since
     this.loginFailedAt = null;
@@ -152,8 +164,8 @@ export class TopicPoller {
   }
 
   /**
-   * Read the trends, every topic that needs a check and those to be read for tags, if a round is
-   * due and no other tab takes it.
+   * Read the trends, every topic that needs a check and those to be read for tags, then search for
+   * more posts, if a round is due and no other tab takes it.
    * @returns {Promise<{checked: number, skipped?: string}>}
    */
   async runRound() {
@@ -165,7 +177,7 @@ export class TopicPoller {
       if (blocked) return { checked: 0, skipped: blocked };
       if (this._msUntilDue() > 0) return { checked: 0, skipped: 'notDue' };
       if (!this.round) break;
-      // The last round is still reading for tags, and stops now that this one is due
+      // The last round is still reading for tags or searching, and stops now that this one is due
       this.timeouts.wakeAll();
       await this.round.catch(() => {});
     }
@@ -196,8 +208,8 @@ export class TopicPoller {
 
   /**
    * Check one topic without waiting for a round to be due, after any check that is already running
-   * and the watched topics of a round, but ahead of its remaining tag reads. Does nothing while the
-   * page is hidden or requests are rate limited.
+   * and the watched topics of a round, but ahead of its remaining tag reads and searches. Does
+   * nothing while the page is hidden or requests are rate limited.
    * @param {string} topicId
    */
   async checkNow(topicId) {
@@ -206,7 +218,7 @@ export class TopicPoller {
       this._inTurn(async () => {
         if (this._blocked(epoch) || !(await this._ready())) return;
         if (!(await this._gap(epoch))) return;
-        if (this._isWatched(topicId)) await this._checkOne(topicId, epoch);
+        if (this._isWatched(topicId)) await this._checkOne(topicId, epoch, { inRound: false });
       })
     );
   }
@@ -239,7 +251,7 @@ export class TopicPoller {
     try {
       const { cutShort, ...result } = await this._inTurn(() => this._watchedPart(epoch));
       if (result.skipped) return result;
-      if (!cutShort) await this._readTagTopics(epoch);
+      if (!cutShort && (await this._readTagTopics(epoch))) await this._searchTopics(epoch);
       return result;
     } finally {
       this.watchedPartRunning = false;
@@ -255,7 +267,7 @@ export class TopicPoller {
         if (!(await this._idle(epoch))) return { checked: 0 };
         const outcome = await this._inTurn(async () =>
           (await this._gap(epoch))
-            ? this._unlessAbandoned((isWanted) => this._readTrends(isWanted))
+            ? this._unlessAbandoned((isWanted) => this._readTrends(isWanted), 'skip')
             : 'stop'
         );
         if (outcome === 'stop') return { checked: 0 };
@@ -280,6 +292,7 @@ export class TopicPoller {
     if (!(await this.claim.claim())) return { checked: 0, skipped: 'claimed' };
     this.roundStartedAt = this.claim.lastStartedAt();
     this.triedInRound.clear();
+    this.search.clear();
     let result = { checked: 0, cutShort: true };
     try {
       result = await this._readWatched(epoch);
@@ -310,50 +323,100 @@ export class TopicPoller {
   /**
    * Read the topics wanted for tags. Each takes its own turn, so that a checkNow asked for
    * meanwhile goes next.
+   * @returns {Promise<boolean>} whether more requests may be made in this round
    */
   async _readTagTopics(epoch) {
     const readNext = async () => {
       if (!(await this._gap(epoch))) return 'stop';
       const topicId = this._nextTagRead();
-      if (topicId === undefined) return 'stop';
-      return this._unlessAbandoned((isWanted) =>
-        this._checkOne(topicId, epoch, { callback: 'onTagFeed', isWanted })
-      );
+      return topicId === undefined ? 'skip' : this._readForTags(topicId, epoch);
     };
     try {
-      if (this._nextTagRead() === undefined) return;
-      while (this._nextTagRead() !== undefined && (await this._idle(epoch))) {
-        if ((await this._inTurn(readNext)) === 'stop') break;
+      if (this._nextTagRead() === undefined) return true;
+      let outcome;
+      while (outcome !== 'stop' && this._nextTagRead() !== undefined) {
+        outcome = (await this._idle(epoch)) ? await this._inTurn(readNext) : 'stop';
       }
-      this.tagReadsOverran = this._msUntilDue() <= 0;
+      this.overran = this._msUntilDue() <= 0;
+      return outcome !== 'stop';
     } catch (error) {
       console.warn('Reading topics for tags failed:', error);
+      return false;
     }
   }
 
+  /** @returns {Promise<'done' | 'skip' | 'stop'>} */
+  _readForTags(topicId, epoch) {
+    return this._unlessAbandoned(
+      (isWanted) => this._checkOne(topicId, epoch, { callback: 'onTagFeed', isWanted }),
+      'skip'
+    );
+  }
+
   /**
-   * Wait for a read, or until `abandonTagRead` is called; what it still brings is then ignored.
-   * @param {(isWanted: () => boolean) => Promise<'done' | 'skip' | 'stop'>} read
-   * @returns {Promise<'done' | 'skip' | 'stop'>}
+   * Search for more posts on the topics whose feeds this round read. Each request takes its own
+   * turn, after any checkNow and any topics to be read for tags by then.
    */
-  async _unlessAbandoned(read) {
+  async _searchTopics(epoch) {
+    if (this._isRoundOver()) return;
+    let cutShort = false;
+    const request = async (what, read) => {
+      for (;;) {
+        let isTagRead = false;
+        const takeTurn = async () => {
+          if (!(await this._gap(epoch))) return { outcome: 'stop' };
+          const topicId = this._nextTagRead();
+          isTagRead = topicId !== undefined;
+          if (isTagRead) return { outcome: await this._readForTags(topicId, epoch) };
+          return this._unlessAbandoned(() => this._request(what, read), { outcome: 'skip' });
+        };
+        const result = (await this._idle(epoch))
+          ? await this._inTurn(takeTurn)
+          : { outcome: 'stop' };
+        cutShort = result.outcome === 'stop';
+        if (cutShort || !isTagRead) return result;
+      }
+    };
+    try {
+      await this.search.run({
+        getTopics: () => this.getTopics(),
+        getOptions: () => this.getSearchOptions(),
+        request,
+        onFound: (topicId, result) => this._notify('onFound', topicId, result),
+      });
+    } catch (error) {
+      console.warn('Searching for posts on topics failed:', error);
+    }
+    this.overran = this._msUntilDue() <= 0;
+    // `readTagsNow` leaves them to this round, also if asked for during its last search
+    if (!cutShort) await this._readTagTopics(epoch);
+  }
+
+  /**
+   * Wait for a read, or until `abandonRead` is called; what it still brings is then ignored.
+   * @template T
+   * @param {(isWanted: () => boolean) => Promise<T>} read
+   * @param {T} otherwise what to return once abandoned
+   * @returns {Promise<T>}
+   */
+  async _unlessAbandoned(read, otherwise) {
     let abandoned = false;
     const givenUp = new Promise((resolve) => {
-      this.abandonTagRead = () => {
+      this.abandonRead = () => {
         abandoned = true;
-        resolve('skip');
+        resolve(otherwise);
       };
     });
     try {
       return await Promise.race([read(() => !abandoned), givenUp]);
     } finally {
-      this.abandonTagRead = null;
+      this.abandonRead = null;
     }
   }
 
   /**
-   * Whether the next round is due or another tab has begun one. Slow tag reads must not hold up
-   * either.
+   * Whether the next round is due or another tab has begun one. Slow tag reads and searches
+   * must not hold up either.
    */
   _isRoundOver() {
     return this._msUntilDue() <= 0 || this.claim.lastStartedAt() !== this.roundStartedAt;
@@ -407,10 +470,15 @@ export class TopicPoller {
 
   /**
    * Read a topic's posts and pass them to `callback`, or to `onFeed` if the topic is watched. Once
-   * `isWanted` says no, nothing more is asked for or passed on.
+   * `isWanted` says no, nothing more is asked for or passed on. The round searches for more posts
+   * on a watched topic, unless this read isn't part of it.
    * @returns {Promise<'done' | 'skip' | 'stop'>}
    */
-  async _checkOne(topicId, epoch, { callback = 'onFeed', isWanted = () => true } = {}) {
+  async _checkOne(
+    topicId,
+    epoch,
+    { callback = 'onFeed', isWanted = () => true, inRound = true } = {}
+  ) {
     this.triedInRound.add(topicId);
     if (this._isWatched(topicId)) this.lastTriedAt.set(topicId, this.timers.now());
     const sleep = async () => {
@@ -422,12 +490,18 @@ export class TopicPoller {
       this.source.getPosts(topicId, sleep)
     );
     if (outcome === 'done' && isWanted()) {
-      this._notify(this._isWatched(topicId) ? 'onFeed' : callback, topicId, value);
+      const isWatched = this._isWatched(topicId);
+      if (isWatched && inRound && value.targets) this.search.noteTargets(topicId, value.targets);
+      this._notify(isWatched ? 'onFeed' : callback, topicId, value);
     }
     return outcome;
   }
 
-  /** Run one read; a rate limit or a lost login means the round must stop. */
+  /**
+   * Run one read; a rate limit or a lost login means the round must stop.
+   * @returns {Promise<{outcome: 'done' | 'skip' | 'stop', value?: any, error?: any}>} `error` if
+   *   the read failed but the round may go on
+   */
   async _request(what, read) {
     try {
       return { outcome: 'done', value: await read() };
@@ -436,7 +510,7 @@ export class TopicPoller {
         return { outcome: 'stop' };
       }
       console.warn('Topic check failed:', what, error);
-      return { outcome: 'skip' };
+      return { outcome: 'skip', error };
     } finally {
       this.lastRequestAt = this.timers.now();
     }
@@ -506,7 +580,8 @@ export class TopicPoller {
   }
 
   /**
-   * Wait until a request may be made and nothing more urgent than a tag read is in progress.
+   * Wait until a request may be made and nothing more urgent than a tag read or search is in
+   * progress.
    * @returns {Promise<boolean>} false if the round is over, or no request may be made now for work
    *   begun in `epoch`
    */
@@ -519,7 +594,7 @@ export class TopicPoller {
     return false;
   }
 
-  /** Run `work`, letting no tag read begin until it has finished. */
+  /** Run `work`, letting no tag read or search begin until it has finished. */
   async _beforeTagReads(work) {
     this.urgentCalls++;
     try {
@@ -553,12 +628,13 @@ export class TopicPoller {
     } catch (error) {
       console.warn('Topic round failed:', error);
     }
-    const overran = this.tagReadsOverran;
-    this.tagReadsOverran = false;
+    const { overran } = this;
+    this.overran = false;
     // Hidden tabs wait for the visibility change instead of polling
     if (!this.started || this.visibility.isHidden()) return;
     const untilDue = this._msUntilDue();
-    // Tag reads that ran late are no reason to wait, unlike whatever else held up a round
+    // Tag reads or searches that ran late are no reason to wait, unlike whatever else held up
+    // a round
     const retryMs = overran ? 0 : RETRY_MS;
     if (skipped === 'login') this._schedule(ROUND_INTERVAL_MS);
     else this._schedule(untilDue > 0 ? untilDue : retryMs);
@@ -568,7 +644,7 @@ export class TopicPoller {
     this.timeouts.unschedule();
     if (this.visibility.isHidden()) return;
     // One from before the page was hidden, and perhaps suspended, may never answer
-    this.abandonTagRead?.();
+    this.abandonRead?.();
     const untilDue = this._msUntilDue();
     if (untilDue > 0) this._schedule(untilDue);
     else this._tick();

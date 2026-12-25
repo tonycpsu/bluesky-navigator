@@ -10,7 +10,7 @@
  */
 
 import type { Page } from '@playwright/test';
-import { worldBuilder } from '../../tools/fake-bluesky/index.mjs';
+import { FAKE_NOW, worldBuilder } from '../../tools/fake-bluesky/index.mjs';
 import { test, expect } from '../fixtures/fake';
 import { FeedPage } from '../shared/pages/FeedPage';
 import { selectedNumber } from './helpers';
@@ -773,4 +773,88 @@ test.describe(`${COLUMNS_DESCRIBE}, long thread`, () => {
     expect(await thread.evaluate((el) => getComputedStyle(el).columnCount)).toBe('auto');
     expect((await thread.boundingBox())?.width).toBe(widthBefore);
   });
+});
+
+test.describe('a post in a muted topic that is shown', () => {
+  const NAME = 'Kerch Bridge attack';
+  const LINE = '.bsky-nav-muted-line';
+  const mute = {
+    topicId: 'bridge',
+    name: NAME,
+    description: '',
+    category: '',
+    mutedAt: FAKE_NOW,
+    updatedAt: FAKE_NOW,
+    removedAt: null,
+    clearedAt: null,
+    lastActiveAt: null,
+  };
+
+  test.use({
+    world: worldBuilder()
+      .withAccounts()
+      .withFeed(3)
+      .withTrends([{ id: 'bridge', name: NAME }])
+      .withEdit((world, refs) => {
+        world.topicFeeds.set('bridge', [refs.feed[1]]);
+      }),
+    gmValues: {
+      bluesky_navigator_topic_mutes: JSON.stringify({ version: 1, mutes: { bridge: mute } }),
+    },
+  });
+
+  /** Press the button that shows the muted post, once its topic has been read. */
+  async function showWith(page: Page, button: string) {
+    await expect
+      .poll(async () => {
+        await page.clock.fastForward(1000);
+        return page.locator(button).count();
+      })
+      .toBe(1);
+    await page.locator(button).click();
+    await expect(page.locator(LINE)).toHaveText(`Muted: ${NAME}`);
+  }
+
+  /** Capture the selected post, and return its text as captured. */
+  async function capture(page: Page, browserName: string, clean: boolean) {
+    await page.evaluate(() => {
+      const w = window as unknown as Record<string, unknown>;
+      w.__bskyNavCaptureHook = () => {
+        w.__captured = (document.querySelector('.bsky-nav-fit-capture') as HTMLElement).innerText;
+      };
+    });
+    await new FeedPage(page).pressKey(clean ? 'C' : 'c');
+    await expectCaptured(page, browserName, clean);
+    return page.evaluate(() => (window as unknown as { __captured: string }).__captured);
+  }
+
+  for (const mode of ['Hide', 'Collapse']) {
+    test.describe(mode, () => {
+      test.use({ settings: { mutedTopicPosts: mode, hoverToFocus: false } });
+
+      test.beforeEach(async ({ page }) => {
+        if (mode === 'Collapse') {
+          await showWith(page, '.bsky-nav-muted-stub-show');
+        } else {
+          await showWith(page, '.bsky-nav-muted-count');
+          await new FeedPage(page).pressKey('j');
+        }
+        await expect.poll(selectedNumber(new FeedPage(page))).toBe(2);
+      });
+
+      test("C leaves out the line that names the reader's muted topic", async ({
+        page,
+        browserName,
+      }) => {
+        const text = await capture(page, browserName, true);
+        expect(text).toContain('(post 2)');
+        expect(text).not.toContain(NAME);
+        await expect(page.locator(LINE)).toBeVisible();
+      });
+
+      test('c keeps the line', async ({ page, browserName }) => {
+        expect(await capture(page, browserName, false)).toContain(`Muted: ${NAME}`);
+      });
+    });
+  }
 });

@@ -1,7 +1,10 @@
 // The behavior shared by the script's popup menus that open against a post or a button in it (the
 // watch menu and the topic menu): where the menu goes, its keys, its focus and what closes it.
 // Arrows or j/k move, Enter or Space use the focused item, Escape or Tab close it, and while it is
-// open it takes every key before the script's shortcuts and bsky.app see them.
+// open it takes every key before the script's shortcuts and bsky.app see them. A key that closes it
+// is kept from them until it is let go.
+
+import { ignoreHeldKey, listenForHeldKey } from './buttonKeys.js';
 
 const SELECTED_CLASS = 'bsky-nav-menu-item-selected';
 
@@ -108,11 +111,14 @@ export function openPopupMenu({
       case 'Enter':
       case ' ':
         handled();
+        // Using an item can close the menu
+        ignoreHeldKey(event.key);
         if (!event.repeat) items[current].click();
         break;
       case 'Escape':
       case 'Tab':
         handled();
+        ignoreHeldKey(event.key);
         close({ focus: true });
         break;
       default:
@@ -135,6 +141,7 @@ export function openPopupMenu({
     else positionMenu(el, anchor);
   };
 
+  listenForHeldKey();
   document.body.append(el);
   anchor.setAttribute('aria-controls', menuId);
   if (anchor.getAttribute('aria-haspopup')) anchor.setAttribute('aria-expanded', 'true');

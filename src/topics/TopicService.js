@@ -3,10 +3,22 @@
 // anything, so what it reads is kept in GM storage for the other tabs.
 
 import { PollerTimeouts, REAL_TIMERS, REAL_VISIBILITY } from '../watch/pollerTools.js';
+import { timeOf } from '../watch/times.js';
 import { ROUND_INTERVAL_MS, TopicPoller, createRoundClaim } from './TopicPoller.js';
 import { createTabClaim } from './tabClaim.js';
 import { matchToasts, newTopicsToast, topicDigestToast } from './topicCopy.js';
+import { TOPIC_MUTES_GM_KEY } from './topicMuteRemote.js';
 import {
+  canAddMute,
+  createMute,
+  isMuted,
+  liveMutes,
+  mergeMuteMaps,
+  noteMuteRead,
+  removeMute,
+} from './topicMutes.js';
+import {
+  TOPIC_TOMBSTONE_TTL_MS,
   applyFoundPosts,
   applyTopicFeed,
   canAddTopic,
@@ -25,7 +37,7 @@ import {
 import { TOPIC_WATCHES_GM_KEY } from './topicRemote.js';
 import { holdMatches, noteTrends, takeHeldMatches, takeHourlyDigest } from './topicTrends.js';
 
-/** Dispatched on `document` when the watched topics, the trends or the status change. */
+/** Dispatched on `document` when the watched or muted topics, the trends or the status change. */
 export const TOPICS_CHANGED_EVENT = 'bsky-nav-topics-changed';
 
 /** GM storage key for the last trends read and the login status: `{version, trends, status}`. */
@@ -79,11 +91,20 @@ export class TopicService {
     this.map = {};
     // The stored text `map` was last read from
     this.mapText = null;
+    // The same for the muted topics
+    this.muteStore = null;
+    this.mutes = {};
+    this.mutesText = null;
+    // The watches that `_keepApart` ended, by topic id, for as long as the mute is in force
+    this.endedWatches = new Map();
     this.poller = null;
     // Holds the next catch-up with other tabs
     this.timeouts = null;
     // Settles once the first remote sync is over
     this.synced = null;
+    // Whether `startSync` was called, and whether the mutes' sync has begun
+    this.syncStarted = false;
+    this.mutesSyncStarted = false;
     // Whether the alert step is running, and whether to run it (again)
     this.alerting = false;
     this.alertWanted = false;
@@ -93,7 +114,7 @@ export class TopicService {
     this.finishedRoundAt = null;
     // Topics first seen after this are new for the current visit (ISO), or null
     this.visitBoundary = null;
-    // The stored topics and trends as of the last `notify`
+    // The stored topics, mutes and trends as of the last `notify`
     this.notifiedTexts = [];
     // What `_read` and `_remembered` last worked out, reused until storage changes
     this.parsed = new Map();
@@ -104,9 +125,10 @@ export class TopicService {
   }
 
   /**
-   * Load the watched topics and, when enabled, start polling.
+   * Load the watched and muted topics and, when enabled, start polling.
    * @param {object} options
    * @param {import('../watch/RecordStore.js').RecordStore} options.store with `topicAdapter`
+   * @param {import('../watch/RecordStore.js').RecordStore} options.muteStore with `muteAdapter`
    * @param {object} options.source from `createTopicSource`
    * @param {boolean} options.enabled
    * @param {boolean} options.alertsOn whether to alert about new trending topics
@@ -119,8 +141,9 @@ export class TopicService {
    *   searchOn?: boolean, repliesOn?: boolean}} options.getSettings the same settings as stored
    *   now, which another tab may have saved
    * @param {() => string[]} [options.getTagReads] the ids of the topics to read for tags after the
-   *   watched ones, in order (see `TopicPoller`); none while tags are off as stored now
-   * @param {() => boolean} [options.areTagsOn] whether tags are on as stored now
+   *   watched ones, in order (see `TopicPoller`); none while nothing is collected
+   * @param {() => boolean} [options.areTagsOn] whether every trending topic is read for tags, not
+   *   only muted ones, by the settings as stored now
    * @param {(toasts: object[]) => void} options.showToasts
    * @param {() => void} options.notify dispatches TOPICS_CHANGED_EVENT
    * @param {(key: string, fallback: any) => any} options.getValue GM_getValue
@@ -131,6 +154,7 @@ export class TopicService {
    */
   init({
     store,
+    muteStore,
     source,
     enabled,
     alertsOn,
@@ -150,6 +174,7 @@ export class TopicService {
     visibility = REAL_VISIBILITY,
   }) {
     this.store = store;
+    this.muteStore = muteStore;
     this.source = source;
     this.getSettings = getSettings;
     this.showToasts = showToasts;
@@ -226,13 +251,14 @@ export class TopicService {
   }
 
   /**
-   * Merge the remote topics into local storage. Alerts wait for this, so that posts another
-   * device has reported aren't reported again.
+   * Merge the remote topics and mutes into local storage. Alerts wait for this, so that posts
+   * another device has reported aren't reported again, nor topics announced that it has muted.
+   * While topics are off nothing can be muted, so the mutes wait until topics are turned on.
    */
   startSync() {
-    this.synced = this.store.syncRemote().then(() => {
-      if (this._refresh()) this._changed();
-    });
+    this.syncStarted = true;
+    this._addSync(this.store);
+    if (this.enabled) this._syncMutes();
     return this.synced;
   }
 
@@ -265,6 +291,16 @@ export class TopicService {
   getTopics() {
     this._refresh();
     return sortTopics(this.map, this.postOptions());
+  }
+
+  isMuted(topicId) {
+    return isMuted(this._mute(topicId));
+  }
+
+  /** @returns {object[]} the muted topics (TopicMute[]), newest first */
+  getMutes() {
+    this._refresh();
+    return liveMutes(this.mutes);
   }
 
   /** @returns {object[]} Trend[] by rank, as last read by any tab */
@@ -309,7 +345,7 @@ export class TopicService {
   // Actions
 
   /**
-   * Start watching a topic and check it right away.
+   * Start watching a topic and check it right away. If it is muted, that ends.
    * @param {object} trend Trend
    * @returns {{ok: true} | {ok: false, reason: 'limit' | 'disabled'}}
    */
@@ -320,12 +356,11 @@ export class TopicService {
     this._refresh();
     if (this.isWatched(topicId)) return { ok: true };
     if (!canAddTopic(this.map)) return { ok: false, reason: 'limit' };
-    // The merge keeps only a watch that began after the last removal
-    const removedMs = Date.parse(this._topic(topicId)?.removedAt ?? '');
-    const watchedMs = isNaN(removedMs) ? this.now() : Math.max(this.now(), removedMs + 1);
-    const record = createTopicWatch(trend, new Date(watchedMs).toISOString());
+    const mute = this._mute(topicId);
+    const watchedAt = this._isoAfter(this._topic(topicId)?.removedAt, mute?.mutedAt);
+    if (isMuted(mute)) this._saveMute(removeMute(mute, watchedAt));
     // Merged with the tombstone, not put in its place, so the record remembers the removal
-    this.map = mergeTopicMaps(this.map, { [topicId]: record });
+    this.map = mergeTopicMaps(this.map, { [topicId]: createTopicWatch(trend, watchedAt) });
     this._commit();
     this.poller
       .checkNow(topicId)
@@ -344,13 +379,50 @@ export class TopicService {
   }
 
   /**
-   * Read what `getTagReads` lists right away, not at the next round. For the tab in which tags are
-   * turned on, once `getTagReads` can answer.
+   * Mute a topic. If it is watched, that ends.
+   * @param {object} trend Trend
+   * @returns {{ok: true, isNew: boolean, undo: () => boolean} |
+   *   {ok: false, reason: 'limit' | 'disabled'}} `isNew` is false if the topic was muted already.
+   *   `undo` removes the mute and brings back the watch it ended, with its posts. It does nothing
+   *   and returns false if the mute was removed meanwhile, or isn't new.
    */
-  readTagsNow() {
+  mute(trend) {
+    this._loadSettings();
+    if (!this.enabled) return { ok: false, reason: 'disabled' };
+    const { topicId } = trend;
+    this._refresh();
+    if (this.isMuted(topicId)) return { ok: true, isNew: false, undo: () => false };
+    if (!canAddMute(this.mutes)) return { ok: false, reason: 'limit' };
+    const topic = this._topic(topicId);
+    const watched = isLiveTopic(topic) ? topic : null;
+    const mutedAt = this._isoAfter(this._mute(topicId)?.removedAt, watched?.watchedAt);
+    if (watched) this._saveTopic(removeTopicWatch(watched, mutedAt));
+    // Merged with the tombstone, as in `watch`
+    this._saveMutes(mergeMuteMaps(this.mutes, { [topicId]: createMute(trend, mutedAt) }));
+    this._changed();
+    return { ok: true, isNew: true, undo: () => this._undoMute(topicId, mutedAt, watched) };
+  }
+
+  /** Unmute a topic (leaves a tombstone so the removal syncs). */
+  unmute(topicId) {
+    this._refresh();
+    const mute = this._mute(topicId);
+    if (!isMuted(mute)) return;
+    this._saveMute(removeMute(mute, this._nowIso()));
+    this._changed();
+  }
+
+  /**
+   * Read what `getTagReads` lists right away, not at the next round. For the tab in which badges
+   * are turned on or a topic is muted, once `getTagReads` can answer.
+   * @param {string[]} [anewIds] topics just muted: read also if the running round has read them
+   */
+  readTagsNow(anewIds = []) {
     this._loadSettings();
     if (!this.enabled) return;
-    this.poller.readTagsNow().catch((error) => console.warn('Reading for tags failed:', error));
+    this.poller
+      .readTagsNow(anewIds)
+      .catch((error) => console.warn('Reading for tags failed:', error));
   }
 
   /**
@@ -403,7 +475,7 @@ export class TopicService {
       nowMs: this.now(),
       // With toasts off, matches wait with the rest for the hourly digest
       filters: this.toastsOn ? this.filters : NO_FILTERS,
-      watchedIds: this._watchedIds(),
+      excludedIds: this._watchedOrMutedIds(),
       alertsOn: this.alertsOn,
     });
     // Stored first, so that matches found while the page is hidden are shown later
@@ -417,6 +489,7 @@ export class TopicService {
     if (!this.enabled) return;
     this._tell(this.feedListeners, topicId, { status, facts, partial });
     this._refresh();
+    this._noteMuteRead(topicId, { facts, partial });
     const record = this._topic(topicId);
     if (!isLiveTopic(record)) return;
     const nowMs = this.now();
@@ -442,7 +515,19 @@ export class TopicService {
   /** A topic that isn't watched was read for tags. */
   _handleTagFeed(topicId, { status, facts, partial }) {
     this._loadSettings();
-    if (this.enabled) this._tell(this.feedListeners, topicId, { status, facts, partial });
+    if (!this.enabled) return;
+    this._tell(this.feedListeners, topicId, { status, facts, partial });
+    this._refresh();
+    this._noteMuteRead(topicId, { facts, partial });
+  }
+
+  /** If the topic is muted, note what a read of its feed found, which can end the mute. */
+  _noteMuteRead(topicId, { facts, partial }) {
+    const before = this._mute(topicId);
+    const after = noteMuteRead(before, facts, this.now(), { partial });
+    if (after === before) return;
+    this._saveMute(after);
+    this._changed();
   }
 
   /** The round is through with the watched topics. Tag reads, which may follow, delay no alert. */
@@ -473,7 +558,8 @@ export class TopicService {
       if (!this._canToast() || !this.alertsOn) return null;
       const before = this._read(MEMORY_GM_KEY);
       this._refresh();
-      const taken = takeHeldMatches(before, { nowMs: this.now(), watchedIds: this._watchedIds() });
+      const excludedIds = this._watchedOrMutedIds();
+      const taken = takeHeldMatches(before, { nowMs: this.now(), excludedIds });
       return taken.memory === before ? null : taken;
     };
     // Two windows can become visible at the same moment
@@ -646,16 +732,45 @@ export class TopicService {
   _newTopicsDigest() {
     const before = this._read(MEMORY_GM_KEY);
     if (!before || !this._canToast() || !this.alertsOn) return null;
-    const digest = takeHourlyDigest(before, this.now(), this._watchedIds());
+    // A topic may have been muted in another tab while this one waited to alert
+    this._refresh();
+    const digest = takeHourlyDigest(before, this.now(), this._watchedOrMutedIds());
     return digest.memory === before ? null : digest;
   }
 
   // Internals
 
-  /** Wait until the first remote sync has settled. `init` comes just before `startSync`. */
+  /**
+   * Wait until the first remote sync has settled, also that of the mutes if it begins meanwhile.
+   * `init` comes just before `startSync`.
+   */
   async _firstSync() {
     await Promise.resolve();
-    await this.synced?.catch(() => {});
+    let synced;
+    do {
+      synced = this.synced;
+      await synced?.catch(() => {});
+    } while (synced !== this.synced);
+  }
+
+  /** Sync a store. `synced` then waits for this too, and rejects if any sync has failed. */
+  _addSync(store) {
+    const sync = async () => {
+      await store.syncRemote();
+      this._refresh();
+      // Something else may have picked up what the sync stored, without telling the page
+      if (this._isPageBehind()) this._changed();
+    };
+    const syncs = [this.synced, sync()];
+    // If one fails, the other is still waited for
+    this.synced = Promise.allSettled(syncs).then(() => Promise.all(syncs));
+  }
+
+  /** Sync the mutes, once per page load. */
+  _syncMutes() {
+    if (this.mutesSyncStarted) return;
+    this.mutesSyncStarted = true;
+    this._addSync(this.muteStore);
   }
 
   /** Take on settings, starting or stopping the checks. */
@@ -666,6 +781,10 @@ export class TopicService {
     this.toastsOn = Boolean(toastsOn);
     this.searchOn = Boolean(searchOn);
     this.repliesOn = Boolean(repliesOn);
+    if (this.enabled && this.syncStarted && !this.mutesSyncStarted) {
+      this._syncMutes();
+      this.synced.catch((error) => console.warn('Syncing muted topics failed:', error));
+    }
     if (this.enabled) this.poller.start();
     else this.poller.stop();
   }
@@ -686,8 +805,7 @@ export class TopicService {
     this.timeouts.schedule(() => {
       this._loadSettings();
       this._refresh();
-      const texts = this._storedTexts();
-      if (texts.some((text, i) => text !== this.notifiedTexts[i])) this._changed();
+      if (this._isPageBehind()) this._changed();
       this._showMatches();
       // The end of a round's watched part covers all its topics in one toast
       if (!this.poller.watchedPartRunning) this._alert();
@@ -696,7 +814,13 @@ export class TopicService {
   }
 
   _storedTexts() {
-    return [TOPIC_WATCHES_GM_KEY, TRENDING_GM_KEY].map((key) => this.getValue(key, null));
+    const keys = [TOPIC_WATCHES_GM_KEY, TOPIC_MUTES_GM_KEY, TRENDING_GM_KEY];
+    return keys.map((key) => this.getValue(key, null));
+  }
+
+  /** Whether what is stored has changed since the page was last told. */
+  _isPageBehind() {
+    return this._storedTexts().some((text, i) => text !== this.notifiedTexts[i]);
   }
 
   /** Call every listener; one that throws must not stop the others or the round. */
@@ -761,27 +885,95 @@ export class TopicService {
     return Object.hasOwn(this.map, topicId) ? this.map[topicId] : undefined;
   }
 
+  /** The mute of a topic, which may be a tombstone, or undefined. */
+  _mute(topicId) {
+    return Object.hasOwn(this.mutes, topicId) ? this.mutes[topicId] : undefined;
+  }
+
   _liveTopics() {
     return Object.values(this.map).filter(isLiveTopic);
   }
 
-  _watchedIds() {
-    return new Set(this._liveTopics().map((r) => r.topicId));
+  /** The topics that are never announced as new. */
+  _watchedOrMutedIds() {
+    return new Set([...this._liveTopics(), ...liveMutes(this.mutes)].map((r) => r.topicId));
   }
 
   _nowIso() {
     return new Date(this.now()).toISOString();
   }
 
+  /**
+   * Now, or just after the latest of these times if that is later. A merge keeps only a watch or
+   * mute that began after the last removal, and of a topic both watched and muted, what began last.
+   * @param {...(string|null|undefined)} times ISO
+   * @returns {string} ISO
+   */
+  _isoAfter(...times) {
+    const ms = Math.max(this.now(), ...times.map((time) => timeOf(time) + 1));
+    return new Date(ms).toISOString();
+  }
+
+  /** See `mute`. `mutedAt` tells the mute to undo from a later one of the same topic. */
+  _undoMute(topicId, mutedAt, watched) {
+    this._refresh();
+    const mute = this._mute(topicId);
+    // A mute made after a removal remembers it. `mutedAt` itself can be later if another device
+    // muted the topic too.
+    if (!isMuted(mute) || timeOf(mute.clearedAt) >= timeOf(mutedAt)) return false;
+    // One that a sync brought after the topic was muted. Read first: it goes with the mute.
+    const ended = watched ?? this.endedWatches.get(topicId);
+    this._saveMute(removeMute(mute, this._nowIso()));
+    if (ended) {
+      const lastMs = Math.max(timeOf(this._topic(topicId)?.removedAt), timeOf(mute.mutedAt));
+      const restored = {
+        ...ended,
+        // Just after the removal, or the merge would drop the record with its posts
+        watchedAt: new Date(lastMs + 1).toISOString(),
+        updatedAt: this._nowIso(),
+      };
+      this._saveTopics(mergeTopicMaps(this.map, { [topicId]: restored }));
+    }
+    this._changed();
+    return true;
+  }
+
   _setTopic(record) {
-    this.map = { ...this.map, [record.topicId]: record };
-    this._commit();
+    this._saveTopic(record);
+    this._changed();
   }
 
   _commit() {
-    this.map = this.store.save(this.map);
-    this.mapText = this.getValue(TOPIC_WATCHES_GM_KEY, null);
+    this._saveTopics(this.map);
     this._changed();
+  }
+
+  // These save without telling the page, for changes that take more than one
+
+  _saveTopic(record) {
+    this._saveTopics({ ...this.map, [record.topicId]: record });
+  }
+
+  _saveTopics(map) {
+    this.map = this.store.save(map);
+    this.mapText = this.getValue(TOPIC_WATCHES_GM_KEY, null);
+  }
+
+  _saveMute(record) {
+    this._saveMutes({ ...this.mutes, [record.topicId]: record });
+  }
+
+  _saveMutes(mutes) {
+    this.mutes = this.muteStore.save(mutes);
+    this.mutesText = this.getValue(TOPIC_MUTES_GM_KEY, null);
+    this._forgetEndedWatches();
+  }
+
+  /** Drop the kept watches whose mute is gone, so that a later mute's `undo` can't use them. */
+  _forgetEndedWatches() {
+    for (const topicId of this.endedWatches.keys()) {
+      if (!this.isMuted(topicId)) this.endedWatches.delete(topicId);
+    }
   }
 
   /**
@@ -791,10 +983,40 @@ export class TopicService {
   _refresh() {
     // The records can be large, so they are merged only when the stored text has changed
     const text = this.getValue(TOPIC_WATCHES_GM_KEY, null);
-    if (text === this.mapText) return false;
-    this.mapText = text;
-    this.map = mergeTopicMaps(this.store.load(), this.map);
+    const mutesText = this.getValue(TOPIC_MUTES_GM_KEY, null);
+    if (text === this.mapText && mutesText === this.mutesText) return false;
+    if (text !== this.mapText) {
+      this.mapText = text;
+      this.map = mergeTopicMaps(this.store.load(), this.map);
+    }
+    if (mutesText !== this.mutesText) {
+      this.mutesText = mutesText;
+      this.mutes = mergeMuteMaps(this.muteStore.load(), this.mutes);
+      this._forgetEndedWatches();
+    }
+    this._keepApart();
     return true;
+  }
+
+  /**
+   * End the watch or the mute of each topic that has both, whichever began first. A sync can bring
+   * that about, if one device watched the topic and another muted it. The end is the start of the
+   * other, so that every device comes to the same result. If that is long ago, it is now: the
+   * tombstone would be deleted before other devices, or even the remote table, have it.
+   */
+  _keepApart() {
+    const isLongAgo = (time) => this.now() - timeOf(time) > TOPIC_TOMBSTONE_TTL_MS / 2;
+    const endAt = (startedAt) => (isLongAgo(startedAt) ? this._nowIso() : startedAt);
+    for (const mute of liveMutes(this.mutes)) {
+      const topic = this._topic(mute.topicId);
+      if (!isLiveTopic(topic)) continue;
+      if (timeOf(mute.mutedAt) > timeOf(topic.watchedAt)) {
+        this.endedWatches.set(mute.topicId, topic);
+        this._saveTopic(removeTopicWatch(topic, endAt(mute.mutedAt)));
+      } else {
+        this._saveMute(removeMute(mute, endAt(topic.watchedAt)));
+      }
+    }
   }
 
   /** @returns {{version: number, trends: object[], status: string|undefined}} */

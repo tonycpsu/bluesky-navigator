@@ -138,47 +138,26 @@ export class CollectionStore {
   /**
    * Delete topics.
    * @param {string[]} ids
+   * @param {object} [options]
+   * @param {() => {has: (topicId: string) => boolean}} [options.except] the topics to keep all the
+   *   same, as a Set or anything else that can tell. Asked at the moment of the deletion, as
+   *   another tab may want them by then.
    * @returns {Promise<void>}
    */
-  async remove(ids) {
+  async remove(ids, { except } = {}) {
     if (!ids.length) return;
-    const forget = () => {
-      for (const id of ids) {
-        this._memory.delete(id);
-        this._unsavedIds.delete(id);
-      }
-    };
-    await this._run(
-      'readwrite',
-      (store) => ids.forEach((id) => store.delete(id)),
-      () => {
-        forget();
-        this._tell(ids);
-      },
-      forget
-    );
+    const given = new Set(ids);
+    await this._delete((id) => given.has(id), except);
   }
 
   /**
    * Delete every topic.
+   * @param {object} [options]
+   * @param {() => {has: (topicId: string) => boolean}} [options.except] as for `remove`
    * @returns {Promise<void>}
    */
-  async clear() {
-    await this._run(
-      'readwrite',
-      (store, done) => {
-        store.getAllKeys().onsuccess = ({ target }) => done(target.result);
-        store.clear();
-      },
-      (ids) => {
-        this._memory.clear();
-        if (ids.length) this._tell(ids);
-      },
-      () => {
-        this._memory.clear();
-        this._unsavedIds.clear();
-      }
-    );
+  async clear({ except } = {}) {
+    await this._delete(() => true, except);
   }
 
   /**
@@ -202,6 +181,33 @@ export class CollectionStore {
     this._channel?.close();
     this._stopWaiting(new Error('Closed'));
     this._disconnect();
+  }
+
+  /** Delete the topics that `isGiven` says and `except` doesn't keep. */
+  async _delete(isGiven, except = () => new Set()) {
+    const forget = (kept) => {
+      for (const id of [...this._memory.keys()]) {
+        if (!isGiven(id) || kept.has(id)) continue;
+        this._memory.delete(id);
+        this._unsavedIds.delete(id);
+      }
+    };
+    await this._run(
+      'readwrite',
+      (store, done) => {
+        store.getAllKeys().onsuccess = ({ target }) => {
+          const kept = except();
+          const ids = target.result.filter((id) => isGiven(id) && !kept.has(id));
+          ids.forEach((id) => store.delete(id));
+          done({ ids, kept });
+        };
+      },
+      ({ ids, kept }) => {
+        forget(kept);
+        if (ids.length) this._tell(ids);
+      },
+      () => forget(except())
+    );
   }
 
   _remember(topics) {

@@ -32,7 +32,7 @@ const note = (memory, trends, over = {}) =>
   noteTrends(memory, trends, {
     nowMs: T0,
     filters: kw('iran'),
-    watchedIds: new Set(),
+    excludedIds: new Set(),
     alertsOn: true,
     ...over,
   });
@@ -132,7 +132,7 @@ test('an empty first round is not the baseline', () => {
 
 test('new topics are matched or collected, and watched ones are neither', () => {
   const { memory, matches } = note(baseline(), [trend('iran'), trend('b'), trend('iran watched')], {
-    watchedIds: new Set(['iran watched']),
+    excludedIds: new Set(['iran watched']),
   });
   assert.deepEqual(ids(matches), ['iran']);
   assert.deepEqual(ids(memory.pending), ['b']);
@@ -149,7 +149,7 @@ test('pending keeps the latest rank and name, and drops topics now watched', () 
       ['c', 'c', 1],
     ]
   );
-  const third = note(second, [], { watchedIds: new Set(['c']) }).memory;
+  const third = note(second, [], { excludedIds: new Set(['c']) }).memory;
   assert.deepEqual(ids(third.pending), ['b']);
 });
 
@@ -278,7 +278,7 @@ test('keywords match inside text in scripts that attach words together', () => {
 });
 
 const take = (memory, over = {}) =>
-  takeHeldMatches(memory, { nowMs: T0, watchedIds: new Set(), ...over });
+  takeHeldMatches(memory, { nowMs: T0, excludedIds: new Set(), ...over });
 
 test('held matches survive later lists and are taken once', () => {
   const held = holdMatches(baseline(), [trend('a'), trend('b')], T0);
@@ -291,7 +291,7 @@ test('held matches survive later lists and are taken once', () => {
 
 test('held matches that are now watched are left out', () => {
   const held = holdMatches(baseline(), [trend('a'), trend('b')], T0);
-  const taken = take(held, { watchedIds: new Set(['a']) });
+  const taken = take(held, { excludedIds: new Set(['a']) });
   assert.deepEqual(ids(taken.matches), ['b']);
   assert.deepEqual(taken.memory.pending, []);
 });

@@ -126,11 +126,12 @@ export function matchesFilters(trend, { keywords = [], categories = [] } = {}) {
  *   nothing before the first list
  * @param {object[]} trends Trend[]
  * @param {{nowMs: number, filters: {keywords: string[], categories: string[]},
- *   watchedIds: Set<string>, alertsOn: boolean}} options
+ *   excludedIds: Set<string>, alertsOn: boolean}} options `excludedIds` are topics never to alert
+ *   about: the watched and the muted ones
  * @returns {{memory: object|null|undefined, matches: object[]}} `matches` are the new topics
  *   to alert about now; other new ones wait in `memory.pending`
  */
-export function noteTrends(memory, trends, { nowMs, filters, watchedIds, alertsOn }) {
+export function noteTrends(memory, trends, { nowMs, filters, excludedIds, alertsOn }) {
   const known = isMemory(memory)
     ? Object.entries(memory.ids).filter(([, seen]) => Number.isFinite(Date.parse(seen?.lastSeenAt)))
     : [];
@@ -149,7 +150,7 @@ export function noteTrends(memory, trends, { nowMs, filters, watchedIds, alertsO
     const isNew = !Object.hasOwn(ids, topicId);
     ids[topicId] = { firstSeenAt: ids[topicId]?.firstSeenAt ?? nowIso, lastSeenAt: nowIso };
     if (pending.has(topicId)) pending.set(topicId, pendingEntry(trend, nowMs));
-    if (first || !isNew || !alertsOn || watchedIds.has(topicId)) continue;
+    if (first || !isNew || !alertsOn || excludedIds.has(topicId)) continue;
     if (matchesFilters(trend, filters)) {
       matches.push(trend);
       pending.delete(topicId);
@@ -162,7 +163,7 @@ export function noteTrends(memory, trends, { nowMs, filters, watchedIds, alertsO
     memory: {
       version: MEMORY_VERSION,
       ids,
-      pending: alertsOn ? [...pending.values()].filter((t) => !watchedIds.has(t.topicId)) : [],
+      pending: alertsOn ? [...pending.values()].filter((t) => !excludedIds.has(t.topicId)) : [],
       held: first || !alertsOn ? [] : heldMatches(memory),
       lastDigestAt: first ? nowIso : memory.lastDigestAt,
     },
@@ -185,13 +186,13 @@ export function holdMatches(memory, matches, nowMs) {
 /**
  * Take the matches being held. Those held for over 24 hours join the pending topics instead.
  * @param {object|null|undefined} memory as from `noteTrends`
- * @param {{nowMs: number, watchedIds: Set<string>}} options `watchedIds` are topics to leave out
+ * @param {{nowMs: number, excludedIds: Set<string>}} options `excludedIds` are topics to leave out
  * @returns {{memory: object|null|undefined, matches: object[]}} the same memory if none are held
  */
-export function takeHeldMatches(memory, { nowMs, watchedIds }) {
+export function takeHeldMatches(memory, { nowMs, excludedIds }) {
   const held = isMemory(memory) ? heldMatches(memory) : [];
   if (held.length === 0) return { memory, matches: [] };
-  const wanted = held.filter(({ trend }) => !watchedIds.has(trend.topicId));
+  const wanted = held.filter(({ trend }) => !excludedIds.has(trend.topicId));
   const isFresh = ({ at }) => nowMs - Date.parse(at) <= HELD_TTL_MS;
   const expired = wanted.filter((h) => !isFresh(h)).map(({ trend }) => pendingEntry(trend, nowMs));
   return {
@@ -204,11 +205,11 @@ export function takeHeldMatches(memory, { nowMs, watchedIds }) {
  * Take the collected new topics once an hour has passed since the last digest.
  * @param {object|null|undefined} memory as from `noteTrends`
  * @param {number} nowMs
- * @param {Set<string>} [watchedIds] topics to leave out
+ * @param {Set<string>} [excludedIds] topics to leave out
  * @returns {{memory: object, topics: object[]}} `topics` by rank; memory that can't be used
  *   is replaced by an empty one
  */
-export function takeHourlyDigest(memory, nowMs, watchedIds = new Set()) {
+export function takeHourlyDigest(memory, nowMs, excludedIds = new Set()) {
   const nowIso = new Date(nowMs).toISOString();
   if (!isMemory(memory)) {
     return {
@@ -220,7 +221,7 @@ export function takeHourlyDigest(memory, nowMs, watchedIds = new Set()) {
   return {
     memory: { ...memory, pending: [], lastDigestAt: nowIso },
     topics: pendingTrends(memory, nowMs)
-      .filter((t) => !watchedIds.has(t.topicId))
+      .filter((t) => !excludedIds.has(t.topicId))
       .sort((a, b) => a.rank - b.rank),
   };
 }

@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
+import { createMute, removeMute } from '../../src/topics/topicMutes.js';
+import { muteAdapter } from '../../src/topics/topicMuteRemote.js';
 import { topicAdapter } from '../../src/topics/topicRemote.js';
 import {
   MAX_KNOWN_POSTS,
@@ -160,4 +162,64 @@ test('a table that cannot be defined is logged, and the select still runs', asyn
   assert.equal(errors.callCount(), 1);
   assert.equal(store.remoteFailed, false);
   assert.equal(remote.log[1], 'SELECT * FROM topicwatch;');
+});
+
+const MUTE_REQUESTS = ['DEFINE TABLE IF NOT EXISTS topicmute;', 'SELECT * FROM topicmute;'];
+const DAY = 24 * 60 * 60 * 1000;
+
+/** A store of muted topics whose remote table holds these rows. */
+function muteStore(rows = []) {
+  const remote = fakeRemote();
+  const { queryAll } = remote;
+  remote.queryAll = async (query) => {
+    await queryAll(query);
+    return rows;
+  };
+  const { getValue, setValue } = storage();
+  const writes = [];
+  const store = new RecordStore({
+    getValue,
+    setValue: (key, value) => {
+      writes.push(key);
+      setValue(key, value);
+    },
+    remote,
+    timers: TIMERS,
+    adapter: muteAdapter,
+  });
+  return { store, remote, writes };
+}
+
+/** A mute removed this long ago. */
+function removedMute(topicId, agoMs) {
+  const at = new Date(Date.parse(NOW) - agoMs).toISOString();
+  return removeMute(createMute({ topicId, name: topicId }, at), at);
+}
+
+test('the mutes table is cleaned up only if an old enough tombstone was read', async () => {
+  const live = createMute({ topicId: 'live', name: 'live' }, NOW);
+  for (const [rows, isCleaned] of [
+    [[], false],
+    [[live, removedMute('recent', 30 * DAY)], false],
+    [[live, removedMute('old', 30 * DAY + 1)], true],
+  ]) {
+    const { store, remote } = muteStore(rows);
+    await store.syncRemote();
+    assert.deepEqual(remote.log.slice(0, 2), MUTE_REQUESTS);
+    const others = remote.log.slice(2);
+    assert.equal(others.length, isCleaned ? 1 : 0);
+    if (isCleaned) assert.match(others[0], /^DELETE topicmute WHERE/);
+  }
+});
+
+test('an empty map is written only over a stored one', async () => {
+  const { store, writes } = muteStore();
+  assert.deepEqual(await store.syncRemote(), {});
+  assert.deepEqual(writes, []);
+
+  const old = removedMute('old', 31 * DAY);
+  const { getValue, setValue } = store;
+  setValue(muteAdapter.gmKey, JSON.stringify({ version: 1, mutes: { old } }));
+  await store.syncRemote();
+  assert.deepEqual(JSON.parse(getValue(muteAdapter.gmKey)), { version: 1, mutes: {} });
 });

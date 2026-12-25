@@ -49,6 +49,7 @@ import { CollectionStore } from './topics/CollectionStore.js';
 import { PostFacts } from './topics/PostFacts.js';
 import { createPublicApi } from './topics/publicApi.js';
 import { createTopicSource } from './topics/topicFeed.js';
+import { muteAdapter } from './topics/topicMuteRemote.js';
 import { topicAdapter } from './topics/topicRemote.js';
 import { parseFilterList } from './topics/topicTrends.js';
 import { removeLegacySeenBatches } from './watch/seenBatch.js';
@@ -464,10 +465,14 @@ function startNavigator() {
     };
   }
 
-  /** The settings the tag service follows, in the same way. Tags need the topics to be read. */
+  /**
+   * What the tag service follows, in the same way, with the muted topics as stored now. Tags need
+   * the topics to be read.
+   */
   function tagSettings(config) {
     const badgesOn = Boolean(config.get('topicBadges'));
-    return { enabled: badgesOn && Boolean(config.get('trendingTopics')), badgesOn };
+    const topicsOn = Boolean(config.get('trendingTopics'));
+    return { enabled: badgesOn && topicsOn, badgesOn, topicsOn, mutes: topicService.getMutes() };
   }
 
   /** The settings as stored now: `config` misses what other tabs have saved since. */
@@ -1382,11 +1387,12 @@ function startNavigator() {
     });
     topicService.init({
       store: new RecordStore({ ...storage, adapter: topicAdapter }),
+      muteStore: new RecordStore({ ...storage, adapter: muteAdapter }),
       source: createTopicSource({ api, publicApi, timers: storage.timers }),
       ...topicSettings(config),
       getSettings: storedTopicSettings,
       getTagReads: () => tagService.getTagReads(),
-      areTagsOn: () => tagService.isEnabled(),
+      areTagsOn: () => tagService.areBadgesOn(),
       // Clicking a topic toast opens its topic in the Watched tab, or the trending list
       showToasts: (toasts) => {
         // Toasts may have been turned on in another tab, after this one loaded without them
@@ -1406,22 +1412,24 @@ function startNavigator() {
       timers: storage.timers,
     });
     topicService.startSync().catch((error) => {
-      console.error('Failed to sync watched topics:', error);
+      console.error('Failed to sync watched and muted topics:', error);
+    });
+    const postFacts = new PostFacts({
+      api: api ?? publicApi,
+      timers: storage.timers,
+      isWanted: () => tagService.isCollecting(),
+      isListed: (uri) => tagService.isListed(uri),
     });
     tagService.init({
       createStore: () => new CollectionStore({ timers: storage.timers }),
-      facts: new PostFacts({
-        api: api ?? publicApi,
-        timers: storage.timers,
-        isWanted: () => tagService.isEnabled(),
-        isListed: (uri) => tagService.isListed(uri),
-      }),
+      facts: postFacts,
       topics: topicService,
       ...tagSettings(config),
       getSettings: () => tagSettings(storedConfig()),
       notify: () => document.dispatchEvent(new window.CustomEvent(TAGS_CHANGED_EVENT)),
       timers: storage.timers,
     });
+    document.addEventListener(TOPICS_CHANGED_EVENT, () => tagService.topicsChanged());
     watchedTab = new WatchedTab({ service: watchService, topics: topicService, config });
     syncWatchedTab();
     syncWatchBadge();
@@ -1444,6 +1452,10 @@ function startNavigator() {
       // the global shortcuts (Alt+H/N/..., Alt+., Alt+B, ?)
       default: new Handler('default', config, state, api),
     };
+
+    // Tells which thread a post is in, for leaving watched ones out when muting
+    handlers.feed.postFacts = postFacts;
+    handlers.feed.storedSetting = (key) => storedConfig().get(key);
 
     // Immediately hide loading indicator if no feed/item handler matches current URL
     // This handles pages like notifications, lists, search, settings

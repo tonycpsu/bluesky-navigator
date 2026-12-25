@@ -1,4 +1,5 @@
-// SurrealQL shared by the remote tables that hold one record per id (`watch`, `topicwatch`).
+// SurrealQL shared by the remote tables that hold one record per id (`watch`, `topicwatch`,
+// `topicmute`).
 
 import { isValidTimestamp } from '../StateManager.js';
 
@@ -23,17 +24,25 @@ function recordJson(record) {
  * @param {object} options
  * @param {string} options.table
  * @param {string} options.idField the record field holding its id
+ * @param {string} [options.startField] the record field holding when it began
  * @param {(id: any) => boolean} options.isValidId ids it rejects never reach a query
  * @param {(id: string) => string} options.recordId SurrealDB record id for a valid id
  * @param {number} options.tombstoneTtlMs how long tombstones are kept
  */
-export function recordQueries({ table, idField, isValidId, recordId, tombstoneTtlMs }) {
+export function recordQueries({
+  table,
+  idField,
+  startField = 'watchedAt',
+  isValidId,
+  recordId,
+  tombstoneTtlMs,
+}) {
   /** Whether a record or remote row has a valid id and timestamps. */
   function isValidRecord(record) {
     return (
       Boolean(record) &&
       isValidId(record[idField]) &&
-      isValidTimestamp(record.watchedAt) &&
+      isValidTimestamp(record[startField]) &&
       isValidTimestamp(record.updatedAt) &&
       (record.removedAt == null || isValidTimestamp(record.removedAt))
     );

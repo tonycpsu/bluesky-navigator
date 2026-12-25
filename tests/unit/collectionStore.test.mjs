@@ -130,6 +130,38 @@ test('remove and clear delete topics', async (t) => {
   assert.deepEqual(await store.load(), []);
 });
 
+test('remove and clear spare the topics to keep, asked for once they run', async (t) => {
+  const { indexedDB, newStore, stored } = setup(t);
+  const [store, other] = [newStore(), newStore()];
+  const heard = [];
+  other.onChange((ids) => heard.push(ids));
+  await store.put(['a', 'b', 'c', 'd'].map((id) => topic(id)));
+  let kept = new Set();
+  const except = () => kept;
+  const letGo = indexedDB.hold(DB);
+  const removing = store.remove(['a', 'b'], { except });
+  await settle();
+  kept = new Set(['a']);
+  letGo();
+  await removing;
+  assert.deepEqual(Object.keys(stored()), ['a', 'c', 'd']);
+  kept = new Set(['c', 'unknown']);
+  await store.clear({ except });
+  await settle();
+  assert.deepEqual(Object.keys(stored()), ['c']);
+  assert.deepEqual(heard, [['a', 'b', 'c', 'd'], ['b'], ['a', 'd']]);
+});
+
+test('remove and clear spare those topics in memory too', async (t) => {
+  const { newStore } = setup(t, { indexedDB: null });
+  const store = newStore();
+  await store.put(['a', 'b', 'c', 'd'].map((id) => topic(id)));
+  await store.remove(['a', 'b'], { except: () => new Set(['a']) });
+  assert.deepEqual(idsOf(await store.load()), ['a', 'c', 'd']);
+  await store.clear({ except: () => new Set(['c']) });
+  assert.deepEqual(idsOf(await store.load()), ['c']);
+});
+
 test('a change is told to the other stores with its topic ids, not to its own', async (t) => {
   const { newStore } = setup(t);
   const one = newStore();

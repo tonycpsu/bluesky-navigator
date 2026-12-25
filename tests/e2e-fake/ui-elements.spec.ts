@@ -18,6 +18,26 @@ test.describe('toolbar', () => {
     await expect(feed.toolbar).toBeVisible();
     await expect(feed.toolbar.locator('#bsky-navigator-search')).toBeVisible();
   });
+
+  test("a profile keeps its own, and Home's bars stay away, after leaving Home early", async ({
+    page,
+  }) => {
+    await expect(page.locator('#statusBar')).toBeVisible();
+    const post = page.locator('[data-testid^="feedItem-by-"]').first();
+    await post.locator('a[href^="/profile/"]:not([href*="/post/"])').first().click();
+    await expect(page).toHaveURL(/\/profile\/[^/]+$/);
+    const toolbar = page.locator('#bsky-navigator-toolbar');
+    await expect(toolbar).toHaveCount(1);
+    await expect(toolbar).toBeVisible();
+    const own = await toolbar.elementHandle();
+
+    // Home tries a last time to place its bars 10 seconds after it opened
+    await page.clock.runFor(11_000);
+    expect(await own!.evaluate((el) => el.isConnected)).toBe(true);
+    // Hidden ones count too: bsky.app keeps Home in the page
+    await expect(toolbar).toHaveCount(1);
+    await expect(page.locator('#statusBar')).toHaveCount(0);
+  });
 });
 
 test.describe('status bar', () => {

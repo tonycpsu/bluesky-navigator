@@ -1,14 +1,19 @@
 // The "Watched" tab on /notifications: a tab next to Bluesky's own notification tabs that
-// lists watched threads and their unseen replies, then watched topics and the trending list. All
-// DOM work lives here; the markup comes from watchedList.js and topics/topicsPanel.js.
+// lists watched threads and their unseen replies, then watched and muted topics and the trending
+// list. All DOM work lives here; the markup comes from watchedList.js and topics/topicsPanel.js.
 
+import { guardButtonKeys } from '../buttonKeys.js';
 import { waitForElement } from '../utils.js';
+import { mutedCount } from '../topics/muteCounts.js';
+import { muteTopic, unmuteTopic } from '../topics/muteTopic.js';
 import { TAGS_CHANGED_EVENT, tagService } from '../topics/TagService.js';
 import { TOPICS_CHANGED_EVENT } from '../topics/TopicService.js';
 import {
+  MUTED_COUNT_ATTR,
   TAGGED_LINE_ID,
   emptyView,
   morePage,
+  mutedCountText,
   openPage,
   orderTopics,
   parseTarget,
@@ -94,6 +99,11 @@ const MARK_LIST = 'list';
 const TAB_WRAP_CLASS = 'bsky-nav-watched-tab-wrap';
 const TAB_CLASS = 'bsky-nav-watched-tab';
 const PANEL_CLASS = 'bsky-nav-watched-panel';
+const MUTE_BUTTONS = ['mute', 'unmute']
+  .map((action) => `.${PANEL_CLASS} [data-topic-action="${action}"]`)
+  .join();
+
+let muteKeysGuarded = false;
 
 function isVisible(el) {
   return el.getClientRects().length > 0;
@@ -156,10 +166,12 @@ export class WatchedTab {
     // The trend whose watch was just refused, and whether trendsOpened() was called this visit
     this.limitTopicId = null;
     this.trendsNoted = false;
+    // The row whose Mute button was just refused: { section, topicId }
+    this.refusedMute = null;
 
     this._onWatchChanged = () => this._scheduleRender();
     this._onTagsChanged = () => {
-      if (this.active && this.panelEl) this._updateTaggedLine();
+      if (this.active && this.panelEl) this._updateNumbers();
     };
     this._onOpen = (event) => this.open(event.detail);
     this._onScroll = () => {
@@ -372,7 +384,7 @@ export class WatchedTab {
     const changed = this.parts.filter((part, i) => part.html !== html[i]);
     if (changed.length === 0) {
       this.focusAfterRender = null;
-      this._updateTaggedLine();
+      this._updateNumbers();
       this._settleScroll();
       return;
     }
@@ -385,7 +397,7 @@ export class WatchedTab {
       part.html = html[i];
       part.el.innerHTML = html[i];
     });
-    this._renderTaggedLine();
+    this._renderNumbers();
     this._restoreFocus(focused);
     this._holdScroll(anchors);
     this._settleScroll();
@@ -437,6 +449,8 @@ export class WatchedTab {
       isNew: (topicId) => this.topics.isNewSinceOpened(topicId),
       postOptions,
       limitTopicId: this.limitTopicId,
+      mutes: this.topics.getMutes(),
+      refusedMute: this.refusedMute,
     });
   }
 
@@ -444,6 +458,7 @@ export class WatchedTab {
   _startVisit() {
     this.view = emptyView();
     this.limitTopicId = null;
+    this.refusedMute = null;
     this.trendsNoted = false;
     if (this.restoreView && this._showTopics()) {
       try {
@@ -556,7 +571,8 @@ export class WatchedTab {
    * The topic rows whose place on screen a redraw should keep, best first: the one just acted
    * on, or the ones in view. Never a thread's: threads change places, and following one would
    * drag the page along. None at the top of the page, where new posts should show, or after an
-   * action on a thread, which redraws as it does without topics.
+   * action on a thread, which redraws as it does without topics. A row that muting or unmuting
+   * takes away leaves its place to the next ones of its section, or else to those before it.
    * @returns {Array<{key: string, top: number}>}
    */
   _scrollAnchors() {
@@ -564,6 +580,11 @@ export class WatchedTab {
     if (this.scrollGoal || (action && !action.rowKey)) return [];
     if (!action && window.scrollY === 0) return [];
     const headerHeight = this._headerHeight();
+    if (action?.isMuting) {
+      return action.rowsNear
+        .filter((el) => el.isConnected)
+        .map((el) => ({ key: keyOf(el, ROW_ATTRS), top: el.getBoundingClientRect().top }));
+    }
     return this._rows()
       .map(({ el, key }) => ({ key, top: el.getBoundingClientRect().top }))
       .filter(({ key, top }) =>
@@ -604,6 +625,8 @@ export class WatchedTab {
       // The header's height can change without a DOM mutation (resize, font load)
       else {
         this._updatePanelOffset();
+        // Home, kept behind this page, can mute more posts without an event
+        if (this._staleMutedCounts().length > 0) this._updateNumbers();
         this._settleScroll();
       }
     }, LEAVE_CHECK_MS);
@@ -642,8 +665,10 @@ export class WatchedTab {
 
   /**
    * Focus the control a topic action left off at, else the next watched topic, the first trend's
-   * bell or the panel. With no action, focus the control that had focus, if it was replaced; if
-   * it is gone, its topic's toggle or the panel.
+   * bell or the panel. After muting or unmuting, the same button of the next topic in the
+   * section comes before those, or, with none left there, the topic's own button elsewhere. With no
+   * action, focus the control that had focus, if it was replaced; if it is gone, its topic's toggle
+   * or the panel.
    */
   _restoreControlFocus(target, focused) {
     const key = target?.controlKey ?? focused;
@@ -655,11 +680,18 @@ export class WatchedTab {
     let el = controls.find(
       target?.postUri ? inPost : (control) => keyOf(control, CONTROL_ATTRS) === key
     );
+    if (!el && target?.isMuting) {
+      const { section, action, index, topicId } = target;
+      const others = this.panelEl.querySelectorAll(
+        `[data-topic-section="${section}"] [data-topic-action="${action}"]`
+      );
+      el = others[Math.min(index, others.length - 1)] || this._muteButtonFor(topicId);
+    }
     if (!el && target) {
       const toggles = this.panelEl.querySelectorAll('[data-topic-action="toggle"]');
       el =
         toggles[Math.min(target.index, toggles.length - 1)] ||
-        this.panelEl.querySelector('[data-topic-section="trending"] [data-topic-action]') ||
+        this.panelEl.querySelector('[data-topic-section="trending"] [aria-pressed]') ||
         this.panelEl;
     }
     if (!el) {
@@ -861,6 +893,10 @@ export class WatchedTab {
     this.parts = [0, 1].map(() => ({ el: document.createElement('div'), html: '' }));
     panel.append(...this.parts.map((part) => part.el));
     panel.addEventListener('click', (event) => this._onPanelClick(event));
+    if (!muteKeysGuarded) {
+      muteKeysGuarded = true;
+      guardButtonKeys(MUTE_BUTTONS, { once: true });
+    }
     // Middle-click opens a link in a new tab; that counts as opening it too
     panel.addEventListener('auxclick', (event) => {
       if (event.button === 1) this._onPanelClick(event);
@@ -914,15 +950,25 @@ export class WatchedTab {
       return;
     }
     if (event.type !== 'click') return;
+    const action = button.getAttribute('data-topic-action');
+    const isMuting = action === 'mute' || action === 'unmute';
+    // By the second click of a double-click, another topic can be under the pointer
+    if (isMuting && event.detail > 1) return;
     const rows = [...row.parentElement.children];
+    const index = rows.indexOf(row);
     this.focusAfterRender = {
       topicId,
+      action,
+      section: row.closest('[data-topic-section]').getAttribute('data-topic-section'),
       controlKey: keyOf(button, CONTROL_ATTRS),
       rowKey: keyOf(row, ROW_ATTRS),
-      index: rows.indexOf(row),
+      index,
+      isMuting,
+      rowsNear: [...rows.slice(index), ...rows.slice(0, index).reverse()],
     };
     this.limitTopicId = null;
-    this._doTopicAction(button.getAttribute('data-topic-action'), topicId);
+    this.refusedMute = null;
+    this._doTopicAction(action, topicId);
     this._saveView();
     this._scheduleRender();
   }
@@ -946,7 +992,47 @@ export class WatchedTab {
     } else if (action === 'unwatch') {
       this._collapseTopic(topicId);
       this.topics.unwatch(topicId);
+    } else if (action === 'mute') {
+      this._mute(topicId, this.focusAfterRender.section);
+    } else if (action === 'unmute') {
+      const mute = this.topics.getMutes().find((m) => m.topicId === topicId);
+      if (mute) unmuteTopic(mute);
     }
+  }
+
+  /** Mute the topic of a row in a section. */
+  _mute(topicId, section) {
+    const isTopic = (t) => t.topicId === topicId;
+    // A watched topic can be off the list
+    const topic = this.topics.getTrends().find(isTopic) ?? this.topics.getTopics().find(isTopic);
+    if (!topic) return;
+    const result = muteTopic(topic, {
+      onUndone: () => this._onMuteUndone(),
+      onFocusLost: () => this._focusTopic(topicId),
+    });
+    if (result.ok) this._collapseTopic(topicId);
+    else if (result.reason === 'limit') this.refusedMute = { section, topicId };
+  }
+
+  _onMuteUndone() {
+    this.refusedMute = null;
+    // Also when nothing was undone, as another tab's change isn't drawn yet
+    this._scheduleRender();
+  }
+
+  /** The keyboard was on the message about a topic, which is gone: go on from the topic. */
+  _focusTopic(topicId) {
+    if (!this.active || !this.panelEl) return;
+    this.render();
+    const button = this._muteButtonFor(topicId) || this._muteButtonFor(topicId, 'unmute');
+    (button || this.panelEl).focus({ preventScroll: true });
+  }
+
+  /** The first Mute (or Unmute) button for a topic, if it is there. */
+  _muteButtonFor(topicId, action = 'mute') {
+    return [...this.panelEl.querySelectorAll(`[data-topic-action="${action}"]`)].find(
+      (el) => el.closest('[data-topic-id]').getAttribute('data-topic-id') === topicId
+    );
   }
 
   _collapseTopic(topicId) {
@@ -954,19 +1040,35 @@ export class WatchedTab {
     this.view.pages.delete(topicId);
   }
 
-  /** Say how many posts are tagged, while tags are on. The line's text is all that changes. */
+  /** Say how many posts are tagged, while badges are on. The line's text is all that changes. */
   _renderTaggedLine() {
     const line = this.panelEl.querySelector(`#${TAGGED_LINE_ID}`);
     if (!line) return;
-    line.hidden = !tagService.isEnabled();
+    line.hidden = !tagService.areBadgesOn();
     const text = line.hidden ? '' : taggedPostsText(tagService.counts());
     if (line.textContent !== text) line.textContent = text;
   }
 
-  /** The same without the rest, keeping the page in place if the line grows. */
-  _updateTaggedLine() {
-    const anchors = this._scrollAnchors();
+  /** The counts of muted posts that no longer say what they should: [{el, text}]. */
+  _staleMutedCounts() {
+    return [...(this.panelEl?.querySelectorAll(`[${MUTED_COUNT_ATTR}]`) ?? [])]
+      .map((el) => {
+        const topicId = el.closest('[data-topic-id]').getAttribute('data-topic-id');
+        return { el, text: mutedCountText(mutedCount(topicId)) };
+      })
+      .filter(({ el, text }) => el.textContent !== text);
+  }
+
+  /** Fill in the numbers that change while the lists stay the same. */
+  _renderNumbers() {
     this._renderTaggedLine();
+    for (const { el, text } of this._staleMutedCounts()) el.textContent = text;
+  }
+
+  /** The same without the rest, keeping the page in place if a line grows. */
+  _updateNumbers() {
+    const anchors = this._scrollAnchors();
+    this._renderNumbers();
     this._holdScroll(anchors);
   }
 

@@ -97,6 +97,10 @@ const SHORTCUTS = {
       { keys: ['.'], description: 'Toggle read status' },
     ],
   },
+  'Trending Topics': {
+    contexts: ['feed'], // Home; on a profile M mutes the account
+    shortcuts: [{ keys: ['M'], description: 'Mute topic of post' }],
+  },
   'Quick Filters': {
     contexts: ['feed', 'profile'], // Filters apply to feeds
     shortcuts: [

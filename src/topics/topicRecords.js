@@ -43,8 +43,13 @@ function isoOf(ms) {
   return new Date(ms).toISOString();
 }
 
-/** The later of two ISO timestamps (either may be null). */
-function laterOf(a, b) {
+/**
+ * The later of two ISO timestamps (either may be null).
+ * @param {string|null|undefined} a
+ * @param {string|null|undefined} b
+ * @returns {string|null}
+ */
+export function laterOf(a, b) {
   if (!a) return b || null;
   if (!b) return a;
   const diff = timeOf(b) - timeOf(a);
@@ -74,7 +79,13 @@ function withLists(record) {
   return { ...record, known: knownOf(record), posts: postsOf(record) };
 }
 
-function compare(a, b) {
+/**
+ * Order two strings the same way on every device, for `sort`.
+ * @param {string} a
+ * @param {string} b
+ * @returns {number}
+ */
+export function compare(a, b) {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
@@ -605,8 +616,14 @@ function unionByUri(a, b, combine) {
   return [...byUri.values()];
 }
 
-/** A name or category from the copy updated last, the same whichever copy comes first. */
-function newerValue(a, b, field) {
+/**
+ * A text field, such as the name, from the copy updated last; the same whichever copy comes first.
+ * @param {object} a a record with `updatedAt`
+ * @param {object} b another copy of it
+ * @param {string} field
+ * @returns {string}
+ */
+export function newerValue(a, b, field) {
   const order = timeOf(a.updatedAt) - timeOf(b.updatedAt) || compare(a[field], b[field]);
   return order >= 0 ? a[field] : b[field];
 }

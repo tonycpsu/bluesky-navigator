@@ -57,8 +57,8 @@ export class TopicPoller {
    * @param {() => string[]} [options.getTagReads] the ids of the topics to read for tags after the
    *   watched ones, in order. Asked before each read; the round ends once it has no other ids than
    *   those already tried in this round.
-   * @param {() => boolean} [options.needsTrends] whether tags are on but no trends are known, so
-   *   that `readTagsNow` must read them first
+   * @param {() => boolean} [options.needsTrends] whether every trending topic is read for tags
+   *   but no trends are known, so that `readTagsNow` must read them first
    * @param {(trends: object[]) => void} options.onTrends
    * @param {(topicId: string, result: {status: 'ok' | 'gone', posts: object[],
    *   hiddenAuthors: string[], facts: object[], partial: boolean}) => void} options.onFeed what
@@ -141,7 +141,8 @@ export class TopicPoller {
     this.lastTriedAt = new Map();
     // When the last round had begun (ms) as this tab began its own or `readTagsNow`
     this.roundStartedAt = null;
-    // The topics tried since the present round or `readTagsNow` began, whether or not that succeeded
+    // The topics tried since the present round or `readTagsNow` began, whether or not that
+    // succeeded, without those wanted anew since
     this.triedInRound = new Set();
   }
 
@@ -190,16 +191,23 @@ export class TopicPoller {
    * Read the topics wanted for tags without waiting for the next round, whose time stays the same.
    * A round that is running does so itself. Does nothing if there are none, or while no requests
    * may be made or a round is due.
+   * @param {string[]} [anewIds] topics to read even if the running round has tried them, as what
+   *   it read wasn't used. Each is tried once more, in that round or right after it.
    */
-  async readTagsNow() {
+  async readTagsNow(anewIds = []) {
     const { epoch } = this;
+    anewIds.forEach((topicId) => this.triedInRound.delete(topicId));
+    let isAfterRound = false;
     while (this.round) {
       const result = await this.round.catch(() => null);
       // One skipped, as another tab took it, has read nothing
-      if (!result?.skipped) return;
+      if (result?.skipped) continue;
+      if (anewIds.every((topicId) => this.triedInRound.has(topicId))) return;
+      isAfterRound = true;
     }
     if (!this.started || this._blocked(epoch) || this._msUntilDue() <= 0) return;
-    this.triedInRound.clear();
+    // What the round has just tried isn't tried again
+    if (!isAfterRound) this.triedInRound.clear();
     if (this._nextTagRead() === undefined && !this.needsTrends()) return;
     this.roundStartedAt = this.claim.lastStartedAt();
     this.round = this._tagsOnly(epoch);

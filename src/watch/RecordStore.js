@@ -66,6 +66,8 @@ function recordOf(map, id) {
  *   none of them is valid
  * @property {(rows: object[]) => object} parseRows remote rows as a map
  * @property {(nowMs: number) => string} buildCleanup deletes old remote tombstones
+ * @property {(map: object, nowMs: number) => boolean} [needsCleanup] whether the rows a sync has
+ *   read hold any to delete; without it the cleanup runs with every sync
  * @property {string} [setupQuery] run once, before the store's first select
  */
 
@@ -119,12 +121,17 @@ export class RecordStore {
     return map;
   }
 
-  /** Re-read GM storage, merge `map` into it, prune and write it back. */
+  /**
+   * Re-read GM storage, merge `map` into it, prune and write it back. With nothing stored, an empty
+   * map isn't written.
+   */
   writeMerged(map) {
     const { gmKey, mapKey, mergeMaps, prune } = this.adapter;
     const stored = this.load();
     const merged = prune(mergeMaps(stored, map), this.timers.now());
-    this.setValue(gmKey, JSON.stringify({ version: STORAGE_VERSION, [mapKey]: merged }));
+    if (Object.keys(merged).length > 0 || this.getValue(gmKey, null) !== null) {
+      this.setValue(gmKey, JSON.stringify({ version: STORAGE_VERSION, [mapKey]: merged }));
+    }
     return { stored, merged };
   }
 
@@ -197,14 +204,14 @@ export class RecordStore {
 
   /**
    * Merge the remote table into local storage, push the records the remote copy lacks and
-   * delete old remote tombstones. If the remote table can't be loaded, remote pushes stop for
-   * the session; a failed push or cleanup only re-queues the ids. Pushes wait until this
-   * settles.
+   * delete old remote tombstones (see `needsCleanup`). If the remote table can't be loaded,
+   * remote pushes stop for the session; a failed push or cleanup only re-queues the ids. Pushes
+   * wait until this settles.
    * @returns {Promise<object|null>} the merged map, or null if remote is off or failed
    */
   async syncRemote() {
     if (!this.remoteActive) return null;
-    const { parseRows, buildSelect, buildCleanup, logNames } = this.adapter;
+    const { parseRows, buildSelect, buildCleanup, needsCleanup, logNames } = this.adapter;
     this.syncing = true;
     let remoteMap;
     try {
@@ -225,7 +232,10 @@ export class RecordStore {
       const failed = await this.upsertInChunks(toPush.map((id) => merged[id]));
       for (const id of failed) this.pending.add(id);
       try {
-        await this.remote.exec(buildCleanup(this.timers.now()));
+        const nowMs = this.timers.now();
+        if (needsCleanup?.(remoteMap, nowMs) ?? true) {
+          await this.remote.exec(buildCleanup(nowMs));
+        }
       } catch (error) {
         console.error(
           `[${logNames.store}] Failed to clean up remote ${logNames.one} tombstones:`,

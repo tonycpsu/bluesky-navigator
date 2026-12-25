@@ -445,6 +445,14 @@ const CONFIG_SCHEMA = {
         help: 'Mark posts that belong to a trending topic. Uses about 5 MB of data an hour while Bluesky is open and visible, plus lookups of the posts you see',
         showWhen: { trendingTopics: true },
       },
+      mutedTopicPosts: {
+        label: 'Posts in muted topics',
+        type: 'select',
+        options: ['Hide', 'Collapse'],
+        default: 'Hide',
+        help: "Hidden posts are counted in the status bar; click the count to see them. Mute a topic with M on Home, from a badge's menu or in the Watched tab",
+        showWhen: { trendingTopics: true },
+      },
     },
   },
   'Most Blocked': {

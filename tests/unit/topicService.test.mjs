@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { TOPICS_CHANGED_EVENT, TopicService, topicService } from '../../src/topics/TopicService.js';
 import { createTopicWatch, listedPosts } from '../../src/topics/topicRecords.js';
+import { createMute } from '../../src/topics/topicMutes.js';
+import { muteAdapter } from '../../src/topics/topicMuteRemote.js';
 import { topicAdapter } from '../../src/topics/topicRemote.js';
 import { RecordStore } from '../../src/watch/RecordStore.js';
 
@@ -67,9 +69,16 @@ function fakeRemote() {
   const remote = {
     enabled: true,
     table: {},
+    // The rows of the mutes' table
+    mutes: {},
     selects: [],
     async queryAll(query) {
       remote.selects.push(query);
+      if (query === 'SELECT * FROM topicmute;') return Object.values(remote.mutes);
+      if (query.includes('topicmute')) {
+        const mutedIds = [...query.matchAll(/topicmute:`(\w+)`/g)].map((m) => m[1]);
+        return mutedIds.filter((id) => remote.mutes[id]).map((id) => remote.mutes[id]);
+      }
       if (query === 'SELECT * FROM topicwatch;') return Object.values(remote.table);
       const ids = [...query.matchAll(/topicwatch:`(\w+)`/g)].map((m) => m[1]);
       return ids.filter((id) => remote.table[id]).map((id) => remote.table[id]);
@@ -77,6 +86,9 @@ function fakeRemote() {
     async exec(query) {
       for (const m of query.matchAll(/UPSERT topicwatch:`(\w+)` CONTENT (.*?);(?= UPSERT |$)/g)) {
         remote.table[m[1]] = JSON.parse(m[2]);
+      }
+      for (const m of query.matchAll(/UPSERT topicmute:`(\w+)` CONTENT (.*?);(?= UPSERT |$)/g)) {
+        remote.mutes[m[1]] = JSON.parse(m[2]);
       }
     },
   };
@@ -153,6 +165,7 @@ function makeTab({
   const getValue = (key, fallback) => values[key] ?? fallback;
   const setValue = (key, value) => (values[key] = value);
   tab.store = new RecordStore({ getValue, setValue, remote, timers, adapter: topicAdapter });
+  tab.muteStore = new RecordStore({ getValue, setValue, remote, timers, adapter: muteAdapter });
   if (records.length > 0) {
     const topics = Object.fromEntries(records.map((r) => [r.topicId, r]));
     values[topicAdapter.gmKey] = JSON.stringify({ version: 1, topics });
@@ -191,6 +204,7 @@ function makeTab({
   tab.start = () =>
     tab.service.init({
       store: tab.store,
+      muteStore: tab.muteStore,
       source: tab.source,
       ...stored,
       getSettings: () => stored,
@@ -1918,4 +1932,605 @@ test('a digest held back does not hold back the hourly one for new trending topi
   }
   assert.deepEqual(headlines(tab), ['1 new trending topic']);
   assert.equal(tab.reported('a'), 0);
+});
+
+// Muted topics
+
+const mutedIds = (tab) => tab.service.getMutes().map((m) => m.topicId);
+/** What GM storage holds, to tell whether anything was written. */
+const storedOf = (tab) => JSON.stringify(tab.values);
+const factAt = (atMs) => ({ uri: uriOf('p1'), at: atMs });
+const goneFeed = { status: 'gone', posts: [], hiddenAuthors: [], facts: [], partial: false };
+
+test('mute and unmute take effect at once and tell the page', () => {
+  const tab = makeTab();
+  const { changes } = tab;
+  assert.equal(tab.service.mute(trend('a')).ok, true);
+  assert.equal(tab.service.isMuted('a'), true);
+  assert.equal(tab.changes, changes + 1);
+  tab.service.unmute('a');
+  assert.equal(tab.service.isMuted('a'), false);
+  assert.deepEqual(tab.service.getMutes(), []);
+  assert.equal(tab.changes, changes + 2);
+  tab.service.unmute('a');
+  assert.equal(tab.changes, changes + 2);
+  // In the same millisecond as the removal
+  tab.service.mute(trend('a'));
+  assert.equal(tab.service.isMuted('a'), true);
+  tab.service.unmute('a');
+  assert.equal(tab.service.isMuted('a'), false);
+});
+
+test('getMutes gives the newest first', async () => {
+  const tab = makeTab();
+  for (const id of ['a', 'b', 'c']) {
+    tab.service.mute(trend(id));
+    await tab.timers.advance(SEC);
+  }
+  assert.deepEqual(mutedIds(tab), ['c', 'b', 'a']);
+  assert.equal(tab.service.getMutes()[0].name, 'Topic c');
+});
+
+test('a refused mute changes nothing: a watched topic stays watched', () => {
+  const tab = makeTab({ records: [watchedSince('w', T0 - HOUR)] });
+  for (let i = 0; i < 20; i++) assert.equal(tab.service.mute(trend(`t${i}`)).ok, true);
+  const before = storedOf(tab);
+  assert.deepEqual(tab.service.mute(trend('w')), { ok: false, reason: 'limit' });
+  assert.equal(storedOf(tab), before);
+  // One already muted isn't one more
+  assert.equal(tab.service.mute(trend('t3')).ok, true);
+  tab.service.unmute('t0');
+  assert.equal(tab.service.isWatched('w'), true);
+  tab.configure({ enabled: false });
+  assert.deepEqual(tab.service.mute(trend('w')), { ok: false, reason: 'disabled' });
+  assert.equal(tab.service.isWatched('w'), true);
+  assert.equal(tab.service.isMuted('w'), false);
+});
+
+test('a refused watch leaves a muted topic muted', () => {
+  const records = Array.from({ length: 20 }, (_, i) => watchedSince(`t${i}`, T0));
+  const tab = makeTab({ records });
+  tab.service.mute(trend('a'));
+  assert.deepEqual(tab.service.watch(trend('a')), { ok: false, reason: 'limit' });
+  assert.equal(tab.service.isMuted('a'), true);
+});
+
+test('watching a muted topic unmutes it, and muting it again stops the watch', () => {
+  const tab = makeTab();
+  tab.service.mute(trend('a'));
+  for (let i = 0; i < 3; i++) {
+    assert.deepEqual(tab.service.watch(trend('a')), { ok: true });
+    assert.deepEqual([tab.service.isWatched('a'), tab.service.isMuted('a')], [true, false]);
+    assert.equal(tab.service.mute(trend('a')).ok, true);
+    assert.deepEqual([tab.service.isWatched('a'), tab.service.isMuted('a')], [false, true]);
+  }
+  // Nothing comes back from storage either
+  const reloaded = makeTab({ values: tab.values, timers: tab.timers });
+  assert.deepEqual([reloaded.service.isWatched('a'), reloaded.service.isMuted('a')], [false, true]);
+});
+
+/** A tab that watches `a` with one post seen, one reported and one neither. */
+function watchingTab(options) {
+  const record = {
+    ...watchedSince('a', T0 - 2 * HOUR),
+    baselined: true,
+    lastAlertAt: iso(T0 - MIN),
+    known: ['p1', 'p2', 'p3'].map((id) => ({ uri: uriOf(id), at: iso(T0 - HOUR) })),
+    posts: [
+      post('p1', T0 - HOUR, { seenAt: iso(T0 - MIN), hidden: false }),
+      post('p2', T0 - HOUR, { reportedAt: iso(T0 - MIN), hidden: false }),
+      post('p3', T0 - HOUR, { hidden: false }),
+    ],
+  };
+  const tab = makeTab({ records: [record], values: roundJustRun(), ...options });
+  return { tab, record };
+}
+
+test('muting a watched topic leaves a tombstone; undo restores the watch and removes the mute', async () => {
+  const { tab, record } = watchingTab();
+  const { changes } = tab;
+  const muted = tab.service.mute(trend('a'));
+  assert.equal(tab.changes, changes + 1);
+  assert.deepEqual([tab.service.isWatched('a'), tab.service.isMuted('a')], [false, true]);
+  const tombstone = tab.store.load().a;
+  assert.ok(tombstone.removedAt);
+  assert.deepEqual(tombstone.posts, []);
+
+  await tab.timers.advance(5 * SEC);
+  muted.undo();
+  assert.equal(tab.changes, changes + 2);
+  assert.deepEqual([tab.service.isWatched('a'), tab.service.isMuted('a')], [true, false]);
+  const restored = tab.store.load().a;
+  assert.deepEqual(restored.posts, record.posts);
+  assert.deepEqual(restored.known, record.known);
+  assert.equal(restored.lastAlertAt, record.lastAlertAt);
+  assert.ok(restored.watchedAt > tombstone.removedAt);
+
+  // A second click does nothing
+  tab.service.unwatch('a');
+  const before = storedOf(tab);
+  muted.undo();
+  assert.equal(storedOf(tab), before);
+});
+
+test('undo without a former watch only removes the mute', () => {
+  const tab = makeTab();
+  tab.service.mute(trend('a')).undo();
+  assert.deepEqual([tab.service.isWatched('a'), tab.service.isMuted('a')], [false, false]);
+});
+
+test('a restored watch outlives old copies of it on another device', async () => {
+  const remote = fakeRemote();
+  const { tab, record } = watchingTab({ remote });
+  const { undo } = tab.service.mute(trend('a'));
+  await tab.timers.advance(6 * SEC);
+  assert.ok(remote.table.a.removedAt);
+  assert.equal(remote.mutes.a.removedAt, null);
+  undo();
+  remote.table.a = record;
+  await tab.timers.advance(6 * SEC);
+  assert.deepEqual(remote.table.a.posts, record.posts);
+  assert.equal(remote.table.a.removedAt, null);
+  assert.ok(remote.mutes.a.removedAt);
+  assert.equal(tab.service.isWatched('a'), true);
+});
+
+test('undo works after a sync or another tab wrote in between', async () => {
+  const { tab, record } = watchingTab();
+  const { undo } = tab.service.mute(trend('a'));
+  await tab.timers.advance(SEC);
+  // Another device muted the topic too, a little later, and another tab muted a second one
+  const nowIso = iso(tab.timers.now());
+  tab.muteStore.save({ a: createMute(trend('a', 1, { name: 'Renamed' }), nowIso) });
+  tab.muteStore.save({ b: createMute(trend('b'), nowIso) });
+  tab.store.save({ c: watchedSince('c', tab.timers.now()) });
+  await tab.timers.advance(SEC);
+  undo();
+  assert.deepEqual(mutedIds(tab), ['b']);
+  assert.deepEqual(tab.topic('a').posts, record.posts);
+  assert.equal(tab.service.isWatched('c'), true);
+});
+
+test('undo does nothing if the mute was removed meanwhile, also if it was made again', async () => {
+  for (const again of [false, true]) {
+    const { tab } = watchingTab();
+    const { undo } = tab.service.mute(trend('a'));
+    await tab.timers.advance(SEC);
+    const other = makeTab({ values: tab.values, timers: tab.timers });
+    other.service.unmute('a');
+    if (again) other.service.mute(trend('a'));
+    const before = storedOf(tab);
+    undo();
+    assert.equal(storedOf(tab), before);
+    assert.deepEqual([tab.service.isWatched('a'), tab.service.isMuted('a')], [false, again]);
+  }
+});
+
+test('undo of a mute that was there already leaves it', () => {
+  const tab = makeTab();
+  tab.service.mute(trend('a'));
+  tab.service.mute(trend('a')).undo();
+  assert.equal(tab.service.isMuted('a'), true);
+});
+
+test('a mute says whether it is new, and its undo whether it worked', async () => {
+  const tab = makeTab();
+  const first = tab.service.mute(trend('a'));
+  assert.equal(first.isNew, true);
+  const again = tab.service.mute(trend('a'));
+  assert.deepEqual([again.ok, again.isNew, again.undo()], [true, false, false]);
+  assert.equal(first.undo(), true);
+  assert.equal(first.undo(), false);
+
+  // Removed and made again in another tab
+  const { undo } = tab.service.mute(trend('a'));
+  await tab.timers.advance(SEC);
+  const other = makeTab({ values: tab.values, timers: tab.timers });
+  other.service.unmute('a');
+  other.service.mute(trend('a'));
+  assert.equal(undo(), false);
+  // A mute that this tab hasn't heard of isn't new either
+  other.service.mute(trend('b'));
+  assert.equal(tab.service.mute(trend('b')).isNew, false);
+});
+
+test('a topic muted on one device and watched on another keeps what was done last', async () => {
+  for (const [muted, watched] of [
+    [T0 - MIN, T0 - HOUR],
+    [T0 - HOUR, T0 - MIN],
+  ]) {
+    const remote = fakeRemote();
+    remote.mutes.a = createMute(trend('a'), iso(muted));
+    const tab = makeTab({ remote, records: [watchedSince('a', watched)] });
+    await tab.service.startSync();
+    const isMuteLast = muted > watched;
+    assert.equal(tab.service.isMuted('a'), isMuteLast);
+    assert.equal(tab.service.isWatched('a'), !isMuteLast);
+    await tab.timers.advance(MIN);
+    assert.equal(Boolean(remote.mutes.a.removedAt), !isMuteLast);
+    assert.equal(Boolean(remote.table.a.removedAt), isMuteLast);
+  }
+});
+
+/** A tab that muted `a` before its first sync brought the watch that another device made. */
+async function mutedBeforeSync() {
+  const { record } = watchingTab();
+  const remote = fakeRemote();
+  remote.table.a = record;
+  const { queryAll } = remote;
+  const loaded = deferred();
+  remote.queryAll = async (query) => {
+    if (query === 'SELECT * FROM topicwatch;') await loaded.promise;
+    return queryAll(query);
+  };
+  const tab = makeTab({ remote });
+  const synced = tab.service.startSync();
+  await flush();
+  const { undo } = tab.service.mute(trend('a'));
+  await tab.timers.advance(SEC);
+  loaded.resolve();
+  await synced;
+  await tab.timers.advance(6 * SEC);
+  assert.deepEqual([tab.service.isWatched('a'), tab.service.isMuted('a')], [false, true]);
+  assert.ok(remote.table.a.removedAt);
+  return { tab, remote, record, undo };
+}
+
+test('undo restores a watch that a sync brought only after the mute', async () => {
+  const { tab, remote, record, undo } = await mutedBeforeSync();
+  undo();
+  assert.deepEqual([tab.service.isWatched('a'), tab.service.isMuted('a')], [true, false]);
+  assert.deepEqual(tab.topic('a').posts, record.posts);
+  await tab.timers.advance(6 * SEC);
+  assert.equal(remote.table.a.removedAt, null);
+  assert.deepEqual(remote.table.a.posts, record.posts);
+  assert.ok(remote.mutes.a.removedAt);
+});
+
+test('a watch ended by an earlier mute is not restored by the undo of a later one', async () => {
+  for (const unmutedHere of [true, false]) {
+    const { tab, undo } = await mutedBeforeSync();
+    const unmuter = unmutedHere ? tab : makeTab({ values: tab.values, timers: tab.timers });
+    unmuter.service.unmute('a');
+    const later = tab.service.mute(trend('a'));
+    undo();
+    assert.equal(tab.service.isMuted('a'), true);
+    later.undo();
+    assert.deepEqual([tab.service.isWatched('a'), tab.service.isMuted('a')], [false, false]);
+  }
+});
+
+test('a watch or mute that ended by an old one of the other kind stays ended', async () => {
+  for (const isMuteLast of [true, false]) {
+    // Around 30 days, after which tombstones are deleted
+    for (const days of [29, 30, 40]) {
+      const [older, newer] = [T0 - (days + 10) * DAY, T0 - days * DAY + SEC];
+      const remote = fakeRemote();
+      remote.mutes.a = createMute(trend('a'), iso(isMuteLast ? newer : older));
+      const tab = makeTab({ remote, records: [watchedSince('a', isMuteLast ? older : newer)] });
+      await tab.service.startSync();
+      await tab.timers.advance(MIN);
+      const loser = isMuteLast ? remote.table.a : remote.mutes.a;
+      assert.ok(loser.removedAt, `${days} days, mute last: ${isMuteLast}`);
+
+      if (isMuteLast) tab.service.unmute('a');
+      else tab.service.unwatch('a');
+      await tab.timers.advance(MIN);
+      const { values, timers } = tab;
+      const reloaded = makeTab({ remote, values, timers });
+      await reloaded.service.startSync();
+      const { service } = reloaded;
+      assert.deepEqual([service.isWatched('a'), service.isMuted('a')], [false, false]);
+    }
+  }
+});
+
+test('startSync brings and sends mutes, and tells the page', async () => {
+  const remote = fakeRemote();
+  remote.mutes.b = createMute(trend('b'), iso(T0 - MIN));
+  const tab = makeTab({ remote });
+  tab.service.mute(trend('a'));
+  const { changes } = tab;
+  await tab.service.startSync();
+  assert.deepEqual(mutedIds(tab), ['a', 'b']);
+  assert.ok(tab.changes > changes);
+  assert.deepEqual(Object.keys(remote.mutes).sort(), ['a', 'b']);
+});
+
+/** A remote that logs the requests about muted topics in `muteLog`. */
+function loggedRemote() {
+  const remote = fakeRemote();
+  remote.muteLog = [];
+  for (const name of ['queryAll', 'exec']) {
+    const send = remote[name];
+    remote[name] = (query) => {
+      if (query.includes('topicmute')) remote.muteLog.push(query);
+      return send(query);
+    };
+  }
+  return remote;
+}
+const MUTE_REQUESTS = ['DEFINE TABLE IF NOT EXISTS topicmute;', 'SELECT * FROM topicmute;'];
+
+test('with nothing muted, a page load reads the synced mutes and stores nothing', async () => {
+  const remote = loggedRemote();
+  const tab = makeTab({ remote });
+  await tab.service.startSync();
+  assert.deepEqual(remote.muteLog, MUTE_REQUESTS);
+  assert.equal(tab.values[muteAdapter.gmKey], undefined);
+});
+
+test('mutes are synced once topics are turned on, and only once', async () => {
+  const remote = loggedRemote();
+  remote.mutes.b = createMute(trend('b'), iso(T0 - MIN));
+  const tab = makeTab({ remote, enabled: false });
+  await tab.service.startSync();
+  await tab.timers.advance(HOUR);
+  assert.deepEqual(remote.muteLog, []);
+
+  const { changes } = tab;
+  tab.configure({ enabled: true });
+  await tab.timers.advance(SEC);
+  assert.deepEqual(remote.muteLog, MUTE_REQUESTS);
+  assert.deepEqual(mutedIds(tab), ['b']);
+  assert.ok(tab.changes > changes);
+
+  tab.configure({ enabled: false });
+  tab.configure({ enabled: true });
+  await tab.timers.advance(MIN);
+  assert.deepEqual(remote.muteLog, MUTE_REQUESTS);
+});
+
+test('mutes are synced once a tab notices that another one turned topics on again', async () => {
+  const remote = loggedRemote();
+  remote.mutes.b = createMute(trend('b'), iso(T0 - MIN));
+  const stored = {};
+  const tab = makeTab({ remote, stored });
+  // Turned off elsewhere while this page loaded
+  stored.enabled = false;
+  tab.visibility.set(false);
+  await tab.service.startSync();
+  await tab.timers.advance(5 * MIN);
+  assert.deepEqual(remote.muteLog, []);
+
+  stored.enabled = true;
+  await tab.timers.advance(MIN);
+  assert.deepEqual(remote.muteLog, MUTE_REQUESTS);
+  assert.deepEqual(mutedIds(tab), ['b']);
+});
+
+test('matches held while topics are off wait for the sync of the mutes', async () => {
+  const { values, timers } = await hiddenWithMatches(2);
+  const remote = fakeRemote();
+  remote.mutes.m0 = createMute(trend('m0'), iso(timers.now()));
+  const { queryAll } = remote;
+  const loaded = deferred();
+  remote.queryAll = async (query) => {
+    if (query === 'SELECT * FROM topicmute;') await loaded.promise;
+    return queryAll(query);
+  };
+  const tab = makeTab({ values, timers, remote, alertsOn: true, enabled: false });
+  await tab.service.startSync();
+  tab.configure({ enabled: true });
+  await timers.advance(5 * SEC);
+  assert.deepEqual(tab.toasts, []);
+  loaded.resolve();
+  await timers.advance(SEC);
+  assert.deepEqual(authors(tab), ['Bridge 1']);
+});
+
+test('the page is told of synced mutes that were asked about before the sync ended', async () => {
+  const remote = fakeRemote();
+  remote.mutes.b = createMute(trend('b'), iso(T0 - MIN));
+  const [selected, pushed] = [deferred(), deferred()];
+  const { queryAll, exec } = remote;
+  remote.queryAll = async (query) => {
+    if (query === 'SELECT * FROM topicmute;') await selected.promise;
+    return queryAll(query);
+  };
+  let isPushing = false;
+  remote.exec = async (query) => {
+    if (query.startsWith('UPSERT topicmute')) {
+      isPushing = true;
+      await pushed.promise;
+    }
+    return exec(query);
+  };
+  const tab = makeTab({ remote });
+  tab.service.mute(trend('a'));
+  const synced = tab.service.startSync();
+  // The watched topics are through
+  await flush();
+  const { changes } = tab;
+  selected.resolve();
+  await flush();
+  assert.equal(isPushing, true);
+  // As the tag service does when it looks at the settings
+  assert.deepEqual(mutedIds(tab), ['a', 'b']);
+  assert.equal(tab.changes, changes);
+  pushed.resolve();
+  await synced;
+  assert.equal(tab.changes, changes + 1);
+});
+
+test('a visible second window picks up a mute within a minute', async () => {
+  const one = makeTab({ values: roundJustRun() });
+  const two = makeTab({ values: one.values, timers: one.timers });
+  await one.timers.advance(SEC);
+  one.service.mute(trend('a'));
+  two.service.mute(trend('b'));
+  const { changes } = one;
+  await one.timers.advance(MIN);
+  assert.ok(one.changes > changes);
+  for (const tab of [one, two]) {
+    assert.deepEqual([tab.service.isMuted('a'), tab.service.isMuted('b')], [true, true]);
+  }
+});
+
+test('a topic id that names an object method can be muted, and is not before', () => {
+  const tab = makeTab();
+  assert.equal(tab.service.isMuted('constructor'), false);
+  tab.service.unmute('constructor');
+  tab.service.mute(trend('constructor')).undo();
+  assert.equal(tab.service.isMuted('constructor'), false);
+  tab.service.mute(trend('constructor'));
+  assert.deepEqual(mutedIds(tab), ['constructor']);
+});
+
+// Muted topics and alerts
+
+test('a muted topic gives no match toast and is not in the hourly digest', async () => {
+  const tab = makeTab({
+    alertsOn: true,
+    filters: { keywords: ['bridge'], categories: [] },
+    trends: [trend('x')],
+  });
+  await tab.timers.advance(MIN);
+  tab.service.mute(trend('m'));
+  tab.service.mute(trend('n'));
+  tab.trends = [
+    trend('x'),
+    trend('m', 2, { name: 'Bridge closed' }),
+    trend('n', 3),
+    trend('o', 4),
+    trend('p', 5),
+  ];
+  await tab.timers.advance(11 * MIN);
+  assert.deepEqual(tab.toasts, []);
+  // Muted while waiting for the digest
+  tab.service.mute(trend('o'));
+  await tab.timers.advance(2 * HOUR);
+  assert.deepEqual(authors(tab), ['1 new trending topic']);
+});
+
+test('a topic muted after the last read of the trends is left out of the hourly digest', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const tab = makeTab({ alertsOn: true, trends: [trend('x')] });
+  await tab.timers.advance(MIN);
+  tab.trends = [trend('x'), trend('n', 2), trend('o', 3)];
+  await tab.timers.advance(10 * MIN);
+  tab.trends = () => {
+    throw new Error('offline');
+  };
+  const other = makeTab({ values: tab.values, timers: tab.timers });
+  other.visibility.set(true);
+  other.service.mute(trend('n'));
+  await tab.timers.advance(HOUR);
+  assert.deepEqual(authors(tab), ['1 new trending topic']);
+});
+
+test('a topic that was muted when it first appeared is not announced once unmuted', async () => {
+  const tab = makeTab({ alertsOn: true, trends: [trend('x')] });
+  await tab.timers.advance(MIN);
+  tab.service.mute(trend('n'));
+  tab.trends = [trend('x'), trend('n', 2)];
+  await tab.timers.advance(10 * MIN);
+  tab.service.unmute('n');
+  await tab.timers.advance(2 * HOUR);
+  assert.deepEqual(tab.toasts, []);
+});
+
+test('a topic muted in another tab after its match was held is not announced', async () => {
+  const tab = await hiddenWithMatches(2);
+  const other = makeTab({ values: tab.values, timers: tab.timers, alertsOn: true });
+  other.visibility.set(true);
+  other.service.mute(trend('m0'));
+  tab.visibility.set(false);
+  await tab.timers.advance(SEC);
+  assert.deepEqual(authors(tab), ['Bridge 1']);
+});
+
+test('matches wait for the first sync, which may bring a mute from another device', async () => {
+  const { values, timers } = await hiddenWithMatches(2);
+  const remote = fakeRemote();
+  remote.mutes.m0 = createMute(trend('m0'), iso(timers.now()));
+  const { queryAll } = remote;
+  const loaded = deferred();
+  remote.queryAll = async (query) => {
+    if (query === 'SELECT * FROM topicmute;') await loaded.promise;
+    return queryAll(query);
+  };
+  const tab = makeTab({ values, timers, remote, alertsOn: true });
+  tab.service.startSync();
+  await timers.advance(5 * SEC);
+  assert.deepEqual(tab.toasts, []);
+  loaded.resolve();
+  await timers.advance(SEC);
+  assert.deepEqual(authors(tab), ['Bridge 1']);
+});
+
+// The end of a mute
+
+/** A tab that muted `a` and is then away for `days`, with that feed answering afterwards. */
+async function backAfter(days, answer) {
+  const tab = makeTab({ getTagReads: () => ['a'] });
+  tab.feeds.a = feed([], { facts: [factAt(T0 - HOUR)] });
+  tab.service.mute(trend('a'));
+  await tab.timers.advance(MIN);
+  tab.visibility.set(true);
+  await tab.timers.advance(days * DAY);
+  assert.equal(tab.service.isMuted('a'), true);
+  tab.feeds.a = answer(tab.timers.now());
+  tab.visibility.set(false);
+  // Being back is not enough, only a read can tell
+  assert.equal(tab.service.isMuted('a'), true);
+  await tab.timers.advance(MIN);
+  return tab;
+}
+
+test('a read that finds nothing newer than 7 days ends a mute, also if the feed is gone', async () => {
+  for (const answer of [
+    (nowMs) => feed([], { facts: [factAt(nowMs - 8 * DAY)] }),
+    () => feed([], { facts: [] }),
+    () => goneFeed,
+  ]) {
+    const tab = await backAfter(20, answer);
+    assert.equal(tab.service.isMuted('a'), false);
+    assert.ok(tab.muteStore.load().a.removedAt);
+  }
+});
+
+test('a mute outlasts any time away, and reads that fail, miss a page or find a newer post', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  for (const answer of [
+    (nowMs) => feed([], { facts: [factAt(nowMs - 6 * DAY)] }),
+    () => feed([], { facts: [], partial: true }),
+    () => () => {
+      throw new Error('offline');
+    },
+  ]) {
+    const tab = await backAfter(20, answer);
+    assert.equal(tab.service.isMuted('a'), true);
+  }
+  const tab = await backAfter(6, () => goneFeed);
+  assert.equal(tab.service.isMuted('a'), true);
+});
+
+test('a read as watched that ends after the topic was muted counts for the mute', async () => {
+  const answer = deferred();
+  const tab = makeTab({
+    records: [watchedSince('a', T0 - HOUR)],
+    feeds: { a: () => answer.promise },
+  });
+  await tab.timers.advance(3 * SEC);
+  assert.deepEqual(tab.requests, ['trends', 'a']);
+  // The poller takes the topic as watched until this tab reads what the other one stored
+  const other = makeTab({ values: tab.values, timers: tab.timers });
+  other.service.mute(trend('a'));
+  answer.resolve(feed([post('p1', T0)], { facts: [factAt(T0)] }));
+  await tab.timers.advance(SEC);
+  assert.equal(tab.service.isWatched('a'), false);
+  assert.equal(tab.service.getMutes()[0].lastActiveAt, iso(T0));
+});
+
+test('reads after topics are turned off do nothing to a mute', async () => {
+  const answer = deferred();
+  const stored = {};
+  const tab = makeTab({ stored, getTagReads: () => ['a'], feeds: { a: () => answer.promise } });
+  tab.service.mute(trend('a'));
+  await tab.timers.advance(3 * SEC);
+  stored.enabled = false;
+  answer.resolve(feed([], { facts: [factAt(T0)] }));
+  await tab.timers.advance(SEC);
+  assert.equal(tab.service.getMutes()[0].lastActiveAt, null);
 });

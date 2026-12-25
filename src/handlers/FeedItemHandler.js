@@ -2,7 +2,7 @@
 
 import constants from '../constants.js';
 import * as utils from '../utils.js';
-import { ItemHandler } from './ItemHandler.js';
+import { ItemHandler, badgePlaceAbove, isHidden, postOfHref } from './ItemHandler.js';
 import { periodToMs, tagTimestampAgeAt } from '../timestampAge.js';
 import { format, formatDistanceToNowStrict } from 'date-fns';
 import icons from '../icons.js';
@@ -10,6 +10,25 @@ import { LAYOUT_CHANGED_EVENT } from '../components/LeftSidebar.js';
 import { watchService, WATCH_CHANGED_EVENT } from '../watch/WatchService.js';
 import { hiddenAsRead } from '../watch/watchRecords.js';
 import { virtualizedListActive } from '../bskyFeatureOverride.js';
+import { topicService } from '../topics/TopicService.js';
+import { tagService } from '../topics/TagService.js';
+import { decideMutes } from '../topics/feedMutes.js';
+import { noteMuted } from '../topics/muteCounts.js';
+import { READER_MUTES_EVENT, muteTopic, showMutedPosts } from '../topics/muteTopic.js';
+import { trendOf } from '../topics/topicMenu.js';
+import { TOPICS_OFF_MESSAGE } from '../topics/topicsPanel.js';
+import { showMessageToast } from '../markdownLinks/backupPost.js';
+import { MODAL_DIALOG_SELECTOR } from '../bskyDialog.js';
+import {
+  MUTED_CLASS,
+  collapsedIdIn,
+  collapsedRows,
+  placeMutedLine,
+  removeMutedLine,
+  rowOfItem,
+  updateCollapsedLines,
+  updateMutedCount,
+} from './mutedPosts.js';
 import { didOfUri, selfRepliesToPrehide } from './selfReplyPrehide.js';
 import {
   VFT_HIDDEN_CLASS,
@@ -75,6 +94,75 @@ const FEED_ANCHORS_MAX = 50;
 
 const { waitForElement, announceToScreenReader, getAnimationDuration } = utils;
 
+/** The links to profiles in bsky.app's navigation, among them the one to the user's own. */
+const OWN_LINK_SELECTOR = 'nav[role="navigation"] a[href^="/profile/"]';
+
+/** What counts as the reader having begun to use the feed. */
+const INPUT_EVENTS = ['wheel', 'touchstart', 'pointerdown', 'keydown'];
+
+/** What `M` leaves the page alone for: dialogs and menus, the script's and bsky.app's. */
+const OPEN_LAYER_SELECTOR = `${MODAL_DIALOG_SELECTOR}, [role="menu"], .bsky-nav-timeout-popup`;
+/**
+ * How long, on Home, a mute the reader has asked for waits for the topic's posts. Those found later
+ * are treated like any others.
+ */
+const SETTLE_MS = 30 * 1000;
+
+/**
+ * The posts muted on Home. Shared by the feed handlers, as bsky.app keeps Home behind a profile,
+ * whose handler's filterItems() goes over Home's posts too.
+ */
+const homeMutes = {
+  /** The Tag to show for each muted post, by its id (`muteIdOf`), as last decided. */
+  tags: new Map(),
+  /** Muted ids whose row in one thread is left alone (`muteRowKey`). */
+  spared: new Set(),
+  /** The ids of the posts there have been when it was decided. */
+  known: new Set(),
+  /** Whether the reader chose to see them. */
+  revealed: false,
+  /** Whether each is collapsed to one line instead of hidden (the setting `mutedTopicPosts`). */
+  collapses: false,
+  /** Whether the last filter run left marks or lines on posts. */
+  hasMarks: false,
+  /** The ids of the collapsed posts the reader has opened since the page loaded. */
+  opened: new Set(),
+  /**
+   * The topics the reader has just muted, none of whose posts have been found yet, with the time
+   * when that ends (null until Home shows): their posts go wherever they are.
+   */
+  settling: new Map(),
+  /** The ids of the posts such a mute has just hidden, by topic, until a filter run counts them. */
+  uncounted: new Map(),
+  /**
+   * What Undo of the reader's last mute brings back besides the posts, or null: `selection` is the
+   * selected post if the mute took it away, `{postId, top}`, and `readIds` are the read posts it took
+   * away, which hide-read would keep hidden.
+   */
+  undo: null,
+};
+
+/** The id a post's mute is remembered by. Not its URI, which can become known only later. */
+const muteIdOf = (post) => `${post.actor.toLowerCase()}/${post.rkey}`;
+
+/** One post's row in one thread of the feed. */
+const muteRowKey = (id, item) =>
+  `${id} ${item.closest('.thread')?.getAttribute('data-bsky-navigator-sort-index')}`;
+
+const rkeyOfUri = (uri) => uri?.split('/').pop();
+
+const sameTags = (a, b) =>
+  a.size === b.size &&
+  [...a].every(([id, tag]) => JSON.stringify(b.get(id)) === JSON.stringify(tag));
+
+/** Scroll by as much as an element has moved from where its top was. */
+function scrollBackTo(element, top) {
+  const shift = element.getBoundingClientRect().top - top;
+  if (Math.abs(shift) >= 1) window.scrollBy({ top: shift, behavior: 'instant' });
+}
+
+const sameMembers = (a, b) => a.size === b.size && [...a].every((member) => b.has(member));
+
 /**
  * Handler for the home feed page with toolbar, filtering, sorting, and search.
  */
@@ -116,6 +204,22 @@ export class FeedItemHandler extends ItemHandler {
     this._selfReplyExcluded = new Set();
     this._selfReplyFetch = null;
     this._selfReplyFetchAgain = false;
+    // Posts in muted topics: until the reader's first input, any match may be hidden at once
+    this._isFreshFeed = true;
+    this._settleNextLoad = false;
+    this._mutedCount = 0;
+    this._awaitedLogin = false;
+    this._ownLinkObserver = null;
+    this.endFreshFeed = this.endFreshFeed.bind(this);
+    this.toggleMutedPosts = this.toggleMutedPosts.bind(this);
+    if (name === 'feed') {
+      // Also while another page shows: Home follows once it is back
+      document.addEventListener(READER_MUTES_EVENT, (e) => this.onReaderMutes(e.detail));
+    }
+    /** PostFacts, set by main.js. */
+    this.postFacts = null;
+    /** A setting as stored now, maybe by another tab; set by main.js. */
+    this.storedSetting = (key) => this.config.get(key);
     // Track toolbar observer to prevent duplicates
     this._toolbarObserver = null;
     this.feedTabObserver = waitForElement(constants.FEED_TAB_SELECTOR, (tab) => {
@@ -154,6 +258,11 @@ export class FeedItemHandler extends ItemHandler {
       return;
     }
     this.perfLog('onFeedChange');
+    if (this.name === 'feed') {
+      homeMutes.revealed = false;
+      this._isFreshFeed = true;
+      this.watchFirstInput();
+    }
     // Show loading indicator (CSS class hides items)
     this.showFeedLoading();
 
@@ -824,7 +933,7 @@ export class FeedItemHandler extends ItemHandler {
     });
 
     // Timeout fallback - disconnect after 10 seconds
-    setTimeout(() => {
+    this._toolbarFallbackTimeout = setTimeout(() => {
       if (this._toolbarObserver) {
         this._toolbarObserver.disconnect();
         this._toolbarObserver = null;
@@ -945,6 +1054,7 @@ export class FeedItemHandler extends ItemHandler {
       });
       $(this.statusBarRight).append(this.preferencesIcon);
     }
+    this.showMutedCount();
   }
 
   // Mobile jump button provider (see JumpButton)
@@ -1003,6 +1113,7 @@ export class FeedItemHandler extends ItemHandler {
 
   activate() {
     super.activate();
+    this.watchFirstInput();
     this.refreshToolbars();
     if (this._searchObserver) this._searchObserver.disconnect();
     this._searchObserver = waitForElement('#bsky-navigator-search', (el) => {
@@ -1041,6 +1152,7 @@ export class FeedItemHandler extends ItemHandler {
       if (removed > 0) {
         this.filterItems();
       }
+      this.followMuteSetting();
     }, 60 * 1000);
 
     // Listen for timeout cleared events from config modal
@@ -1049,6 +1161,8 @@ export class FeedItemHandler extends ItemHandler {
 
     // With hide-read on, bring back (debounced) a hidden post when it gets unseen replies
     this._watchChangedFilterHandler = () => {
+      // Watched posts and threads are never muted
+      this.refreshMutes();
       if (!this.state.feedHideRead || !this.watchChangeRevealsPosts()) return;
       clearTimeout(this._watchRefilterTimeout);
       this._watchRefilterTimeout = setTimeout(() => {
@@ -1113,12 +1227,19 @@ export class FeedItemHandler extends ItemHandler {
     }
     clearTimeout(this._watchRefilterTimeout);
     this._watchRefilterTimeout = null;
+    this.stopWatchingInput();
+    this._ownLinkObserver?.disconnect();
+    this._ownLinkObserver = null;
+    this._settleNextLoad = false;
 
     // Disconnect any pending toolbar observer
     if (this._toolbarObserver) {
       this._toolbarObserver.disconnect();
       this._toolbarObserver = null;
     }
+
+    // Its last attempt would put this page's bars back once another handler is active
+    clearTimeout(this._toolbarFallbackTimeout);
 
     // Disconnect toolbar removal observer to prevent re-creation after deactivate
     if (this._toolbarRemovalObserver) {
@@ -1255,6 +1376,7 @@ export class FeedItemHandler extends ItemHandler {
     this.state.stateManager.updateState({ feedSortReverse: !this.state.feedSortReverse });
     this.setSortIcons();
     $(this.selector).closest('div.thread').removeClass('bsky-navigator-seen');
+    this.settleMutesOnLoad();
     this.loadItems();
   }
 
@@ -1292,6 +1414,7 @@ export class FeedItemHandler extends ItemHandler {
   toggleHideRead() {
     this.state.stateManager.updateState({ feedHideRead: !this.state.feedHideRead });
     $(this.selector).closest('div.thread').removeClass('bsky-navigator-seen');
+    this.settleMutesOnLoad();
     this.loadItems();
   }
 
@@ -1428,6 +1551,7 @@ export class FeedItemHandler extends ItemHandler {
     const filterText = (text || '').trim();
     this.state.filter = filterText;
     this.state.stateManager.updateState({ filter: filterText });
+    this.updateMutes({ settle: true });
     this.filterItems();
     this.updateFilterPill();
 
@@ -1468,8 +1592,8 @@ export class FeedItemHandler extends ItemHandler {
         if (unfiltered.length > 0) {
           unfiltered.each((i, item) => {
             const thread = $(item).closest('.thread');
-            // Only check text-based filter rules, not read status or timeouts
-            if (!this.filterItemTextOnly(item)) {
+            // Only check text-based filter rules and muted topics, not read status or timeouts
+            if (!this.filterItemTextOnly(item) || this.isMutedNow(item)) {
               $(item).addClass('filtered');
               itemsFiltered = true;
               if (thread.length && !this.filterThread(thread[0])) {
@@ -1545,7 +1669,7 @@ export class FeedItemHandler extends ItemHandler {
     // This runs before the debounced loadItems() to immediately hide items
     // from timed-out authors as they're added
     const hasActiveTimeouts = this.state.timeouts && Object.keys(this.state.timeouts).length > 0;
-    if (this.state.filter || hasActiveTimeouts) {
+    if (this.state.filter || hasActiveTimeouts || homeMutes.tags.size > 0) {
       const thread = $(element).closest('.thread');
       const passes = this.filterItem(element, thread);
       if (!passes) {
@@ -1671,12 +1795,17 @@ export class FeedItemHandler extends ItemHandler {
   }
 
   /**
-   * Determines if an item should be shown based on read status and filter rules.
+   * Determines if an item should be shown based on muted topics, read status and filter rules.
    * @param {Element} item - The feed item element
    * @param {Element} _thread - The parent thread element (unused)
    * @returns {boolean} True if item should be shown, false if filtered out
    */
   filterItem(item, _thread) {
+    return !this.isMutedNow(item) && this.passesFilters(item);
+  }
+
+  /** filterItem() without regard to muted topics. */
+  passesFilters(item) {
     const $item = $(item);
 
     // Check if author is timed out
@@ -2034,24 +2163,34 @@ export class FeedItemHandler extends ItemHandler {
    * it is: read posts still on screen stay, and so do the selection and its place on screen.
    */
   revealWatchedPosts() {
-    this._keptReadPosts = new Set(
-      this.readFeedItems()
-        .filter(({ item }) => !$(item).hasClass('filtered'))
-        .map(({ postId }) => postId)
-    );
     const selected = this.selectedItem?.[0];
     const top = selected?.getBoundingClientRect().top;
-    try {
-      this.filterItems();
-    } finally {
-      this._keptReadPosts = null;
-    }
+    this.filterKeepingReadPosts();
     // Browsers without scroll anchoring (Safari) shift the page when a post shows above
     requestAnimationFrame(() => {
       if (!selected?.isConnected || this.selectedItem?.[0] !== selected) return;
       const shift = selected.getBoundingClientRect().top - top;
       if (Math.abs(shift) >= 1) window.scrollBy({ top: shift, behavior: 'instant' });
     });
+  }
+
+  /** Those of readFeedItems() that no filter hides. */
+  shownReadItems() {
+    return this.readFeedItems().filter(({ item }) => !$(item).hasClass('filtered'));
+  }
+
+  /**
+   * filterItems() at a moment the reader didn't choose: read posts still on screen stay.
+   * @param {Iterable<string>} [alsoIds] the ids of read posts that are to show again
+   */
+  filterKeepingReadPosts(alsoIds = []) {
+    const shownIds = this.shownReadItems().map(({ postId }) => postId);
+    this._keptReadPosts = new Set([...shownIds, ...alsoIds]);
+    try {
+      this.filterItems();
+    } finally {
+      this._keptReadPosts = null;
+    }
   }
 
   filterThread(thread) {
@@ -2257,6 +2396,759 @@ export class FeedItemHandler extends ItemHandler {
     if (changed) this.filterItems();
   }
 
+  // ===========================================================================
+  // Posts in muted topics
+  // ===========================================================================
+
+  // Which posts are muted is decided by updateMutes() only, and remembered in homeMutes: every
+  // filter run applies that, so none of them takes away a post the reader is looking at.
+
+  /** `M` on Home. Elsewhere it isn't used, except on profiles, where it mutes the account. */
+  handleItemAction(event) {
+    const isMuteKey = event.key === 'M' && this.name === 'feed' && !this.rulesDropdownActive;
+    if (!isMuteKey) return super.handleItemAction(event);
+    const layers = [...document.querySelectorAll(OPEN_LAYER_SELECTOR)];
+    if (layers.some((layer) => layer.getClientRects().length > 0)) return false;
+    // Held down, it would go on with the post selected next
+    if (!event.repeat) this.muteTopicOfSelection();
+    return event.key;
+  }
+
+  /** Mute the topic of the focused post, the same as for `#`; of several, its menu lets one choose. */
+  muteTopicOfSelection() {
+    const el = this.watchTargetItem()?.[0];
+    if (!el) return;
+    if (!this.topicBadgesOn) {
+      const message = topicService.isEnabled()
+        ? 'Turn on Show topic badges on posts to mute with M'
+        : TOPICS_OFF_MESSAGE;
+      showMessageToast(document, message);
+      return;
+    }
+    const tags = this.topicTagsOf(el);
+    if (tags.length !== 1) {
+      this.openTopicMenuFor(el, tags);
+      return;
+    }
+    const trend = trendOf(tags[0]);
+    if (topicService.isMuted(trend.topicId)) {
+      showMessageToast(document, `${trend.name} is muted already`);
+      return;
+    }
+    const result = muteTopic(trend);
+    if (!result.ok) showMessageToast(document, result.message);
+  }
+
+  /**
+   * The reader has muted or unmuted a topic in this tab: apply it at once, posts on the screen
+   * included, or when Home shows again.
+   */
+  onReaderMutes({ topicId, action }) {
+    homeMutes.settling.delete(topicId);
+    if (action === 'mute') homeMutes.settling.set(topicId, null);
+    const undo = homeMutes.undo?.topicId === topicId ? homeMutes.undo : null;
+    if (action === 'mute') homeMutes.undo = { topicId, selection: null, readIds: new Set() };
+    else if (undo) homeMutes.undo = null;
+    const { selection = null, readIds = [] } = (action === 'undo' && undo) || {};
+    if (selection && !this.isHiddenAsRead(selection.postId)) {
+      // For the load when this handler takes over again, from another page or a text field. Every
+      // change of page saves `postId` anew.
+      this._savedPostId = selection.postId;
+      if (!this.isActive()) this.postId = selection.postId;
+    }
+    if (!this.isActive()) return;
+    this.ignoreMouseWhile(() => {
+      this.refreshTopicBadges();
+      this.refreshMutes({ keepReadIds: readIds });
+    });
+    if (selection) this.selectAgain(selection);
+  }
+
+  /** Whether hide-read is on and hides this post. */
+  isHiddenAsRead(postId) {
+    return this.state.feedHideRead && this.hiddenAsReadNow(postId);
+  }
+
+  /** Change the feed without the hover picking the post that comes to be under the pointer. */
+  ignoreMouseWhile(change) {
+    this.ignoreMouseMovement = true;
+    change();
+    clearTimeout(this._ignoreMouseTimeout);
+    this._ignoreMouseTimeout = setTimeout(() => {
+      this.ignoreMouseMovement = false;
+    }, 500);
+  }
+
+  /** Select a post that Undo brought back, where it was on the screen. */
+  selectAgain({ postId, top }) {
+    const items = $(this.items).get();
+    const index = items.findIndex((item) => this.postIdForItem(item) === postId);
+    if (index < 0) return;
+    this.replyIndex = null;
+    this.setIndex(index, false, false);
+    // Its thread is unrolled anew once it has loaded. A key pressed before then would find a plain
+    // post selected, and j would skip the thread's later posts, although they are on the page.
+    if (this.config.get('unrolledPostSelection') && this.unrolledReplies.length > 0) {
+      const container = this.unrolledReplies.first().closest('.unrolled-replies').parent();
+      this.focusUnrolledThread($(items[index]), container);
+    }
+    scrollBackTo(items[index], top);
+  }
+
+  /** The topics whose posts the reader still waits to see go. */
+  settlingTopicIds() {
+    const nowMs = Date.now();
+    for (const [topicId, until] of homeMutes.settling) {
+      if (until === null) homeMutes.settling.set(topicId, nowMs + SETTLE_MS);
+      else if (until <= nowMs) homeMutes.settling.delete(topicId);
+    }
+    return new Set(homeMutes.settling.keys());
+  }
+
+  /** The posts of topics just muted have been found: that is what the reader asked for. */
+  noteSettled(settled, before) {
+    for (const [topicId, ids] of settled) {
+      homeMutes.settling.delete(topicId);
+      const newIds = [...ids].filter((id) => !before.has(id));
+      if (newIds.length === 0) continue;
+      homeMutes.uncounted.set(topicId, new Set(newIds));
+      // Opened under an earlier mute
+      newIds.forEach((id) => homeMutes.opened.delete(id));
+    }
+  }
+
+  /**
+   * Count the posts that only their topic hides or collapses, for the Watched tab and the message
+   * about a mute.
+   * @param {{id: string, topicId: string}[]} posts with the topic each is named for
+   */
+  countMutedPosts(posts) {
+    posts.forEach(({ id, topicId }) => noteMuted(topicId, id));
+    const ids = new Set(posts.map(({ id }) => id));
+    for (const [topicId, newIds] of homeMutes.uncounted) {
+      const hidden = [...newIds].filter((id) => ids.has(id));
+      hidden.forEach((id) => noteMuted(topicId, id));
+      showMutedPosts(topicId, { count: hidden.length, collapsed: homeMutes.collapses });
+    }
+    homeMutes.uncounted.clear();
+  }
+
+  hasMutedTopics() {
+    return this.name === 'feed' && topicService.getMutes().length > 0;
+  }
+
+  /** The id an item's mute is remembered by, or null. */
+  muteIdOfItem(item) {
+    const post = postOfHref(this.ownPostTime(item)?.getAttribute('href'));
+    return post && muteIdOf(post);
+  }
+
+  /** The Tag of a muted post on Home, hidden or shown, or null. `id` is given if known already. */
+  mutedTagOf(item, id = homeMutes.tags.size > 0 ? this.muteIdOfItem(item) : null) {
+    const tag = homeMutes.tags.get(id);
+    if (!tag || !item.closest(constants.HOME_SCREEN_SELECTOR)) return null;
+    return homeMutes.spared.has(muteRowKey(id, item)) ? null : tag;
+  }
+
+  /**
+   * The one answer to whether a post is hidden, or collapsed, because its topic is muted. Whatever
+   * adds or removes `.filtered` asks it.
+   * @param {jQuery|Element} item
+   * @returns {object|null} the Tag to name, or null
+   */
+  isMutedNow(item) {
+    // Asked for every post: with nothing muted this is all it costs
+    if (homeMutes.tags.size === 0 || homeMutes.revealed) return null;
+    const el = $(item)[0];
+    const tag = this.mutedTagOf(el);
+    const isOpened = tag && homeMutes.collapses && homeMutes.opened.has(this.muteIdOfItem(el));
+    return isOpened ? null : tag;
+  }
+
+  /** Whether muted posts are to be collapsed, by the setting as stored now. */
+  collapsesMutedPosts() {
+    return this.storedSetting('mutedTopicPosts') === 'Collapse';
+  }
+
+  /**
+   * Take on the setting if another tab has changed it. As for the topics' settings, that is once a
+   * minute, and when the reader comes back to this tab: WATCH_CHANGED_EVENT has it decided anew then.
+   */
+  followMuteSetting() {
+    if (!this.mutesTopicPosts) return;
+    if (this.collapsesMutedPosts() !== homeMutes.collapses) this.refreshMutes();
+  }
+
+  /** Until the reader's first input, wait for it. */
+  watchFirstInput() {
+    if (this.name !== 'feed' || !this._isFreshFeed) return;
+    // Scrolling itself doesn't count: the browser and the script scroll when they restore a place
+    INPUT_EVENTS.forEach((type) =>
+      window.addEventListener(type, this.endFreshFeed, { capture: true, passive: true })
+    );
+  }
+
+  stopWatchingInput() {
+    INPUT_EVENTS.forEach((type) =>
+      window.removeEventListener(type, this.endFreshFeed, { capture: true })
+    );
+  }
+
+  endFreshFeed() {
+    this._isFreshFeed = false;
+    this.stopWatchingInput();
+  }
+
+  settleMutesOnLoad() {
+    this._settleNextLoad = true;
+  }
+
+  updateMutesForLoad() {
+    const settle = this._settleNextLoad;
+    this._settleNextLoad = false;
+    this.updateMutes({ settle });
+  }
+
+  /**
+   * Decide anew which posts are muted, and hide or show those for which that changed. The other
+   * posts, the selection and the reader's place stay as they are.
+   * @param {{settle?: boolean, keepReadIds?: Iterable<string>}} [options] `settle`: the reader
+   *   caused this, so posts on the screen and above it may go too; `keepReadIds`: as for `applyMutes`
+   */
+  refreshMutes({ settle = false, keepReadIds } = {}) {
+    const { collapses } = homeMutes;
+    if (!this.updateMutes({ settle })) return;
+    // At the very top, lines that now show above the first post would be off the screen
+    const keepPlace = homeMutes.collapses === collapses || window.scrollY > 0;
+    this.applyMutes({ keepPlace, keepReadIds });
+  }
+
+  /**
+   * Filter the feed by the mutes as decided, keeping the reader's place.
+   * @param {{keepPlace?: boolean, keepReadIds?: Iterable<string>}} [options] `keepReadIds`: read
+   *   posts that hide-read isn't to hide
+   */
+  applyMutes({ keepPlace = true, keepReadIds } = {}) {
+    const restorePlace = keepPlace ? this.rememberPlace() : null;
+    const selected = this.selectedItem?.[0];
+    const noteTakenAway = homeMutes.undo && this.rememberForUndo(homeMutes.undo);
+    this.filterKeepingReadPosts(keepReadIds);
+    noteTakenAway?.();
+    restorePlace?.();
+    this.updateEmptyMessage();
+    const next = this.selectedItem?.[0];
+    if (!next || next === selected) return;
+    // It was styled while a post inside the one that went still had the focus
+    this.applySelectionStyling(next, true);
+    this._expandPromise = this.expandItem($(next));
+  }
+
+  /**
+   * Remember the selection and the read posts shown.
+   * @param {object} undo `homeMutes.undo`
+   * @returns {() => void} notes in it which of them the filter run since then has muted
+   */
+  rememberForUndo(undo) {
+    const selected = this.selectedItem[0];
+    const top = selected?.getBoundingClientRect().top;
+    const read = this.state.feedHideRead ? this.shownReadItems() : [];
+    return () => {
+      for (const { item, postId } of read) if (this.isMutedNow(item)) undo.readIds.add(postId);
+      if (undo.selection || !selected || !this.isMutedNow(selected)) return;
+      undo.selection = { postId: this.postIdForItem(selected), top };
+    };
+  }
+
+  /**
+   * Remember where the posts on the screen are.
+   * @returns {() => void} scrolls the first of them that is still shown back to its place: the
+   *   selected one, else the nearest after it, else before it, else the line of a collapsed one. If
+   *   none is, the next post takes the place of the first.
+   *   To be called before the browser draws again: until then only the layout can have moved a
+   *   post, and a smooth scroll in progress, which any scrolling here would end, goes on unless it
+   *   did.
+   */
+  rememberPlace() {
+    const top = this.getToolbarHeight();
+    const bottom = window.innerHeight - this.getStatusBarHeight();
+    const items = $(this.items).get();
+    const selectedIndex = items.indexOf(this.selectedItem?.[0]);
+    const onScreenOf = (elements) =>
+      elements
+        .map((item, index) => ({ item, index, rect: item.getBoundingClientRect() }))
+        .filter(({ rect }) => rect.height > 0 && rect.bottom > top && rect.top < bottom);
+    const onScreen = onScreenOf(items);
+    const anchors = [
+      ...onScreen.filter(({ index }) => index >= selectedIndex),
+      ...onScreen.filter(({ index }) => index < selectedIndex).reverse(),
+      ...onScreenOf(collapsedRows()),
+    ];
+    return () => {
+      const anchor = anchors.find(
+        ({ item }) => item.isConnected && item.getBoundingClientRect().height > 0
+      );
+      if (anchor) {
+        scrollBackTo(anchor.item, anchor.rect.top);
+        return;
+      }
+      if (onScreen.length === 0) return;
+      const [first] = anchors;
+      const next = items
+        .slice(first.index)
+        .find((item) => item.getBoundingClientRect().height > 0);
+      if (next) scrollBackTo(next, Math.max(top, first.rect.top));
+    };
+  }
+
+  /**
+   * Work out which posts are muted, and whether they are collapsed. Hides and shows none: the next
+   * filter run does.
+   * @returns {boolean} whether that changed
+   */
+  updateMutes({ settle }) {
+    if (this.name !== 'feed' || !this.isActive()) return false;
+    // The reader has asked for the feed anew, which hides read posts whether muted or not
+    if (settle) homeMutes.undo?.readIds.clear();
+    const before = homeMutes.tags;
+    if (!this.mutesTopicPosts) {
+      if (before.size === 0) return false;
+      this.forgetMutes();
+      return true;
+    }
+    this.awaitOwnAccount();
+    const isSettled = settle || this._isFreshFeed;
+    const rows = this.muteRows({ withPlaces: !isSettled });
+    const { muted, waiting, settled } = decideMutes(
+      rows.map(({ entry }) => entry),
+      { before, settle: isSettled, settleTopicIds: this.settlingTopicIds() }
+    );
+    const spared = new Set();
+    for (const { entry, item, firstId, headId } of rows) {
+      const { id, unrolled } = entry;
+      // Inside an unrolled thread a post goes only with the one that starts it
+      if (!unrolled || id === firstId || muted.has(firstId)) continue;
+      const headTag = muted.get(headId);
+      if (!headTag) spared.add(muteRowKey(id, item));
+      else if (!muted.has(id) && !waiting.has(id)) muted.set(id, headTag);
+    }
+    this.noteSettled(settled, before);
+    // Posts that aren't there now, such as those of another feed tab, may come back
+    const present = new Set(rows.map(({ entry }) => entry.id));
+    for (const [id, tag] of before) {
+      if (!present.has(id) && topicService.isMuted(tag.topicId)) muted.set(id, tag);
+    }
+    this.noteKnownPosts(rows.map(({ item }) => item));
+    // A post that has joined a group the reader opened is open too
+    for (const { entry, firstId } of rows) {
+      const isOpened = homeMutes.opened.has(firstId) && muted.has(firstId) && muted.has(entry.id);
+      if (isOpened) homeMutes.opened.add(entry.id);
+    }
+    const collapses = this.collapsesMutedPosts();
+    const isSame =
+      sameTags(before, muted) &&
+      sameMembers(homeMutes.spared, spared) &&
+      collapses === homeMutes.collapses;
+    homeMutes.tags = muted;
+    homeMutes.spared = spared;
+    homeMutes.collapses = collapses;
+    // Collapsed posts are opened one by one
+    if (collapses) homeMutes.revealed = false;
+    return !isSame;
+  }
+
+  /** Remember which posts a load has shown: a new match among them can be under the reader's eyes. */
+  noteKnownPosts(items) {
+    for (const item of items) {
+      if (!item.hasAttribute(constants.PROCESSED_ITEM_ATTR)) continue;
+      const post = postOfHref(this.ownPostTime(item)?.getAttribute('href'));
+      if (post) homeMutes.known.add(muteIdOf(post));
+    }
+  }
+
+  _doLoadItemsInner(restoreTarget) {
+    super._doLoadItemsInner(restoreTarget);
+    if (this.mutesTopicPosts) this.noteKnownPosts(this.shownHomeItems());
+  }
+
+  /** No topic is muted any more. The posts show with the next filter run. */
+  forgetMutes() {
+    homeMutes.tags = new Map();
+    homeMutes.spared.clear();
+    homeMutes.known.clear();
+    homeMutes.revealed = false;
+  }
+
+  /**
+   * No post is muted any more: take the marks, lines and count away. Done by the next filter run, not
+   * right when that is decided, so that the reader's place can be remembered with the lines there.
+   */
+  clearMuteMarks() {
+    homeMutes.hasMarks = false;
+    for (const item of document.querySelectorAll(`.${MUTED_CLASS}`)) {
+      item.classList.remove(MUTED_CLASS);
+      removeMutedLine(item);
+    }
+    updateCollapsedLines([]);
+    this._mutedCount = 0;
+    this.showMutedCount();
+  }
+
+  /** Home's posts in display order, hidden ones too, without those of feed tabs not shown now. */
+  shownHomeItems() {
+    const items = [...document.querySelectorAll(`${constants.HOME_SCREEN_SELECTOR} .item`)];
+    return this.shownOf(items.filter((item) => !item.parentElement.closest('.item')));
+  }
+
+  /**
+   * What decideMutes() needs to know about the loaded posts.
+   * @param {{withPlaces: boolean}} options whether the places on the screen matter
+   * @returns {Array<{entry: object, item: Element, firstId: string, headId: string|undefined}>}
+   *   `entry` is a FeedEntry, `firstId` the first post of its group, and `headId`, for a post
+   *   inside an unrolled thread, the one that starts the thread
+   */
+  muteRows({ withPlaces }) {
+    const isExempt = this.muteExemptions();
+    const groups = this.threadGroups(this.shownHomeItems());
+    const places = withPlaces ? this.placesOf(groups.flat()) : new Map();
+    const selected = this._index != null ? this.selectedItem?.[0] : null;
+    // While a load picks the selection anew, the post it will go back to
+    const restoreId = this._index == null ? this.state.focusedPostId : null;
+    let count = 0;
+    return groups.flatMap((items, groupIndex) => {
+      const posts = items.map((item) => postOfHref(this.ownPostTime(item)?.getAttribute('href')));
+      const ids = posts.map((post) => (post ? muteIdOf(post) : `unknown-${count++}`));
+      const headOf = this.unrolledHeads(items, posts);
+      return items.map((item, i) => {
+        const post = posts[i];
+        const isNeverMuted = !post || isExempt(post);
+        const { tags, isWatched } = isNeverMuted ? { tags: [] } : this.muteInfoOfItem(item, post);
+        const headIndex = headOf(i);
+        return {
+          item,
+          firstId: ids[0],
+          headId: ids[headIndex],
+          entry: {
+            id: ids[i],
+            tags,
+            exempt: Boolean(post && (isNeverMuted || isWatched)),
+            group: items.length > 1 ? String(groupIndex) : null,
+            unrolled: headIndex !== undefined,
+            place: places.get(item) ?? 'below',
+            selected: item === selected || Boolean(post && post.rkey === restoreId),
+          },
+        };
+      });
+    });
+  }
+
+  /**
+   * A post's tags in muted topics, and whether it is in a watched one; for a thread unrolled from a
+   * later post, its first post's.
+   */
+  muteInfoOfItem(item, post) {
+    const root = item.querySelector('.proactive-unroll-root');
+    return tagService.muteInfoFor((root && this.renderedPost(root)) ?? post);
+  }
+
+  /**
+   * Which of a group's posts are inside a thread unrolled into another of them, or will be.
+   * @param {Element[]} items the group's items
+   * @param {Array<{rkey: string}|null>} posts their posts
+   * @returns {(index: number) => number|undefined} the index of the one that starts the thread
+   */
+  unrolledHeads(items, posts) {
+    const indexByRkey = new Map(posts.map((post, i) => [post?.rkey, i]));
+    const heads = new Map();
+    items.forEach((item, i) => {
+      if (!item.querySelector('.unrolled-replies')) return;
+      for (const { uri } of (this.unrolledThreads.get(item) ?? []).slice(1)) {
+        const index = indexByRkey.get(rkeyOfUri(uri));
+        if (index !== undefined && index !== i) heads.set(index, i);
+      }
+    });
+    for (const [uri, headUri] of this._prehiddenSelfReplies ?? []) {
+      const index = indexByRkey.get(rkeyOfUri(uri));
+      const headIndex = indexByRkey.get(rkeyOfUri(headUri));
+      if (index !== undefined && headIndex !== undefined) heads.set(index, headIndex);
+    }
+    return (index) => heads.get(index);
+  }
+
+  /**
+   * Where each item is on the screen. A hidden one has the place of the nearest shown one before
+   * it. One no load has shown yet can't be looked at, wherever it is.
+   * @param {Element[]} items in display order
+   * @returns {Map<Element, 'above'|'onScreen'|'below'>}
+   */
+  placesOf(items) {
+    const places = new Map();
+    let last = 'above';
+    for (const item of items) {
+      const post = postOfHref(this.ownPostTime(item)?.getAttribute('href'));
+      const isNew =
+        !item.hasAttribute(constants.PROCESSED_ITEM_ATTR) &&
+        !(post && homeMutes.known.has(muteIdOf(post)));
+      if (isNew) {
+        places.set(item, 'below');
+        continue;
+      }
+      const { top, bottom, height } = item.getBoundingClientRect();
+      if (height > 0 && !item.closest('.filtered')) {
+        if (top >= window.innerHeight) last = 'below';
+        else last = bottom <= 0 ? 'above' : 'onScreen';
+      }
+      places.set(item, last);
+    }
+    return places;
+  }
+
+  /**
+   * The test for posts that are never muted: the user's own, and those the user watches or that are
+   * in a watched thread, as far as is known.
+   * @returns {(post: {actor: string, rkey: string}) => boolean}
+   */
+  muteExemptions() {
+    const own = this.ownAccounts();
+    const watches = this.config.get('watchThreads') ? watchService.getWatches() : [];
+    const watched = new Set(
+      watches.flatMap((watch) => [watch.postId, ...(watch.known ?? []).map(rkeyOfUri)])
+    );
+    return (post) => {
+      if (own.has(post.actor.toLowerCase())) return true;
+      if (watched.size === 0) return false;
+      const facts = this.postFacts?.get(this.postFacts.uriOf(post));
+      const related = [facts?.replyRoot, facts?.replyParent].map(rkeyOfUri);
+      return [post.rkey, ...related].some((rkey) => watched.has(rkey));
+    };
+  }
+
+  /** Decide anew once it becomes known which account is the user's, if it isn't yet. */
+  awaitOwnAccount() {
+    if (this.api && !this.api.agent?.session && !this._awaitedLogin) {
+      this._awaitedLogin = true;
+      // Joins the login other parts of the script have begun
+      this.api.login().then(
+        () => this.refreshMutes(),
+        () => {}
+      );
+    }
+    if (this._ownLinkObserver || this.ownAccounts().size > 0) return;
+    this._ownLinkObserver = waitForElement(OWN_LINK_SELECTOR, (_link, observer) => {
+      if (this.ownAccounts().size === 0) return;
+      observer?.disconnect();
+      this._ownLinkObserver = null;
+      this.refreshMutes();
+    });
+  }
+
+  /** The user's handle and DID: the login's, or without one what bsky.app's navigation links to. */
+  ownAccounts() {
+    const session = this.api?.agent?.session;
+    if (session) return new Set([session.handle?.toLowerCase(), session.did]);
+    const links = document.querySelectorAll(OWN_LINK_SELECTOR);
+    const own = [...links]
+      .map((link) => link.getAttribute('href').match(/^\/profile\/([^/?#]+)$/)?.[1])
+      .find(Boolean);
+    return new Set(own ? [own.toLowerCase()] : []);
+  }
+
+  /**
+   * During a filter run: mark the muted posts, count or collapse those that only their topic hides,
+   * and let replies hidden up front show when the thread that would show them is hidden for its
+   * topic and they aren't.
+   * @param {Element[]} items all top-level items
+   * @param {Map<Element, boolean>} passesByItem whether each passes the other filters
+   * @param {Set<Element>} prehide the items hidden up front, changed in place
+   */
+  markMutedItems(items, passesByItem, prehide) {
+    const ids = new Map(items.map((item) => [item, this.muteIdOfItem(item)]));
+    const tags = new Map(items.map((item) => [item, this.mutedTagOf(item, ids.get(item))]));
+    if (prehide.size > 0) {
+      const muted = items.filter((item) => this.isMutedNow(item));
+      const mutedRkeys = new Set(muted.map((item) => this.postIdForItem(item)));
+      for (const item of [...prehide]) {
+        const headUri = this._prehiddenSelfReplies.get(this.postUriForItem(item));
+        if (!tags.get(item) && mutedRkeys.has(rkeyOfUri(headUri))) prehide.delete(item);
+      }
+    }
+    homeMutes.hasMarks = true;
+    items.forEach((item) => item.classList.toggle(MUTED_CLASS, Boolean(tags.get(item))));
+    this.updateMutedLines(items);
+    if (this.name !== 'feed') return;
+    // Those that an unrolled thread shows already aren't hidden for their topic
+    const isCounted = (item) =>
+      tags.get(item) &&
+      passesByItem.get(item) &&
+      !prehide.has(item) &&
+      !item.classList.contains('unrolled-duplicate');
+    updateCollapsedLines(homeMutes.collapses ? this.collapsedLines(items, isCounted) : []);
+    const counted = this.shownOf(items.filter(isCounted));
+    this._mutedCount = homeMutes.collapses ? 0 : counted.length;
+    this.showMutedCount();
+    this.countMutedPosts(
+      counted
+        .filter((item) => this.isMutedNow(item))
+        .map((item) => ({ id: ids.get(item), topicId: tags.get(item).topicId }))
+    );
+  }
+
+  /**
+   * The lines to show in place of collapsed posts: one for a group that is muted whole, in the row of
+   * the first post it stands for, else one for each muted post.
+   * @param {Element[]} items all top-level items
+   * @param {(item: Element) => boolean} isCounted whether only its topic hides a muted post
+   * @returns {object[]} for `updateCollapsedLines`
+   */
+  collapsedLines(items, isCounted) {
+    const lineOf = (item, posts) => {
+      const row = rowOfItem(item);
+      const ids = posts.map((post) => this.muteIdOfItem(post));
+      return {
+        row,
+        id: this.muteIdOfItem(item),
+        tag: this.isMutedNow(item),
+        author: this.getAuthorHandle(item),
+        onShow: () => this.openCollapsedPosts(row, ids),
+      };
+    };
+    return this.threadGroups(items).flatMap((group) => {
+      const muted = group.filter((item) => this.isMutedNow(item));
+      const collapsed = muted.filter(isCounted);
+      if (collapsed.length === 0) return [];
+      if (muted.length === group.length) return [lineOf(collapsed[0], group)];
+      return collapsed.map((item) => lineOf(item, [item]));
+    });
+  }
+
+  /**
+   * Open collapsed posts, until the page reloads, and select the one in the line's row.
+   * @param {Element} row the row of the line, which stays where it is on the screen
+   * @param {string[]} ids
+   */
+  openCollapsedPosts(row, ids) {
+    const { top } = row.getBoundingClientRect();
+    ids.forEach((id) => homeMutes.opened.add(id));
+    if (this.items.length === 0) {
+      // The post that was selected when the last ones were collapsed still has the marks for it
+      $(`${this.selector}.item-selection-active`).each((i, item) => this.applyItemStyle(item, false));
+      this._index = null;
+    }
+    this.applyMutes({ keepPlace: false });
+    scrollBackTo(row, top);
+    this.replyIndex = null;
+    const index = $(this.items)
+      .get()
+      .findIndex((item) => row.contains(item));
+    this.setIndex(index, false, false);
+    this.updatePostCounters();
+  }
+
+  /** Bring the counters that posts have in their corners up to date (`updateInfoIndicator`). */
+  updatePostCounters() {
+    const items = $(this.items).not('.filtered').get();
+    items.forEach((item, i) => {
+      const numbers = item.querySelectorAll('.item-banner > strong');
+      if (numbers.length !== 2) return;
+      numbers[0].textContent = i + 1;
+      numbers[1].textContent = items.length;
+    });
+  }
+
+  /** Give the muted posts among these that are shown their line, and remove any other one's. */
+  updateMutedLines(items) {
+    const lines = items.map((item) => {
+      const tag = this.isMutedNow(item) ? null : this.mutedTagOf(item);
+      const header = tag && this.ownPostHeader(item).header;
+      return { item, tag, place: header && { ...badgePlaceAbove(header), header } };
+    });
+    for (const { item, tag, place } of lines) {
+      if (tag) placeMutedLine(item, place, tag);
+      else removeMutedLine(item);
+    }
+  }
+
+  showMutedCount() {
+    if (this.name !== 'feed') return;
+    updateMutedCount(this.statusBarCenter?.[0], {
+      count: this._mutedCount,
+      revealed: homeMutes.revealed,
+      onToggle: this.toggleMutedPosts,
+    });
+  }
+
+  /** Show the muted posts in place, or hide them again. */
+  toggleMutedPosts() {
+    this.updateMutes({ settle: false });
+    homeMutes.revealed = !homeMutes.revealed && homeMutes.tags.size > 0;
+    // At the very top, the posts that show above the first one would be off the screen
+    this.applyMutes({ keepPlace: window.scrollY > 0 });
+    announceToScreenReader(
+      homeMutes.revealed ? 'Posts in muted topics are shown' : 'Posts in muted topics are hidden'
+    );
+  }
+
+  onItemsRedrawn(changed) {
+    if (!this.mutesTopicPosts || !this.isActive()) return;
+    // A load handles those it hasn't processed
+    const items = changed.filter(
+      (item) =>
+        item.hasAttribute(constants.PROCESSED_ITEM_ATTR) &&
+        item.closest(constants.HOME_SCREEN_SELECTOR) &&
+        !item.parentElement.closest('.item')
+    );
+    const isUnknown = (item) => {
+      const post = postOfHref(this.ownPostTime(item)?.getAttribute('href'));
+      return Boolean(post) && !homeMutes.known.has(muteIdOf(post));
+    };
+    const isWrong = (item) => {
+      if (item.classList.contains(MUTED_CLASS) !== Boolean(this.mutedTagOf(item))) return true;
+      const collapsedId = collapsedIdIn(rowOfItem(item));
+      if (collapsedId && collapsedId !== this.muteIdOfItem(item)) return true;
+      return Boolean(this.isMutedNow(item)) && !item.classList.contains('filtered');
+    };
+    const hasChanged =
+      items.some((item) => isUnknown(item) || isWrong(item)) && this.updateMutes({ settle: false });
+    // Never without a cause: a filter run changes posts, which leads back here
+    if (hasChanged || items.some(isWrong)) this.applyMutes();
+    else if (homeMutes.revealed || homeMutes.collapses) this.updateMutedLines(items);
+  }
+
+  /** A feed of nothing but collapsed posts isn't empty: their lines show. */
+  updateEmptyMessage() {
+    const hasLines =
+      homeMutes.collapses && this.name === 'feed' && collapsedRows().some((row) => !isHidden(row));
+    if (!hasLines || this.items.length > 0) {
+      super.updateEmptyMessage();
+      return;
+    }
+    this.hideMessage();
+    this.hideFixedSidecarPanel();
+    this.clearFixedSidecarPanel();
+  }
+
+  emptyMessage() {
+    const { tags, revealed, collapses } = homeMutes;
+    if (tags.size === 0 || revealed || collapses) return super.emptyMessage();
+    const items = this.shownHomeItems();
+    const areAllMuted = items.length > 0 && items.every((item) => this.mutedTagOf(item));
+    if (!areAllMuted) return super.emptyMessage();
+    return { title: 'Every post here is in a muted topic.', body: '' };
+  }
+
+  /** A post to go back to that is hidden for its topic: the next one that is shown instead. */
+  jumpToPost(postId, skipScroll = false) {
+    if (super.jumpToPost(postId, skipScroll)) return true;
+    if (homeMutes.tags.size === 0 || this.name !== 'feed') return false;
+    const target = this.shownHomeItems().find(
+      (item) => this.postIdForItem(item) === postId && this.isMutedNow(item)
+    );
+    if (!target) return false;
+    const next = $(this.items)
+      .get()
+      .find((item) => target.compareDocumentPosition(item) & target.DOCUMENT_POSITION_FOLLOWING);
+    return next ? super.jumpToPost(this.postIdForItem(next), skipScroll) : false;
+  }
+
   filterItems() {
     const perfEnd = this.perfStart('filterItems');
     const hideRead = this.state.feedHideRead;
@@ -2277,14 +3169,17 @@ export class FeedItemHandler extends ItemHandler {
     });
     const passesByItem = new Map();
     allItems.each((i, item) => {
-      passesByItem.set(item, this.filterItem(item, $(item).closest('.thread')));
+      passesByItem.set(item, this.passesFilters(item));
     });
-    // Self-replies an earlier item's unrolled thread will show (selfReplyPrehide.js)
+    // Self-replies an earlier item's unrolled thread will show (selfReplyPrehide.js), as if
+    // nothing was muted: a thread hidden for its topic takes its replies along
     const prehide = this.selfRepliesToPrehideNow(allItems.get(), passesByItem);
+    if (homeMutes.tags.size > 0) this.markMutedItems(allItems.get(), passesByItem, prehide);
+    else if (homeMutes.hasMarks) this.clearMuteMarks();
     allItems.each((i, item) => {
       const prehidden = prehide.has(item);
       item.classList.toggle(SELF_REPLY_PREHIDDEN_CLASS, prehidden);
-      if (passesByItem.get(item) && !prehidden) {
+      if (passesByItem.get(item) && !prehidden && !this.isMutedNow(item)) {
         $(item).removeClass('filtered');
         this.highlightFilterMatches(item);
       } else {
@@ -2320,7 +3215,9 @@ export class FeedItemHandler extends ItemHandler {
               const index = parseInt($(thread).attr('data-bsky-navigator-thread-index'));
               const prev = $(
                 `div[data-bsky-navigator-thread-index="${index}"] div[data-bsky-navigator-thread-offset="${offset - 1}"]`
-              ).not(`.${SELF_REPLY_PREHIDDEN_CLASS}`);
+              )
+                .not(`.${SELF_REPLY_PREHIDDEN_CLASS}`)
+                .filter((i, el) => !this.isMutedNow(el));
               $(prev).removeClass('filtered');
               $(prev).closest('.thread').removeClass('filtered');
             }
@@ -2364,7 +3261,9 @@ export class FeedItemHandler extends ItemHandler {
     // Only move the selection when the previously selected post was filtered out (or gone);
     // a read watched post that stayed visible keeps it
     const selectionSurvived = oldSelected?.isConnected && !$(oldSelected).hasClass('filtered');
-    if (hideRead && wasSelectedRead && !selectionSurvived) {
+    // One hidden for its topic leaves the page where it is
+    const isSelectedMuted = oldSelected && this.isMutedNow(oldSelected);
+    if (hideRead && wasSelectedRead && !selectionSurvived && !isSelectedMuted) {
       const selected = this.selectedItem;
       if (selected[0] !== oldSelected && selected.length && !selected.hasClass('item-read')) {
         // The read post was filtered out and setItems() already moved the selection to
@@ -4368,6 +5267,7 @@ export class FeedItemHandler extends ItemHandler {
       event.stopImmediatePropagation();
       $('input#bsky-navigator-search').focus();
     } else if (event.key == ',') {
+      this.settleMutesOnLoad();
       this.loadItems();
     } else {
       super.handleInput(event);

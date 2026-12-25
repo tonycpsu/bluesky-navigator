@@ -155,21 +155,23 @@ export function mergeCollected(stored, incoming) {
 
 /**
  * Apply the limits: drop topics that are too old, then, while there are too many posts, whole
- * topics that are off the trending list, longest off it first. That is always enough, as the 25
- * topics on the list have at most 12,500 posts.
+ * topics that are off the trending list, longest off it first. That is enough, as the 25 topics on
+ * the list have at most 12,500 posts, unless many topics are to be kept: those stay in any case.
  * @param {object[]} topics CollectedTopic[]
  * @param {number} nowMs
+ * @param {object} [options]
+ * @param {Set<string>} [options.keepIds] topics that are never dropped; their posts still count
  * @returns {{topics: object[], removedIds: string[]}} `topics` are the same objects as given
  */
-export function pruneCollection(topics, nowMs) {
-  const removed = new Set(
-    topics.filter((t) => nowMs - laterOf(t.listedAt, t.updatedAt) > COLLECTED_TTL_MS)
-  );
+export function pruneCollection(topics, nowMs, { keepIds = new Set() } = {}) {
+  const isTooOld = (t) => nowMs - laterOf(t.listedAt, t.updatedAt) > COLLECTED_TTL_MS;
+  const removed = new Set(topics.filter((t) => !keepIds.has(t.topicId) && isTooOld(t)));
   let kept = topics.filter((topic) => !removed.has(topic));
 
   let excess = kept.reduce((sum, t) => sum + t.posts.length, 0) - MAX_COLLECTED_POSTS;
   const lastListAt = kept.reduce((latest, t) => laterOf(latest, t.listedAt), null);
   const unlisted = kept
+    .filter((t) => !keepIds.has(t.topicId))
     .filter((t) => t.listedAt === null || t.listedAt < lastListAt)
     .sort((a, b) => (a.listedAt ?? 0) - (b.listedAt ?? 0));
   for (const topic of unlisted) {

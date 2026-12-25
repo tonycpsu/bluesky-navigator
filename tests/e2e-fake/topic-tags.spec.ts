@@ -24,6 +24,7 @@ const REREAD = 31 * MINUTE;
 const DUE = 61 * MINUTE;
 
 const DB_NAME = 'bsky-nav-topics';
+const MUTES_KEY = 'bluesky_navigator_topic_mutes';
 const TOPICS_KEY = 'bluesky_navigator_topic_watches';
 const ROUND_KEY = 'bluesky_navigator_topic_round';
 const WATCHES_KEY = 'bluesky_navigator_watches';
@@ -871,6 +872,41 @@ test.describe('the setting', () => {
       );
     });
   }
+
+  test.describe('off, with a topic muted', () => {
+    const mutedAt = new Date(FAKE_NOW).toISOString();
+    const mute = {
+      topicId: 'bridge',
+      name: BRIDGE,
+      description: '',
+      category: '',
+      mutedAt,
+      updatedAt: mutedAt,
+      removedAt: null,
+      clearedAt: null,
+      lastActiveAt: null,
+    };
+    test.use({
+      settings: OFF,
+      persistGm: true,
+      gmValues: { [MUTES_KEY]: JSON.stringify({ version: 1, mutes: { bridge: mute } }) },
+    });
+
+    test('reads and saves that topic alone, and shows no badge', async ({ page }) => {
+      const read = new Set<string>();
+      page.context().on('request', (request) => {
+        const feed = new URL(request.url()).searchParams.get('feed');
+        if (feed?.startsWith(TOPIC_FEED)) read.add(feed.slice(TOPIC_FEED.length));
+      });
+      await page.reload();
+      await expect(feedPost(page, 6)).toHaveCount(1);
+      await readTopics(page, ['bridge']);
+      await nextRound(page);
+      expect([...read]).toEqual(['bridge']);
+      expect((await savedTopics(page)).map(({ topicId }) => topicId)).toEqual(['bridge']);
+      await expect(page.locator(BADGE)).toHaveCount(0);
+    });
+  });
 
   test.describe('turned on in the dialog', () => {
     test.use({ settings: OFF });

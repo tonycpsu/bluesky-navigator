@@ -18,7 +18,12 @@ export const TOPIC_WATCHES_GM_KEY = 'bluesky_navigator_topic_watches';
 // Bluesky's topic ids are hex strings; anything else is rejected before it reaches SurrealQL
 const TOPIC_ID_RE = /^[a-zA-Z0-9]+$/;
 
-function isValidTopicId(topicId) {
+/**
+ * Whether a topic id can be used in a query.
+ * @param {any} topicId
+ * @returns {boolean}
+ */
+export function isValidTopicId(topicId) {
   return typeof topicId === 'string' && TOPIC_ID_RE.test(topicId);
 }
 
@@ -35,12 +40,22 @@ const { isValidRecord, buildUpserts, buildSelect, buildCleanup } = recordQueries
   tombstoneTtlMs: TOPIC_TOMBSTONE_TTL_MS,
 });
 
-function textOr(value, fallback) {
+/**
+ * A remote value if it is text, or else the fallback.
+ * @param {any} value
+ * @param {string|null} fallback
+ * @returns {string|null}
+ */
+export function textOr(value, fallback) {
   return typeof value === 'string' ? value : fallback;
 }
 
-/** A valid timestamp as toISOString writes it, or null. */
-function timeOrNull(value) {
+/**
+ * A valid timestamp as toISOString writes it, or null.
+ * @param {any} value
+ * @returns {string|null}
+ */
+export function timeOrNull(value) {
   return isValidTimestamp(value) ? normalizeTime(value) : null;
 }
 
@@ -138,12 +153,18 @@ function comparable(record) {
   });
 }
 
-/** The topic ids whose records differ between two maps. */
-function changedIds(before, after) {
-  const ids = new Set([...Object.keys(before || {}), ...Object.keys(after || {})]);
-  // Object.hasOwn: an id such as `constructor` would otherwise find an inherited property
-  const textOf = (map, id) => comparable(map && Object.hasOwn(map, id) ? map[id] : undefined);
-  return new Set([...ids].filter((id) => textOf(before, id) !== textOf(after, id)));
+/**
+ * A RecordAdapter's `changedIds`: the ids whose records differ between two maps.
+ * @param {(record: object|undefined) => string} toText text that is equal for equal records
+ * @returns {(before: object, after: object) => Set<string>}
+ */
+export function changedIdsBy(toText) {
+  return (before, after) => {
+    const ids = new Set([...Object.keys(before || {}), ...Object.keys(after || {})]);
+    // Object.hasOwn: an id such as `constructor` would otherwise find an inherited property
+    const textOf = (map, id) => toText(map && Object.hasOwn(map, id) ? map[id] : undefined);
+    return new Set([...ids].filter((id) => textOf(before, id) !== textOf(after, id)));
+  };
 }
 
 /**
@@ -159,7 +180,7 @@ export const topicAdapter = {
   idOf: (record) => record.topicId,
   merge: mergeTopicWatch,
   mergeMaps: mergeTopicMaps,
-  changedIds,
+  changedIds: changedIdsBy(comparable),
   prune: pruneTopics,
   buildUpserts,
   buildSelect,

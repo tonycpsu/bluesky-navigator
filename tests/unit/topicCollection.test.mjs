@@ -244,3 +244,26 @@ test('25 listed and 20 watched topics, all full, stay within 20,000 by dropping 
   );
   listed.forEach((t) => assert.ok(topics.includes(t)));
 });
+
+test('topics to keep go neither for their age nor for the limit of posts', () => {
+  const old = (id) => topic(id, { listedAt: NOW - 9 * DAY, updatedAt: NOW - 8 * DAY });
+  const aged = pruneCollection([old('muted'), old('other')], NOW, { keepIds: new Set(['muted']) });
+  assert.deepEqual(aged.removedIds, ['other']);
+  assert.deepEqual(
+    aged.topics.map((t) => t.topicId),
+    ['muted']
+  );
+
+  const full = Array.from({ length: 39 }, (_, i) =>
+    topic(`t${i}`, { posts: manyPosts(`t${i}-`, 500) })
+  );
+  const unlisted = (id, hours) =>
+    topic(id, { listedAt: NOW - hours * HOUR, posts: manyPosts(id, 500) });
+  // Its posts still count, so another topic goes in its place
+  const { removedIds } = pruneCollection(
+    [...full, unlisted('muted', 9), unlisted('h5', 5), unlisted('h1', 1)],
+    NOW,
+    { keepIds: new Set(['muted']) }
+  );
+  assert.deepEqual(removedIds, ['h5', 'h1']);
+});

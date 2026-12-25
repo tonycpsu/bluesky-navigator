@@ -1,9 +1,11 @@
 // The menu of a topic badge: for each of the post's topics its name and description, Watch or
-// Stop watching, and Open topic page. src/popupMenu.js has its keys, focus and closing.
+// Stop watching, Open topic page, and Mute topic or Unmute topic. src/popupMenu.js has its keys,
+// focus and closing.
 
 import { openPopupMenu } from '../popupMenu.js';
 import { announceToScreenReader } from '../utils.js';
 import { safeAppPath } from '../watch/watchedList.js';
+import { muteTopic, unmuteTopic } from './muteTopic.js';
 import { tagService } from './TagService.js';
 import { topicService, TOPICS_CHANGED_EVENT } from './TopicService.js';
 import { LIMIT_MESSAGE, TOPICS_OFF_MESSAGE } from './topicsPanel.js';
@@ -30,8 +32,12 @@ export function closeTopicMenu(options) {
   menu?.popup?.close(options);
 }
 
-/** What is known of a tag's topic, as a Trend: from the trending list, else as collected. */
-function trendOf({ topicId, name }) {
+/**
+ * What is known of a tag's topic: from the trending list, else as collected.
+ * @param {{topicId: string, name: string}} tag Tag
+ * @returns {object} Trend
+ */
+export function trendOf({ topicId, name }) {
   const trend = topicService.getTrends().find((t) => t.topicId === topicId);
   if (trend) return trend;
   const topic = tagService.topic(topicId);
@@ -78,18 +84,21 @@ function createGroup(tag, id) {
   const page = createItem('a', 'page');
   page.href = safeAppPath(trend.link || `/profile/${TRENDING_DID}/feed/${tag.topicId}`);
   page.textContent = 'Open topic page';
-  group.append(page);
+  group.append(page, createItem('div', 'mute'));
   return group;
 }
 
 const topicIdOf = (item) => item.closest('[data-topic-id]').dataset.topicId;
 
-/** Show for each topic whether it is watched (another tab or a sync may change that). */
+/** Show for each topic whether it is watched or muted (another tab or a sync may change that). */
 function syncItems() {
   for (const item of menu?.items ?? []) {
-    if (item.dataset.topicAction !== 'watch') continue;
-    const watched = topicService.isWatched(topicIdOf(item));
-    item.textContent = watched ? 'Stop watching' : 'Watch';
+    const topicId = topicIdOf(item);
+    if (item.dataset.topicAction === 'watch') {
+      item.textContent = topicService.isWatched(topicId) ? 'Stop watching' : 'Watch';
+    } else if (item.dataset.topicAction === 'mute') {
+      item.textContent = topicService.isMuted(topicId) ? 'Unmute topic' : 'Mute topic';
+    }
   }
 }
 
@@ -116,6 +125,24 @@ function toggleWatch(item) {
   showNotice('');
   syncItems();
   announceToScreenReader(message);
+}
+
+/**
+ * Mute or unmute an item's topic. That closes the menu, as the badge or the whole post may go; if
+ * the mute is refused, the menu says why.
+ */
+function toggleMute(item) {
+  const trend = trendOf(menu.tags.find((t) => t.topicId === topicIdOf(item)));
+  if (topicService.isMuted(trend.topicId)) {
+    unmuteTopic(trend);
+  } else {
+    const result = muteTopic(trend);
+    if (!result.ok) {
+      showNotice(result.message);
+      return;
+    }
+  }
+  closeTopicMenu({ focus: true });
 }
 
 /**
@@ -155,7 +182,7 @@ export function openTopicMenu({ topicId, tags, anchor }) {
     returnFocus: document.activeElement,
     // A badge closes its menu itself, on the click
     closeOnAnchorPress: !anchor.hasAttribute('aria-haspopup'),
-    onUse: toggleWatch,
+    onUse: (item) => (item.dataset.topicAction === 'mute' ? toggleMute : toggleWatch)(item),
     onClose: () => {
       menu = null;
       document.removeEventListener(TOPICS_CHANGED_EVENT, syncItems);

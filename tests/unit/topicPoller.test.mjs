@@ -1403,6 +1403,40 @@ test('tags turned on during the last search are read in the same round', async (
   assert.deepEqual(tab.names(), ['trends', 'a', 'quote:a', 'x']);
 });
 
+test('a topic wanted anew is read once more in the running round, also if that fails', async () => {
+  for (const failing of [false, true]) {
+    const answers = failing ? { x: failWith(error(500)), a: failWith(error(500)) } : {};
+    const tab = makeSearchTab({ tagIds: ['x', 'a'], answers });
+    answers['quote:b'] = slow(tab, foundPage());
+    tab.poller.start();
+    await tab.timers.advance(failing ? 8 * SEC + 500 : 10 * SEC + 500);
+    assert.equal(tab.names().at(-1), 'quote:b');
+    // `a` was read as a watched topic
+    tab.poller.readTagsNow(['x', 'a']);
+    await tab.timers.advance(5 * MIN);
+    const names = tab.names();
+    assert.deepEqual(names.slice(names.indexOf('quote:b')), ['quote:b', 'x', 'a']);
+    assert.equal(tab.poller.round, null);
+  }
+});
+
+test('a topic wanted anew is read right after a round that ended without it', async () => {
+  const answers = {};
+  const tab = makeSearchTab({ answers });
+  answers['quote:b'] = slow(tab, foundPage());
+  // As while the collection is being loaded: what to read is known only once the round is over
+  let isOver = false;
+  tab.poller.getTagReads = () => (isOver ? ['b', 'a'] : []);
+  tab.poller.start();
+  await tab.timers.advance(8 * SEC + 500);
+  assert.equal(tab.names().at(-1), 'quote:b');
+  tab.poller.round.then(() => (isOver = true));
+  tab.poller.readTagsNow(['a']);
+  await tab.timers.advance(5 * MIN);
+  // Not `b`, which the round tried and nobody asked for again
+  assert.deepEqual(tab.names(), ['trends', 'a', 'b', 'quote:a', 'quote:b', 'a']);
+});
+
 test('a rate-limited tag read or search ends the searches', async () => {
   const search = makeSearchTab({ answers: { 'quote:a': failWith(error(429)) } });
   await search.round();

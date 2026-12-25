@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        bluesky-navigator
 // @description Adds Vim-like navigation, read/unread post-tracking, and other features to Bluesky
-// @version     1.0.83+724.0c26e0e9
+// @version     1.0.84+725.8c7ea074
 // @author      https://bsky.app/profile/tonyc.org
 // @namespace   https://tonyc.org/
 // @match       https://bsky.app/*
@@ -276,13 +276,13 @@
     const seen = {};
     const seenRemoved = {};
     const dirty = /* @__PURE__ */ new Map();
-    const postIds = /* @__PURE__ */ new Set([
+    const postIds2 = /* @__PURE__ */ new Set([
       ...Object.keys(localSeen),
       ...Object.keys(localRemoved),
       ...Object.keys(remoteSeen),
       ...Object.keys(remoteRemoved)
     ]);
-    for (const postId of postIds) {
+    for (const postId of postIds2) {
       const candidates = [
         { local: true, read: true, ts: localSeen[postId] },
         { local: false, read: true, ts: remoteSeen[postId] },
@@ -51719,6 +51719,14 @@
           default: false,
           help: "Mark posts that belong to a trending topic. Uses about 5 MB of data an hour while Bluesky is open and visible, plus lookups of the posts you see",
           showWhen: { trendingTopics: true }
+        },
+        mutedTopicPosts: {
+          label: "Posts in muted topics",
+          type: "select",
+          options: ["Hide", "Collapse"],
+          default: "Hide",
+          help: "Hidden posts are counted in the status bar; click the count to see them. Mute a topic with M on Home, from a badge's menu or in the Watched tab",
+          showWhen: { trendingTopics: true }
         }
       }
     },
@@ -53808,9 +53816,9 @@
       const categoryRules = categoryIndex >= 0 ? this.parsedRules[categoryIndex].rules : [];
       const handles = categoryRules.filter((r) => r.type === "from" && r.value.startsWith("@")).map((r) => r.value.replace(/^@/, ""));
       const progressEl = dialog.querySelector(".sync-progress");
-      const updateProgress = (current, total2, status) => {
+      const updateProgress = (current2, total2, status) => {
         if (progressEl) {
-          progressEl.textContent = `${status} (${current}/${total2})`;
+          progressEl.textContent = `${status} (${current2}/${total2})`;
         }
       };
       let processed = 0;
@@ -60491,6 +60499,56 @@ body.bsky-nav-fit-posts .item:not(.item .item):not(.bsky-nav-fit-capture) [data-
   to { opacity: 0; transform: translateX(-50%) translateY(20px); }
 }
 
+/* The message after muting a topic, with Undo (src/topics/muteToast.js) */
+.bsky-nav-mute-toast {
+  /* It stays for 10 seconds, so above the status bar, which counts the muted posts */
+  bottom: 56px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(480px, calc(100vw - 32px));
+  padding: 8px 8px 8px 20px;
+  font-family: var(--bsky-nav-font-family);
+  font-size: var(--bsky-nav-font-md);
+  line-height: 1.4;
+}
+
+/* On a phone bsky.app's navigation is below the status bar */
+@media only screen and (max-width: 800px) {
+  .bsky-nav-mute-toast {
+    bottom: 116px;
+  }
+}
+
+.bsky-nav-mute-toast-message {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.bsky-nav-mute-toast-undo {
+  flex-shrink: 0;
+  margin: 0;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: var(--bsky-nav-radius-full);
+  background: transparent;
+  color: var(--bsky-nav-accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.bsky-nav-mute-toast-undo:hover {
+  background: var(--bsky-nav-bg-muted);
+}
+
+.bsky-nav-mute-toast-undo:focus-visible {
+  outline: var(--bsky-nav-ring-width) solid var(--bsky-nav-accent);
+  outline-offset: 1px;
+}
+
 /* Sync menu divider */
 .sync-menu-divider {
   margin: 4px 0;
@@ -62764,7 +62822,27 @@ html[data-bsky-nav-theme="dark"] {
   fill: currentColor;
 }
 
+.bsky-nav-watched-topic-mute {
+  flex-shrink: 0;
+  margin: 0;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--bsky-nav-text-medium);
+  font: inherit;
+  font-size: var(--bsky-nav-font-sm);
+  line-height: 20px;
+  cursor: pointer;
+  transition: background-color var(--transition-duration) var(--bsky-nav-ease);
+}
+
+.bsky-nav-watched-topic-mute:hover {
+  background-color: var(--bsky-nav-bg-muted);
+}
+
 .bsky-nav-watched-topic-toggle:focus-visible,
+.bsky-nav-watched-topic-mute:focus-visible,
 .bsky-nav-watched-topic-bell:focus-visible,
 .bsky-nav-watched-topic-page:focus-visible,
 .bsky-nav-watched-trend-link:focus-visible {
@@ -63125,6 +63203,134 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
 
 .bsky-nav-topic-badge-more:empty {
   display: none;
+}
+
+/* ==========================================================================
+   Posts in muted topics on Home (src/handlers/mutedPosts.js)
+   ========================================================================== */
+
+/* Above a post shown again by a click on the count, or opened */
+.bsky-nav-muted-line {
+  display: block;
+  min-width: 0;
+  padding-bottom: 4px;
+  overflow: hidden;
+  color: var(--bsky-nav-text-medium);
+  font-family: var(--bsky-nav-font-family);
+  font-size: var(--bsky-nav-font-xs);
+  line-height: 17px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  /* Not part of a post's copied text */
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* The row of a collapsed post shows its line, although the post in it is hidden. \`:not(#_)\` outranks
+   the rules above that hide such a row or, in bsky.app's virtualized list, make it 0px high. */
+div:has(> .bsky-nav-muted-stub):not(#_) {
+  display: block !important;
+  height: auto !important;
+  margin: 0 !important;
+  border-top: 1px solid var(--bsky-nav-border) !important;
+}
+
+.bsky-nav-muted-stub {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding: 4px 16px;
+  color: var(--bsky-nav-text-medium);
+  font-family: var(--bsky-nav-font-family);
+  font-size: var(--bsky-nav-font-sm);
+  line-height: 20px;
+  white-space: pre;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.bsky-nav-muted-stub-topic,
+.bsky-nav-muted-stub-author {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Where both don't fit, the topic gives way first */
+.bsky-nav-muted-stub-author {
+  flex-shrink: 0;
+  max-width: 50%;
+}
+
+.bsky-nav-muted-stub-show {
+  flex: none;
+  margin: 0;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: var(--bsky-nav-radius-full);
+  background: transparent;
+  color: var(--bsky-nav-link);
+  font: inherit;
+  cursor: pointer;
+}
+
+.bsky-nav-muted-stub-show:hover {
+  background: var(--bsky-nav-bg-muted);
+}
+
+.bsky-nav-muted-stub-show:focus-visible {
+  outline: var(--bsky-nav-ring-width) solid var(--bsky-nav-accent);
+  outline-offset: 1px;
+}
+
+/* How many posts only their muted topic hides, in the status bar */
+.bsky-nav-muted-count {
+  flex: none;
+  align-self: center;
+  margin: 0;
+  padding: 2px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--bsky-nav-radius-full);
+  background: transparent;
+  color: var(--bsky-nav-text-medium);
+  font-family: var(--bsky-nav-font-family);
+  font-size: var(--bsky-nav-font-xs);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/* On a phone the status bar keeps to one row: the count shares the middle with the position */
+@media only screen and (max-width: 800px) {
+  div#statusBarCenter:has(> .bsky-nav-muted-count) {
+    flex: 5 1 0;
+    min-width: 0;
+  }
+
+  div#statusBarCenter:has(> .bsky-nav-muted-count) > #infoIndicator {
+    min-width: 0;
+    padding: 0 4px;
+  }
+
+  .bsky-nav-muted-count {
+    flex: 0 1 auto;
+    padding: 2px 6px;
+    white-space: normal;
+  }
+}
+
+.bsky-nav-muted-count:hover {
+  background: var(--bsky-nav-bg-muted);
+  color: var(--bsky-nav-text);
+}
+
+.bsky-nav-muted-count[aria-pressed="true"] {
+  border-color: var(--bsky-nav-border-strong);
+  color: var(--bsky-nav-text);
+}
+
+.bsky-nav-muted-count:focus-visible {
+  outline: var(--bsky-nav-ring-width) solid var(--bsky-nav-accent);
+  outline-offset: 1px;
 }
 
 /* The badge's menu (src/topics/topicMenu.js), placed by script against the badge, with the look
@@ -63735,6 +63941,11 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
         { keys: [","], description: "Refresh items" },
         { keys: ["."], description: "Toggle read status" }
       ]
+    },
+    "Trending Topics": {
+      contexts: ["feed"],
+      // Home; on a profile M mutes the account
+      shortcuts: [{ keys: ["M"], description: "Mute topic of post" }]
     },
     "Quick Filters": {
       contexts: ["feed", "profile"],
@@ -64560,13 +64771,13 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
   function byIndexedAt$1(a, b) {
     return a.indexedAt < b.indexedAt ? -1 : a.indexedAt > b.indexedAt ? 1 : 0;
   }
-  function rkeyOfUri(uri2) {
+  function rkeyOfUri$1(uri2) {
     if (typeof uri2 !== "string") return null;
     const match2 = /^at:\/\/[^/]+\/app\.bsky\.feed\.post\/([^/?#]+)$/.exec(uri2);
     return match2 ? match2[1] : null;
   }
   function postPathOfUri(uri2) {
-    const rkey = rkeyOfUri(uri2);
+    const rkey = rkeyOfUri$1(uri2);
     return rkey ? `/profile/${uri2.split("/")[2]}/post/${rkey}` : null;
   }
   function cleanReplies(replies) {
@@ -64575,7 +64786,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     for (const reply of Array.isArray(replies) ? replies : []) {
       if (!isPlainObject$1(reply)) continue;
       const uri2 = typeof reply.uri === "string" ? reply.uri : "";
-      const rkey = typeof reply.rkey === "string" && reply.rkey ? reply.rkey : rkeyOfUri(uri2);
+      const rkey = typeof reply.rkey === "string" && reply.rkey ? reply.rkey : rkeyOfUri$1(uri2);
       if (!rkey || seen.has(rkey)) continue;
       seen.add(rkey);
       const indexedAt = typeof reply.indexedAt === "string" ? reply.indexedAt : "";
@@ -64657,7 +64868,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     if ((record.known || []).includes(reply.uri)) return true;
     return Boolean(record.knownBefore && reply.indexedAt <= record.knownBefore);
   }
-  function sameMembers(a, b) {
+  function sameMembers$1(a, b) {
     if (a.length !== b.length) return false;
     const set = new Set(b);
     return a.every((uri2) => set.has(uri2));
@@ -64691,7 +64902,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     const keys = Object.keys(value).filter((k) => value[k] !== void 0).sort();
     return `{${keys.map((k) => `${JSON.stringify(k)}:${stableJson(value[k])}`).join(",")}}`;
   }
-  function comparable$1(record) {
+  function comparable$2(record) {
     if (!record || typeof record !== "object") return stableJson(record);
     const byKey = (x, y) => {
       const a = x?.uri ?? x?.did ?? "";
@@ -64795,7 +65006,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
         ...known.filter((uri2) => !fetched.has(uri2)),
         ...replies.filter((r) => r.indexedAt > knownBefore).map((r) => r.uri)
       ];
-      if (knownBefore !== (record.knownBefore ?? null) || !sameMembers(known, record.known || [])) {
+      if (knownBefore !== (record.knownBefore ?? null) || !sameMembers$1(known, record.known || [])) {
         changed = true;
       }
     }
@@ -64885,11 +65096,11 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     for (const id2 of ids) result[id2] = mergeWatch(a?.[id2], b?.[id2]);
     return result;
   }
-  function changedIds$1(before, after) {
+  function changedIds(before, after) {
     const changed = /* @__PURE__ */ new Set();
     const ids = /* @__PURE__ */ new Set([...Object.keys(before || {}), ...Object.keys(after || {})]);
     for (const id2 of ids) {
-      if (comparable$1(before?.[id2]) !== comparable$1(after?.[id2])) changed.add(id2);
+      if (comparable$2(before?.[id2]) !== comparable$2(after?.[id2])) changed.add(id2);
     }
     return changed;
   }
@@ -65661,8 +65872,8 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
      */
     setKind(info, kind, on) {
       this._refresh();
-      const current = this.isWatched(info.postId) ? this.getKinds(info.postId) : {};
-      return this.setKinds(info, { ...current, [kind]: Boolean(on) });
+      const current2 = this.isWatched(info.postId) ? this.getKinds(info.postId) : {};
+      return this.setKinds(info, { ...current2, [kind]: Boolean(on) });
     }
     /**
      * Mark every unseen reply, repost and quote of a watch as seen. The unseen replies become
@@ -65765,14 +65976,14 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       const did2 = await this.api.resolveHandleToDid(record.authorHandle);
       if (!did2) return null;
       const uri2 = atUriForWatch({ ...record, authorDid: did2 });
-      const current = this.map[record.postId];
-      if (isLive(current)) {
+      const current2 = this.map[record.postId];
+      if (isLive(current2)) {
         this.map = {
           ...this.map,
           [record.postId]: {
-            ...current,
+            ...current2,
             uri: uri2,
-            authorDid: current.authorDid ?? did2,
+            authorDid: current2.authorDid ?? did2,
             updatedAt: this._nowIso()
           }
         };
@@ -67660,18 +67871,18 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
               }
             } else if (typeof Symbol === "function" && context[Symbol.iterator]) {
               var iterator = context[Symbol.iterator]();
-              var current = iterator.next();
-              while (!current.done) {
+              var current2 = iterator.next();
+              while (!current2.done) {
                 var next = iterator.next();
                 try {
-                  execIteration(i, i, next.done, current.value);
+                  execIteration(i, i, next.done, current2.value);
                 } catch (e) {
                   if (!next.done) {
                     closeIterator(iterator);
                   }
                   throw e;
                 }
-                current = next;
+                current2 = next;
                 i++;
               }
             } else {
@@ -68323,8 +68534,8 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
             }
           }
         },
-        lambda: function lambda(current, context) {
-          return typeof current === "function" ? current.call(context) : current;
+        lambda: function lambda(current2, context) {
+          return typeof current2 === "function" ? current2.call(context) : current2;
         },
         escapeExpression: Utils.escapeExpression,
         invokePartial: invokePartialWrapper,
@@ -69454,7 +69665,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
         this.isRootSeen = true;
         var body = program.body;
         for (var i = 0, l = body.length; i < l; i++) {
-          var current = body[i], strip = this.accept(current);
+          var current2 = body[i], strip = this.accept(current2);
           if (!strip) {
             continue;
           }
@@ -69468,18 +69679,18 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
           if (doStandalone && inlineStandalone) {
             omitRight(body, i);
             if (omitLeft(body, i)) {
-              if (current.type === "PartialStatement") {
-                current.indent = /(?:^|[^ \t])([ \t]+)$/.exec(body[i - 1].original)[1];
+              if (current2.type === "PartialStatement") {
+                current2.indent = /(?:^|[^ \t])([ \t]+)$/.exec(body[i - 1].original)[1];
               }
             }
           }
           if (doStandalone && openStandalone) {
-            omitRight((current.program || current.inverse).body);
+            omitRight((current2.program || current2.inverse).body);
             omitLeft(body, i);
           }
           if (doStandalone && closeStandalone) {
             omitRight(body, i);
-            omitLeft((current.inverse || current.program).body);
+            omitLeft((current2.inverse || current2.program).body);
           }
         }
         return program;
@@ -69561,23 +69772,23 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
         }
       }
       function omitRight(body, i, multiple) {
-        var current = body[i == null ? 0 : i + 1];
-        if (!current || current.type !== "ContentStatement" || !multiple && current.rightStripped) {
+        var current2 = body[i == null ? 0 : i + 1];
+        if (!current2 || current2.type !== "ContentStatement" || !multiple && current2.rightStripped) {
           return;
         }
-        var original = current.value;
-        current.value = current.value.replace(multiple ? /^\s+/ : /^[ \t]*\r?\n?/, "");
-        current.rightStripped = current.value !== original;
+        var original = current2.value;
+        current2.value = current2.value.replace(multiple ? /^\s+/ : /^[ \t]*\r?\n?/, "");
+        current2.rightStripped = current2.value !== original;
       }
       function omitLeft(body, i, multiple) {
-        var current = body[i == null ? body.length - 1 : i - 1];
-        if (!current || current.type !== "ContentStatement" || !multiple && current.leftStripped) {
+        var current2 = body[i == null ? body.length - 1 : i - 1];
+        if (!current2 || current2.type !== "ContentStatement" || !multiple && current2.leftStripped) {
           return;
         }
-        var original = current.value;
-        current.value = current.value.replace(multiple ? /(^|\S)\s+$/ : /(^|[^ \t])[ \t]+$/, "$1");
-        current.leftStripped = current.value !== original;
-        return current.leftStripped;
+        var original = current2.value;
+        current2.value = current2.value.replace(multiple ? /(^|\S)\s+$/ : /(^|[^ \t])[ \t]+$/, "$1");
+        current2.leftStripped = current2.value !== original;
+        return current2.leftStripped;
       }
       exports$1["default"] = WhitespaceControl;
       module.exports = exports$1["default"];
@@ -72502,9 +72713,9 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
           var blockHelperMissing2 = this.aliasable("container.hooks.blockHelperMissing"), params2 = [this.contextName(0)];
           this.setupHelperArgs("", 0, params2, true);
           this.flushInline();
-          var current = this.topStack();
-          params2.splice(1, 0, current);
-          this.pushSource(["if (!", this.lastHelper, ") { ", current, " = ", this.source.functionCall(blockHelperMissing2, "call", params2), "}"]);
+          var current2 = this.topStack();
+          params2.splice(1, 0, current2);
+          this.pushSource(["if (!", this.lastHelper, ") { ", current2, " = ", this.source.functionCall(blockHelperMissing2, "call", params2), "}"]);
         },
         // [appendContent]
         //
@@ -72531,8 +72742,8 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
         // Otherwise, the empty string is appended
         append: function append() {
           if (this.isInline()) {
-            this.replaceStack(function(current) {
-              return [" != null ? ", current, ' : ""'];
+            this.replaceStack(function(current2) {
+              return [" != null ? ", current2, ' : ""'];
             });
             this.pushSource(this.appendToBuffer(this.popStack()));
           } else {
@@ -72621,10 +72832,10 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
           }
           var len = parts.length;
           var _loop = function(i2) {
-            _this2.replaceStack(function(current) {
-              var lookup2 = _this2.nameLookup(current, parts[i2], type);
+            _this2.replaceStack(function(current2) {
+              var lookup2 = _this2.nameLookup(current2, parts[i2], type);
               if (!falsy) {
-                return [" != null ? ", lookup2, " : ", current];
+                return [" != null ? ", lookup2, " : ", current2];
               } else {
                 return [" && ", lookup2];
               }
@@ -77370,6 +77581,45 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     }
   }
   const profileFollowerCounts = new ProfileFollowerCounts();
+  let heldKey = null;
+  let isListening$1 = false;
+  function onHeldKeydown(event) {
+    if (event.key !== heldKey) return;
+    if (event.repeat) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    } else {
+      heldKey = null;
+    }
+  }
+  function onHeldKeyup(event) {
+    if (event.key === heldKey) heldKey = null;
+  }
+  function listenForHeldKey() {
+    if (isListening$1) return;
+    isListening$1 = true;
+    window.addEventListener("keydown", onHeldKeydown, true);
+    window.addEventListener("keyup", onHeldKeyup, true);
+  }
+  function ignoreHeldKey(key) {
+    listenForHeldKey();
+    heldKey = key;
+  }
+  function guardButtonKeys(selector, { once = false } = {}) {
+    listenForHeldKey();
+    window.addEventListener(
+      "keydown",
+      (event) => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        if (!event.target?.closest?.(selector)) return;
+        event.stopPropagation();
+        if (!once) return;
+        if (event.repeat) event.preventDefault();
+        ignoreHeldKey(event.key);
+      },
+      true
+    );
+  }
   const SELECTED_CLASS = "bsky-nav-menu-item-selected";
   function positionMenu(el, anchor) {
     const rect = anchor.getBoundingClientRect();
@@ -77401,7 +77651,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       target2.addEventListener(type, fn, capture);
       listeners.push([target2, type, fn, capture]);
     };
-    let current = index2;
+    let current2 = index2;
     let isOpen = true;
     const close = ({ focus = false } = {}) => {
       if (!isOpen) return;
@@ -77418,10 +77668,10 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       }
     };
     const focusItem = (next) => {
-      current = (next % items.length + items.length) % items.length;
-      items.forEach((item, i) => item.classList.toggle(SELECTED_CLASS, i === current));
-      items[current].focus({ preventScroll: true });
-      if (el.scrollHeight > el.clientHeight) items[current].scrollIntoView({ block: "nearest" });
+      current2 = (next % items.length + items.length) % items.length;
+      items.forEach((item, i) => item.classList.toggle(SELECTED_CLASS, i === current2));
+      items[current2].focus({ preventScroll: true });
+      if (el.scrollHeight > el.clientHeight) items[current2].scrollIntoView({ block: "nearest" });
     };
     const onKeydown2 = (event) => {
       event.stopPropagation();
@@ -77432,12 +77682,12 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
         case "ArrowDown":
         case "j":
           handled();
-          focusItem(current + 1);
+          focusItem(current2 + 1);
           break;
         case "ArrowUp":
         case "k":
           handled();
-          focusItem(current - 1);
+          focusItem(current2 - 1);
           break;
         case "Home":
           handled();
@@ -77450,11 +77700,13 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
         case "Enter":
         case " ":
           handled();
-          if (!event.repeat) items[current].click();
+          ignoreHeldKey(event.key);
+          if (!event.repeat) items[current2].click();
           break;
         case "Escape":
         case "Tab":
           handled();
+          ignoreHeldKey(event.key);
           close({ focus: true });
           break;
       }
@@ -77467,6 +77719,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
       if (gone) close();
       else positionMenu(el, anchor);
     };
+    listenForHeldKey();
     document.body.append(el);
     anchor.setAttribute("aria-controls", menuId);
     if (anchor.getAttribute("aria-haspopup")) anchor.setAttribute("aria-expanded", "true");
@@ -77502,7 +77755,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     }
     el.addEventListener("pointermove", (event) => {
       const hovered = items.indexOf(itemOf(event.target));
-      if (hovered >= 0 && isOpen && hovered !== current) focusItem(hovered);
+      if (hovered >= 0 && isOpen && hovered !== current2) focusItem(hovered);
     });
     positionMenu(el, anchor);
     focusItem(index2);
@@ -77594,7 +77847,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
   }
   const WATCH_BUTTON_CLASS = "bsky-nav-watch-btn";
   const WRAP_CLASS = "bsky-nav-watch-wrap";
-  const COUNT_CLASS = "bsky-nav-watch-count";
+  const COUNT_CLASS$1 = "bsky-nav-watch-count";
   const ICON_CLASS = "bsky-nav-watch-icon";
   const WATCHED_CLASS = "bsky-nav-watch-btn-watched";
   const NOTICE_MS = 4e3;
@@ -77640,7 +77893,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     icon.className = ICON_CLASS;
     icon.innerHTML = OUTLINE_BELL_SVG;
     const count2 = document.createElement("span");
-    count2.className = COUNT_CLASS;
+    count2.className = COUNT_CLASS$1;
     count2.hidden = true;
     button2.append(icon, count2);
     wrap.append(button2);
@@ -77691,7 +77944,7 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
     button2.setAttribute("aria-label", spoken);
     button2.title = notices.get(button2)?.message ?? `${title}
 ${MENU_HINT}`;
-    const count2 = button2.querySelector(`.${COUNT_CLASS}`);
+    const count2 = button2.querySelector(`.${COUNT_CLASS$1}`);
     if (count2) {
       count2.textContent = unseen > 99 ? "99+" : unseen > 0 ? String(unseen) : "";
       count2.hidden = unseen === 0;
@@ -77761,10 +78014,6 @@ ${MENU_HINT}`;
   function bellFromTarget(target2) {
     return typeof target2?.closest === "function" ? target2.closest(`.${WATCH_BUTTON_CLASS}`) : null;
   }
-  function onBellKeydown(event) {
-    if (event.key !== "Enter" && event.key !== " ") return;
-    if (bellFromTarget(event.target)) event.stopPropagation();
-  }
   function installWatchButtonClicks(onToggle, onMenu) {
     currentOnToggle = onToggle;
     currentOnMenu = onMenu ?? null;
@@ -77776,7 +78025,7 @@ ${MENU_HINT}`;
     for (const type of ["pointerup", "pointercancel"]) {
       window.addEventListener(type, cancelLongPress, true);
     }
-    window.addEventListener("keydown", onBellKeydown, true);
+    guardButtonKeys(`.${WATCH_BUTTON_CLASS}`);
   }
   const DAY_MS$1 = 24 * 60 * 60 * 1e3;
   const MAX_POSTS_PER_TOPIC = 500;
@@ -77865,14 +78114,13 @@ ${MENU_HINT}`;
       posts: mergePosts(stored.posts, incoming.posts)
     };
   }
-  function pruneCollection(topics, nowMs) {
-    const removed = new Set(
-      topics.filter((t) => nowMs - laterOf$1(t.listedAt, t.updatedAt) > COLLECTED_TTL_MS)
-    );
+  function pruneCollection(topics, nowMs, { keepIds = /* @__PURE__ */ new Set() } = {}) {
+    const isTooOld = (t) => nowMs - laterOf$1(t.listedAt, t.updatedAt) > COLLECTED_TTL_MS;
+    const removed = new Set(topics.filter((t) => !keepIds.has(t.topicId) && isTooOld(t)));
     let kept = topics.filter((topic) => !removed.has(topic));
     let excess = kept.reduce((sum, t) => sum + t.posts.length, 0) - MAX_COLLECTED_POSTS;
     const lastListAt = kept.reduce((latest, t) => laterOf$1(latest, t.listedAt), null);
-    const unlisted = kept.filter((t) => t.listedAt === null || t.listedAt < lastListAt).sort((a, b) => (a.listedAt ?? 0) - (b.listedAt ?? 0));
+    const unlisted = kept.filter((t) => !keepIds.has(t.topicId)).filter((t) => t.listedAt === null || t.listedAt < lastListAt).sort((a, b) => (a.listedAt ?? 0) - (b.listedAt ?? 0));
     for (const topic of unlisted) {
       if (excess <= 0) break;
       removed.add(topic);
@@ -78137,6 +78385,10 @@ ${MENU_HINT}`;
     constructor() {
       this._store = null;
       this._topics = null;
+      this._badgesOn = false;
+      this._mutes = /* @__PURE__ */ new Map();
+      this._watchedIds = /* @__PURE__ */ new Set();
+      this._awaitedIds = /* @__PURE__ */ new Set();
       this._tabEnabled = false;
       this._tabBadgesOn = false;
       this._index = EMPTY_INDEX;
@@ -78154,13 +78406,16 @@ ${MENU_HINT}`;
      * Set the service up and, if enabled, load the collected topics and read those that are due.
      * @param {object} options
      * @param {() => import('./CollectionStore.js').CollectionStore} options.createStore called each
-     *   time tags are turned on, as a closed store can't be used again
+     *   time collecting begins, as a closed store can't be used again
      * @param {import('./PostFacts.js').PostFacts} options.facts
      * @param {import('./TopicService.js').TopicService} options.topics
-     * @param {boolean} options.enabled whether tags are on: both badges and trending topics
+     * @param {boolean} options.enabled whether posts get badges: both badges and trending topics are
+     *   on
      * @param {boolean} options.badgesOn whether the setting for badges alone is on
-     * @param {() => {enabled: boolean}} options.getSettings the setting as stored now, which another
-     *   tab may have saved
+     * @param {boolean} [options.topicsOn] whether the setting for trending topics alone is on
+     * @param {object[]} [options.mutes] the muted topics (TopicMute[]), also while topics are off
+     * @param {() => {enabled: boolean, badgesOn?: boolean, topicsOn?: boolean, mutes?: object[]}}
+     *   options.getSettings the same as stored now, which another tab may have saved
      * @param {() => void} options.notify dispatches TAGS_CHANGED_EVENT
      * @param {object} [options.timers]
      * @param {() => number} [options.now]
@@ -78172,6 +78427,8 @@ ${MENU_HINT}`;
       topics,
       enabled,
       badgesOn,
+      topicsOn,
+      mutes,
       getSettings,
       notify: notify2,
       timers = REAL_TIMERS,
@@ -78201,26 +78458,50 @@ ${MENU_HINT}`;
       });
       this._tabEnabled = enabled;
       this._tabBadgesOn = badgesOn;
-      this._follow({ enabled });
-      if (enabled) this._readTagsNow();
+      this._follow({ enabled, topicsOn, mutes });
+      this._awaitedIds.clear();
+      if (this._store) this._readTagsNow();
       if (!visibility.isHidden()) this._scheduleSettingCheck();
     }
     /**
-     * Apply the setting as saved by this tab. If that turns tags on, the topics are read right away,
-     * once those collected before are loaded. If it turns badges off, what was collected is deleted.
-     * @param {{enabled: boolean, badgesOn: boolean}} settings as for `init`
+     * Apply the setting as saved by this tab. If that turns badges on, the topics are read right
+     * away, once those collected before are loaded. If it turns badges off, what was collected is
+     * deleted, except for the muted topics and, if there are any, the watched ones.
+     * @param {{enabled: boolean, badgesOn: boolean, topicsOn?: boolean, mutes?: object[]}} settings
+     *   as for `init`
      */
-    applyConfig({ enabled, badgesOn }) {
-      if (this._tabBadgesOn && !badgesOn) this._deleteCollection();
+    applyConfig({ enabled, badgesOn, topicsOn, mutes }) {
+      const isTurnedOff = this._tabBadgesOn && !badgesOn;
+      if (isTurnedOff && !(topicsOn && mutes?.length > 0)) this._deleteCollection();
       this._tabBadgesOn = badgesOn;
-      const isTurnedOn = enabled && !(this._tabEnabled && this._store);
+      const isTurnedOn = enabled && !(this._tabEnabled && this._badgesOn);
       this._tabEnabled = enabled;
-      this._follow({ enabled });
-      if (isTurnedOn) this._readTagsNow();
+      const newMutes = this._follow({ enabled, topicsOn, mutes });
+      if (isTurnedOn || newMutes.length > 0) this._readTagsNow(newMutes);
     }
-    /** Whether tags are on, by the setting as stored now. */
-    isEnabled() {
+    /**
+     * Take on what changed in the watched and muted topics. main.js calls it on TOPICS_CHANGED_EVENT.
+     * A topic just muted is read right away. If another tab muted it, that tab has most likely read
+     * it by then, and it isn't read again.
+     */
+    topicsChanged() {
+      this._checkSetting();
+      if (this._mutes.size === 0) return;
+      const before = this._watchedIds;
+      this._watchedIds = this._storedWatchedIds();
+      const added = [...this._watchedIds].filter((topicId) => !before.has(topicId));
+      if (added.length === 0 && before.size === this._watchedIds.size) return;
+      added.forEach((topicId) => this._awaitedIds.add(topicId));
+      if (!this._badgesOn) this._collectAnew({ prune: true });
+      this._changed();
+    }
+    /** Whether posts are collected, for badges or for muting, by the setting as stored now. */
+    isCollecting() {
       return this._checkSetting();
+    }
+    /** Whether posts are to get badges, by the setting as stored now. */
+    areBadgesOn() {
+      return this._checkSetting() && this._badgesOn;
     }
     /**
      * Whether a collected topic lists the post.
@@ -78231,27 +78512,42 @@ ${MENU_HINT}`;
       return this._index.listed.has(uri2);
     }
     /**
-     * The topics a post is in, as far as is known now. If the post must be looked up first,
-     * TAGS_CHANGED_EVENT follows once that is done: ask again then.
+     * The topics a post is in, as far as is known now; none while badges are off. If the post must be
+     * looked up first, TAGS_CHANGED_EVENT follows once that is done: ask again then.
      * @param {{actor: string, rkey: string, home?: boolean}} post `actor` is the author's handle or
      *   DID, `rkey` the post's id; `home` if it is on a Home feed, to be counted. For a repost, give
      *   the reposted post.
      * @returns {object[]} Tag[], listed topics first, then by rank
      */
     tagsFor({ actor, rkey, home = false }) {
-      if (!actor || !rkey || !this._checkSetting(SETTING_TTL_MS)) return [];
+      if (!actor || !rkey) return [];
+      if (!this._checkSetting(SETTING_TTL_MS) || !this._badgesOn) return [];
       const ref = { actor, rkey };
-      const facts = this._facts.use(this._facts.uriOf(ref));
-      if (facts) this._facts.use(facts.replyRoot);
-      const tags = this._currentTags(ref);
+      const tags = this._findTags(ref);
       if (home) {
         const key = `${actor}/${rkey}`;
         if (!this._homePosts.has(key)) this._homePosts.set(key, { ...ref, uri: null, reason: null });
         this._updateHomePost(this._homePosts.get(key));
       }
-      const canMatch = this._index.listed.size > 0;
-      if (canMatch && (facts || tags.length === 0)) this._facts.want(ref);
       return tags;
+    }
+    /**
+     * What muting needs to know of a post, whether or not badges are on: the muted topics it is in,
+     * and whether it is in a watched one, as far as that has been read. As with `tagsFor`,
+     * TAGS_CHANGED_EVENT follows if the post must be looked up first. It doesn't count the post.
+     * @param {{actor: string, rkey: string}} post as for `tagsFor`
+     * @returns {{tags: object[], isWatched: boolean}} `tags`: Tag[], in the order of `tagsFor`; none
+     *   if the post is in a watched topic, which keeps it from being muted
+     */
+    muteInfoFor({ actor, rkey }) {
+      if (this._mutes.size === 0 || !actor || !rkey || !this._checkSetting(SETTING_TTL_MS)) {
+        return { tags: [], isWatched: false };
+      }
+      const tags = this._findTags({ actor, rkey });
+      if (tags.some(({ topicId }) => this._topicService.isWatched(topicId))) {
+        return { tags: [], isWatched: true };
+      }
+      return { tags: tags.filter(({ topicId }) => this._mutes.has(topicId)), isWatched: false };
     }
     /**
      * Take in posts another part of the script has read, which saves looking them up.
@@ -78269,7 +78565,7 @@ ${MENU_HINT}`;
      */
     counts() {
       const counts = { posts: 0, tagged: 0, listed: 0, thread: 0, quote: 0, link: 0 };
-      if (!this._checkSetting(SETTING_TTL_MS)) return counts;
+      if (!this._checkSetting(SETTING_TTL_MS) || !this._badgesOn) return counts;
       const counted = /* @__PURE__ */ new Set();
       for (const [key, post] of this._homePosts) {
         this._updateHomePost(post);
@@ -78291,8 +78587,9 @@ ${MENU_HINT}`;
       return this._topics?.get(topicId) ?? null;
     }
     /**
-     * The trending topics whose feeds are to be read for tags now, for `TopicPoller`.
-     * @returns {string[]} topic ids, the one read longest ago first
+     * The topics whose feeds are to be read for tags now, for `TopicPoller`: the muted ones, also if
+     * off the trending list, and with badges on then the trending ones. Watched topics are read anyway.
+     * @returns {string[]} topic ids, in each part the one read longest ago first
      */
     getTagReads() {
       if (!this._checkSetting() || !this._topics) return [];
@@ -78301,29 +78598,68 @@ ${MENU_HINT}`;
         const atMs = this._topics.get(topicId)?.readAt ?? 0;
         return atMs > nowMs ? 0 : atMs;
       };
-      return this._topicService.getTrends().map((trend) => trend.topicId).filter((topicId) => nowMs - readAt(topicId) >= READ_INTERVAL_MS).sort((a, b) => readAt(a) - readAt(b));
+      const dueOf = (topicIds) => topicIds.filter((topicId) => nowMs - readAt(topicId) >= READ_INTERVAL_MS).sort((a, b) => readAt(a) - readAt(b));
+      const muted = dueOf([...this._mutes.keys()]);
+      if (!this._badgesOn) return muted;
+      const trending = this._topicService.getTrends().map((trend) => trend.topicId);
+      return [...muted, ...dueOf(trending.filter((topicId) => !this._mutes.has(topicId)))];
     }
     // Internals
     /**
-     * Follow the setting as stored now, or as read in the last `maxAgeMs`.
-     * @returns {boolean} whether tags are on
+     * Follow the setting and the mutes as stored now, or as read in the last `maxAgeMs`.
+     * @returns {boolean} whether posts are collected
      */
     _checkSetting(maxAgeMs = 0) {
       if (!this._getSettings) return false;
       const nowMs = this._now();
       if (msLeft(maxAgeMs, this._settingReadAt, nowMs) === 0) {
         this._settingReadAt = nowMs;
-        this._follow(this._getSettings());
+        const newMutes = this._follow(this._getSettings());
+        if (newMutes.length > 0) this._readTagsNow(newMutes);
       }
       return this._store !== null;
     }
-    /** Read the topics that are due, once those collected before are loaded. */
-    _readTagsNow() {
-      this._inOrder(() => this._topicService.readTagsNow());
+    /**
+     * Read the topics that are due, once those collected before are loaded.
+     * @param {string[]} [newMutes] topics just muted: what the running round has read of them wasn't
+     *   collected, or has been deleted since
+     */
+    _readTagsNow(newMutes) {
+      this._inOrder(() => this._topicService.readTagsNow(newMutes));
     }
-    _follow({ enabled }) {
-      if (enabled && !this._store) this._turnOn();
-      if (!enabled && this._store) this._turnOff();
+    /** @returns {string[]} the topics that are muted and weren't before */
+    _follow({ enabled, topicsOn = false, mutes = [] }) {
+      const { _badgesOn: hadBadges, _mutes: before, _store: storeBefore } = this;
+      this._badgesOn = Boolean(enabled);
+      this._mutes = new Map(topicsOn ? mutes.map((mute) => [mute.topicId, mute]) : []);
+      const newMutes = [...this._mutes.keys()].filter((topicId) => !before.has(topicId));
+      newMutes.forEach((topicId) => this._awaitedIds.add(topicId));
+      if (before.size === 0 && newMutes.length > 0) this._watchedIds = this._storedWatchedIds();
+      const isGone = [...before.keys()].some((topicId) => !this._mutes.has(topicId));
+      if (!this._badgesOn && this._mutes.size === 0) {
+        if (!storeBefore) return newMutes;
+        if (isGone && topicsOn) this._deleteCollection();
+        else this._turnOff();
+        return newMutes;
+      }
+      const mayHaveOthers = !storeBefore || hadBadges || isGone;
+      const prune = !this._badgesOn && mayHaveOthers;
+      if (!storeBefore) {
+        this._turnOn();
+        if (prune) this._update((store) => this._prune(store));
+      } else if (newMutes.length > 0 || isGone || hadBadges !== this._badgesOn) {
+        if (!this._badgesOn) this._forgetReasons();
+        this._collectAnew({ prune });
+        this._changed();
+      }
+      return newMutes;
+    }
+    /** Load the collection again, now that other topics are to be collected, and use it at once. */
+    _collectAnew({ prune }) {
+      this._isStale = true;
+      this._endRefreshWait();
+      this._refreshSoon();
+      if (prune) this._update((store) => this._prune(store));
     }
     _scheduleSettingCheck() {
       this._timeouts.schedule(() => {
@@ -78343,13 +78679,16 @@ ${MENU_HINT}`;
       this._refreshedAt = -Infinity;
       this._refreshSoon();
     }
-    /** Turn tags off and delete what was collected, also for the other tabs. */
+    /**
+     * Stop collecting and delete what was collected, also for the other tabs, except for what is
+     * wanted by then.
+     */
     _deleteCollection() {
       const store = this._store ?? this._createStore();
       if (this._store) this._letGo();
-      store.clear().catch((error) => console.warn("Deleting the collected topic posts failed:", error)).finally(() => store.close());
+      store.clear({ except: () => this._wantedNow() }).catch((error) => console.warn("Deleting the collected topic posts failed:", error)).finally(() => store.close());
     }
-    /** Turn tags off. What was collected stays in the database. */
+    /** Stop collecting. What was collected stays in the database. */
     _turnOff() {
       const store = this._store;
       this._letGo();
@@ -78364,8 +78703,48 @@ ${MENU_HINT}`;
       this._timers.clearTimeout(this._refreshId);
       this._refreshId = null;
       this._facts.cancel();
-      for (const post of this._homePosts.values()) post.reason = null;
+      this._forgetReasons();
       this._changed();
+    }
+    /** Count no Home post as tagged until it is matched again. */
+    _forgetReasons() {
+      for (const post of this._homePosts.values()) post.reason = null;
+    }
+    /** The topics muted as stored now, also while trending topics are off. */
+    _storedMuteIds() {
+      return new Set((this._getSettings().mutes ?? []).map((mute) => mute.topicId));
+    }
+    /** The topics watched as stored now. */
+    _storedWatchedIds() {
+      return new Set(this._topicService.getTopics().map((topic) => topic.topicId));
+    }
+    /**
+     * The topics not to delete, by the setting, mutes and watches as stored now: all while the setting
+     * for badges is on, else the muted ones and, if there are any, the watched ones. Those over the
+     * limits stay only if they are muted.
+     * @param {Set<string>} [overLimits]
+     * @returns {{has: (topicId: string) => boolean}}
+     */
+    _wantedNow(overLimits = /* @__PURE__ */ new Set()) {
+      const { badgesOn } = this._getSettings();
+      const muteIds = this._storedMuteIds();
+      const watchedIds = muteIds.size > 0 ? this._storedWatchedIds() : /* @__PURE__ */ new Set();
+      return {
+        has: (topicId) => muteIds.has(topicId) || !overLimits.has(topicId) && (Boolean(badgesOn) || watchedIds.has(topicId))
+      };
+    }
+    /** Whether a topic is to be collected, given that anything is. */
+    _isWanted(topicId) {
+      return this._badgesOn || this._mutes.has(topicId) || this._topicService.isWatched(topicId);
+    }
+    /** A post's tags by what is known, asking for what is missing. */
+    _findTags(ref) {
+      const facts = this._facts.use(this._facts.uriOf(ref));
+      if (facts) this._facts.use(facts.replyRoot);
+      const tags = this._currentTags(ref);
+      const canMatch = this._index.listed.size > 0;
+      if (canMatch && (facts || tags.length === 0)) this._facts.want(ref);
+      return tags;
     }
     /** A post's tags by what is known, without asking for more. */
     _currentTags(ref) {
@@ -78387,26 +78766,41 @@ ${MENU_HINT}`;
       this._isStale = true;
       const nowMs = this._now();
       this._update(async (store) => {
-        const listed = noteListed([...this._topics.values()], trends, nowMs);
+        const wanted = trends.filter((trend) => this._isWanted(trend.topicId));
+        const listed = noteListed([...this._topics.values()], wanted, nowMs);
         listed.forEach((topic) => this._topics.set(topic.topicId, topic));
         await store.put(listed);
         if (this._store !== store) return;
-        const { topics, removedIds } = pruneCollection([...this._topics.values()], nowMs);
-        this._setTopics(topics);
-        await store.remove(removedIds);
+        await this._prune(store);
       });
+    }
+    /**
+     * Delete the topics over the limits and, with badges off, all that are neither muted nor watched.
+     * A muted topic stays in any case.
+     */
+    async _prune(store) {
+      const all = [...this._topics.values()];
+      const keepIds = this._storedMuteIds();
+      const { topics, removedIds } = pruneCollection(all, this._now(), { keepIds });
+      const overLimits = new Set(removedIds);
+      const wanted = this._wantedNow(overLimits);
+      this._setTopics(topics.filter(({ topicId }) => this._badgesOn || wanted.has(topicId)));
+      const ids = all.map((topic) => topic.topicId).filter((id2) => !this._topics.has(id2));
+      await store.remove(ids, { except: () => this._wantedNow(overLimits) });
     }
     /** Collect what a feed lists. One that is gone lists nothing, but counts as read. */
     _handleFeed(topicId, { facts }) {
-      if (!this._checkSetting()) return;
+      if (!this._checkSetting() || !this._isWanted(topicId)) return;
       const nowMs = this._now();
+      const mute = this._mutes.get(topicId);
       this._update(async (store) => {
         const before = this._topics.get(topicId);
         const isIt = (topic2) => topic2.topicId === topicId;
-        const source = this._topicService.getTrends().find(isIt) ?? this._topicService.getTopics().find(isIt) ?? before?.name;
+        const source = this._topicService.getTrends().find(isIt) ?? this._topicService.getTopics().find(isIt) ?? before?.name ?? mute;
         if (source === void 0) return;
         const topic = addListed(before, source, facts, nowMs);
         this._topics.set(topicId, topic);
+        if (facts.length > 0 && this._awaitedIds.delete(topicId)) this._endRefreshWait();
         await store.put([topic]);
       });
     }
@@ -78421,8 +78815,8 @@ ${MENU_HINT}`;
       });
     }
     /**
-     * Run `work(store)` after the work before it, with the store's changes loaded. Skipped if tags
-     * are turned off first.
+     * Run `work(store)` after the work before it, with the store's changes loaded. Skipped if
+     * collecting ends first.
      */
     _inOrder(work) {
       const { _store: store } = this;
@@ -78453,13 +78847,20 @@ ${MENU_HINT}`;
           this._needsRefresh = false;
           this._refreshedAt = this._now();
           this._inOrder(() => {
-            this._index = buildTopicIndex([...this._topics.values()]);
+            const topics = [...this._topics.values()];
+            this._index = buildTopicIndex(topics.filter((topic) => this._isWanted(topic.topicId)));
             if (this._index.listed.size === 0) this._refreshedAt = -Infinity;
             this._changed();
           });
         },
         msLeft(REFRESH_GAP_MS, this._refreshedAt, this._now())
       );
+    }
+    /** Let the next `_refreshSoon` rebuild the index at once. */
+    _endRefreshWait() {
+      this._timers.clearTimeout(this._refreshId);
+      this._refreshId = null;
+      this._refreshedAt = -Infinity;
     }
     /** Tell the page, never while it is asking, and at most twice a second. */
     _changed() {
@@ -78576,10 +78977,6 @@ ${MENU_HINT}`;
     event.stopPropagation();
     if (event.type === "click") currentOnOpen?.(JSON.parse(badge.dataset.topicTags), badge);
   }
-  function onBadgeKeydown(event) {
-    if (event.key !== "Enter" && event.key !== " ") return;
-    if (badgeFromTarget(event.target)) event.stopPropagation();
-  }
   function installTopicBadgeClicks(onOpen) {
     currentOnOpen = onOpen;
     if (clicksInstalled) return;
@@ -78587,7 +78984,7 @@ ${MENU_HINT}`;
     for (const type of ["pointerdown", "mousedown", "click", "auxclick"]) {
       document.addEventListener(type, onBadgeEvent, true);
     }
-    window.addEventListener("keydown", onBadgeKeydown, true);
+    guardButtonKeys(`.${TOPIC_BADGE_CLASS}`);
   }
   const WATCHED_EMPTY_MESSAGE = "No watched threads. Press w on a post, or click its bell, to watch it for new replies.";
   const SAFE_PATH_BASE = "https://bsky.app";
@@ -78716,6 +79113,111 @@ ${MENU_HINT}`;
       return `${notice}<p class="bsky-nav-watched-empty">${escapeHtml(WATCHED_EMPTY_MESSAGE)}</p>`;
     }
     return `${notice}<ul class="bsky-nav-watched-list">${entries.map(entryHtml).join("")}</ul>`;
+  }
+  const TOAST_CLASS = "bsky-nav-mute-toast";
+  const UNDO_CLASS = `${TOAST_CLASS}-undo`;
+  const SHOW_MS = 10 * 1e3;
+  const ANNOUNCE_MS = 1e3;
+  let closeCurrent = null;
+  let keysGuarded = false;
+  function countDown(el, close) {
+    let leftMs = SHOW_MS;
+    let startedAt = 0;
+    let timer = null;
+    let isHovered = false;
+    let isFocused = false;
+    const stop = () => {
+      if (timer === null) return;
+      clearTimeout(timer);
+      timer = null;
+      leftMs -= Date.now() - startedAt;
+    };
+    const update = () => {
+      stop();
+      if (isHovered || isFocused) return;
+      startedAt = Date.now();
+      timer = setTimeout(close, Math.max(0, leftMs));
+    };
+    el.addEventListener("pointerenter", () => {
+      isHovered = true;
+      update();
+    });
+    el.addEventListener("pointerleave", () => {
+      isHovered = false;
+      update();
+    });
+    el.addEventListener("focusin", () => {
+      isFocused = true;
+      update();
+    });
+    el.addEventListener("focusout", () => {
+      isFocused = el.contains(document.activeElement);
+      update();
+    });
+    update();
+    return stop;
+  }
+  function createUndo(onClick2) {
+    if (!keysGuarded) {
+      keysGuarded = true;
+      guardButtonKeys(`.${UNDO_CLASS}`, { once: true });
+    }
+    const undo = document.createElement("button");
+    undo.type = "button";
+    undo.className = UNDO_CLASS;
+    undo.textContent = "Undo";
+    undo.addEventListener("mousedown", (event) => event.preventDefault());
+    undo.addEventListener("click", onClick2);
+    return undo;
+  }
+  function showMuteToast({ message: message2, onUndo, onFocusLost, mayChange = false }) {
+    closeCurrent?.();
+    const el = document.createElement("div");
+    el.className = `sync-toast ${TOAST_CLASS}`;
+    el.setAttribute("role", "status");
+    const text = document.createElement("span");
+    text.className = `${TOAST_CLASS}-message`;
+    text.textContent = message2;
+    el.append(text);
+    let announceId = null;
+    const announce = () => {
+      if (announceId === null) return;
+      clearTimeout(announceId);
+      announceId = null;
+      announceToScreenReader$2(onUndo ? `${text.textContent}. Undo` : text.textContent);
+    };
+    if (mayChange) {
+      el.setAttribute("aria-live", "off");
+      announceId = setTimeout(announce, ANNOUNCE_MS);
+    }
+    let focusedBefore = null;
+    let stopCountDown = null;
+    const close = (afterwards) => {
+      if (closeCurrent !== close) return;
+      closeCurrent = null;
+      stopCountDown();
+      clearTimeout(announceId);
+      const hadFocus = el.contains(document.activeElement);
+      el.remove();
+      afterwards?.();
+      if (!hadFocus) return;
+      if (onFocusLost) onFocusLost();
+      else if (focusedBefore?.isConnected) focusedBefore.focus({ preventScroll: true });
+    };
+    if (onUndo) el.append(createUndo(() => close(onUndo)));
+    el.addEventListener("focusin", (event) => {
+      focusedBefore = event.relatedTarget ?? focusedBefore;
+    });
+    document.body.append(el);
+    stopCountDown = countDown(el, () => close());
+    closeCurrent = close;
+    return {
+      setMessage: (next) => {
+        if (text.textContent !== next) text.textContent = next;
+        announce();
+      },
+      close: () => close()
+    };
   }
   const CLAIM_SETTLE_MS = 100;
   function createTabClaim({ key, getValue, setValue, timers = REAL_TIMERS, tabId }) {
@@ -79268,8 +79770,8 @@ ${MENU_HINT}`;
      * @param {() => string[]} [options.getTagReads] the ids of the topics to read for tags after the
      *   watched ones, in order. Asked before each read; the round ends once it has no other ids than
      *   those already tried in this round.
-     * @param {() => boolean} [options.needsTrends] whether tags are on but no trends are known, so
-     *   that `readTagsNow` must read them first
+     * @param {() => boolean} [options.needsTrends] whether every trending topic is read for tags
+     *   but no trends are known, so that `readTagsNow` must read them first
      * @param {(trends: object[]) => void} options.onTrends
      * @param {(topicId: string, result: {status: 'ok' | 'gone', posts: object[],
      *   hiddenAuthors: string[], facts: object[], partial: boolean}) => void} options.onFeed what
@@ -79383,15 +79885,21 @@ ${MENU_HINT}`;
      * Read the topics wanted for tags without waiting for the next round, whose time stays the same.
      * A round that is running does so itself. Does nothing if there are none, or while no requests
      * may be made or a round is due.
+     * @param {string[]} [anewIds] topics to read even if the running round has tried them, as what
+     *   it read wasn't used. Each is tried once more, in that round or right after it.
      */
-    async readTagsNow() {
+    async readTagsNow(anewIds = []) {
       const { epoch } = this;
+      anewIds.forEach((topicId) => this.triedInRound.delete(topicId));
+      let isAfterRound = false;
       while (this.round) {
         const result = await this.round.catch(() => null);
-        if (!result?.skipped) return;
+        if (result?.skipped) continue;
+        if (anewIds.every((topicId) => this.triedInRound.has(topicId))) return;
+        isAfterRound = true;
       }
       if (!this.started || this._blocked(epoch) || this._msUntilDue() <= 0) return;
-      this.triedInRound.clear();
+      if (!isAfterRound) this.triedInRound.clear();
       if (this._nextTagRead() === void 0 && !this.needsTrends()) return;
       this.roundStartedAt = this.claim.lastStartedAt();
       this.round = this._tagsOnly(epoch);
@@ -79876,9 +80384,16 @@ ${MENU_HINT}`;
       (key, value) => typeof value === "string" ? wellFormed(value) : value
     );
   }
-  function recordQueries({ table, idField, isValidId, recordId, tombstoneTtlMs }) {
+  function recordQueries({
+    table,
+    idField,
+    startField = "watchedAt",
+    isValidId,
+    recordId,
+    tombstoneTtlMs
+  }) {
     function isValidRecord2(record) {
-      return Boolean(record) && isValidId(record[idField]) && isValidTimestamp(record.watchedAt) && isValidTimestamp(record.updatedAt) && (record.removedAt == null || isValidTimestamp(record.removedAt));
+      return Boolean(record) && isValidId(record[idField]) && isValidTimestamp(record[startField]) && isValidTimestamp(record.updatedAt) && (record.removedAt == null || isValidTimestamp(record.removedAt));
     }
     function buildUpserts2(records) {
       const statements = [];
@@ -79974,6 +80489,82 @@ ${MENU_HINT}`;
     }
     return map;
   }
+  const MAX_MUTES = 20;
+  const MUTE_ENDS_AFTER_MS = 7 * 24 * 60 * 60 * 1e3;
+  function createMute(trend, nowIso) {
+    return {
+      topicId: trend.topicId,
+      name: trend.name ?? "",
+      description: trend.description ?? "",
+      category: trend.category ?? "",
+      mutedAt: nowIso,
+      updatedAt: nowIso,
+      removedAt: null,
+      clearedAt: null,
+      lastActiveAt: null
+    };
+  }
+  function removeMute(record, nowIso) {
+    const removedAt = laterOf(nowIso, record.mutedAt);
+    return { ...createMute(record, record.mutedAt), updatedAt: removedAt, removedAt };
+  }
+  function isMuted(record) {
+    return Boolean(record) && !record.removedAt;
+  }
+  function liveMutes(map) {
+    return Object.values(map || {}).filter(isMuted).sort((a, b) => timeOf(b.mutedAt) - timeOf(a.mutedAt) || compare$1(a.topicId, b.topicId));
+  }
+  function canAddMute(map) {
+    return liveMutes(map).length < MAX_MUTES;
+  }
+  function noteMuteRead(record, facts, nowMs, { partial = false } = {}) {
+    if (!isMuted(record)) return record;
+    const newestMs = facts.map(({ at }) => Math.min(at, nowMs)).reduce((newest, at) => at > newest ? at : newest, timeOf(record.lastActiveAt));
+    if (!partial && nowMs - Math.max(newestMs, timeOf(record.mutedAt)) >= MUTE_ENDS_AFTER_MS) {
+      return removeMute(record, new Date(nowMs).toISOString());
+    }
+    if (newestMs === timeOf(record.lastActiveAt)) return record;
+    return { ...record, lastActiveAt: new Date(newestMs).toISOString() };
+  }
+  function mergeMute(a, b) {
+    if (!a || !b) return a || b;
+    const clearedAt = [a.removedAt, a.clearedAt, b.removedAt, b.clearedAt].reduce(laterOf, null);
+    const survives = (c) => isMuted(c) && (!clearedAt || timeOf(c.mutedAt) > timeOf(clearedAt));
+    if (survives(a) !== survives(b)) return { ...survives(a) ? a : b, clearedAt };
+    const merged = {
+      topicId: a.topicId,
+      name: newerValue(a, b, "name"),
+      description: newerValue(a, b, "description"),
+      category: newerValue(a, b, "category"),
+      mutedAt: laterOf(a.mutedAt, b.mutedAt)
+    };
+    if (!survives(a)) return removeMute(merged, clearedAt);
+    return {
+      ...merged,
+      updatedAt: laterOf(a.updatedAt, b.updatedAt),
+      removedAt: null,
+      clearedAt,
+      lastActiveAt: laterOf(a.lastActiveAt, b.lastActiveAt)
+    };
+  }
+  function mergeMuteMaps(a, b) {
+    const result = {};
+    const ids = /* @__PURE__ */ new Set([...Object.keys(a || {}), ...Object.keys(b || {})]);
+    const own = (map, id2) => map && Object.hasOwn(map, id2) ? map[id2] : void 0;
+    for (const id2 of ids) result[id2] = mergeMute(own(a, id2), own(b, id2));
+    return result;
+  }
+  function isOldTombstone(record, nowMs) {
+    return !isMuted(record) && nowMs - timeOf(record.removedAt) > TOPIC_TOMBSTONE_TTL_MS;
+  }
+  function hasOldTombstones(map, nowMs) {
+    return Object.values(map || {}).some((record) => isOldTombstone(record, nowMs));
+  }
+  function pruneMutes(map, nowMs) {
+    return Object.fromEntries(
+      Object.entries(map || {}).filter(([, record]) => !isOldTombstone(record, nowMs))
+    );
+  }
   const TOPIC_WATCHES_GM_KEY = "bluesky_navigator_topic_watches";
   const TOPIC_ID_RE = /^[a-zA-Z0-9]+$/;
   function isValidTopicId(topicId) {
@@ -79982,7 +80573,7 @@ ${MENU_HINT}`;
   function topicRecordId(topicId) {
     return `topicwatch:\`${topicId}\``;
   }
-  const { isValidRecord, buildUpserts, buildSelect, buildCleanup } = recordQueries({
+  const { isValidRecord: isValidRecord$1, buildUpserts: buildUpserts$1, buildSelect: buildSelect$1, buildCleanup: buildCleanup$1 } = recordQueries({
     table: "topicwatch",
     idField: "topicId",
     isValidId: isValidTopicId,
@@ -80023,10 +80614,10 @@ ${MENU_HINT}`;
       ...FOUND_VIA.includes(p.via) ? { via: p.via } : {}
     }));
   }
-  function parseRows(rows) {
+  function parseRows$1(rows) {
     const map = {};
     for (const row of rows || []) {
-      if (!isValidRecord(row)) continue;
+      if (!isValidRecord$1(row)) continue;
       map[row.topicId] = {
         topicId: row.topicId,
         name: textOr(row.name, ""),
@@ -80054,9 +80645,9 @@ ${MENU_HINT}`;
   function comparablePost(post) {
     return { ...post, likeCount: 0, authorHandle: null, authorName: null, authorAvatar: null };
   }
-  function comparable(record) {
+  function comparable$1(record) {
     if (!record) return "";
-    const parsed = parseRows([record])[record.topicId];
+    const parsed = parseRows$1([record])[record.topicId];
     if (!parsed) return JSON.stringify(record);
     return JSON.stringify({
       ...parsed,
@@ -80066,10 +80657,12 @@ ${MENU_HINT}`;
       posts: sortedByUri(parsed.posts).map(comparablePost)
     });
   }
-  function changedIds(before, after) {
-    const ids = /* @__PURE__ */ new Set([...Object.keys(before || {}), ...Object.keys(after || {})]);
-    const textOf = (map, id2) => comparable(map && Object.hasOwn(map, id2) ? map[id2] : void 0);
-    return new Set([...ids].filter((id2) => textOf(before, id2) !== textOf(after, id2)));
+  function changedIdsBy(toText) {
+    return (before, after) => {
+      const ids = /* @__PURE__ */ new Set([...Object.keys(before || {}), ...Object.keys(after || {})]);
+      const textOf = (map, id2) => toText(map && Object.hasOwn(map, id2) ? map[id2] : void 0);
+      return new Set([...ids].filter((id2) => textOf(before, id2) !== textOf(after, id2)));
+    };
   }
   const topicAdapter = {
     gmKey: TOPIC_WATCHES_GM_KEY,
@@ -80080,12 +80673,64 @@ ${MENU_HINT}`;
     idOf: (record) => record.topicId,
     merge: mergeTopicWatch,
     mergeMaps: mergeTopicMaps,
-    changedIds,
+    changedIds: changedIdsBy(comparable$1),
     prune: pruneTopics,
+    buildUpserts: buildUpserts$1,
+    buildSelect: buildSelect$1,
+    parseRows: parseRows$1,
+    buildCleanup: buildCleanup$1
+  };
+  const TOPIC_MUTES_GM_KEY = "bluesky_navigator_topic_mutes";
+  const { isValidRecord, buildUpserts, buildSelect, buildCleanup } = recordQueries({
+    table: "topicmute",
+    idField: "topicId",
+    startField: "mutedAt",
+    isValidId: isValidTopicId,
+    // Quoted, because an id of only digits would otherwise be read as a number
+    recordId: (topicId) => `topicmute:\`${topicId}\``,
+    tombstoneTtlMs: TOPIC_TOMBSTONE_TTL_MS
+  });
+  function parseRows(rows) {
+    const map = {};
+    for (const row of rows || []) {
+      if (!isValidRecord(row)) continue;
+      map[row.topicId] = {
+        topicId: row.topicId,
+        name: textOr(row.name, ""),
+        description: textOr(row.description, ""),
+        category: textOr(row.category, ""),
+        mutedAt: normalizeTime(row.mutedAt),
+        updatedAt: normalizeTime(row.updatedAt),
+        removedAt: timeOrNull(row.removedAt),
+        clearedAt: timeOrNull(row.clearedAt),
+        lastActiveAt: timeOrNull(row.lastActiveAt)
+      };
+    }
+    return map;
+  }
+  function comparable(record) {
+    if (!record) return "";
+    const parsed = parseRows([record])[record.topicId];
+    if (!parsed) return JSON.stringify(record);
+    return JSON.stringify({ ...parsed, lastActiveAt: parsed.lastActiveAt?.slice(0, 10) });
+  }
+  const muteAdapter = {
+    gmKey: TOPIC_MUTES_GM_KEY,
+    // From SurrealDB 3.0 on, selecting from a table that doesn't exist is an error
+    setupQuery: "DEFINE TABLE IF NOT EXISTS topicmute;",
+    mapKey: "mutes",
+    logNames: { store: "TopicMuteStore", one: "topic mute", many: "topic mutes" },
+    idOf: (record) => record.topicId,
+    merge: mergeMute,
+    mergeMaps: mergeMuteMaps,
+    changedIds: changedIdsBy(comparable),
+    prune: pruneMutes,
     buildUpserts,
     buildSelect,
     parseRows,
-    buildCleanup
+    buildCleanup,
+    // Most people mute nothing, and would send it with every page load
+    needsCleanup: hasOldTombstones
   };
   const TRENDING_DID = "did:plc:qrz3lhbyuxbeilrc6nekdqme";
   const HOUR_MS = 60 * 60 * 1e3;
@@ -80150,7 +80795,7 @@ ${MENU_HINT}`;
       return texts.some((text) => pattern.test(text));
     });
   }
-  function noteTrends(memory, trends, { nowMs, filters, watchedIds, alertsOn }) {
+  function noteTrends(memory, trends, { nowMs, filters, excludedIds, alertsOn }) {
     const known = isMemory(memory) ? Object.entries(memory.ids).filter(([, seen]) => Number.isFinite(Date.parse(seen?.lastSeenAt))) : [];
     const first = known.length === 0;
     if (first && trends.length === 0) return { memory, matches: [] };
@@ -80165,7 +80810,7 @@ ${MENU_HINT}`;
       const isNew = !Object.hasOwn(ids, topicId);
       ids[topicId] = { firstSeenAt: ids[topicId]?.firstSeenAt ?? nowIso, lastSeenAt: nowIso };
       if (pending2.has(topicId)) pending2.set(topicId, pendingEntry(trend, nowMs));
-      if (first || !isNew || !alertsOn || watchedIds.has(topicId)) continue;
+      if (first || !isNew || !alertsOn || excludedIds.has(topicId)) continue;
       if (matchesFilters(trend, filters)) {
         matches.push(trend);
         pending2.delete(topicId);
@@ -80177,7 +80822,7 @@ ${MENU_HINT}`;
       memory: {
         version: MEMORY_VERSION,
         ids,
-        pending: alertsOn ? [...pending2.values()].filter((t) => !watchedIds.has(t.topicId)) : [],
+        pending: alertsOn ? [...pending2.values()].filter((t) => !excludedIds.has(t.topicId)) : [],
         held: first || !alertsOn ? [] : heldMatches(memory),
         lastDigestAt: first ? nowIso : memory.lastDigestAt
       },
@@ -80188,10 +80833,10 @@ ${MENU_HINT}`;
     const at = new Date(nowMs).toISOString();
     return { ...memory, held: [...heldMatches(memory), ...matches.map((trend) => ({ trend, at }))] };
   }
-  function takeHeldMatches(memory, { nowMs, watchedIds }) {
+  function takeHeldMatches(memory, { nowMs, excludedIds }) {
     const held = isMemory(memory) ? heldMatches(memory) : [];
     if (held.length === 0) return { memory, matches: [] };
-    const wanted = held.filter(({ trend }) => !watchedIds.has(trend.topicId));
+    const wanted = held.filter(({ trend }) => !excludedIds.has(trend.topicId));
     const isFresh = ({ at }) => nowMs - Date.parse(at) <= HELD_TTL_MS;
     const expired = wanted.filter((h) => !isFresh(h)).map(({ trend }) => pendingEntry(trend, nowMs));
     return {
@@ -80199,7 +80844,7 @@ ${MENU_HINT}`;
       matches: wanted.filter(isFresh).map(({ trend }) => trend)
     };
   }
-  function takeHourlyDigest(memory, nowMs, watchedIds = /* @__PURE__ */ new Set()) {
+  function takeHourlyDigest(memory, nowMs, excludedIds = /* @__PURE__ */ new Set()) {
     const nowIso = new Date(nowMs).toISOString();
     if (!isMemory(memory)) {
       return {
@@ -80210,7 +80855,7 @@ ${MENU_HINT}`;
     if (nowMs - Date.parse(memory.lastDigestAt) < HOUR_MS) return { memory, topics: [] };
     return {
       memory: { ...memory, pending: [], lastDigestAt: nowIso },
-      topics: pendingTrends(memory, nowMs).filter((t) => !watchedIds.has(t.topicId)).sort((a, b) => a.rank - b.rank)
+      topics: pendingTrends(memory, nowMs).filter((t) => !excludedIds.has(t.topicId)).sort((a, b) => a.rank - b.rank)
     };
   }
   const TOPICS_CHANGED_EVENT = "bsky-nav-topics-changed";
@@ -80242,9 +80887,15 @@ ${MENU_HINT}`;
       this.repliesOn = false;
       this.map = {};
       this.mapText = null;
+      this.muteStore = null;
+      this.mutes = {};
+      this.mutesText = null;
+      this.endedWatches = /* @__PURE__ */ new Map();
       this.poller = null;
       this.timeouts = null;
       this.synced = null;
+      this.syncStarted = false;
+      this.mutesSyncStarted = false;
       this.alerting = false;
       this.alertWanted = false;
       this.visibleSince = -Infinity;
@@ -80257,9 +80908,10 @@ ${MENU_HINT}`;
       this.trendsListeners = /* @__PURE__ */ new Set();
     }
     /**
-     * Load the watched topics and, when enabled, start polling.
+     * Load the watched and muted topics and, when enabled, start polling.
      * @param {object} options
      * @param {import('../watch/RecordStore.js').RecordStore} options.store with `topicAdapter`
+     * @param {import('../watch/RecordStore.js').RecordStore} options.muteStore with `muteAdapter`
      * @param {object} options.source from `createTopicSource`
      * @param {boolean} options.enabled
      * @param {boolean} options.alertsOn whether to alert about new trending topics
@@ -80272,8 +80924,9 @@ ${MENU_HINT}`;
      *   searchOn?: boolean, repliesOn?: boolean}} options.getSettings the same settings as stored
      *   now, which another tab may have saved
      * @param {() => string[]} [options.getTagReads] the ids of the topics to read for tags after the
-     *   watched ones, in order (see `TopicPoller`); none while tags are off as stored now
-     * @param {() => boolean} [options.areTagsOn] whether tags are on as stored now
+     *   watched ones, in order (see `TopicPoller`); none while nothing is collected
+     * @param {() => boolean} [options.areTagsOn] whether every trending topic is read for tags, not
+     *   only muted ones, by the settings as stored now
      * @param {(toasts: object[]) => void} options.showToasts
      * @param {() => void} options.notify dispatches TOPICS_CHANGED_EVENT
      * @param {(key: string, fallback: any) => any} options.getValue GM_getValue
@@ -80284,6 +80937,7 @@ ${MENU_HINT}`;
      */
     init({
       store,
+      muteStore,
       source,
       enabled,
       alertsOn,
@@ -80303,6 +80957,7 @@ ${MENU_HINT}`;
       visibility = REAL_VISIBILITY
     }) {
       this.store = store;
+      this.muteStore = muteStore;
       this.source = source;
       this.getSettings = getSettings;
       this.showToasts = showToasts;
@@ -80373,13 +81028,14 @@ ${MENU_HINT}`;
       this._alert();
     }
     /**
-     * Merge the remote topics into local storage. Alerts wait for this, so that posts another
-     * device has reported aren't reported again.
+     * Merge the remote topics and mutes into local storage. Alerts wait for this, so that posts
+     * another device has reported aren't reported again, nor topics announced that it has muted.
+     * While topics are off nothing can be muted, so the mutes wait until topics are turned on.
      */
     startSync() {
-      this.synced = this.store.syncRemote().then(() => {
-        if (this._refresh()) this._changed();
-      });
+      this.syncStarted = true;
+      this._addSync(this.store);
+      if (this.enabled) this._syncMutes();
       return this.synced;
     }
     // Queries
@@ -80406,6 +81062,14 @@ ${MENU_HINT}`;
     getTopics() {
       this._refresh();
       return sortTopics(this.map, this.postOptions());
+    }
+    isMuted(topicId) {
+      return isMuted(this._mute(topicId));
+    }
+    /** @returns {object[]} the muted topics (TopicMute[]), newest first */
+    getMutes() {
+      this._refresh();
+      return liveMutes(this.mutes);
     }
     /** @returns {object[]} Trend[] by rank, as last read by any tab */
     getTrends() {
@@ -80444,7 +81108,7 @@ ${MENU_HINT}`;
     }
     // Actions
     /**
-     * Start watching a topic and check it right away.
+     * Start watching a topic and check it right away. If it is muted, that ends.
      * @param {object} trend Trend
      * @returns {{ok: true} | {ok: false, reason: 'limit' | 'disabled'}}
      */
@@ -80455,10 +81119,10 @@ ${MENU_HINT}`;
       this._refresh();
       if (this.isWatched(topicId)) return { ok: true };
       if (!canAddTopic(this.map)) return { ok: false, reason: "limit" };
-      const removedMs = Date.parse(this._topic(topicId)?.removedAt ?? "");
-      const watchedMs = isNaN(removedMs) ? this.now() : Math.max(this.now(), removedMs + 1);
-      const record = createTopicWatch(trend, new Date(watchedMs).toISOString());
-      this.map = mergeTopicMaps(this.map, { [topicId]: record });
+      const mute = this._mute(topicId);
+      const watchedAt = this._isoAfter(this._topic(topicId)?.removedAt, mute?.mutedAt);
+      if (isMuted(mute)) this._saveMute(removeMute(mute, watchedAt));
+      this.map = mergeTopicMaps(this.map, { [topicId]: createTopicWatch(trend, watchedAt) });
       this._commit();
       this.poller.checkNow(topicId).catch((error) => console.warn("Topic check failed:", topicId, error));
       return { ok: true };
@@ -80472,13 +81136,45 @@ ${MENU_HINT}`;
       this._setTopic(removeTopicWatch(record, new Date(removedMs).toISOString()));
     }
     /**
-     * Read what `getTagReads` lists right away, not at the next round. For the tab in which tags are
-     * turned on, once `getTagReads` can answer.
+     * Mute a topic. If it is watched, that ends.
+     * @param {object} trend Trend
+     * @returns {{ok: true, isNew: boolean, undo: () => boolean} |
+     *   {ok: false, reason: 'limit' | 'disabled'}} `isNew` is false if the topic was muted already.
+     *   `undo` removes the mute and brings back the watch it ended, with its posts. It does nothing
+     *   and returns false if the mute was removed meanwhile, or isn't new.
      */
-    readTagsNow() {
+    mute(trend) {
+      this._loadSettings();
+      if (!this.enabled) return { ok: false, reason: "disabled" };
+      const { topicId } = trend;
+      this._refresh();
+      if (this.isMuted(topicId)) return { ok: true, isNew: false, undo: () => false };
+      if (!canAddMute(this.mutes)) return { ok: false, reason: "limit" };
+      const topic = this._topic(topicId);
+      const watched = isLiveTopic(topic) ? topic : null;
+      const mutedAt = this._isoAfter(this._mute(topicId)?.removedAt, watched?.watchedAt);
+      if (watched) this._saveTopic(removeTopicWatch(watched, mutedAt));
+      this._saveMutes(mergeMuteMaps(this.mutes, { [topicId]: createMute(trend, mutedAt) }));
+      this._changed();
+      return { ok: true, isNew: true, undo: () => this._undoMute(topicId, mutedAt, watched) };
+    }
+    /** Unmute a topic (leaves a tombstone so the removal syncs). */
+    unmute(topicId) {
+      this._refresh();
+      const mute = this._mute(topicId);
+      if (!isMuted(mute)) return;
+      this._saveMute(removeMute(mute, this._nowIso()));
+      this._changed();
+    }
+    /**
+     * Read what `getTagReads` lists right away, not at the next round. For the tab in which badges
+     * are turned on or a topic is muted, once `getTagReads` can answer.
+     * @param {string[]} [anewIds] topics just muted: read also if the running round has read them
+     */
+    readTagsNow(anewIds = []) {
       this._loadSettings();
       if (!this.enabled) return;
-      this.poller.readTagsNow().catch((error) => console.warn("Reading for tags failed:", error));
+      this.poller.readTagsNow(anewIds).catch((error) => console.warn("Reading for tags failed:", error));
     }
     /**
      * Mark the posts now listed for a topic as seen. Those by accounts muted or blocked since they
@@ -80526,7 +81222,7 @@ ${MENU_HINT}`;
         nowMs: this.now(),
         // With toasts off, matches wait with the rest for the hourly digest
         filters: this.toastsOn ? this.filters : NO_FILTERS,
-        watchedIds: this._watchedIds(),
+        excludedIds: this._watchedOrMutedIds(),
         alertsOn: this.alertsOn
       });
       if (memory) this._write(MEMORY_GM_KEY, holdMatches(memory, matches, this.now()));
@@ -80538,6 +81234,7 @@ ${MENU_HINT}`;
       if (!this.enabled) return;
       this._tell(this.feedListeners, topicId, { status, facts, partial });
       this._refresh();
+      this._noteMuteRead(topicId, { facts, partial });
       const record = this._topic(topicId);
       if (!isLiveTopic(record)) return;
       const nowMs = this.now();
@@ -80558,7 +81255,18 @@ ${MENU_HINT}`;
     /** A topic that isn't watched was read for tags. */
     _handleTagFeed(topicId, { status, facts, partial }) {
       this._loadSettings();
-      if (this.enabled) this._tell(this.feedListeners, topicId, { status, facts, partial });
+      if (!this.enabled) return;
+      this._tell(this.feedListeners, topicId, { status, facts, partial });
+      this._refresh();
+      this._noteMuteRead(topicId, { facts, partial });
+    }
+    /** If the topic is muted, note what a read of its feed found, which can end the mute. */
+    _noteMuteRead(topicId, { facts, partial }) {
+      const before = this._mute(topicId);
+      const after = noteMuteRead(before, facts, this.now(), { partial });
+      if (after === before) return;
+      this._saveMute(after);
+      this._changed();
     }
     /** The round is through with the watched topics. Tag reads, which may follow, delay no alert. */
     _handleRoundDone() {
@@ -80581,7 +81289,8 @@ ${MENU_HINT}`;
         if (!this._canToast() || !this.alertsOn) return null;
         const before = this._read(MEMORY_GM_KEY);
         this._refresh();
-        const taken2 = takeHeldMatches(before, { nowMs: this.now(), watchedIds: this._watchedIds() });
+        const excludedIds = this._watchedOrMutedIds();
+        const taken2 = takeHeldMatches(before, { nowMs: this.now(), excludedIds });
         return taken2.memory === before ? null : taken2;
       };
       if (!take() || !await this.matchesClaim.take()) return [];
@@ -80733,15 +81442,39 @@ ${MENU_HINT}`;
     _newTopicsDigest() {
       const before = this._read(MEMORY_GM_KEY);
       if (!before || !this._canToast() || !this.alertsOn) return null;
-      const digest = takeHourlyDigest(before, this.now(), this._watchedIds());
+      this._refresh();
+      const digest = takeHourlyDigest(before, this.now(), this._watchedOrMutedIds());
       return digest.memory === before ? null : digest;
     }
     // Internals
-    /** Wait until the first remote sync has settled. `init` comes just before `startSync`. */
+    /**
+     * Wait until the first remote sync has settled, also that of the mutes if it begins meanwhile.
+     * `init` comes just before `startSync`.
+     */
     async _firstSync() {
       await Promise.resolve();
-      await this.synced?.catch(() => {
-      });
+      let synced;
+      do {
+        synced = this.synced;
+        await synced?.catch(() => {
+        });
+      } while (synced !== this.synced);
+    }
+    /** Sync a store. `synced` then waits for this too, and rejects if any sync has failed. */
+    _addSync(store) {
+      const sync = async () => {
+        await store.syncRemote();
+        this._refresh();
+        if (this._isPageBehind()) this._changed();
+      };
+      const syncs = [this.synced, sync()];
+      this.synced = Promise.allSettled(syncs).then(() => Promise.all(syncs));
+    }
+    /** Sync the mutes, once per page load. */
+    _syncMutes() {
+      if (this.mutesSyncStarted) return;
+      this.mutesSyncStarted = true;
+      this._addSync(this.muteStore);
     }
     /** Take on settings, starting or stopping the checks. */
     _applySettings({ enabled, alertsOn, filters, toastsOn, searchOn, repliesOn }) {
@@ -80751,6 +81484,10 @@ ${MENU_HINT}`;
       this.toastsOn = Boolean(toastsOn);
       this.searchOn = Boolean(searchOn);
       this.repliesOn = Boolean(repliesOn);
+      if (this.enabled && this.syncStarted && !this.mutesSyncStarted) {
+        this._syncMutes();
+        this.synced.catch((error) => console.warn("Syncing muted topics failed:", error));
+      }
       if (this.enabled) this.poller.start();
       else this.poller.stop();
     }
@@ -80769,15 +81506,19 @@ ${MENU_HINT}`;
       this.timeouts.schedule(() => {
         this._loadSettings();
         this._refresh();
-        const texts = this._storedTexts();
-        if (texts.some((text, i) => text !== this.notifiedTexts[i])) this._changed();
+        if (this._isPageBehind()) this._changed();
         this._showMatches();
         if (!this.poller.watchedPartRunning) this._alert();
         this._scheduleCatchUp();
       }, CATCH_UP_MS);
     }
     _storedTexts() {
-      return [TOPIC_WATCHES_GM_KEY, TRENDING_GM_KEY].map((key) => this.getValue(key, null));
+      const keys = [TOPIC_WATCHES_GM_KEY, TOPIC_MUTES_GM_KEY, TRENDING_GM_KEY];
+      return keys.map((key) => this.getValue(key, null));
+    }
+    /** Whether what is stored has changed since the page was last told. */
+    _isPageBehind() {
+      return this._storedTexts().some((text, i) => text !== this.notifiedTexts[i]);
     }
     /** Call every listener; one that throws must not stop the others or the round. */
     _tell(listeners, ...args) {
@@ -80833,23 +81574,79 @@ ${MENU_HINT}`;
     _topic(topicId) {
       return Object.hasOwn(this.map, topicId) ? this.map[topicId] : void 0;
     }
+    /** The mute of a topic, which may be a tombstone, or undefined. */
+    _mute(topicId) {
+      return Object.hasOwn(this.mutes, topicId) ? this.mutes[topicId] : void 0;
+    }
     _liveTopics() {
       return Object.values(this.map).filter(isLiveTopic);
     }
-    _watchedIds() {
-      return new Set(this._liveTopics().map((r) => r.topicId));
+    /** The topics that are never announced as new. */
+    _watchedOrMutedIds() {
+      return new Set([...this._liveTopics(), ...liveMutes(this.mutes)].map((r) => r.topicId));
     }
     _nowIso() {
       return new Date(this.now()).toISOString();
     }
+    /**
+     * Now, or just after the latest of these times if that is later. A merge keeps only a watch or
+     * mute that began after the last removal, and of a topic both watched and muted, what began last.
+     * @param {...(string|null|undefined)} times ISO
+     * @returns {string} ISO
+     */
+    _isoAfter(...times) {
+      const ms = Math.max(this.now(), ...times.map((time) => timeOf(time) + 1));
+      return new Date(ms).toISOString();
+    }
+    /** See `mute`. `mutedAt` tells the mute to undo from a later one of the same topic. */
+    _undoMute(topicId, mutedAt, watched) {
+      this._refresh();
+      const mute = this._mute(topicId);
+      if (!isMuted(mute) || timeOf(mute.clearedAt) >= timeOf(mutedAt)) return false;
+      const ended = watched ?? this.endedWatches.get(topicId);
+      this._saveMute(removeMute(mute, this._nowIso()));
+      if (ended) {
+        const lastMs = Math.max(timeOf(this._topic(topicId)?.removedAt), timeOf(mute.mutedAt));
+        const restored = {
+          ...ended,
+          // Just after the removal, or the merge would drop the record with its posts
+          watchedAt: new Date(lastMs + 1).toISOString(),
+          updatedAt: this._nowIso()
+        };
+        this._saveTopics(mergeTopicMaps(this.map, { [topicId]: restored }));
+      }
+      this._changed();
+      return true;
+    }
     _setTopic(record) {
-      this.map = { ...this.map, [record.topicId]: record };
-      this._commit();
+      this._saveTopic(record);
+      this._changed();
     }
     _commit() {
-      this.map = this.store.save(this.map);
-      this.mapText = this.getValue(TOPIC_WATCHES_GM_KEY, null);
+      this._saveTopics(this.map);
       this._changed();
+    }
+    // These save without telling the page, for changes that take more than one
+    _saveTopic(record) {
+      this._saveTopics({ ...this.map, [record.topicId]: record });
+    }
+    _saveTopics(map) {
+      this.map = this.store.save(map);
+      this.mapText = this.getValue(TOPIC_WATCHES_GM_KEY, null);
+    }
+    _saveMute(record) {
+      this._saveMutes({ ...this.mutes, [record.topicId]: record });
+    }
+    _saveMutes(mutes) {
+      this.mutes = this.muteStore.save(mutes);
+      this.mutesText = this.getValue(TOPIC_MUTES_GM_KEY, null);
+      this._forgetEndedWatches();
+    }
+    /** Drop the kept watches whose mute is gone, so that a later mute's `undo` can't use them. */
+    _forgetEndedWatches() {
+      for (const topicId of this.endedWatches.keys()) {
+        if (!this.isMuted(topicId)) this.endedWatches.delete(topicId);
+      }
     }
     /**
      * Pick up what other tabs or a sync stored since this tab last read it.
@@ -80857,10 +81654,39 @@ ${MENU_HINT}`;
      */
     _refresh() {
       const text = this.getValue(TOPIC_WATCHES_GM_KEY, null);
-      if (text === this.mapText) return false;
-      this.mapText = text;
-      this.map = mergeTopicMaps(this.store.load(), this.map);
+      const mutesText = this.getValue(TOPIC_MUTES_GM_KEY, null);
+      if (text === this.mapText && mutesText === this.mutesText) return false;
+      if (text !== this.mapText) {
+        this.mapText = text;
+        this.map = mergeTopicMaps(this.store.load(), this.map);
+      }
+      if (mutesText !== this.mutesText) {
+        this.mutesText = mutesText;
+        this.mutes = mergeMuteMaps(this.muteStore.load(), this.mutes);
+        this._forgetEndedWatches();
+      }
+      this._keepApart();
       return true;
+    }
+    /**
+     * End the watch or the mute of each topic that has both, whichever began first. A sync can bring
+     * that about, if one device watched the topic and another muted it. The end is the start of the
+     * other, so that every device comes to the same result. If that is long ago, it is now: the
+     * tombstone would be deleted before other devices, or even the remote table, have it.
+     */
+    _keepApart() {
+      const isLongAgo = (time) => this.now() - timeOf(time) > TOPIC_TOMBSTONE_TTL_MS / 2;
+      const endAt = (startedAt) => isLongAgo(startedAt) ? this._nowIso() : startedAt;
+      for (const mute of liveMutes(this.mutes)) {
+        const topic = this._topic(mute.topicId);
+        if (!isLiveTopic(topic)) continue;
+        if (timeOf(mute.mutedAt) > timeOf(topic.watchedAt)) {
+          this.endedWatches.set(mute.topicId, topic);
+          this._saveTopic(removeTopicWatch(topic, endAt(mute.mutedAt)));
+        } else {
+          this._saveMute(removeMute(mute, endAt(topic.watchedAt)));
+        }
+      }
     }
     /** @returns {{version: number, trends: object[], status: string|undefined}} */
     _trending() {
@@ -80902,10 +81728,13 @@ ${MENU_HINT}`;
   const topicService = new TopicService();
   const POSTS_PER_PAGE = 50;
   const LIMIT_MESSAGE = `You can watch up to ${MAX_ACTIVE_TOPICS} active topics (${MAX_TOPICS} with ended ones). Stop watching one first.`;
+  const MUTE_LIMIT_MESSAGE = `You can mute up to ${MAX_MUTES} topics. Unmute one first.`;
   const TOPICS_EMPTY_MESSAGE = "No watched topics. Click the bell by a trending topic to follow its new posts.";
   const TOPICS_OFF_MESSAGE = "Trending topics are off in settings.";
   const TRENDS_EMPTY_MESSAGE = "Trending topics aren't available right now.";
+  const ALL_MUTED_MESSAGE = "Every trending topic is muted.";
   const TAGGED_LINE_ID = "bsky-nav-topics-tagged";
+  const MUTED_COUNT_ATTR = "data-muted-count";
   const STATUS_NOTICES = {
     loginFailed: "The app-password login in settings isn't working, so topics aren't being checked for new posts.",
     public: "Without the app-password login in settings, posts by accounts you've muted or blocked can't be left out."
@@ -81009,6 +81838,13 @@ ${MENU_HINT}`;
         aria-pressed="${watched}" aria-label="${escapeHtml(`Watch ${name}`)}"
         title="${watched ? "Stop watching" : "Watch for new posts"}"${describedBy2}>${BELL_SVG}</button>`;
   }
+  function muteHtml(name, refused) {
+    const describedBy2 = refused ? ` aria-describedby="${LIMIT_NOTICE_ID}"` : "";
+    return `
+      <button type="button" class="bsky-nav-watched-topic-mute" data-topic-action="mute"
+        aria-label="${escapeHtml(`Mute ${name}`)}" title="Mute this topic on Home"${describedBy2}>Mute</button>`;
+  }
+  const limitHtml = (message2) => `<p class="bsky-nav-watched-topic-limit" id="${LIMIT_NOTICE_ID}" role="status">${escapeHtml(message2)}</p>`;
   function viaHtml(via) {
     if (!Object.hasOwn(VIA_LABELS, via)) return "";
     return `
@@ -81051,7 +81887,7 @@ ${MENU_HINT}`;
     if (trend) return trend.status;
     return hasTrends ? "off the list" : "";
   }
-  function watchedTopicHtml(record, trend, { expanded, page, hasTrends, nowMs, postOptions }) {
+  function watchedTopicHtml(record, trend, { expanded, page, hasTrends, nowMs, postOptions, muteRefused }) {
     const unseen = unseenPosts(record, postOptions).length;
     const unseenClass = unseen > 0 ? " bsky-nav-watched-entry-unseen" : "";
     const count2 = unseen > 0 ? `<span class="bsky-nav-watched-topic-count">${unseen} new</span>` : "";
@@ -81066,13 +81902,14 @@ ${MENU_HINT}`;
             ${count2}
             ${status ? `<span class="bsky-nav-watched-topic-status">${escapeHtml(status)}</span>` : ""}
           </button>
-        </h3>${bellHtml(record.name, true)}
-      </div>${body}
+        </h3>${muteHtml(record.name, muteRefused)}${bellHtml(record.name, true)}
+      </div>${muteRefused ? limitHtml(MUTE_LIMIT_MESSAGE) : ""}${body}
     </li>`;
   }
-  function trendHtml(trend, { watched, isNew, limited }) {
+  function trendHtml(trend, { watched, isNew, limited, muteRefused }) {
     const describedBy2 = limited ? ` aria-describedby="${LIMIT_NOTICE_ID}"` : "";
-    const notice = limited ? `<p class="bsky-nav-watched-topic-limit" id="${LIMIT_NOTICE_ID}" role="status">${escapeHtml(LIMIT_MESSAGE)}</p>` : "";
+    const refusal = limited ? LIMIT_MESSAGE : MUTE_LIMIT_MESSAGE;
+    const notice = limited || muteRefused ? limitHtml(refusal) : "";
     return `
     <li class="bsky-nav-watched-trend" data-topic-id="${escapeHtml(trend.topicId)}">
       <div class="bsky-nav-watched-topic-row">
@@ -81081,9 +81918,25 @@ ${MENU_HINT}`;
           <a class="bsky-nav-watched-trend-link" href="${escapeHtml(topicHref(trend.topicId, trend))}" title="${escapeHtml(trend.description)}">${escapeHtml(trend.name)}</a>
           ${isNew ? '<span class="bsky-nav-watched-topic-count">New</span>' : ""}
           <span class="bsky-nav-watched-topic-status">${escapeHtml(trend.category)}</span>
-        </div>${bellHtml(trend.name, watched, describedBy2)}
+        </div>${muteHtml(trend.name, muteRefused)}${bellHtml(trend.name, watched, describedBy2)}
       </div>${notice}
     </li>`;
+  }
+  function mutedTopicHtml(mute, trend) {
+    return `
+    <li class="bsky-nav-watched-trend" data-topic-id="${escapeHtml(mute.topicId)}">
+      <div class="bsky-nav-watched-topic-row">
+        <div class="bsky-nav-watched-trend-main">
+          <a class="bsky-nav-watched-trend-link" href="${escapeHtml(topicHref(mute.topicId, trend))}" title="${escapeHtml(mute.description)}">${escapeHtml(mute.name)}</a>
+          <span class="bsky-nav-watched-topic-status" ${MUTED_COUNT_ATTR}></span>
+        </div>
+        <button type="button" class="bsky-nav-watched-btn" data-topic-action="unmute"
+          aria-label="${escapeHtml(`Unmute ${mute.name}`)}">Unmute</button>
+      </div>
+    </li>`;
+  }
+  function mutedCountText(count2) {
+    return `${count2} ${count2 === 1 ? "post" : "posts"} muted`;
   }
   function sectionHtml(name, heading, body) {
     const id2 = `bsky-nav-topics-${name}`;
@@ -81114,8 +81967,12 @@ ${MENU_HINT}`;
     nowMs,
     isNew,
     postOptions,
-    limitTopicId = null
+    limitTopicId = null,
+    mutes = [],
+    refusedMute = null
   }) {
+    const mutedIds = new Set(mutes.map((m) => m.topicId));
+    const isRefused = (section, topicId) => refusedMute?.section === section && refusedMute.topicId === topicId;
     const trendsById = new Map(trends.map((t) => [t.topicId, t]));
     const watchedIds = new Set(topics.map((t) => t.topicId));
     const notice = Object.hasOwn(STATUS_NOTICES, status) ? `<p class="bsky-nav-watched-notice">${escapeHtml(STATUS_NOTICES[status])}</p>` : "";
@@ -81125,20 +81982,85 @@ ${MENU_HINT}`;
         page: pages.get(record.topicId),
         hasTrends: trends.length > 0,
         nowMs,
-        postOptions
+        postOptions,
+        muteRefused: isRefused("watched", record.topicId)
       })
     );
-    const trendItems = trends.map(
+    const shownTrends = trends.filter((trend) => !mutedIds.has(trend.topicId));
+    const trendItems = shownTrends.map(
       (trend) => trendHtml(trend, {
         watched: watchedIds.has(trend.topicId),
         isNew: isNew(trend.topicId),
-        limited: trend.topicId === limitTopicId
+        limited: trend.topicId === limitTopicId,
+        muteRefused: isRefused("trending", trend.topicId)
       })
     );
     const watched = watchedItems.length ? `<ul class="bsky-nav-watched-list">${watchedItems.join("")}</ul>` : emptyHtml(TOPICS_EMPTY_MESSAGE);
-    const trending = trendItems.length ? `<ol class="bsky-nav-watched-list">${trendItems.join("")}</ol>` : emptyHtml(TRENDS_EMPTY_MESSAGE);
+    const trending = trendItems.length ? `<ol class="bsky-nav-watched-list">${trendItems.join("")}</ol>` : emptyHtml(trends.length > 0 ? ALL_MUTED_MESSAGE : TRENDS_EMPTY_MESSAGE);
+    const mutedItems = mutes.map((mute) => mutedTopicHtml(mute, trendsById.get(mute.topicId)));
+    const muted = mutedItems.length ? sectionHtml(
+      "muted",
+      "Muted topics",
+      `<ul class="bsky-nav-watched-list">${mutedItems.join("")}</ul>`
+    ) : "";
     const taggedLine = `<p class="bsky-nav-watched-section-empty" id="${TAGGED_LINE_ID}" hidden></p>`;
-    return notice + sectionHtml("watched", "Topics you're watching", watched) + sectionHtml("trending", "Trending now", taggedLine + trending);
+    return notice + sectionHtml("watched", "Topics you're watching", watched) + muted + sectionHtml("trending", "Trending now", taggedLine + trending);
+  }
+  const READER_MUTES_EVENT = "bsky-nav-reader-mutes";
+  function tellPage(topicId, action) {
+    const detail = { topicId, action };
+    document.dispatchEvent(new window.CustomEvent(READER_MUTES_EVENT, { detail }));
+  }
+  let current = null;
+  let isListening = false;
+  function onTopicsChanged() {
+    if (!current || topicService.isEnabled() && topicService.isMuted(current.topicId)) return;
+    current.toast.close();
+    current = null;
+  }
+  function mutedMessage(name, { count: count2 = 0, collapsed = false } = {}) {
+    if (count2 === 0) return `Muted ${name}`;
+    const posts = `${count2} ${count2 === 1 ? "post" : "posts"}`;
+    return `Muted ${name}: ${posts} ${collapsed ? "collapsed" : "hidden"}`;
+  }
+  function muteTopic(trend, { onUndone, onFocusLost } = {}) {
+    const { topicId, name } = trend;
+    const result = topicService.mute(trend);
+    if (!result.ok) {
+      const message2 = result.reason === "limit" ? MUTE_LIMIT_MESSAGE : TOPICS_OFF_MESSAGE;
+      return { ok: false, reason: result.reason, message: message2 };
+    }
+    if (!isListening) {
+      isListening = true;
+      document.addEventListener(TOPICS_CHANGED_EVENT, onTopicsChanged);
+    }
+    const onUndo = () => {
+      current = null;
+      if (result.undo()) {
+        announceToScreenReader$2(`Unmuted ${name}`);
+        tellPage(topicId, "undo");
+      } else {
+        showMuteToast({ message: `Couldn't undo: ${name} was changed in another tab` });
+      }
+      onUndone?.();
+    };
+    const toast = showMuteToast({
+      message: mutedMessage(name),
+      onUndo: result.isNew ? onUndo : void 0,
+      onFocusLost,
+      mayChange: true
+    });
+    current = { topicId, name, toast };
+    tellPage(topicId, "mute");
+    return { ok: true };
+  }
+  function showMutedPosts(topicId, posts) {
+    if (current?.topicId === topicId) current.toast.setMessage(mutedMessage(current.name, posts));
+  }
+  function unmuteTopic({ topicId, name }) {
+    topicService.unmute(topicId);
+    announceToScreenReader$2(`Unmuted ${name}`);
+    tellPage(topicId, "unmute");
   }
   const TOPIC_MENU_CLASS = "bsky-nav-topic-menu";
   const ITEM_CLASS = `${TOPIC_MENU_CLASS}-item`;
@@ -81194,15 +82116,18 @@ ${MENU_HINT}`;
     const page = createItem("a", "page");
     page.href = safeAppPath(trend.link || `/profile/${TRENDING_DID}/feed/${tag.topicId}`);
     page.textContent = "Open topic page";
-    group.append(page);
+    group.append(page, createItem("div", "mute"));
     return group;
   }
   const topicIdOf = (item) => item.closest("[data-topic-id]").dataset.topicId;
   function syncItems() {
     for (const item of menu?.items ?? []) {
-      if (item.dataset.topicAction !== "watch") continue;
-      const watched = topicService.isWatched(topicIdOf(item));
-      item.textContent = watched ? "Stop watching" : "Watch";
+      const topicId = topicIdOf(item);
+      if (item.dataset.topicAction === "watch") {
+        item.textContent = topicService.isWatched(topicId) ? "Stop watching" : "Watch";
+      } else if (item.dataset.topicAction === "mute") {
+        item.textContent = topicService.isMuted(topicId) ? "Unmute topic" : "Mute topic";
+      }
     }
   }
   function showNotice(message2) {
@@ -81226,6 +82151,19 @@ ${MENU_HINT}`;
     showNotice("");
     syncItems();
     announceToScreenReader$2(message2);
+  }
+  function toggleMute(item) {
+    const trend = trendOf(menu.tags.find((t) => t.topicId === topicIdOf(item)));
+    if (topicService.isMuted(trend.topicId)) {
+      unmuteTopic(trend);
+    } else {
+      const result = muteTopic(trend);
+      if (!result.ok) {
+        showNotice(result.message);
+        return;
+      }
+    }
+    closeTopicMenu({ focus: true });
   }
   function openTopicMenu({ topicId, tags, anchor }) {
     if (!tags.length || !anchor.isConnected) return;
@@ -81255,12 +82193,169 @@ ${MENU_HINT}`;
       returnFocus: document.activeElement,
       // A badge closes its menu itself, on the click
       closeOnAnchorPress: !anchor.hasAttribute("aria-haspopup"),
-      onUse: toggleWatch,
+      onUse: (item) => (item.dataset.topicAction === "mute" ? toggleMute : toggleWatch)(item),
       onClose: () => {
         menu = null;
         document.removeEventListener(TOPICS_CHANGED_EVENT, syncItems);
       }
     });
+  }
+  const MUTED_CLASS = "topic-muted";
+  const LINE_CLASS = "bsky-nav-muted-line";
+  const MUTED_LINE_SELECTOR = `.${LINE_CLASS}`;
+  const COUNT_CLASS = "bsky-nav-muted-count";
+  const STUB_CLASS = "bsky-nav-muted-stub";
+  const SHOW_CLASS = `${STUB_CLASS}-show`;
+  const REPEAT_MS = 500;
+  const REPEAT_PX = 15;
+  let countKeysGuarded = false;
+  let showKeysGuarded = false;
+  function linesOf(item) {
+    return [...item.querySelectorAll(MUTED_LINE_SELECTOR)].filter(
+      (line) => line.closest(".item") === item
+    );
+  }
+  function createLine() {
+    const line = document.createElement("span");
+    line.className = LINE_CLASS;
+    return line;
+  }
+  function nodeBelowLine({ before, header }) {
+    if (before === header) {
+      const above = header.previousElementSibling;
+      return above?.matches(TOPIC_SLOT_SELECTOR) ? above : header;
+    }
+    let node = before;
+    while (node?.matches(`${MUTED_LINE_SELECTOR}, ${TOPIC_SLOT_SELECTOR}`))
+      node = node.nextElementSibling;
+    return node;
+  }
+  function placeMutedLine(item, place, tag) {
+    const [first, ...others] = linesOf(item);
+    others.forEach((line2) => line2.remove());
+    if (!place) {
+      first?.remove();
+      return;
+    }
+    const line = first ?? createLine();
+    const text = `Muted: ${tag.name}`;
+    const { tooltip } = badgeView([tag]);
+    if (line.textContent !== text) line.textContent = text;
+    if (line.title !== tooltip) line.title = tooltip;
+    const before = nodeBelowLine(place);
+    const isInPlace = line.parentElement === place.parent && line.nextElementSibling === before;
+    if (!isInPlace) place.parent.insertBefore(line, before);
+  }
+  function removeMutedLine(item) {
+    linesOf(item).forEach((line) => line.remove());
+  }
+  function createCount(onToggle) {
+    if (!countKeysGuarded) {
+      countKeysGuarded = true;
+      guardButtonKeys(`.${COUNT_CLASS}`);
+    }
+    const button2 = document.createElement("button");
+    button2.type = "button";
+    button2.className = COUNT_CLASS;
+    button2.addEventListener("mousedown", (event) => event.preventDefault());
+    button2.addEventListener("click", onToggle);
+    return button2;
+  }
+  function updateMutedCount(container, { count: count2, revealed, onToggle }) {
+    if (!container) return;
+    let button2 = container.querySelector(`.${COUNT_CLASS}`);
+    if (count2 === 0) {
+      button2?.remove();
+      return;
+    }
+    if (!button2) {
+      button2 = createCount(onToggle);
+      container.append(button2);
+    }
+    const text = `${count2} in muted topics`;
+    if (button2.textContent !== text) button2.textContent = text;
+    button2.title = revealed ? "Hide these posts again" : "Show these posts";
+    button2.setAttribute("aria-pressed", String(revealed));
+  }
+  function rowOfItem(item) {
+    return item.parentElement?.parentElement ?? null;
+  }
+  const stubsOnPage = () => [...document.querySelectorAll(`.${STUB_CLASS}`)];
+  function collapsedRows() {
+    return stubsOnPage().map((stub) => stub.parentElement);
+  }
+  function collapsedIdIn(row) {
+    return row?.querySelector(`:scope > .${STUB_CLASS}`)?.dataset.mutedId ?? null;
+  }
+  function ignoreRepeatedPress({ clientX, clientY, timeStamp }) {
+    const types = ["pointerdown", "pointerup", "mousedown", "mouseup", "click", "dblclick"];
+    let isIgnored = false;
+    const onPress = (event) => {
+      const isNear = Math.abs(event.clientX - clientX) <= REPEAT_PX && Math.abs(event.clientY - clientY) <= REPEAT_PX;
+      const isSoon = event.timeStamp - timeStamp < REPEAT_MS;
+      if (event.type === "pointerdown") isIgnored = isNear && isSoon;
+      else if (event.type === "mousedown") isIgnored ||= isNear && (isSoon || event.detail > 1);
+      if (isIgnored && isNear) {
+        event.preventDefault();
+        event.stopPropagation();
+      } else if (event.type === "mousedown") {
+        types.forEach((type) => window.removeEventListener(type, onPress, true));
+      }
+    };
+    types.forEach((type) => window.addEventListener(type, onPress, true));
+  }
+  function createStub() {
+    if (!showKeysGuarded) {
+      showKeysGuarded = true;
+      guardButtonKeys(`.${SHOW_CLASS}`, { once: true });
+    }
+    const stub = document.createElement("span");
+    stub.className = STUB_CLASS;
+    for (const part of ["topic", "author", "separator"]) {
+      const span2 = document.createElement("span");
+      span2.className = `${STUB_CLASS}-${part}`;
+      stub.append(span2);
+    }
+    stub.lastElementChild.textContent = " \xB7 ";
+    const button2 = document.createElement("button");
+    button2.type = "button";
+    button2.className = SHOW_CLASS;
+    button2.textContent = "Show";
+    button2.addEventListener("mousedown", (event) => event.preventDefault());
+    stub.append(button2);
+    return stub;
+  }
+  function fillStub(stub, { id: id2, tag, author, onShow }) {
+    const button2 = stub.querySelector(`.${SHOW_CLASS}`);
+    button2.onclick = (event) => {
+      if (event.detail > 0) ignoreRepeatedPress(event);
+      onShow();
+    };
+    const topic = `Muted: ${tag.name}`;
+    const { tooltip } = badgeView([tag]);
+    const data = JSON.stringify([id2, topic, author, tooltip]);
+    if (stub.dataset.mutedLine === data) return;
+    stub.dataset.mutedLine = data;
+    stub.dataset.mutedId = id2;
+    stub.title = tooltip;
+    stub.querySelector(`.${STUB_CLASS}-topic`).textContent = topic;
+    stub.querySelector(`.${STUB_CLASS}-author`).textContent = ` \xB7 @${author}`;
+    button2.setAttribute("aria-label", `Show (${tag.name}, @${author})`);
+  }
+  function updateCollapsedLines(lines) {
+    const wantedRows = new Set(lines.map((line) => line.row));
+    const stubByRow = /* @__PURE__ */ new Map();
+    for (const stub of stubsOnPage()) {
+      const row = stub.parentElement;
+      const isWanted = !stubByRow.has(row) && wantedRows.has(row);
+      if (isWanted) stubByRow.set(row, stub);
+      else stub.remove();
+    }
+    for (const line of lines) {
+      const stub = stubByRow.get(line.row) ?? createStub();
+      fillStub(stub, line);
+      if (!stub.parentElement) line.row.append(stub);
+    }
   }
   const REASONS = {
     missingParen: 'missing ")"',
@@ -84957,7 +86052,7 @@ ${piece.url}`;
         if (topicMenuAnchor() === badge) closeTopicMenu();
         else openTopicMenu({ topicId: tags[0].topicId, tags, anchor: badge });
       });
-      this.onTagsChanged = () => this.refreshTopicBadges();
+      this.onTagsChanged = () => this.refreshTopicPosts();
       document.addEventListener(TAGS_CHANGED_EVENT, this.onTagsChanged);
       this.refreshTopicBadges();
       this.syncJumpButton = this.syncJumpButton.bind(this);
@@ -86331,35 +87426,37 @@ ${piece.url}`;
      * @param {jQuery} container - The thread's scroll container
      */
     enterUnrolledThread(item, container) {
-      requestAnimationFrame(() => {
-        if (this.selectedItem?.[0] !== item[0]) return;
-        if (this._threadIndex != null) {
-          this.getThreadNavList().updateSelection();
-          this.yieldThreadRingToSidecar();
-          return;
-        }
-        const entry = this._threadEntry?.item === item[0] ? this._threadEntry.direction : 0;
-        this._threadEntry = null;
-        const postSelection = this.config.get("unrolledPostSelection");
-        const index2 = postSelection && entry < 0 ? this.unrolledReplies.length : 0;
-        this._threadIndex = index2;
-        $(this.selectedItem).addClass("item-selection-child-focused");
-        $(this.selectedItem).removeClass("item-selection-active");
-        const navList = this.getThreadNavList();
-        navList.setIndexSilent(index2);
-        navList.updateSelection();
+      requestAnimationFrame(() => this.focusUnrolledThread(item, container));
+    }
+    /** What enterUnrolledThread() does, at once: for a thread that is on the page already. */
+    focusUnrolledThread(item, container) {
+      if (this.selectedItem?.[0] !== item[0]) return;
+      if (this._threadIndex != null) {
+        this.getThreadNavList().updateSelection();
         this.yieldThreadRingToSidecar();
-        const scrollContainer = container[0];
-        if (postSelection && entry && scrollContainer) {
-          scrollContainer.scrollTop = entry < 0 ? scrollContainer.scrollHeight : 0;
+        return;
+      }
+      const entry = this._threadEntry?.item === item[0] ? this._threadEntry.direction : 0;
+      this._threadEntry = null;
+      const postSelection = this.config.get("unrolledPostSelection");
+      const index2 = postSelection && entry < 0 ? this.unrolledReplies.length : 0;
+      this._threadIndex = index2;
+      $(this.selectedItem).addClass("item-selection-child-focused");
+      $(this.selectedItem).removeClass("item-selection-active");
+      const navList = this.getThreadNavList();
+      navList.setIndexSilent(index2);
+      navList.updateSelection();
+      this.yieldThreadRingToSidecar();
+      const scrollContainer = container[0];
+      if (postSelection && entry && scrollContainer) {
+        scrollContainer.scrollTop = entry < 0 ? scrollContainer.scrollHeight : 0;
+      }
+      if (postSelection) this.updateInfoIndicator();
+      if (index2 > 0) {
+        if (this.isFixedSidecar() && $("#fixed-sidecar-panel").hasClass("visible")) {
+          this.updateSidecarConnector();
         }
-        if (postSelection) this.updateInfoIndicator();
-        if (index2 > 0) {
-          if (this.isFixedSidecar() && $("#fixed-sidecar-panel").hasClass("visible")) {
-            this.updateSidecarConnector();
-          }
-        }
-      });
+      }
     }
     /**
      * enterUnrolledThread() for an item unrolled from a later post of its thread
@@ -88113,7 +89210,7 @@ ${piece.url}`;
             hiddenElements.push({ el: banner, display: banner.style.display });
             banner.style.display = "none";
           }
-          const unrollElements = item.querySelectorAll(`.unrolled-post-number, .unrolled-divider, .feed-map-segment-progress, ${TOPIC_SLOT_SELECTOR}`);
+          const unrollElements = item.querySelectorAll(`.unrolled-post-number, .unrolled-divider, .feed-map-segment-progress, ${TOPIC_SLOT_SELECTOR}, ${MUTED_LINE_SELECTOR}`);
           unrollElements.forEach((el) => {
             hiddenElements.push({ el, display: el.style.display });
             el.style.display = "none";
@@ -88504,11 +89601,15 @@ ${piece.url}`;
         if (this.markPostRead(mainPostId, isRead)) this.markPrehiddenRepliesRead(mainPostId);
         this.applyItemStyle(this.items[index2], index2 == this.index);
       }
-      if (!markedRead && !this.state.filter) {
+      if (!markedRead && !this.state.filter && !this.isMutedNow(mainItem)) {
         $(mainItem).removeClass("filtered");
         $(mainItem).closest(".thread").removeClass("filtered");
       }
       this.updateInfoIndicator();
+    }
+    /** The tag for which a post is hidden now, as its topic is muted, or null (FeedItemHandler). */
+    isMutedNow(_item) {
+      return null;
     }
     /**
      * Mark read the feed items hidden up front as self-replies of the post `headPostId` (its
@@ -89005,19 +90106,7 @@ ${piece.url}`;
           rows.push(row);
         }
       });
-      const threadClasses = ["thread-first", "thread-middle", "thread-last"];
-      const groups = [];
-      let group = null;
-      for (const row of rows) {
-        if (!group || row.classList.contains("thread-first")) {
-          group = [];
-          groups.push(group);
-        }
-        group.push(row);
-        if (row.classList.contains("thread-last") || !threadClasses.some((c) => row.classList.contains(c))) {
-          group = null;
-        }
-      }
+      const groups = this.groupByThread(rows, (row) => row);
       const knownRow = (g) => g.find((row) => row.hasAttribute(ATTR));
       const valueOf = (row) => parseFloat(row.getAttribute(ATTR));
       const known = groups.filter(knownRow).map((g) => valueOf(knownRow(g)));
@@ -89047,6 +90136,33 @@ ${piece.url}`;
         max = Math.max(max, ...values);
         i = j - 1;
       }
+    }
+    /**
+     * Split items or rows of the feed into threads: runs of thread-first .. thread-last post rows.
+     * @param {Element[]} elements in DOM order
+     * @param {(element: Element) => Element|null} rowOf an element's row
+     * @returns {Element[][]}
+     */
+    groupByThread(elements, rowOf) {
+      const threadClasses = ["thread-first", "thread-middle", "thread-last"];
+      const groups = [];
+      let group = null;
+      for (const element of elements) {
+        const classes = rowOf(element)?.classList;
+        if (!group || classes?.contains("thread-first")) {
+          group = [];
+          groups.push(group);
+        }
+        group.push(element);
+        if (classes?.contains("thread-last") || !threadClasses.some((c) => classes?.contains(c))) {
+          group = null;
+        }
+      }
+      return groups;
+    }
+    /** The items that the feed shows together, by thread. */
+    threadGroups(items) {
+      return this.groupByThread(items, (item) => item.closest(".thread"));
     }
     /**
      * Describe the children of the feed list as row descriptors (see viewFullThread.js),
@@ -91428,26 +92544,49 @@ ${rule}`;
     // Topic Badges
     // ===========================================================================
     /**
-     * Bring the topic badges of the page shown up to date, or remove them all when tags are off.
+     * Bring the topic badges of the page shown up to date, or remove them all when badges are off.
      * Runs when the handler activates, on a new address and whenever tags may have changed.
      */
     refreshTopicBadges() {
-      this.topicBadgesOn = tagService.isEnabled();
+      this.topicBadgesOn = tagService.areBadgesOn();
+      this.collectsTopicPosts = tagService.isCollecting();
+      this.mutesTopicPosts = this.collectsTopicPosts && this.hasMutedTopics();
+      if (this.topicBadgesOn || this.mutesTopicPosts) this.watchTopicBadges();
+      else this.stopWatchingTopicBadges();
       if (!this.topicBadgesOn) {
-        this.stopWatchingTopicBadges();
         closeTopicMenu();
         removeBadges(document);
         return;
       }
-      this.watchTopicBadges();
       this.shownOf(document.querySelectorAll(".item")).forEach((el) => this.applyTopicBadges(el));
       this.shownOf(document.querySelectorAll(".sidecar-post")).forEach(
         (el) => this.applySidecarTopicBadge(el)
       );
     }
+    /** The same, and which posts are hidden as their topic is muted. */
+    refreshTopicPosts() {
+      this.refreshTopicBadges();
+      this.refreshMutes();
+    }
+    /** Whether topics are muted whose posts this handler hides (FeedItemHandler). */
+    hasMutedTopics() {
+      return false;
+    }
+    /** Decide anew which posts are hidden as their topic is muted (FeedItemHandler). */
+    refreshMutes(_options) {
+    }
+    /** The same during a load, right before it filters the posts. */
+    updateMutesForLoad() {
+    }
+    /** The reader asked for the feed anew: the next load may hide posts on the screen too. */
+    settleMutesOnLoad() {
+    }
+    /** bsky.app changed something in these posts, or uses their elements for others. */
+    onItemsRedrawn(_items) {
+    }
     /** Same handler, new address (main.js): bsky.app may show a page it kept hidden again. */
     onUrlChange() {
-      this.refreshTopicBadges();
+      this.refreshTopicPosts();
     }
     /**
      * Those of the elements that aren't on a page (or tab) bsky.app keeps hidden, whose badges can
@@ -91466,8 +92605,9 @@ ${rule}`;
     }
     /**
      * Watch for bsky.app redrawing a post's time or using its elements for another post, which can
-     * lose, misplace or outdate a badge. Placing a badge again changes nothing when it is right, and
-     * the script's own changes to badges are skipped, so this never sets itself off.
+     * lose, misplace or outdate a badge, or leave the wrong post hidden. Placing a badge again
+     * changes nothing when it is right, and the script's own changes to badges are skipped, so this
+     * never sets itself off.
      */
     watchTopicBadges() {
       if (this.topicBadgeObserver) return;
@@ -91483,7 +92623,9 @@ ${rule}`;
           this._topicBadgeTimeout = null;
           const items = [...changed].filter((item) => item.isConnected);
           changed.clear();
-          this.shownOf(items).forEach((item) => this.applyTopicBadges(item));
+          const shown = this.shownOf(items);
+          shown.forEach((item) => this.applyTopicBadges(item));
+          this.onItemsRedrawn(shown);
         }, TOPIC_BADGE_CHECK_MS);
       });
       this.hiddenListObserver = new window.ResizeObserver((entries) => {
@@ -91491,7 +92633,7 @@ ${rule}`;
         if (shown.length === 0) return;
         shown.forEach(({ target: target2 }) => this.hiddenListObserver.unobserve(target2));
         clearTimeout(this._shownListTimeout);
-        this._shownListTimeout = setTimeout(() => this.refreshTopicBadges(), TOPIC_BADGE_CHECK_MS);
+        this._shownListTimeout = setTimeout(() => this.refreshTopicPosts(), TOPIC_BADGE_CHECK_MS);
       });
       this.topicBadgeObserver.observe(document.body, {
         childList: true,
@@ -91511,11 +92653,11 @@ ${rule}`;
     }
     /** Hand the tag service posts the script has loaded, which saves it looking them up. */
     learnPosts(posts) {
-      if (this.topicBadgesOn) tagService.learn(posts);
+      if (this.collectsTopicPosts) tagService.learn(posts);
     }
     /** The same for every post of a loaded thread. */
     learnThreadPosts(thread) {
-      if (this.topicBadgesOn) this.learnPosts(postsOfThread(thread));
+      if (this.collectsTopicPosts) this.learnPosts(postsOfThread(thread));
     }
     /**
      * Add, update or remove the topic badge of an item and of the posts unrolled into it.
@@ -91566,10 +92708,18 @@ ${rule}`;
      */
     openTopicMenuForSelection() {
       const el = this.watchTargetItem()?.[0];
-      if (!el) return;
-      const isRendered2 = el.matches(".sidecar-post, .unrolled-reply, .proactive-unroll-root");
-      const post = isRendered2 ? this.renderedPost(el) : this.ownPostHeader(el).post;
-      const tags = post ? tagService.tagsFor(post) : [];
+      if (el) this.openTopicMenuFor(el, this.topicTagsOf(el));
+    }
+    /** The Tag[] of a post on the page: an item, or one the script rendered. */
+    topicTagsOf(el) {
+      if (el.matches(".sidecar-post, .unrolled-reply, .proactive-unroll-root")) {
+        return this.renderedPostTags(el);
+      }
+      const { post } = this.ownPostHeader(el);
+      return post ? tagService.tagsFor(post) : [];
+    }
+    /** Open the menu for a post's tags, or say that it has none. */
+    openTopicMenuFor(el, tags) {
       if (tags.length === 0) {
         showMessageToast(document, "No trending topic on this post");
         return;
@@ -91590,15 +92740,21 @@ ${rule}`;
      * @returns {{post: {actor: string, rkey: string}|null, header: Element|null}}
      */
     ownPostHeader(el) {
-      const isOwn = (node) => {
-        const link = node.parentElement.closest('a, [role="link"]');
-        const inQuote = link && link !== el && el.contains(link);
-        return !inQuote && !node.closest(RENDERED_IN_ITEM_SELECTOR);
-      };
-      const time = [...el.querySelectorAll(TIMESTAMP_AGE_SELECTOR)].find(isOwn);
+      const time = this.ownPostTime(el);
       const post = postOfHref(time?.getAttribute("href"));
       if (post) return { post, header: headerRowOf(time) };
-      return this.mainPostHeader(el, isOwn);
+      return this.mainPostHeader(el, (node) => this.isOwnNode(el, node));
+    }
+    /** Whether a node in an item belongs to its own post, not to a quoted or rendered one. */
+    isOwnNode(el, node) {
+      const link = node.parentElement.closest('a, [role="link"]');
+      const inQuote = link && link !== el && el.contains(link);
+      return !inQuote && !node.closest(RENDERED_IN_ITEM_SELECTOR);
+    }
+    /** The time bsky.app shows for an item's own post, which links to it. */
+    ownPostTime(el) {
+      const times = [...el.querySelectorAll(TIMESTAMP_AGE_SELECTOR)];
+      return times.find((node) => this.isOwnNode(el, node));
     }
     /** A post the script rendered (src/sidecar.html), by its time's link: `{ actor, rkey }` or null. */
     renderedPost(el) {
@@ -92198,6 +93354,29 @@ ${rule}`;
       $(constants.FEED_CONTAINER_SELECTOR).filter(":visible").append(this.messageContainer);
       window.scrollTo(0, 0);
     }
+    /** What a feed with no post to show says: `{ title, body }`, `body` as HTML. */
+    emptyMessage() {
+      return { title: "No more unread posts.", body: "<p>You're all caught up.</p>" };
+    }
+    /** Say so when the feed has no post to show, with links that load more, or take that back. */
+    updateEmptyMessage() {
+      if ($(this.items).filter(":visible").length == 0) {
+        const { title, body } = this.emptyMessage();
+        this.showMessage(title, `${body}<div id="messageActions"/>`);
+        if ($("#loadOlderAction").length == 0) {
+          $("#messageActions").append($('<div id="loadOlderAction"><a>Load older posts</a></div>'));
+          $("#loadOlderAction > a").on("click", () => this.loadOlderItems());
+        }
+        if (this.loadNewerButton && $("#loadNewerAction").length == 0) {
+          $("#messageActions").append($('<div id="loadNewerAction"><a>Load newer posts</a></div>'));
+          $("#loadNewerAction > a").on("click", () => this.loadNewerItems());
+        }
+        this.hideFixedSidecarPanel();
+        this.clearFixedSidecarPanel();
+      } else {
+        this.hideMessage();
+      }
+    }
     hideMessage() {
       $("#messageContainer").remove();
       this.messageContainer = null;
@@ -92440,6 +93619,7 @@ ${rule}`;
         }
       }
       this.sortItems();
+      this.updateMutesForLoad();
       this.filterItems();
       const newItems = $(this.selector).filter(":visible").not(".filtered").filter((i, item) => {
         if (!item.isConnected || item.offsetParent === null) return false;
@@ -92515,24 +93695,7 @@ ${rule}`;
       } else ;
       this.updateInfoIndicator();
       this.enableFooterObserver();
-      if ($(this.items).filter(":visible").length == 0) {
-        this.showMessage(
-          "No more unread posts.",
-          `<p>You're all caught up.</p><div id="messageActions"/>`
-        );
-        if ($("#loadOlderAction").length == 0) {
-          $("#messageActions").append($('<div id="loadOlderAction"><a>Load older posts</a></div>'));
-          $("#loadOlderAction > a").on("click", () => this.loadOlderItems());
-        }
-        if (this.loadNewerButton && $("#loadNewerAction").length == 0) {
-          $("#messageActions").append($('<div id="loadNewerAction"><a>Load newer posts</a></div>'));
-          $("#loadNewerAction > a").on("click", () => this.loadNewerItems());
-        }
-        this.hideFixedSidecarPanel();
-        this.clearFixedSidecarPanel();
-      } else {
-        this.hideMessage();
-      }
+      this.updateEmptyMessage();
       this.ignoreMouseMovement = false;
       const posts = $(constants.LOADING_HIDDEN_ITEM_SELECTOR).attr(constants.PROCESSED_ITEM_ATTR, "");
       if (posts.length === 0) {
@@ -92744,6 +93907,7 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
         }
       }
       this.loadingNew = true;
+      this.settleMutesOnLoad();
       this.hideNewPostsPill();
       this.showFeedLoading();
       const oldPostId = this.selectedItem ? this.postIdForItem(this.selectedItem) : null;
@@ -92759,6 +93923,7 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       this._loadNewerTimeout = setTimeout(() => {
         this._loadNewerTimeout = null;
         try {
+          this.settleMutesOnLoad();
           this.loadItems({ postId: oldPostId, index: oldIndex });
         } catch (e) {
           console.warn("[bsky-navigator] Error in loadItems after loadNewer:", e);
@@ -93046,6 +94211,77 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
         '[data-list-row] ~ [hidden="until-found"], [hidden="until-found"] ~ [data-list-row]'
       )
     );
+  }
+  function groupsOf(entries) {
+    const groups = [];
+    for (const entry of entries) {
+      const last = groups[groups.length - 1];
+      if (last && entry.group !== null && last[0].group === entry.group) last.push(entry);
+      else groups.push([entry]);
+    }
+    return groups;
+  }
+  function matchesIn(entries) {
+    const exempt = new Set(entries.filter((entry) => entry.exempt).map((entry) => entry.id));
+    const matches = [];
+    for (const group of groupsOf(entries)) {
+      if (group.some((entry) => exempt.has(entry.id))) continue;
+      if (group[0].tags.length > 0) {
+        matches.push({ posts: group, tags: group[0].tags });
+        continue;
+      }
+      for (const entry of group.slice(1)) {
+        if (entry.tags.length > 0 && !entry.unrolled) {
+          matches.push({ posts: [entry], tags: entry.tags });
+        }
+      }
+    }
+    return matches;
+  }
+  function heldIds(entries, matches, before) {
+    const inView = new Set(
+      entries.filter((entry) => entry.place !== "below" || entry.selected).map((entry) => entry.id)
+    );
+    const held = /* @__PURE__ */ new Set();
+    let size;
+    do {
+      size = held.size;
+      for (const { posts } of matches) {
+        if (!posts.some(({ id: id2 }) => inView.has(id2) || held.has(id2))) continue;
+        for (const { id: id2 } of posts) if (!before.has(id2)) held.add(id2);
+      }
+    } while (held.size > size);
+    return held;
+  }
+  function decideMutes(entries, { before, settle, settleTopicIds = /* @__PURE__ */ new Set() }) {
+    const matches = matchesIn(entries);
+    const held = settle ? /* @__PURE__ */ new Set() : heldIds(entries, matches, before);
+    const settled = /* @__PURE__ */ new Map();
+    for (const { posts, tags } of matches) {
+      for (const { topicId } of tags) {
+        if (!settleTopicIds.has(topicId)) continue;
+        if (!settled.has(topicId)) settled.set(topicId, /* @__PURE__ */ new Set());
+        for (const { id: id2 } of posts) {
+          settled.get(topicId).add(id2);
+          held.delete(id2);
+        }
+      }
+    }
+    const muted = /* @__PURE__ */ new Map();
+    for (const { posts, tags } of matches) {
+      for (const { id: id2 } of posts) {
+        if (!held.has(id2) && !muted.has(id2)) muted.set(id2, tags[0]);
+      }
+    }
+    return { muted, waiting: held, settled };
+  }
+  const postIds = /* @__PURE__ */ new Map();
+  function noteMuted(topicId, postId) {
+    if (!postIds.has(topicId)) postIds.set(topicId, /* @__PURE__ */ new Set());
+    postIds.get(topicId).add(postId);
+  }
+  function mutedCount(topicId) {
+    return postIds.get(topicId)?.size ?? 0;
   }
   function didOfUri(uri2) {
     const match2 = /^at:\/\/(did:[^/]+)\//.exec(uri2 || "");
@@ -93448,6 +94684,48 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
   const FEED_ANCHORS_KEY = "bluesky_navigator_feed_anchors";
   const FEED_ANCHORS_MAX = 50;
   const { waitForElement: waitForElement$1, announceToScreenReader } = utils$1;
+  const OWN_LINK_SELECTOR = 'nav[role="navigation"] a[href^="/profile/"]';
+  const INPUT_EVENTS = ["wheel", "touchstart", "pointerdown", "keydown"];
+  const OPEN_LAYER_SELECTOR = `${MODAL_DIALOG_SELECTOR}, [role="menu"], .bsky-nav-timeout-popup`;
+  const SETTLE_MS = 30 * 1e3;
+  const homeMutes = {
+    /** The Tag to show for each muted post, by its id (`muteIdOf`), as last decided. */
+    tags: /* @__PURE__ */ new Map(),
+    /** Muted ids whose row in one thread is left alone (`muteRowKey`). */
+    spared: /* @__PURE__ */ new Set(),
+    /** The ids of the posts there have been when it was decided. */
+    known: /* @__PURE__ */ new Set(),
+    /** Whether the reader chose to see them. */
+    revealed: false,
+    /** Whether each is collapsed to one line instead of hidden (the setting `mutedTopicPosts`). */
+    collapses: false,
+    /** Whether the last filter run left marks or lines on posts. */
+    hasMarks: false,
+    /** The ids of the collapsed posts the reader has opened since the page loaded. */
+    opened: /* @__PURE__ */ new Set(),
+    /**
+     * The topics the reader has just muted, none of whose posts have been found yet, with the time
+     * when that ends (null until Home shows): their posts go wherever they are.
+     */
+    settling: /* @__PURE__ */ new Map(),
+    /** The ids of the posts such a mute has just hidden, by topic, until a filter run counts them. */
+    uncounted: /* @__PURE__ */ new Map(),
+    /**
+     * What Undo of the reader's last mute brings back besides the posts, or null: `selection` is the
+     * selected post if the mute took it away, `{postId, top}`, and `readIds` are the read posts it took
+     * away, which hide-read would keep hidden.
+     */
+    undo: null
+  };
+  const muteIdOf = (post) => `${post.actor.toLowerCase()}/${post.rkey}`;
+  const muteRowKey = (id2, item) => `${id2} ${item.closest(".thread")?.getAttribute("data-bsky-navigator-sort-index")}`;
+  const rkeyOfUri = (uri2) => uri2?.split("/").pop();
+  const sameTags = (a, b) => a.size === b.size && [...a].every(([id2, tag]) => JSON.stringify(b.get(id2)) === JSON.stringify(tag));
+  function scrollBackTo(element, top) {
+    const shift = element.getBoundingClientRect().top - top;
+    if (Math.abs(shift) >= 1) window.scrollBy({ top: shift, behavior: "instant" });
+  }
+  const sameMembers = (a, b) => a.size === b.size && [...a].every((member) => b.has(member));
   class FeedItemHandler extends ItemHandler {
     INDICATOR_IMAGES = {
       loadTop: [icons.circleUp],
@@ -93479,6 +94757,18 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       this._selfReplyExcluded = /* @__PURE__ */ new Set();
       this._selfReplyFetch = null;
       this._selfReplyFetchAgain = false;
+      this._isFreshFeed = true;
+      this._settleNextLoad = false;
+      this._mutedCount = 0;
+      this._awaitedLogin = false;
+      this._ownLinkObserver = null;
+      this.endFreshFeed = this.endFreshFeed.bind(this);
+      this.toggleMutedPosts = this.toggleMutedPosts.bind(this);
+      if (name === "feed") {
+        document.addEventListener(READER_MUTES_EVENT, (e) => this.onReaderMutes(e.detail));
+      }
+      this.postFacts = null;
+      this.storedSetting = (key) => this.config.get(key);
       this._toolbarObserver = null;
       this.feedTabObserver = waitForElement$1(constants.FEED_TAB_SELECTOR, (tab) => {
         observeChanges(
@@ -93508,6 +94798,11 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
         return;
       }
       this.perfLog("onFeedChange");
+      if (this.name === "feed") {
+        homeMutes.revealed = false;
+        this._isFreshFeed = true;
+        this.watchFirstInput();
+      }
       this.showFeedLoading();
       if (this.feedMap && this.feedMap.length) {
         this.feedMap.find(".feed-map-segment").remove();
@@ -93983,7 +95278,7 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
         childList: true,
         subtree: true
       });
-      setTimeout(() => {
+      this._toolbarFallbackTimeout = setTimeout(() => {
         if (this._toolbarObserver) {
           this._toolbarObserver.disconnect();
           this._toolbarObserver = null;
@@ -94077,6 +95372,7 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
         });
         $(this.statusBarRight).append(this.preferencesIcon);
       }
+      this.showMutedCount();
     }
     // Mobile jump button provider (see JumpButton)
     jumpLabel = "Next unread post";
@@ -94098,9 +95394,9 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
     }
     /** Index of the next unread, non-filtered post after the selection, or undefined. */
     nextUnreadJumpIndex() {
-      const current = this.index ?? -1;
+      const current2 = this.index ?? -1;
       return this.jumpTargetIndexes().find(
-        (i) => i > current && !this.state.seen[this.postIdForItem(this.items[i])]
+        (i) => i > current2 && !this.state.seen[this.postIdForItem(this.items[i])]
       );
     }
     jumpForward() {
@@ -94116,8 +95412,8 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
     }
     jumpPosition() {
       const indexes = this.jumpTargetIndexes();
-      const current = this.index ?? -1;
-      return { index: indexes.filter((i) => i <= current).length, total: indexes.length };
+      const current2 = this.index ?? -1;
+      return { index: indexes.filter((i) => i <= current2).length, total: indexes.length };
     }
     /** Whether an unread post comes after the selection. */
     canJumpForward() {
@@ -94125,6 +95421,7 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
     }
     activate() {
       super.activate();
+      this.watchFirstInput();
       this.refreshToolbars();
       if (this._searchObserver) this._searchObserver.disconnect();
       this._searchObserver = waitForElement$1("#bsky-navigator-search", (el) => {
@@ -94150,10 +95447,12 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
         if (removed > 0) {
           this.filterItems();
         }
+        this.followMuteSetting();
       }, 60 * 1e3);
       this._timeoutClearedHandler = () => this.filterItems();
       window.addEventListener("bsky-nav-timeout-cleared", this._timeoutClearedHandler);
       this._watchChangedFilterHandler = () => {
+        this.refreshMutes();
         if (!this.state.feedHideRead || !this.watchChangeRevealsPosts()) return;
         clearTimeout(this._watchRefilterTimeout);
         this._watchRefilterTimeout = setTimeout(() => {
@@ -94198,10 +95497,15 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       }
       clearTimeout(this._watchRefilterTimeout);
       this._watchRefilterTimeout = null;
+      this.stopWatchingInput();
+      this._ownLinkObserver?.disconnect();
+      this._ownLinkObserver = null;
+      this._settleNextLoad = false;
       if (this._toolbarObserver) {
         this._toolbarObserver.disconnect();
         this._toolbarObserver = null;
       }
+      clearTimeout(this._toolbarFallbackTimeout);
       if (this._toolbarRemovalObserver) {
         this._toolbarRemovalObserver.disconnect();
         this._toolbarRemovalObserver = null;
@@ -94302,6 +95606,7 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       this.state.stateManager.updateState({ feedSortReverse: !this.state.feedSortReverse });
       this.setSortIcons();
       $(this.selector).closest("div.thread").removeClass("bsky-navigator-seen");
+      this.settleMutesOnLoad();
       this.loadItems();
     }
     setSortIcons() {
@@ -94328,6 +95633,7 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
     toggleHideRead() {
       this.state.stateManager.updateState({ feedHideRead: !this.state.feedHideRead });
       $(this.selector).closest("div.thread").removeClass("bsky-navigator-seen");
+      this.settleMutesOnLoad();
       this.loadItems();
     }
     adjustContentWidth(delta) {
@@ -94450,6 +95756,7 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       const filterText = (text || "").trim();
       this.state.filter = filterText;
       this.state.stateManager.updateState({ filter: filterText });
+      this.updateMutes({ settle: true });
       this.filterItems();
       this.updateFilterPill();
       this.updateFilterEnforcement();
@@ -94479,7 +95786,7 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
           if (unfiltered.length > 0) {
             unfiltered.each((i, item) => {
               const thread = $(item).closest(".thread");
-              if (!this.filterItemTextOnly(item)) {
+              if (!this.filterItemTextOnly(item) || this.isMutedNow(item)) {
                 $(item).addClass("filtered");
                 itemsFiltered = true;
                 if (thread.length && !this.filterThread(thread[0])) {
@@ -94539,7 +95846,7 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
     onItemAdded(element) {
       super.onItemAdded(element);
       const hasActiveTimeouts = this.state.timeouts && Object.keys(this.state.timeouts).length > 0;
-      if (this.state.filter || hasActiveTimeouts) {
+      if (this.state.filter || hasActiveTimeouts || homeMutes.tags.size > 0) {
         const thread = $(element).closest(".thread");
         const passes = this.filterItem(element, thread);
         if (!passes) {
@@ -94641,12 +95948,16 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       return match2 ? match2[1] : null;
     }
     /**
-     * Determines if an item should be shown based on read status and filter rules.
+     * Determines if an item should be shown based on muted topics, read status and filter rules.
      * @param {Element} item - The feed item element
      * @param {Element} _thread - The parent thread element (unused)
      * @returns {boolean} True if item should be shown, false if filtered out
      */
     filterItem(item, _thread) {
+      return !this.isMutedNow(item) && this.passesFilters(item);
+    }
+    /** filterItem() without regard to muted topics. */
+    passesFilters(item) {
       const $item = $(item);
       const handle2 = this.getAuthorHandle($item);
       if (handle2 && this.isTimedOut(handle2)) {
@@ -94927,21 +96238,31 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
      * it is: read posts still on screen stay, and so do the selection and its place on screen.
      */
     revealWatchedPosts() {
-      this._keptReadPosts = new Set(
-        this.readFeedItems().filter(({ item }) => !$(item).hasClass("filtered")).map(({ postId }) => postId)
-      );
       const selected = this.selectedItem?.[0];
       const top = selected?.getBoundingClientRect().top;
-      try {
-        this.filterItems();
-      } finally {
-        this._keptReadPosts = null;
-      }
+      this.filterKeepingReadPosts();
       requestAnimationFrame(() => {
         if (!selected?.isConnected || this.selectedItem?.[0] !== selected) return;
         const shift = selected.getBoundingClientRect().top - top;
         if (Math.abs(shift) >= 1) window.scrollBy({ top: shift, behavior: "instant" });
       });
+    }
+    /** Those of readFeedItems() that no filter hides. */
+    shownReadItems() {
+      return this.readFeedItems().filter(({ item }) => !$(item).hasClass("filtered"));
+    }
+    /**
+     * filterItems() at a moment the reader didn't choose: read posts still on screen stay.
+     * @param {Iterable<string>} [alsoIds] the ids of read posts that are to show again
+     */
+    filterKeepingReadPosts(alsoIds = []) {
+      const shownIds = this.shownReadItems().map(({ postId }) => postId);
+      this._keptReadPosts = /* @__PURE__ */ new Set([...shownIds, ...alsoIds]);
+      try {
+        this.filterItems();
+      } finally {
+        this._keptReadPosts = null;
+      }
     }
     filterThread(thread) {
       const items = $(thread).find("> div > .item");
@@ -95121,6 +96442,659 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       }
       if (changed) this.filterItems();
     }
+    // ===========================================================================
+    // Posts in muted topics
+    // ===========================================================================
+    // Which posts are muted is decided by updateMutes() only, and remembered in homeMutes: every
+    // filter run applies that, so none of them takes away a post the reader is looking at.
+    /** `M` on Home. Elsewhere it isn't used, except on profiles, where it mutes the account. */
+    handleItemAction(event) {
+      const isMuteKey = event.key === "M" && this.name === "feed" && !this.rulesDropdownActive;
+      if (!isMuteKey) return super.handleItemAction(event);
+      const layers = [...document.querySelectorAll(OPEN_LAYER_SELECTOR)];
+      if (layers.some((layer) => layer.getClientRects().length > 0)) return false;
+      if (!event.repeat) this.muteTopicOfSelection();
+      return event.key;
+    }
+    /** Mute the topic of the focused post, the same as for `#`; of several, its menu lets one choose. */
+    muteTopicOfSelection() {
+      const el = this.watchTargetItem()?.[0];
+      if (!el) return;
+      if (!this.topicBadgesOn) {
+        const message2 = topicService.isEnabled() ? "Turn on Show topic badges on posts to mute with M" : TOPICS_OFF_MESSAGE;
+        showMessageToast(document, message2);
+        return;
+      }
+      const tags = this.topicTagsOf(el);
+      if (tags.length !== 1) {
+        this.openTopicMenuFor(el, tags);
+        return;
+      }
+      const trend = trendOf(tags[0]);
+      if (topicService.isMuted(trend.topicId)) {
+        showMessageToast(document, `${trend.name} is muted already`);
+        return;
+      }
+      const result = muteTopic(trend);
+      if (!result.ok) showMessageToast(document, result.message);
+    }
+    /**
+     * The reader has muted or unmuted a topic in this tab: apply it at once, posts on the screen
+     * included, or when Home shows again.
+     */
+    onReaderMutes({ topicId, action }) {
+      homeMutes.settling.delete(topicId);
+      if (action === "mute") homeMutes.settling.set(topicId, null);
+      const undo = homeMutes.undo?.topicId === topicId ? homeMutes.undo : null;
+      if (action === "mute") homeMutes.undo = { topicId, selection: null, readIds: /* @__PURE__ */ new Set() };
+      else if (undo) homeMutes.undo = null;
+      const { selection = null, readIds = [] } = action === "undo" && undo || {};
+      if (selection && !this.isHiddenAsRead(selection.postId)) {
+        this._savedPostId = selection.postId;
+        if (!this.isActive()) this.postId = selection.postId;
+      }
+      if (!this.isActive()) return;
+      this.ignoreMouseWhile(() => {
+        this.refreshTopicBadges();
+        this.refreshMutes({ keepReadIds: readIds });
+      });
+      if (selection) this.selectAgain(selection);
+    }
+    /** Whether hide-read is on and hides this post. */
+    isHiddenAsRead(postId) {
+      return this.state.feedHideRead && this.hiddenAsReadNow(postId);
+    }
+    /** Change the feed without the hover picking the post that comes to be under the pointer. */
+    ignoreMouseWhile(change) {
+      this.ignoreMouseMovement = true;
+      change();
+      clearTimeout(this._ignoreMouseTimeout);
+      this._ignoreMouseTimeout = setTimeout(() => {
+        this.ignoreMouseMovement = false;
+      }, 500);
+    }
+    /** Select a post that Undo brought back, where it was on the screen. */
+    selectAgain({ postId, top }) {
+      const items = $(this.items).get();
+      const index2 = items.findIndex((item) => this.postIdForItem(item) === postId);
+      if (index2 < 0) return;
+      this.replyIndex = null;
+      this.setIndex(index2, false, false);
+      if (this.config.get("unrolledPostSelection") && this.unrolledReplies.length > 0) {
+        const container = this.unrolledReplies.first().closest(".unrolled-replies").parent();
+        this.focusUnrolledThread($(items[index2]), container);
+      }
+      scrollBackTo(items[index2], top);
+    }
+    /** The topics whose posts the reader still waits to see go. */
+    settlingTopicIds() {
+      const nowMs = Date.now();
+      for (const [topicId, until] of homeMutes.settling) {
+        if (until === null) homeMutes.settling.set(topicId, nowMs + SETTLE_MS);
+        else if (until <= nowMs) homeMutes.settling.delete(topicId);
+      }
+      return new Set(homeMutes.settling.keys());
+    }
+    /** The posts of topics just muted have been found: that is what the reader asked for. */
+    noteSettled(settled, before) {
+      for (const [topicId, ids] of settled) {
+        homeMutes.settling.delete(topicId);
+        const newIds = [...ids].filter((id2) => !before.has(id2));
+        if (newIds.length === 0) continue;
+        homeMutes.uncounted.set(topicId, new Set(newIds));
+        newIds.forEach((id2) => homeMutes.opened.delete(id2));
+      }
+    }
+    /**
+     * Count the posts that only their topic hides or collapses, for the Watched tab and the message
+     * about a mute.
+     * @param {{id: string, topicId: string}[]} posts with the topic each is named for
+     */
+    countMutedPosts(posts) {
+      posts.forEach(({ id: id2, topicId }) => noteMuted(topicId, id2));
+      const ids = new Set(posts.map(({ id: id2 }) => id2));
+      for (const [topicId, newIds] of homeMutes.uncounted) {
+        const hidden2 = [...newIds].filter((id2) => ids.has(id2));
+        hidden2.forEach((id2) => noteMuted(topicId, id2));
+        showMutedPosts(topicId, { count: hidden2.length, collapsed: homeMutes.collapses });
+      }
+      homeMutes.uncounted.clear();
+    }
+    hasMutedTopics() {
+      return this.name === "feed" && topicService.getMutes().length > 0;
+    }
+    /** The id an item's mute is remembered by, or null. */
+    muteIdOfItem(item) {
+      const post = postOfHref(this.ownPostTime(item)?.getAttribute("href"));
+      return post && muteIdOf(post);
+    }
+    /** The Tag of a muted post on Home, hidden or shown, or null. `id` is given if known already. */
+    mutedTagOf(item, id2 = homeMutes.tags.size > 0 ? this.muteIdOfItem(item) : null) {
+      const tag = homeMutes.tags.get(id2);
+      if (!tag || !item.closest(constants.HOME_SCREEN_SELECTOR)) return null;
+      return homeMutes.spared.has(muteRowKey(id2, item)) ? null : tag;
+    }
+    /**
+     * The one answer to whether a post is hidden, or collapsed, because its topic is muted. Whatever
+     * adds or removes `.filtered` asks it.
+     * @param {jQuery|Element} item
+     * @returns {object|null} the Tag to name, or null
+     */
+    isMutedNow(item) {
+      if (homeMutes.tags.size === 0 || homeMutes.revealed) return null;
+      const el = $(item)[0];
+      const tag = this.mutedTagOf(el);
+      const isOpened = tag && homeMutes.collapses && homeMutes.opened.has(this.muteIdOfItem(el));
+      return isOpened ? null : tag;
+    }
+    /** Whether muted posts are to be collapsed, by the setting as stored now. */
+    collapsesMutedPosts() {
+      return this.storedSetting("mutedTopicPosts") === "Collapse";
+    }
+    /**
+     * Take on the setting if another tab has changed it. As for the topics' settings, that is once a
+     * minute, and when the reader comes back to this tab: WATCH_CHANGED_EVENT has it decided anew then.
+     */
+    followMuteSetting() {
+      if (!this.mutesTopicPosts) return;
+      if (this.collapsesMutedPosts() !== homeMutes.collapses) this.refreshMutes();
+    }
+    /** Until the reader's first input, wait for it. */
+    watchFirstInput() {
+      if (this.name !== "feed" || !this._isFreshFeed) return;
+      INPUT_EVENTS.forEach(
+        (type) => window.addEventListener(type, this.endFreshFeed, { capture: true, passive: true })
+      );
+    }
+    stopWatchingInput() {
+      INPUT_EVENTS.forEach(
+        (type) => window.removeEventListener(type, this.endFreshFeed, { capture: true })
+      );
+    }
+    endFreshFeed() {
+      this._isFreshFeed = false;
+      this.stopWatchingInput();
+    }
+    settleMutesOnLoad() {
+      this._settleNextLoad = true;
+    }
+    updateMutesForLoad() {
+      const settle = this._settleNextLoad;
+      this._settleNextLoad = false;
+      this.updateMutes({ settle });
+    }
+    /**
+     * Decide anew which posts are muted, and hide or show those for which that changed. The other
+     * posts, the selection and the reader's place stay as they are.
+     * @param {{settle?: boolean, keepReadIds?: Iterable<string>}} [options] `settle`: the reader
+     *   caused this, so posts on the screen and above it may go too; `keepReadIds`: as for `applyMutes`
+     */
+    refreshMutes({ settle = false, keepReadIds } = {}) {
+      const { collapses } = homeMutes;
+      if (!this.updateMutes({ settle })) return;
+      const keepPlace = homeMutes.collapses === collapses || window.scrollY > 0;
+      this.applyMutes({ keepPlace, keepReadIds });
+    }
+    /**
+     * Filter the feed by the mutes as decided, keeping the reader's place.
+     * @param {{keepPlace?: boolean, keepReadIds?: Iterable<string>}} [options] `keepReadIds`: read
+     *   posts that hide-read isn't to hide
+     */
+    applyMutes({ keepPlace = true, keepReadIds } = {}) {
+      const restorePlace = keepPlace ? this.rememberPlace() : null;
+      const selected = this.selectedItem?.[0];
+      const noteTakenAway = homeMutes.undo && this.rememberForUndo(homeMutes.undo);
+      this.filterKeepingReadPosts(keepReadIds);
+      noteTakenAway?.();
+      restorePlace?.();
+      this.updateEmptyMessage();
+      const next = this.selectedItem?.[0];
+      if (!next || next === selected) return;
+      this.applySelectionStyling(next, true);
+      this._expandPromise = this.expandItem($(next));
+    }
+    /**
+     * Remember the selection and the read posts shown.
+     * @param {object} undo `homeMutes.undo`
+     * @returns {() => void} notes in it which of them the filter run since then has muted
+     */
+    rememberForUndo(undo) {
+      const selected = this.selectedItem[0];
+      const top = selected?.getBoundingClientRect().top;
+      const read2 = this.state.feedHideRead ? this.shownReadItems() : [];
+      return () => {
+        for (const { item, postId } of read2) if (this.isMutedNow(item)) undo.readIds.add(postId);
+        if (undo.selection || !selected || !this.isMutedNow(selected)) return;
+        undo.selection = { postId: this.postIdForItem(selected), top };
+      };
+    }
+    /**
+     * Remember where the posts on the screen are.
+     * @returns {() => void} scrolls the first of them that is still shown back to its place: the
+     *   selected one, else the nearest after it, else before it, else the line of a collapsed one. If
+     *   none is, the next post takes the place of the first.
+     *   To be called before the browser draws again: until then only the layout can have moved a
+     *   post, and a smooth scroll in progress, which any scrolling here would end, goes on unless it
+     *   did.
+     */
+    rememberPlace() {
+      const top = this.getToolbarHeight();
+      const bottom = window.innerHeight - this.getStatusBarHeight();
+      const items = $(this.items).get();
+      const selectedIndex = items.indexOf(this.selectedItem?.[0]);
+      const onScreenOf = (elements) => elements.map((item, index2) => ({ item, index: index2, rect: item.getBoundingClientRect() })).filter(({ rect }) => rect.height > 0 && rect.bottom > top && rect.top < bottom);
+      const onScreen = onScreenOf(items);
+      const anchors = [
+        ...onScreen.filter(({ index: index2 }) => index2 >= selectedIndex),
+        ...onScreen.filter(({ index: index2 }) => index2 < selectedIndex).reverse(),
+        ...onScreenOf(collapsedRows())
+      ];
+      return () => {
+        const anchor = anchors.find(
+          ({ item }) => item.isConnected && item.getBoundingClientRect().height > 0
+        );
+        if (anchor) {
+          scrollBackTo(anchor.item, anchor.rect.top);
+          return;
+        }
+        if (onScreen.length === 0) return;
+        const [first] = anchors;
+        const next = items.slice(first.index).find((item) => item.getBoundingClientRect().height > 0);
+        if (next) scrollBackTo(next, Math.max(top, first.rect.top));
+      };
+    }
+    /**
+     * Work out which posts are muted, and whether they are collapsed. Hides and shows none: the next
+     * filter run does.
+     * @returns {boolean} whether that changed
+     */
+    updateMutes({ settle }) {
+      if (this.name !== "feed" || !this.isActive()) return false;
+      if (settle) homeMutes.undo?.readIds.clear();
+      const before = homeMutes.tags;
+      if (!this.mutesTopicPosts) {
+        if (before.size === 0) return false;
+        this.forgetMutes();
+        return true;
+      }
+      this.awaitOwnAccount();
+      const isSettled = settle || this._isFreshFeed;
+      const rows = this.muteRows({ withPlaces: !isSettled });
+      const { muted, waiting, settled } = decideMutes(
+        rows.map(({ entry }) => entry),
+        { before, settle: isSettled, settleTopicIds: this.settlingTopicIds() }
+      );
+      const spared = /* @__PURE__ */ new Set();
+      for (const { entry, item, firstId, headId } of rows) {
+        const { id: id2, unrolled } = entry;
+        if (!unrolled || id2 === firstId || muted.has(firstId)) continue;
+        const headTag = muted.get(headId);
+        if (!headTag) spared.add(muteRowKey(id2, item));
+        else if (!muted.has(id2) && !waiting.has(id2)) muted.set(id2, headTag);
+      }
+      this.noteSettled(settled, before);
+      const present = new Set(rows.map(({ entry }) => entry.id));
+      for (const [id2, tag] of before) {
+        if (!present.has(id2) && topicService.isMuted(tag.topicId)) muted.set(id2, tag);
+      }
+      this.noteKnownPosts(rows.map(({ item }) => item));
+      for (const { entry, firstId } of rows) {
+        const isOpened = homeMutes.opened.has(firstId) && muted.has(firstId) && muted.has(entry.id);
+        if (isOpened) homeMutes.opened.add(entry.id);
+      }
+      const collapses = this.collapsesMutedPosts();
+      const isSame = sameTags(before, muted) && sameMembers(homeMutes.spared, spared) && collapses === homeMutes.collapses;
+      homeMutes.tags = muted;
+      homeMutes.spared = spared;
+      homeMutes.collapses = collapses;
+      if (collapses) homeMutes.revealed = false;
+      return !isSame;
+    }
+    /** Remember which posts a load has shown: a new match among them can be under the reader's eyes. */
+    noteKnownPosts(items) {
+      for (const item of items) {
+        if (!item.hasAttribute(constants.PROCESSED_ITEM_ATTR)) continue;
+        const post = postOfHref(this.ownPostTime(item)?.getAttribute("href"));
+        if (post) homeMutes.known.add(muteIdOf(post));
+      }
+    }
+    _doLoadItemsInner(restoreTarget) {
+      super._doLoadItemsInner(restoreTarget);
+      if (this.mutesTopicPosts) this.noteKnownPosts(this.shownHomeItems());
+    }
+    /** No topic is muted any more. The posts show with the next filter run. */
+    forgetMutes() {
+      homeMutes.tags = /* @__PURE__ */ new Map();
+      homeMutes.spared.clear();
+      homeMutes.known.clear();
+      homeMutes.revealed = false;
+    }
+    /**
+     * No post is muted any more: take the marks, lines and count away. Done by the next filter run, not
+     * right when that is decided, so that the reader's place can be remembered with the lines there.
+     */
+    clearMuteMarks() {
+      homeMutes.hasMarks = false;
+      for (const item of document.querySelectorAll(`.${MUTED_CLASS}`)) {
+        item.classList.remove(MUTED_CLASS);
+        removeMutedLine(item);
+      }
+      updateCollapsedLines([]);
+      this._mutedCount = 0;
+      this.showMutedCount();
+    }
+    /** Home's posts in display order, hidden ones too, without those of feed tabs not shown now. */
+    shownHomeItems() {
+      const items = [...document.querySelectorAll(`${constants.HOME_SCREEN_SELECTOR} .item`)];
+      return this.shownOf(items.filter((item) => !item.parentElement.closest(".item")));
+    }
+    /**
+     * What decideMutes() needs to know about the loaded posts.
+     * @param {{withPlaces: boolean}} options whether the places on the screen matter
+     * @returns {Array<{entry: object, item: Element, firstId: string, headId: string|undefined}>}
+     *   `entry` is a FeedEntry, `firstId` the first post of its group, and `headId`, for a post
+     *   inside an unrolled thread, the one that starts the thread
+     */
+    muteRows({ withPlaces }) {
+      const isExempt = this.muteExemptions();
+      const groups = this.threadGroups(this.shownHomeItems());
+      const places = withPlaces ? this.placesOf(groups.flat()) : /* @__PURE__ */ new Map();
+      const selected = this._index != null ? this.selectedItem?.[0] : null;
+      const restoreId = this._index == null ? this.state.focusedPostId : null;
+      let count2 = 0;
+      return groups.flatMap((items, groupIndex) => {
+        const posts = items.map((item) => postOfHref(this.ownPostTime(item)?.getAttribute("href")));
+        const ids = posts.map((post) => post ? muteIdOf(post) : `unknown-${count2++}`);
+        const headOf = this.unrolledHeads(items, posts);
+        return items.map((item, i) => {
+          const post = posts[i];
+          const isNeverMuted = !post || isExempt(post);
+          const { tags, isWatched } = isNeverMuted ? { tags: [] } : this.muteInfoOfItem(item, post);
+          const headIndex = headOf(i);
+          return {
+            item,
+            firstId: ids[0],
+            headId: ids[headIndex],
+            entry: {
+              id: ids[i],
+              tags,
+              exempt: Boolean(post && (isNeverMuted || isWatched)),
+              group: items.length > 1 ? String(groupIndex) : null,
+              unrolled: headIndex !== void 0,
+              place: places.get(item) ?? "below",
+              selected: item === selected || Boolean(post && post.rkey === restoreId)
+            }
+          };
+        });
+      });
+    }
+    /**
+     * A post's tags in muted topics, and whether it is in a watched one; for a thread unrolled from a
+     * later post, its first post's.
+     */
+    muteInfoOfItem(item, post) {
+      const root = item.querySelector(".proactive-unroll-root");
+      return tagService.muteInfoFor((root && this.renderedPost(root)) ?? post);
+    }
+    /**
+     * Which of a group's posts are inside a thread unrolled into another of them, or will be.
+     * @param {Element[]} items the group's items
+     * @param {Array<{rkey: string}|null>} posts their posts
+     * @returns {(index: number) => number|undefined} the index of the one that starts the thread
+     */
+    unrolledHeads(items, posts) {
+      const indexByRkey = new Map(posts.map((post, i) => [post?.rkey, i]));
+      const heads = /* @__PURE__ */ new Map();
+      items.forEach((item, i) => {
+        if (!item.querySelector(".unrolled-replies")) return;
+        for (const { uri: uri2 } of (this.unrolledThreads.get(item) ?? []).slice(1)) {
+          const index2 = indexByRkey.get(rkeyOfUri(uri2));
+          if (index2 !== void 0 && index2 !== i) heads.set(index2, i);
+        }
+      });
+      for (const [uri2, headUri] of this._prehiddenSelfReplies ?? []) {
+        const index2 = indexByRkey.get(rkeyOfUri(uri2));
+        const headIndex = indexByRkey.get(rkeyOfUri(headUri));
+        if (index2 !== void 0 && headIndex !== void 0) heads.set(index2, headIndex);
+      }
+      return (index2) => heads.get(index2);
+    }
+    /**
+     * Where each item is on the screen. A hidden one has the place of the nearest shown one before
+     * it. One no load has shown yet can't be looked at, wherever it is.
+     * @param {Element[]} items in display order
+     * @returns {Map<Element, 'above'|'onScreen'|'below'>}
+     */
+    placesOf(items) {
+      const places = /* @__PURE__ */ new Map();
+      let last = "above";
+      for (const item of items) {
+        const post = postOfHref(this.ownPostTime(item)?.getAttribute("href"));
+        const isNew = !item.hasAttribute(constants.PROCESSED_ITEM_ATTR) && !(post && homeMutes.known.has(muteIdOf(post)));
+        if (isNew) {
+          places.set(item, "below");
+          continue;
+        }
+        const { top, bottom, height } = item.getBoundingClientRect();
+        if (height > 0 && !item.closest(".filtered")) {
+          if (top >= window.innerHeight) last = "below";
+          else last = bottom <= 0 ? "above" : "onScreen";
+        }
+        places.set(item, last);
+      }
+      return places;
+    }
+    /**
+     * The test for posts that are never muted: the user's own, and those the user watches or that are
+     * in a watched thread, as far as is known.
+     * @returns {(post: {actor: string, rkey: string}) => boolean}
+     */
+    muteExemptions() {
+      const own = this.ownAccounts();
+      const watches = this.config.get("watchThreads") ? watchService.getWatches() : [];
+      const watched = new Set(
+        watches.flatMap((watch) => [watch.postId, ...(watch.known ?? []).map(rkeyOfUri)])
+      );
+      return (post) => {
+        if (own.has(post.actor.toLowerCase())) return true;
+        if (watched.size === 0) return false;
+        const facts = this.postFacts?.get(this.postFacts.uriOf(post));
+        const related = [facts?.replyRoot, facts?.replyParent].map(rkeyOfUri);
+        return [post.rkey, ...related].some((rkey) => watched.has(rkey));
+      };
+    }
+    /** Decide anew once it becomes known which account is the user's, if it isn't yet. */
+    awaitOwnAccount() {
+      if (this.api && !this.api.agent?.session && !this._awaitedLogin) {
+        this._awaitedLogin = true;
+        this.api.login().then(
+          () => this.refreshMutes(),
+          () => {
+          }
+        );
+      }
+      if (this._ownLinkObserver || this.ownAccounts().size > 0) return;
+      this._ownLinkObserver = waitForElement$1(OWN_LINK_SELECTOR, (_link, observer) => {
+        if (this.ownAccounts().size === 0) return;
+        observer?.disconnect();
+        this._ownLinkObserver = null;
+        this.refreshMutes();
+      });
+    }
+    /** The user's handle and DID: the login's, or without one what bsky.app's navigation links to. */
+    ownAccounts() {
+      const session = this.api?.agent?.session;
+      if (session) return /* @__PURE__ */ new Set([session.handle?.toLowerCase(), session.did]);
+      const links = document.querySelectorAll(OWN_LINK_SELECTOR);
+      const own = [...links].map((link) => link.getAttribute("href").match(/^\/profile\/([^/?#]+)$/)?.[1]).find(Boolean);
+      return new Set(own ? [own.toLowerCase()] : []);
+    }
+    /**
+     * During a filter run: mark the muted posts, count or collapse those that only their topic hides,
+     * and let replies hidden up front show when the thread that would show them is hidden for its
+     * topic and they aren't.
+     * @param {Element[]} items all top-level items
+     * @param {Map<Element, boolean>} passesByItem whether each passes the other filters
+     * @param {Set<Element>} prehide the items hidden up front, changed in place
+     */
+    markMutedItems(items, passesByItem, prehide) {
+      const ids = new Map(items.map((item) => [item, this.muteIdOfItem(item)]));
+      const tags = new Map(items.map((item) => [item, this.mutedTagOf(item, ids.get(item))]));
+      if (prehide.size > 0) {
+        const muted = items.filter((item) => this.isMutedNow(item));
+        const mutedRkeys = new Set(muted.map((item) => this.postIdForItem(item)));
+        for (const item of [...prehide]) {
+          const headUri = this._prehiddenSelfReplies.get(this.postUriForItem(item));
+          if (!tags.get(item) && mutedRkeys.has(rkeyOfUri(headUri))) prehide.delete(item);
+        }
+      }
+      homeMutes.hasMarks = true;
+      items.forEach((item) => item.classList.toggle(MUTED_CLASS, Boolean(tags.get(item))));
+      this.updateMutedLines(items);
+      if (this.name !== "feed") return;
+      const isCounted = (item) => tags.get(item) && passesByItem.get(item) && !prehide.has(item) && !item.classList.contains("unrolled-duplicate");
+      updateCollapsedLines(homeMutes.collapses ? this.collapsedLines(items, isCounted) : []);
+      const counted = this.shownOf(items.filter(isCounted));
+      this._mutedCount = homeMutes.collapses ? 0 : counted.length;
+      this.showMutedCount();
+      this.countMutedPosts(
+        counted.filter((item) => this.isMutedNow(item)).map((item) => ({ id: ids.get(item), topicId: tags.get(item).topicId }))
+      );
+    }
+    /**
+     * The lines to show in place of collapsed posts: one for a group that is muted whole, in the row of
+     * the first post it stands for, else one for each muted post.
+     * @param {Element[]} items all top-level items
+     * @param {(item: Element) => boolean} isCounted whether only its topic hides a muted post
+     * @returns {object[]} for `updateCollapsedLines`
+     */
+    collapsedLines(items, isCounted) {
+      const lineOf = (item, posts) => {
+        const row = rowOfItem(item);
+        const ids = posts.map((post) => this.muteIdOfItem(post));
+        return {
+          row,
+          id: this.muteIdOfItem(item),
+          tag: this.isMutedNow(item),
+          author: this.getAuthorHandle(item),
+          onShow: () => this.openCollapsedPosts(row, ids)
+        };
+      };
+      return this.threadGroups(items).flatMap((group) => {
+        const muted = group.filter((item) => this.isMutedNow(item));
+        const collapsed = muted.filter(isCounted);
+        if (collapsed.length === 0) return [];
+        if (muted.length === group.length) return [lineOf(collapsed[0], group)];
+        return collapsed.map((item) => lineOf(item, [item]));
+      });
+    }
+    /**
+     * Open collapsed posts, until the page reloads, and select the one in the line's row.
+     * @param {Element} row the row of the line, which stays where it is on the screen
+     * @param {string[]} ids
+     */
+    openCollapsedPosts(row, ids) {
+      const { top } = row.getBoundingClientRect();
+      ids.forEach((id2) => homeMutes.opened.add(id2));
+      if (this.items.length === 0) {
+        $(`${this.selector}.item-selection-active`).each((i, item) => this.applyItemStyle(item, false));
+        this._index = null;
+      }
+      this.applyMutes({ keepPlace: false });
+      scrollBackTo(row, top);
+      this.replyIndex = null;
+      const index2 = $(this.items).get().findIndex((item) => row.contains(item));
+      this.setIndex(index2, false, false);
+      this.updatePostCounters();
+    }
+    /** Bring the counters that posts have in their corners up to date (`updateInfoIndicator`). */
+    updatePostCounters() {
+      const items = $(this.items).not(".filtered").get();
+      items.forEach((item, i) => {
+        const numbers = item.querySelectorAll(".item-banner > strong");
+        if (numbers.length !== 2) return;
+        numbers[0].textContent = i + 1;
+        numbers[1].textContent = items.length;
+      });
+    }
+    /** Give the muted posts among these that are shown their line, and remove any other one's. */
+    updateMutedLines(items) {
+      const lines = items.map((item) => {
+        const tag = this.isMutedNow(item) ? null : this.mutedTagOf(item);
+        const header = tag && this.ownPostHeader(item).header;
+        return { item, tag, place: header && { ...badgePlaceAbove(header), header } };
+      });
+      for (const { item, tag, place } of lines) {
+        if (tag) placeMutedLine(item, place, tag);
+        else removeMutedLine(item);
+      }
+    }
+    showMutedCount() {
+      if (this.name !== "feed") return;
+      updateMutedCount(this.statusBarCenter?.[0], {
+        count: this._mutedCount,
+        revealed: homeMutes.revealed,
+        onToggle: this.toggleMutedPosts
+      });
+    }
+    /** Show the muted posts in place, or hide them again. */
+    toggleMutedPosts() {
+      this.updateMutes({ settle: false });
+      homeMutes.revealed = !homeMutes.revealed && homeMutes.tags.size > 0;
+      this.applyMutes({ keepPlace: window.scrollY > 0 });
+      announceToScreenReader(
+        homeMutes.revealed ? "Posts in muted topics are shown" : "Posts in muted topics are hidden"
+      );
+    }
+    onItemsRedrawn(changed) {
+      if (!this.mutesTopicPosts || !this.isActive()) return;
+      const items = changed.filter(
+        (item) => item.hasAttribute(constants.PROCESSED_ITEM_ATTR) && item.closest(constants.HOME_SCREEN_SELECTOR) && !item.parentElement.closest(".item")
+      );
+      const isUnknown = (item) => {
+        const post = postOfHref(this.ownPostTime(item)?.getAttribute("href"));
+        return Boolean(post) && !homeMutes.known.has(muteIdOf(post));
+      };
+      const isWrong = (item) => {
+        if (item.classList.contains(MUTED_CLASS) !== Boolean(this.mutedTagOf(item))) return true;
+        const collapsedId = collapsedIdIn(rowOfItem(item));
+        if (collapsedId && collapsedId !== this.muteIdOfItem(item)) return true;
+        return Boolean(this.isMutedNow(item)) && !item.classList.contains("filtered");
+      };
+      const hasChanged = items.some((item) => isUnknown(item) || isWrong(item)) && this.updateMutes({ settle: false });
+      if (hasChanged || items.some(isWrong)) this.applyMutes();
+      else if (homeMutes.revealed || homeMutes.collapses) this.updateMutedLines(items);
+    }
+    /** A feed of nothing but collapsed posts isn't empty: their lines show. */
+    updateEmptyMessage() {
+      const hasLines = homeMutes.collapses && this.name === "feed" && collapsedRows().some((row) => !isHidden(row));
+      if (!hasLines || this.items.length > 0) {
+        super.updateEmptyMessage();
+        return;
+      }
+      this.hideMessage();
+      this.hideFixedSidecarPanel();
+      this.clearFixedSidecarPanel();
+    }
+    emptyMessage() {
+      const { tags, revealed, collapses } = homeMutes;
+      if (tags.size === 0 || revealed || collapses) return super.emptyMessage();
+      const items = this.shownHomeItems();
+      const areAllMuted = items.length > 0 && items.every((item) => this.mutedTagOf(item));
+      if (!areAllMuted) return super.emptyMessage();
+      return { title: "Every post here is in a muted topic.", body: "" };
+    }
+    /** A post to go back to that is hidden for its topic: the next one that is shown instead. */
+    jumpToPost(postId, skipScroll = false) {
+      if (super.jumpToPost(postId, skipScroll)) return true;
+      if (homeMutes.tags.size === 0 || this.name !== "feed") return false;
+      const target2 = this.shownHomeItems().find(
+        (item) => this.postIdForItem(item) === postId && this.isMutedNow(item)
+      );
+      if (!target2) return false;
+      const next = $(this.items).get().find((item) => target2.compareDocumentPosition(item) & target2.DOCUMENT_POSITION_FOLLOWING);
+      return next ? super.jumpToPost(this.postIdForItem(next), skipScroll) : false;
+    }
     filterItems() {
       const perfEnd = this.perfStart("filterItems");
       const hideRead = this.state.feedHideRead;
@@ -95135,13 +97109,15 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       });
       const passesByItem = /* @__PURE__ */ new Map();
       allItems.each((i, item) => {
-        passesByItem.set(item, this.filterItem(item, $(item).closest(".thread")));
+        passesByItem.set(item, this.passesFilters(item));
       });
       const prehide = this.selfRepliesToPrehideNow(allItems.get(), passesByItem);
+      if (homeMutes.tags.size > 0) this.markMutedItems(allItems.get(), passesByItem, prehide);
+      else if (homeMutes.hasMarks) this.clearMuteMarks();
       allItems.each((i, item) => {
         const prehidden = prehide.has(item);
         item.classList.toggle(SELF_REPLY_PREHIDDEN_CLASS, prehidden);
-        if (passesByItem.get(item) && !prehidden) {
+        if (passesByItem.get(item) && !prehidden && !this.isMutedNow(item)) {
           $(item).removeClass("filtered");
           this.highlightFilterMatches(item);
         } else {
@@ -95165,7 +97141,7 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
               const index2 = parseInt($(thread).attr("data-bsky-navigator-thread-index"));
               const prev = $(
                 `div[data-bsky-navigator-thread-index="${index2}"] div[data-bsky-navigator-thread-offset="${offset - 1}"]`
-              ).not(`.${SELF_REPLY_PREHIDDEN_CLASS}`);
+              ).not(`.${SELF_REPLY_PREHIDDEN_CLASS}`).filter((i3, el) => !this.isMutedNow(el));
               $(prev).removeClass("filtered");
               $(prev).closest(".thread").removeClass("filtered");
             }
@@ -95191,7 +97167,8 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       this.updateInfoIndicator();
       this.updateScrollPosition(true);
       const selectionSurvived = oldSelected?.isConnected && !$(oldSelected).hasClass("filtered");
-      if (hideRead && wasSelectedRead && !selectionSurvived) {
+      const isSelectedMuted = oldSelected && this.isMutedNow(oldSelected);
+      if (hideRead && wasSelectedRead && !selectionSurvived && !isSelectedMuted) {
         const selected = this.selectedItem;
         if (selected[0] !== oldSelected && selected.length && !selected.hasClass("item-read")) {
           this._expandPromise = this.expandItem(selected);
@@ -96644,6 +98621,7 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
         event.stopImmediatePropagation();
         $("input#bsky-navigator-search").focus();
       } else if (event.key == ",") {
+        this.settleMutesOnLoad();
         this.loadItems();
       } else {
         super.handleInput(event);
@@ -96653,14 +98631,14 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
   function sidecarStops(root, pageIndex, keys, sortOrder) {
     const stops = [];
     const walk = (node, anchor, path) => {
-      const own = pageIndex.get(rkeyOfUri(node.post.uri));
+      const own = pageIndex.get(rkeyOfUri$1(node.post.uri));
       const onPage = own !== void 0;
       const here = onPage ? { node, index: own, stops: [] } : anchor;
       const stack = onPage ? [] : [...path, node];
       const children = getLevelReplies(node, { sortOrder });
       if (here) {
         for (const child of children) {
-          const key = rkeyOfUri(child.post.uri);
+          const key = rkeyOfUri$1(child.post.uri);
           if (!keys.has(key) || pageIndex.has(key)) continue;
           here.stops.push({ key, anchorIndex: here.index, anchorNode: here.node, stack });
         }
@@ -96679,7 +98657,7 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
     while (pending2.length > 0) {
       const node = pending2.pop();
       if (!node?.post) continue;
-      keys.add(rkeyOfUri(node.post.uri));
+      keys.add(rkeyOfUri$1(node.post.uri));
       pending2.push(...node.replies || []);
     }
     return keys;
@@ -96939,7 +98917,7 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       const scope = root?.jquery ? root[0] : root;
       if (!scope?.querySelectorAll) return;
       scope.querySelectorAll(".sidecar-post[data-uri]").forEach((post) => {
-        const isNew = this.isNewReply(rkeyOfUri(post.getAttribute("data-uri")));
+        const isNew = this.isNewReply(rkeyOfUri$1(post.getAttribute("data-uri")));
         const anchor = isNew ? post.querySelector(".sidecar-post-timestamp") : null;
         setNewReplyMark(post, isNew, anchor);
       });
@@ -97084,7 +99062,7 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
     /** The post id of the reply focused in the sidecar, or null. */
     focusedSidecarReplyKey() {
       if (this.replyIndex == null) return null;
-      return rkeyOfUri(this.getSidecarReplies().eq(this.replyIndex).attr("data-uri"));
+      return rkeyOfUri$1(this.getSidecarReplies().eq(this.replyIndex).attr("data-uri"));
     }
     /** Mark read a new reply shown in the sidecar only, clearing its mark. */
     markSidecarReplyRead(postId) {
@@ -97170,15 +99148,15 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
         return false;
       }
       const key = this.currentNewReplyKey();
-      const current = stops.find((stop) => stop.key === key);
+      const current2 = stops.find((stop) => stop.key === key);
       const index2 = this.index ?? -1;
-      let target2 = adjacentStop(stops, { key: current ? key : null, index: index2 }, direction);
+      let target2 = adjacentStop(stops, { key: current2 ? key : null, index: index2 }, direction);
       if (!target2 && direction > 0) {
-        target2 = stops.find((stop) => stop !== current && !this.isReplyRead(stop.key));
+        target2 = stops.find((stop) => stop !== current2 && !this.isReplyRead(stop.key));
       }
-      if (current && (target2 || direction > 0)) {
-        if (current.index !== void 0) this.markItemRead(current.index, true);
-        else this.markSidecarReplyRead(current.key);
+      if (current2 && (target2 || direction > 0)) {
+        if (current2.index !== void 0) this.markItemRead(current2.index, true);
+        else this.markSidecarReplyRead(current2.key);
       }
       if (!target2) {
         const message2 = direction > 0 ? "No more new replies" : "No earlier new replies";
@@ -97209,7 +99187,7 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       const jump = { key: stop.key };
       this.newReplyJump = jump;
       const item = $(this.items[stop.anchorIndex]);
-      const replyPosition = () => this.getSidecarReplies().get().findIndex((reply2) => rkeyOfUri(reply2.dataset.uri) === stop.key);
+      const replyPosition = () => this.getSidecarReplies().get().findIndex((reply2) => rkeyOfUri$1(reply2.dataset.uri) === stop.key);
       const isCurrent = () => this.newReplyJump === jump && this.isSelectedPost(item);
       if (this.config.get("fixedSidecarVisible") === false) {
         this.config.set("fixedSidecarVisible", true);
@@ -97486,27 +99464,27 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       return replies.filter(({ item, left }) => left <= minLeft + 1 && !hasThreadLineAbove(item)).map(({ i }) => i);
     }
     jumpForward() {
-      const current = this.index ?? -1;
-      const next = this.jumpTargetIndexes().find((i) => i > current);
+      const current2 = this.index ?? -1;
+      const next = this.jumpTargetIndexes().find((i) => i > current2);
       if (next === void 0) return false;
       this.setIndex(next, false, true);
       return this.index === next;
     }
     jumpBack() {
-      const current = this.index ?? -1;
-      const prev = this.jumpTargetIndexes().filter((i) => i < current).pop();
+      const current2 = this.index ?? -1;
+      const prev = this.jumpTargetIndexes().filter((i) => i < current2).pop();
       if (prev === void 0) return false;
       this.setIndex(prev, false, true);
       return this.index === prev;
     }
     jumpPosition() {
       const indexes = this.jumpTargetIndexes();
-      const current = this.index ?? -1;
-      return { index: indexes.filter((i) => i <= current).length, total: indexes.length };
+      const current2 = this.index ?? -1;
+      return { index: indexes.filter((i) => i <= current2).length, total: indexes.length };
     }
     canJumpForward() {
-      const current = this.index ?? -1;
-      return this.jumpTargetIndexes().some((i) => i > current);
+      const current2 = this.index ?? -1;
+      return this.jumpTargetIndexes().some((i) => i > current2);
     }
     /**
      * Post pages hide the navigator toolbar; Bluesky's sticky post header covers the top
@@ -98648,12 +100626,17 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       }
       return map;
     }
-    /** Re-read GM storage, merge `map` into it, prune and write it back. */
+    /**
+     * Re-read GM storage, merge `map` into it, prune and write it back. With nothing stored, an empty
+     * map isn't written.
+     */
     writeMerged(map) {
       const { gmKey, mapKey, mergeMaps, prune } = this.adapter;
       const stored = this.load();
       const merged = prune(mergeMaps(stored, map), this.timers.now());
-      this.setValue(gmKey, JSON.stringify({ version: STORAGE_VERSION, [mapKey]: merged }));
+      if (Object.keys(merged).length > 0 || this.getValue(gmKey, null) !== null) {
+        this.setValue(gmKey, JSON.stringify({ version: STORAGE_VERSION, [mapKey]: merged }));
+      }
       return { stored, merged };
     }
     /**
@@ -98720,14 +100703,14 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
     }
     /**
      * Merge the remote table into local storage, push the records the remote copy lacks and
-     * delete old remote tombstones. If the remote table can't be loaded, remote pushes stop for
-     * the session; a failed push or cleanup only re-queues the ids. Pushes wait until this
-     * settles.
+     * delete old remote tombstones (see `needsCleanup`). If the remote table can't be loaded,
+     * remote pushes stop for the session; a failed push or cleanup only re-queues the ids. Pushes
+     * wait until this settles.
      * @returns {Promise<object|null>} the merged map, or null if remote is off or failed
      */
     async syncRemote() {
       if (!this.remoteActive) return null;
-      const { parseRows: parseRows2, buildSelect: buildSelect2, buildCleanup: buildCleanup2, logNames } = this.adapter;
+      const { parseRows: parseRows2, buildSelect: buildSelect2, buildCleanup: buildCleanup2, needsCleanup, logNames } = this.adapter;
       this.syncing = true;
       let remoteMap;
       try {
@@ -98748,7 +100731,10 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
         const failed = await this.upsertInChunks(toPush.map((id2) => merged[id2]));
         for (const id2 of failed) this.pending.add(id2);
         try {
-          await this.remote.exec(buildCleanup2(this.timers.now()));
+          const nowMs = this.timers.now();
+          if (needsCleanup?.(remoteMap, nowMs) ?? true) {
+            await this.remote.exec(buildCleanup2(nowMs));
+          }
         } catch (error) {
           console.error(
             `[${logNames.store}] Failed to clean up remote ${logNames.one} tombstones:`,
@@ -98827,7 +100813,7 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
     idOf: (record) => record.postId,
     merge: mergeWatch,
     mergeMaps: mergeWatchMaps,
-    changedIds: changedIds$1,
+    changedIds,
     prune: pruneWatches,
     buildUpserts: buildWatchUpsertStatements,
     buildSelect: buildWatchSelectQuery,
@@ -98944,46 +100930,25 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
     /**
      * Delete topics.
      * @param {string[]} ids
+     * @param {object} [options]
+     * @param {() => {has: (topicId: string) => boolean}} [options.except] the topics to keep all the
+     *   same, as a Set or anything else that can tell. Asked at the moment of the deletion, as
+     *   another tab may want them by then.
      * @returns {Promise<void>}
      */
-    async remove(ids) {
+    async remove(ids, { except } = {}) {
       if (!ids.length) return;
-      const forget = () => {
-        for (const id2 of ids) {
-          this._memory.delete(id2);
-          this._unsavedIds.delete(id2);
-        }
-      };
-      await this._run(
-        "readwrite",
-        (store) => ids.forEach((id2) => store.delete(id2)),
-        () => {
-          forget();
-          this._tell(ids);
-        },
-        forget
-      );
+      const given = new Set(ids);
+      await this._delete((id2) => given.has(id2), except);
     }
     /**
      * Delete every topic.
+     * @param {object} [options]
+     * @param {() => {has: (topicId: string) => boolean}} [options.except] as for `remove`
      * @returns {Promise<void>}
      */
-    async clear() {
-      await this._run(
-        "readwrite",
-        (store, done) => {
-          store.getAllKeys().onsuccess = ({ target: target2 }) => done(target2.result);
-          store.clear();
-        },
-        (ids) => {
-          this._memory.clear();
-          if (ids.length) this._tell(ids);
-        },
-        () => {
-          this._memory.clear();
-          this._unsavedIds.clear();
-        }
-      );
+    async clear({ except } = {}) {
+      await this._delete(() => true, except);
     }
     /**
      * Hear about changes made by other tabs.
@@ -99005,6 +100970,32 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       this._channel?.close();
       this._stopWaiting(new Error("Closed"));
       this._disconnect();
+    }
+    /** Delete the topics that `isGiven` says and `except` doesn't keep. */
+    async _delete(isGiven, except = () => /* @__PURE__ */ new Set()) {
+      const forget = (kept) => {
+        for (const id2 of [...this._memory.keys()]) {
+          if (!isGiven(id2) || kept.has(id2)) continue;
+          this._memory.delete(id2);
+          this._unsavedIds.delete(id2);
+        }
+      };
+      await this._run(
+        "readwrite",
+        (store, done) => {
+          store.getAllKeys().onsuccess = ({ target: target2 }) => {
+            const kept = except();
+            const ids = target2.result.filter((id2) => isGiven(id2) && !kept.has(id2));
+            ids.forEach((id2) => store.delete(id2));
+            done({ ids, kept });
+          };
+        },
+        ({ ids, kept }) => {
+          forget(kept);
+          if (ids.length) this._tell(ids);
+        },
+        () => forget(except())
+      );
     }
     _remember(topics) {
       for (const topic of topics) this._memory.set(topic.topicId, topic);
@@ -99795,6 +101786,8 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
   const TAB_WRAP_CLASS = "bsky-nav-watched-tab-wrap";
   const TAB_CLASS = "bsky-nav-watched-tab";
   const PANEL_CLASS = "bsky-nav-watched-panel";
+  const MUTE_BUTTONS = ["mute", "unmute"].map((action) => `.${PANEL_CLASS} [data-topic-action="${action}"]`).join();
+  let muteKeysGuarded = false;
   function isVisible(el) {
     return el.getClientRects().length > 0;
   }
@@ -99845,9 +101838,10 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       this.scrollGoal = null;
       this.limitTopicId = null;
       this.trendsNoted = false;
+      this.refusedMute = null;
       this._onWatchChanged = () => this._scheduleRender();
       this._onTagsChanged = () => {
-        if (this.active && this.panelEl) this._updateTaggedLine();
+        if (this.active && this.panelEl) this._updateNumbers();
       };
       this._onOpen = (event) => this.open(event.detail);
       this._onScroll = () => {
@@ -100041,7 +102035,7 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       const changed = this.parts.filter((part, i) => part.html !== html[i]);
       if (changed.length === 0) {
         this.focusAfterRender = null;
-        this._updateTaggedLine();
+        this._updateNumbers();
         this._settleScroll();
         return;
       }
@@ -100052,7 +102046,7 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
         part.html = html[i];
         part.el.innerHTML = html[i];
       });
-      this._renderTaggedLine();
+      this._renderNumbers();
       this._restoreFocus(focused);
       this._holdScroll(anchors);
       this._settleScroll();
@@ -100095,13 +102089,16 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
         nowMs,
         isNew: (topicId) => this.topics.isNewSinceOpened(topicId),
         postOptions,
-        limitTopicId: this.limitTopicId
+        limitTopicId: this.limitTopicId,
+        mutes: this.topics.getMutes(),
+        refusedMute: this.refusedMute
       });
     }
     /** Start from what was open before Back or a reload, else with every topic collapsed. */
     _startVisit() {
       this.view = emptyView();
       this.limitTopicId = null;
+      this.refusedMute = null;
       this.trendsNoted = false;
       if (this.restoreView && this._showTopics()) {
         try {
@@ -100197,7 +102194,8 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
      * The topic rows whose place on screen a redraw should keep, best first: the one just acted
      * on, or the ones in view. Never a thread's: threads change places, and following one would
      * drag the page along. None at the top of the page, where new posts should show, or after an
-     * action on a thread, which redraws as it does without topics.
+     * action on a thread, which redraws as it does without topics. A row that muting or unmuting
+     * takes away leaves its place to the next ones of its section, or else to those before it.
      * @returns {Array<{key: string, top: number}>}
      */
     _scrollAnchors() {
@@ -100205,6 +102203,9 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       if (this.scrollGoal || action && !action.rowKey) return [];
       if (!action && window.scrollY === 0) return [];
       const headerHeight = this._headerHeight();
+      if (action?.isMuting) {
+        return action.rowsNear.filter((el) => el.isConnected).map((el) => ({ key: keyOf(el, ROW_ATTRS), top: el.getBoundingClientRect().top }));
+      }
       return this._rows().map(({ el, key }) => ({ key, top: el.getBoundingClientRect().top })).filter(
         ({ key, top }) => action ? key === action.rowKey : top >= headerHeight && top < window.innerHeight
       );
@@ -100237,6 +102238,7 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
         if (!this._onNotificationsPage()) this.deactivate();
         else {
           this._updatePanelOffset();
+          if (this._staleMutedCounts().length > 0) this._updateNumbers();
           this._settleScroll();
         }
       }, LEAVE_CHECK_MS);
@@ -100270,8 +102272,10 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
     }
     /**
      * Focus the control a topic action left off at, else the next watched topic, the first trend's
-     * bell or the panel. With no action, focus the control that had focus, if it was replaced; if
-     * it is gone, its topic's toggle or the panel.
+     * bell or the panel. After muting or unmuting, the same button of the next topic in the
+     * section comes before those, or, with none left there, the topic's own button elsewhere. With no
+     * action, focus the control that had focus, if it was replaced; if it is gone, its topic's toggle
+     * or the panel.
      */
     _restoreControlFocus(target2, focused) {
       const key = target2?.controlKey ?? focused;
@@ -100281,9 +102285,16 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       let el = controls.find(
         target2?.postUri ? inPost : (control) => keyOf(control, CONTROL_ATTRS) === key
       );
+      if (!el && target2?.isMuting) {
+        const { section, action, index: index2, topicId } = target2;
+        const others = this.panelEl.querySelectorAll(
+          `[data-topic-section="${section}"] [data-topic-action="${action}"]`
+        );
+        el = others[Math.min(index2, others.length - 1)] || this._muteButtonFor(topicId);
+      }
       if (!el && target2) {
         const toggles = this.panelEl.querySelectorAll('[data-topic-action="toggle"]');
-        el = toggles[Math.min(target2.index, toggles.length - 1)] || this.panelEl.querySelector('[data-topic-section="trending"] [data-topic-action]') || this.panelEl;
+        el = toggles[Math.min(target2.index, toggles.length - 1)] || this.panelEl.querySelector('[data-topic-section="trending"] [aria-pressed]') || this.panelEl;
       }
       if (!el) {
         const topicId = JSON.parse(focused)[CONTROL_ATTRS.indexOf("data-topic-id")];
@@ -100461,6 +102472,10 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       this.parts = [0, 1].map(() => ({ el: document.createElement("div"), html: "" }));
       panel.append(...this.parts.map((part) => part.el));
       panel.addEventListener("click", (event) => this._onPanelClick(event));
+      if (!muteKeysGuarded) {
+        muteKeysGuarded = true;
+        guardButtonKeys(MUTE_BUTTONS, { once: true });
+      }
       panel.addEventListener("auxclick", (event) => {
         if (event.button === 1) this._onPanelClick(event);
       });
@@ -100506,15 +102521,24 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
         return;
       }
       if (event.type !== "click") return;
+      const action = button2.getAttribute("data-topic-action");
+      const isMuting = action === "mute" || action === "unmute";
+      if (isMuting && event.detail > 1) return;
       const rows = [...row.parentElement.children];
+      const index2 = rows.indexOf(row);
       this.focusAfterRender = {
         topicId,
+        action,
+        section: row.closest("[data-topic-section]").getAttribute("data-topic-section"),
         controlKey: keyOf(button2, CONTROL_ATTRS),
         rowKey: keyOf(row, ROW_ATTRS),
-        index: rows.indexOf(row)
+        index: index2,
+        isMuting,
+        rowsNear: [...rows.slice(index2), ...rows.slice(0, index2).reverse()]
       };
       this.limitTopicId = null;
-      this._doTopicAction(button2.getAttribute("data-topic-action"), topicId);
+      this.refusedMute = null;
+      this._doTopicAction(action, topicId);
       this._saveView();
       this._scheduleRender();
     }
@@ -100536,24 +102560,70 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       } else if (action === "unwatch") {
         this._collapseTopic(topicId);
         this.topics.unwatch(topicId);
+      } else if (action === "mute") {
+        this._mute(topicId, this.focusAfterRender.section);
+      } else if (action === "unmute") {
+        const mute = this.topics.getMutes().find((m) => m.topicId === topicId);
+        if (mute) unmuteTopic(mute);
       }
+    }
+    /** Mute the topic of a row in a section. */
+    _mute(topicId, section) {
+      const isTopic = (t) => t.topicId === topicId;
+      const topic = this.topics.getTrends().find(isTopic) ?? this.topics.getTopics().find(isTopic);
+      if (!topic) return;
+      const result = muteTopic(topic, {
+        onUndone: () => this._onMuteUndone(),
+        onFocusLost: () => this._focusTopic(topicId)
+      });
+      if (result.ok) this._collapseTopic(topicId);
+      else if (result.reason === "limit") this.refusedMute = { section, topicId };
+    }
+    _onMuteUndone() {
+      this.refusedMute = null;
+      this._scheduleRender();
+    }
+    /** The keyboard was on the message about a topic, which is gone: go on from the topic. */
+    _focusTopic(topicId) {
+      if (!this.active || !this.panelEl) return;
+      this.render();
+      const button2 = this._muteButtonFor(topicId) || this._muteButtonFor(topicId, "unmute");
+      (button2 || this.panelEl).focus({ preventScroll: true });
+    }
+    /** The first Mute (or Unmute) button for a topic, if it is there. */
+    _muteButtonFor(topicId, action = "mute") {
+      return [...this.panelEl.querySelectorAll(`[data-topic-action="${action}"]`)].find(
+        (el) => el.closest("[data-topic-id]").getAttribute("data-topic-id") === topicId
+      );
     }
     _collapseTopic(topicId) {
       this.view.expanded.delete(topicId);
       this.view.pages.delete(topicId);
     }
-    /** Say how many posts are tagged, while tags are on. The line's text is all that changes. */
+    /** Say how many posts are tagged, while badges are on. The line's text is all that changes. */
     _renderTaggedLine() {
       const line = this.panelEl.querySelector(`#${TAGGED_LINE_ID}`);
       if (!line) return;
-      line.hidden = !tagService.isEnabled();
+      line.hidden = !tagService.areBadgesOn();
       const text = line.hidden ? "" : taggedPostsText(tagService.counts());
       if (line.textContent !== text) line.textContent = text;
     }
-    /** The same without the rest, keeping the page in place if the line grows. */
-    _updateTaggedLine() {
-      const anchors = this._scrollAnchors();
+    /** The counts of muted posts that no longer say what they should: [{el, text}]. */
+    _staleMutedCounts() {
+      return [...this.panelEl?.querySelectorAll(`[${MUTED_COUNT_ATTR}]`) ?? []].map((el) => {
+        const topicId = el.closest("[data-topic-id]").getAttribute("data-topic-id");
+        return { el, text: mutedCountText(mutedCount(topicId)) };
+      }).filter(({ el, text }) => el.textContent !== text);
+    }
+    /** Fill in the numbers that change while the lists stay the same. */
+    _renderNumbers() {
       this._renderTaggedLine();
+      for (const { el, text } of this._staleMutedCounts()) el.textContent = text;
+    }
+    /** The same without the rest, keeping the page in place if a line grows. */
+    _updateNumbers() {
+      const anchors = this._scrollAnchors();
+      this._renderNumbers();
       this._holdScroll(anchors);
     }
     _renderCount() {
@@ -101016,7 +103086,8 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
     }
     function tagSettings(config2) {
       const badgesOn = Boolean(config2.get("topicBadges"));
-      return { enabled: badgesOn && Boolean(config2.get("trendingTopics")), badgesOn };
+      const topicsOn = Boolean(config2.get("trendingTopics"));
+      return { enabled: badgesOn && topicsOn, badgesOn, topicsOn, mutes: topicService.getMutes() };
     }
     function storedConfig() {
       const stored = readStoredConfig();
@@ -101667,11 +103738,12 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       });
       topicService.init({
         store: new RecordStore({ ...storage, adapter: topicAdapter }),
+        muteStore: new RecordStore({ ...storage, adapter: muteAdapter }),
         source: createTopicSource({ api, publicApi, timers: storage.timers }),
         ...topicSettings(config),
         getSettings: storedTopicSettings,
         getTagReads: () => tagService.getTagReads(),
-        areTagsOn: () => tagService.isEnabled(),
+        areTagsOn: () => tagService.areBadgesOn(),
         // Clicking a topic toast opens its topic in the Watched tab, or the trending list
         showToasts: (toasts) => {
           if (!toastContainer) createToastContainer({ topicsOnly: true });
@@ -101689,22 +103761,24 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
         timers: storage.timers
       });
       topicService.startSync().catch((error) => {
-        console.error("Failed to sync watched topics:", error);
+        console.error("Failed to sync watched and muted topics:", error);
+      });
+      const postFacts2 = new PostFacts({
+        api: api ?? publicApi,
+        timers: storage.timers,
+        isWanted: () => tagService.isCollecting(),
+        isListed: (uri2) => tagService.isListed(uri2)
       });
       tagService.init({
         createStore: () => new CollectionStore({ timers: storage.timers }),
-        facts: new PostFacts({
-          api: api ?? publicApi,
-          timers: storage.timers,
-          isWanted: () => tagService.isEnabled(),
-          isListed: (uri2) => tagService.isListed(uri2)
-        }),
+        facts: postFacts2,
         topics: topicService,
         ...tagSettings(config),
         getSettings: () => tagSettings(storedConfig()),
         notify: () => document.dispatchEvent(new window.CustomEvent(TAGS_CHANGED_EVENT)),
         timers: storage.timers
       });
+      document.addEventListener(TOPICS_CHANGED_EVENT, () => tagService.topicsChanged());
       watchedTab = new WatchedTab({ service: watchService, topics: topicService, config });
       syncWatchedTab();
       syncWatchBadge();
@@ -101722,6 +103796,8 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
         // the global shortcuts (Alt+H/N/..., Alt+., Alt+B, ?)
         default: new Handler("default", config, state, api)
       };
+      handlers.feed.postFacts = postFacts2;
+      handlers.feed.storedSetting = (key) => storedConfig().get(key);
       const hasActiveItemHandler = ["feed", "post", "profile", "saved"].some((name) => handlers[name]?.isActive());
       if (!hasActiveItemHandler) {
         const indicator = document.getElementById("feedLoadingIndicator");

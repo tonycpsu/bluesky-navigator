@@ -1,6 +1,7 @@
 // The badge that shows which trending topics a post is in, on its own line at the top of the post.
 // ItemHandler decides which posts get one; this module owns its view and DOM.
 
+import { guardButtonKeys } from '../buttonKeys.js';
 import { TIMESTAMP_LINK_SELECTOR } from '../timestampAge.js';
 
 export const TOPIC_BADGE_CLASS = 'bsky-nav-topic-badge';
@@ -174,13 +175,6 @@ function onBadgeEvent(event) {
   if (event.type === 'click') currentOnOpen?.(JSON.parse(badge.dataset.topicTags), badge);
 }
 
-// Enter or Space on a focused badge: keep the key from the shortcut handlers but leave its
-// default, so that the browser clicks the button
-function onBadgeKeydown(event) {
-  if (event.key !== 'Enter' && event.key !== ' ') return;
-  if (badgeFromTarget(event.target)) event.stopPropagation();
-}
-
 /**
  * Listen for badge presses in the capture phase, once per page. Later calls only replace the
  * callback.
@@ -193,6 +187,5 @@ export function installTopicBadgeClicks(onOpen) {
   for (const type of ['pointerdown', 'mousedown', 'click', 'auxclick']) {
     document.addEventListener(type, onBadgeEvent, true);
   }
-  // On window, so it runs before the handlers' document-level capture listener
-  window.addEventListener('keydown', onBadgeKeydown, true);
+  guardButtonKeys(`.${TOPIC_BADGE_CLASS}`);
 }

@@ -1,9 +1,10 @@
-// Pure view state and markup for the Watched tab's topic sections: the topics being watched and
-// the trending list. No DOM access; WatchedTab.js mounts the markup and wires the clicks.
+// Pure view state and markup for the Watched tab's topic sections: the topics being watched, the
+// muted ones and the trending list. No DOM access; WatchedTab.js mounts the markup and wires the clicks.
 
 import { escapeHtml } from '../utils.js';
 import { relativeTime } from '../watch/watchCopy.js';
 import { safeAppPath } from '../watch/watchedList.js';
+import { MAX_MUTES } from './topicMutes.js';
 import {
   MAX_ACTIVE_TOPICS,
   MAX_TOPICS,
@@ -19,13 +20,17 @@ export const POSTS_PER_PAGE = 50;
 export const LIMIT_MESSAGE =
   `You can watch up to ${MAX_ACTIVE_TOPICS} active topics (${MAX_TOPICS} with ended ones). ` +
   'Stop watching one first.';
+export const MUTE_LIMIT_MESSAGE = `You can mute up to ${MAX_MUTES} topics. Unmute one first.`;
 export const TOPICS_EMPTY_MESSAGE =
   'No watched topics. Click the bell by a trending topic to follow its new posts.';
 export const TOPICS_OFF_MESSAGE = 'Trending topics are off in settings.';
 export const TRENDS_EMPTY_MESSAGE = "Trending topics aren't available right now.";
+export const ALL_MUTED_MESSAGE = 'Every trending topic is muted.';
 
 /** The id of the line saying how many posts are tagged, which WatchedTab.js fills in. */
 export const TAGGED_LINE_ID = 'bsky-nav-topics-tagged';
+/** On the element in each muted topic's row for its count, which WatchedTab.js fills in. */
+export const MUTED_COUNT_ATTR = 'data-muted-count';
 
 const STATUS_NOTICES = {
   loginFailed:
@@ -230,6 +235,17 @@ function bellHtml(name, watched, describedBy = '') {
         title="${watched ? 'Stop watching' : 'Watch for new posts'}"${describedBy}>${BELL_SVG}</button>`;
 }
 
+function muteHtml(name, refused) {
+  const describedBy = refused ? ` aria-describedby="${LIMIT_NOTICE_ID}"` : '';
+  return `
+      <button type="button" class="bsky-nav-watched-topic-mute" data-topic-action="mute"
+        aria-label="${escapeHtml(`Mute ${name}`)}" title="Mute this topic on Home"${describedBy}>Mute</button>`;
+}
+
+/** Why the last press in a row was refused. */
+const limitHtml = (message) =>
+  `<p class="bsky-nav-watched-topic-limit" id="${LIMIT_NOTICE_ID}" role="status">${escapeHtml(message)}</p>`;
+
 function viaHtml(via) {
   if (!Object.hasOwn(VIA_LABELS, via)) return '';
   return `
@@ -285,7 +301,11 @@ function standing(record, trend, hasTrends) {
   return hasTrends ? 'off the list' : '';
 }
 
-function watchedTopicHtml(record, trend, { expanded, page, hasTrends, nowMs, postOptions }) {
+function watchedTopicHtml(
+  record,
+  trend,
+  { expanded, page, hasTrends, nowMs, postOptions, muteRefused }
+) {
   const unseen = unseenPosts(record, postOptions).length;
   const unseenClass = unseen > 0 ? ' bsky-nav-watched-entry-unseen' : '';
   const count = unseen > 0 ? `<span class="bsky-nav-watched-topic-count">${unseen} new</span>` : '';
@@ -302,16 +322,15 @@ function watchedTopicHtml(record, trend, { expanded, page, hasTrends, nowMs, pos
             ${count}
             ${status ? `<span class="bsky-nav-watched-topic-status">${escapeHtml(status)}</span>` : ''}
           </button>
-        </h3>${bellHtml(record.name, true)}
-      </div>${body}
+        </h3>${muteHtml(record.name, muteRefused)}${bellHtml(record.name, true)}
+      </div>${muteRefused ? limitHtml(MUTE_LIMIT_MESSAGE) : ''}${body}
     </li>`;
 }
 
-function trendHtml(trend, { watched, isNew, limited }) {
+function trendHtml(trend, { watched, isNew, limited, muteRefused }) {
   const describedBy = limited ? ` aria-describedby="${LIMIT_NOTICE_ID}"` : '';
-  const notice = limited
-    ? `<p class="bsky-nav-watched-topic-limit" id="${LIMIT_NOTICE_ID}" role="status">${escapeHtml(LIMIT_MESSAGE)}</p>`
-    : '';
+  const refusal = limited ? LIMIT_MESSAGE : MUTE_LIMIT_MESSAGE;
+  const notice = limited || muteRefused ? limitHtml(refusal) : '';
   return `
     <li class="bsky-nav-watched-trend" data-topic-id="${escapeHtml(trend.topicId)}">
       <div class="bsky-nav-watched-topic-row">
@@ -320,9 +339,32 @@ function trendHtml(trend, { watched, isNew, limited }) {
           <a class="bsky-nav-watched-trend-link" href="${escapeHtml(topicHref(trend.topicId, trend))}" title="${escapeHtml(trend.description)}">${escapeHtml(trend.name)}</a>
           ${isNew ? '<span class="bsky-nav-watched-topic-count">New</span>' : ''}
           <span class="bsky-nav-watched-topic-status">${escapeHtml(trend.category)}</span>
-        </div>${bellHtml(trend.name, watched, describedBy)}
+        </div>${muteHtml(trend.name, muteRefused)}${bellHtml(trend.name, watched, describedBy)}
       </div>${notice}
     </li>`;
+}
+
+function mutedTopicHtml(mute, trend) {
+  return `
+    <li class="bsky-nav-watched-trend" data-topic-id="${escapeHtml(mute.topicId)}">
+      <div class="bsky-nav-watched-topic-row">
+        <div class="bsky-nav-watched-trend-main">
+          <a class="bsky-nav-watched-trend-link" href="${escapeHtml(topicHref(mute.topicId, trend))}" title="${escapeHtml(mute.description)}">${escapeHtml(mute.name)}</a>
+          <span class="bsky-nav-watched-topic-status" ${MUTED_COUNT_ATTR}></span>
+        </div>
+        <button type="button" class="bsky-nav-watched-btn" data-topic-action="unmute"
+          aria-label="${escapeHtml(`Unmute ${mute.name}`)}">Unmute</button>
+      </div>
+    </li>`;
+}
+
+/**
+ * How many posts a topic's mute has hidden or collapsed.
+ * @param {number} count
+ * @returns {string}
+ */
+export function mutedCountText(count) {
+  return `${count} ${count === 1 ? 'post' : 'posts'} muted`;
 }
 
 function sectionHtml(name, heading, body) {
@@ -364,7 +406,7 @@ const emptyHtml = (message) =>
 export const topicsOffHtml = () => emptyHtml(TOPICS_OFF_MESSAGE);
 
 /**
- * The markup of the two topic sections. All text is escaped here.
+ * The markup of the topic sections. All text is escaped here.
  * @param {object} options
  * @param {object[]} options.topics TopicWatch[] in the order to draw them
  * @param {object[]} options.trends Trend[] by rank
@@ -376,6 +418,10 @@ export const topicsOffHtml = () => emptyHtml(TOPICS_OFF_MESSAGE);
  * @param {(topicId: string) => boolean} options.isNew
  * @param {{includeUnfiltered?: boolean}} [options.postOptions] as for `openPage`
  * @param {string|null} [options.limitTopicId] the trend whose watch was just refused
+ * @param {object[]} [options.mutes] TopicMute[] in the order to draw them. They aren't listed as
+ *   trending; with none, their section is left out.
+ * @param {{section: string, topicId: string}|null} [options.refusedMute] the row whose Mute button
+ *   was just refused
  * @returns {string}
  */
 export function topicsPanelHtml({
@@ -388,7 +434,12 @@ export function topicsPanelHtml({
   isNew,
   postOptions,
   limitTopicId = null,
+  mutes = [],
+  refusedMute = null,
 }) {
+  const mutedIds = new Set(mutes.map((m) => m.topicId));
+  const isRefused = (section, topicId) =>
+    refusedMute?.section === section && refusedMute.topicId === topicId;
   const trendsById = new Map(trends.map((t) => [t.topicId, t]));
   const watchedIds = new Set(topics.map((t) => t.topicId));
   const notice = Object.hasOwn(STATUS_NOTICES, status)
@@ -401,13 +452,16 @@ export function topicsPanelHtml({
       hasTrends: trends.length > 0,
       nowMs,
       postOptions,
+      muteRefused: isRefused('watched', record.topicId),
     })
   );
-  const trendItems = trends.map((trend) =>
+  const shownTrends = trends.filter((trend) => !mutedIds.has(trend.topicId));
+  const trendItems = shownTrends.map((trend) =>
     trendHtml(trend, {
       watched: watchedIds.has(trend.topicId),
       isNew: isNew(trend.topicId),
       limited: trend.topicId === limitTopicId,
+      muteRefused: isRefused('trending', trend.topicId),
     })
   );
   const watched = watchedItems.length
@@ -415,12 +469,21 @@ export function topicsPanelHtml({
     : emptyHtml(TOPICS_EMPTY_MESSAGE);
   const trending = trendItems.length
     ? `<ol class="bsky-nav-watched-list">${trendItems.join('')}</ol>`
-    : emptyHtml(TRENDS_EMPTY_MESSAGE);
+    : emptyHtml(trends.length > 0 ? ALL_MUTED_MESSAGE : TRENDS_EMPTY_MESSAGE);
+  const mutedItems = mutes.map((mute) => mutedTopicHtml(mute, trendsById.get(mute.topicId)));
+  const muted = mutedItems.length
+    ? sectionHtml(
+        'muted',
+        'Muted topics',
+        `<ul class="bsky-nav-watched-list">${mutedItems.join('')}</ul>`
+      )
+    : '';
   // Filled in apart from the rest, as its numbers change while the lists stay the same
   const taggedLine = `<p class="bsky-nav-watched-section-empty" id="${TAGGED_LINE_ID}" hidden></p>`;
   return (
     notice +
     sectionHtml('watched', "Topics you're watching", watched) +
+    muted +
     sectionHtml('trending', 'Trending now', taggedLine + trending)
   );
 }

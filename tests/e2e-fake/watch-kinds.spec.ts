@@ -98,6 +98,29 @@ test('right-click on the bell opens the menu, starting a watch with the defaults
   await expect(page.locator(MENU)).toHaveCount(0);
 });
 
+test('a key held after it closed the menu is kept from the page until let go', async ({ page }) => {
+  const feed = await firstSelected(page);
+  // The keys that get past the script's window listeners, as the shortcuts' ones do
+  await page.evaluate(() => {
+    const keys: string[] = [];
+    (window as unknown as { keysSeen: string[] }).keysSeen = keys;
+    document.addEventListener('keydown', (event) => keys.push(event.key), true);
+  });
+  const keysSeen = () =>
+    page.evaluate(() => (window as unknown as { keysSeen: string[] }).keysSeen.splice(0));
+  for (const key of ['Escape', 'Tab']) {
+    await feed.feedItems.first().locator(BELL).click({ button: 'right' });
+    await expect(page.locator(MENU)).toBeVisible();
+    await page.keyboard.down(key);
+    await expect(page.locator(MENU)).toHaveCount(0);
+    for (let i = 0; i < 3; i++) await page.keyboard.down(key);
+    await page.keyboard.up(key);
+    expect(await keysSeen()).toEqual([]);
+    await page.keyboard.press(key);
+    expect(await keysSeen()).toEqual([key]);
+  }
+});
+
 test('a long press on the bell opens the menu without toggling the watch', async ({ page }) => {
   const feed = await firstSelected(page);
   const bell = feed.feedItems.first().locator(BELL);

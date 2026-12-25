@@ -5821,6 +5821,56 @@ body.bsky-nav-fit-posts .item:not(.item .item):not(.bsky-nav-fit-capture) [data-
   to { opacity: 0; transform: translateX(-50%) translateY(20px); }
 }
 
+/* The message after muting a topic, with Undo (src/topics/muteToast.js) */
+.bsky-nav-mute-toast {
+  /* It stays for 10 seconds, so above the status bar, which counts the muted posts */
+  bottom: 56px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(480px, calc(100vw - 32px));
+  padding: 8px 8px 8px 20px;
+  font-family: var(--bsky-nav-font-family);
+  font-size: var(--bsky-nav-font-md);
+  line-height: 1.4;
+}
+
+/* On a phone bsky.app's navigation is below the status bar */
+@media only screen and (max-width: 800px) {
+  .bsky-nav-mute-toast {
+    bottom: 116px;
+  }
+}
+
+.bsky-nav-mute-toast-message {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.bsky-nav-mute-toast-undo {
+  flex-shrink: 0;
+  margin: 0;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: var(--bsky-nav-radius-full);
+  background: transparent;
+  color: var(--bsky-nav-accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.bsky-nav-mute-toast-undo:hover {
+  background: var(--bsky-nav-bg-muted);
+}
+
+.bsky-nav-mute-toast-undo:focus-visible {
+  outline: var(--bsky-nav-ring-width) solid var(--bsky-nav-accent);
+  outline-offset: 1px;
+}
+
 /* Sync menu divider */
 .sync-menu-divider {
   margin: 4px 0;
@@ -8094,7 +8144,27 @@ html[data-bsky-nav-theme="dark"] {
   fill: currentColor;
 }
 
+.bsky-nav-watched-topic-mute {
+  flex-shrink: 0;
+  margin: 0;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--bsky-nav-text-medium);
+  font: inherit;
+  font-size: var(--bsky-nav-font-sm);
+  line-height: 20px;
+  cursor: pointer;
+  transition: background-color var(--transition-duration) var(--bsky-nav-ease);
+}
+
+.bsky-nav-watched-topic-mute:hover {
+  background-color: var(--bsky-nav-bg-muted);
+}
+
 .bsky-nav-watched-topic-toggle:focus-visible,
+.bsky-nav-watched-topic-mute:focus-visible,
 .bsky-nav-watched-topic-bell:focus-visible,
 .bsky-nav-watched-topic-page:focus-visible,
 .bsky-nav-watched-trend-link:focus-visible {
@@ -8455,6 +8525,134 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
 
 .bsky-nav-topic-badge-more:empty {
   display: none;
+}
+
+/* ==========================================================================
+   Posts in muted topics on Home (src/handlers/mutedPosts.js)
+   ========================================================================== */
+
+/* Above a post shown again by a click on the count, or opened */
+.bsky-nav-muted-line {
+  display: block;
+  min-width: 0;
+  padding-bottom: 4px;
+  overflow: hidden;
+  color: var(--bsky-nav-text-medium);
+  font-family: var(--bsky-nav-font-family);
+  font-size: var(--bsky-nav-font-xs);
+  line-height: 17px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  /* Not part of a post's copied text */
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* The row of a collapsed post shows its line, although the post in it is hidden. `:not(#_)` outranks
+   the rules above that hide such a row or, in bsky.app's virtualized list, make it 0px high. */
+div:has(> .bsky-nav-muted-stub):not(#_) {
+  display: block !important;
+  height: auto !important;
+  margin: 0 !important;
+  border-top: 1px solid var(--bsky-nav-border) !important;
+}
+
+.bsky-nav-muted-stub {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding: 4px 16px;
+  color: var(--bsky-nav-text-medium);
+  font-family: var(--bsky-nav-font-family);
+  font-size: var(--bsky-nav-font-sm);
+  line-height: 20px;
+  white-space: pre;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.bsky-nav-muted-stub-topic,
+.bsky-nav-muted-stub-author {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Where both don't fit, the topic gives way first */
+.bsky-nav-muted-stub-author {
+  flex-shrink: 0;
+  max-width: 50%;
+}
+
+.bsky-nav-muted-stub-show {
+  flex: none;
+  margin: 0;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: var(--bsky-nav-radius-full);
+  background: transparent;
+  color: var(--bsky-nav-link);
+  font: inherit;
+  cursor: pointer;
+}
+
+.bsky-nav-muted-stub-show:hover {
+  background: var(--bsky-nav-bg-muted);
+}
+
+.bsky-nav-muted-stub-show:focus-visible {
+  outline: var(--bsky-nav-ring-width) solid var(--bsky-nav-accent);
+  outline-offset: 1px;
+}
+
+/* How many posts only their muted topic hides, in the status bar */
+.bsky-nav-muted-count {
+  flex: none;
+  align-self: center;
+  margin: 0;
+  padding: 2px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--bsky-nav-radius-full);
+  background: transparent;
+  color: var(--bsky-nav-text-medium);
+  font-family: var(--bsky-nav-font-family);
+  font-size: var(--bsky-nav-font-xs);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/* On a phone the status bar keeps to one row: the count shares the middle with the position */
+@media only screen and (max-width: 800px) {
+  div#statusBarCenter:has(> .bsky-nav-muted-count) {
+    flex: 5 1 0;
+    min-width: 0;
+  }
+
+  div#statusBarCenter:has(> .bsky-nav-muted-count) > #infoIndicator {
+    min-width: 0;
+    padding: 0 4px;
+  }
+
+  .bsky-nav-muted-count {
+    flex: 0 1 auto;
+    padding: 2px 6px;
+    white-space: normal;
+  }
+}
+
+.bsky-nav-muted-count:hover {
+  background: var(--bsky-nav-bg-muted);
+  color: var(--bsky-nav-text);
+}
+
+.bsky-nav-muted-count[aria-pressed="true"] {
+  border-color: var(--bsky-nav-border-strong);
+  color: var(--bsky-nav-text);
+}
+
+.bsky-nav-muted-count:focus-visible {
+  outline: var(--bsky-nav-ring-width) solid var(--bsky-nav-accent);
+  outline-offset: 1px;
 }
 
 /* The badge's menu (src/topics/topicMenu.js), placed by script against the badge, with the look

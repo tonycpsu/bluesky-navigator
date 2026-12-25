@@ -204,9 +204,10 @@ the test account in `tests/.env` (`BSKY_IDENTIFIER`, `BSKY_APP_PASSWORD`). They 
 Do not run them locally. Never upload their Playwright output (traces can contain login values) and
 never turn `--trace` on for them.
 
-**CI:** `.github/workflows/test.yml` ("Playwright Tests") runs job `test` (required; Chromium),
-`fake-firefox` and `test-beta` (both advisory; their test steps are `continue-on-error`) on PRs and
-pushes to main.
+**CI:** `.github/workflows/test.yml` ("Playwright Tests") runs `fake-chromium`,
+`fake-firefox` and `test-beta` on PRs and pushes to main, each split into four parallel parts with
+`--shard`. The required check `test` passes only if all four `fake-chromium` parts pass. The other
+two are advisory (their test steps are `continue-on-error`).
 
 **bsky.app's beta channel:** the `betaChannel` fixture option (default on when
 `FAKE_BETA_CHANNEL=1`, which `test:fake-beta` sets) makes demo.test a beta user: its preferences say

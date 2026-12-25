@@ -14,11 +14,17 @@ on:
 permissions:
   contents: read
 
+# Each suite is split into four parts (Playwright's --shard) that run at the same time, each on
+# its own runner. Together they run every test once. To change the number of parts, change both
+# the matrix and the "/4" in that job's test step.
 jobs:
-  # Required check (branch protection requires the context "test"): fake Bluesky, Chromium.
-  test:
-    name: test
+  # Fake Bluesky, Chromium. The required check "test" below reports this job's result.
+  fake-chromium:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -36,7 +42,7 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       - name: Run fake-backed tests (Chromium)
-        run: npm run test:fake
+        run: npm run test:fake -- --shard=${{ matrix.shard }}/4
         env:
           CI: true
 
@@ -45,17 +51,38 @@ jobs:
         uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: playwright-results-fake
+          name: playwright-results-fake-${{ matrix.shard }}
           path: |
             tests/test-results/
             tests/playwright-report/
           retention-days: 7
+
+  # Required check (branch protection requires the context "test"): passes only if every part of
+  # fake-chromium passed. always() matters: without it a failed part would leave this job skipped,
+  # and GitHub counts a skipped required check as passed.
+  test:
+    name: test
+    needs: fake-chromium
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check that every Chromium part passed
+        env:
+          RESULT: ${{ needs.fake-chromium.result }}
+        run: |
+          echo "fake-chromium: $RESULT"
+          [ "$RESULT" = success ]
 
   # Advisory: the same specs in Firefox. continue-on-error is on the test step, not the job, so
   # the job (and its check) reports success even when Firefox tests fail; auto-merge must not
   # stall on an advisory job. The failed step stays visible and the artifacts are still uploaded.
   fake-firefox:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -75,7 +102,7 @@ jobs:
       - name: Run fake-backed tests (Firefox)
         id: firefox
         continue-on-error: true
-        run: npm run test:fake-firefox
+        run: npm run test:fake-firefox -- --shard=${{ matrix.shard }}/4
         env:
           CI: true
 
@@ -83,7 +110,7 @@ jobs:
         uses: actions/upload-artifact@v7
         if: steps.firefox.outcome == 'failure'
         with:
-          name: playwright-results-fake-firefox
+          name: playwright-results-fake-firefox-${{ matrix.shard }}
           path: |
             tests/test-results/
             tests/playwright-report/
@@ -95,6 +122,10 @@ jobs:
   # same reason: continue-on-error on the test step, so the job's check succeeds either way.
   test-beta:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -114,7 +145,7 @@ jobs:
       - name: Run fake-backed tests (Chromium, bsky.app beta channel)
         id: beta
         continue-on-error: true
-        run: npm run test:fake-beta
+        run: npm run test:fake-beta -- --shard=${{ matrix.shard }}/4
         env:
           CI: true
 
@@ -122,7 +153,7 @@ jobs:
         uses: actions/upload-artifact@v7
         if: steps.beta.outcome == 'failure'
         with:
-          name: playwright-results-fake-beta
+          name: playwright-results-fake-beta-${{ matrix.shard }}
           path: |
             tests/test-results/
             tests/playwright-report/

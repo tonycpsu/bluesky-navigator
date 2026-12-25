@@ -86,6 +86,20 @@ import {
   watchInfoFromButton,
 } from '../watch/watchButton.js';
 import { closeWatchMenu, openWatchMenu } from '../watch/watchMenu.js';
+import { TAGS_CHANGED_EVENT, tagService } from '../topics/TagService.js';
+import {
+  TOPIC_SLOT_SELECTOR,
+  findBadge,
+  installTopicBadgeClicks,
+  isOwnMutation,
+  placeBadge,
+  topOf,
+  removeBadges,
+  sameTopics,
+} from '../topics/topicBadge.js';
+import { closeTopicMenu, openTopicMenu, topicMenuAnchor } from '../topics/topicMenu.js';
+import { MUTED_LINE_SELECTOR } from './mutedPosts.js';
+import { showMessageToast } from '../markdownLinks/backupPost.js';
 import { MODAL_DIALOG_SELECTOR, isMediaLightbox } from '../bskyDialog.js';
 
 // Frames a captured whole thread (padding and theme background), in thread view and reader view
@@ -113,6 +127,76 @@ export const PENDING_REPLY_TTL_MS = 10000;
  */
 const RENDERED_IN_ITEM_SELECTOR =
   '.proactive-unroll-root, .unrolled-replies, .unrolled-post-number, .sidecar-post';
+
+/** How long changes to posts are collected before their topic badges are checked. */
+const TOPIC_BADGE_CHECK_MS = 100;
+
+/**
+ * The post a link or path leads to.
+ * @param {string|null|undefined} href
+ * @returns {{actor: string, rkey: string}|null}
+ */
+export function postOfHref(href) {
+  const match = /^(?:https:\/\/bsky\.app)?\/profile\/([^/]+)\/post\/([^/?#]+)/.exec(href ?? '');
+  return match ? { actor: match[1], rkey: match[2] } : null;
+}
+
+/** The list an item or inline sidecar post is a row of; null for one in the fixed panel. */
+function postListOf(el) {
+  return (el.closest('.thread') ?? el.closest('.item'))?.parentElement ?? null;
+}
+
+/**
+ * The whole header row that holds a post's time or its author's name: the outermost of the rows
+ * around it, up to the column it shares with the post's text.
+ * @param {Element} el
+ * @returns {Element}
+ */
+export function headerRowOf(el) {
+  let row = el;
+  while (row.parentElement && window.getComputedStyle(row.parentElement).flexDirection === 'row') {
+    row = row.parentElement;
+  }
+  return row;
+}
+
+/**
+ * Where the topic badge of one of bsky.app's posts goes. In a feed there is a strip above the
+ * avatar and the post: a gutter, for the line from the post above, and a column for "Reposted by".
+ * The badge goes to the top of that column. Without such a strip it goes right above the header.
+ * @param {Element} header from headerRowOf()
+ * @returns {{parent: Element, before: Element|null}}
+ */
+export function badgePlaceAbove(header) {
+  const strip = header.parentElement.parentElement?.previousElementSibling;
+  const hasColumn =
+    strip?.children.length === 2 && window.getComputedStyle(strip).flexDirection === 'row';
+  return hasColumn
+    ? topOf(strip.lastElementChild)
+    : { parent: header.parentElement, before: header };
+}
+
+/** Whether an element or one it is in has no box (`display: none`). */
+export function isHidden(el) {
+  return el.getClientRects().length === 0;
+}
+
+/**
+ * Every post a `getPostThread` answer holds: the post, those above it and those below.
+ * @param {object} thread
+ * @returns {object[]} PostView[]
+ */
+function postsOfThread(thread) {
+  const posts = [];
+  for (let node = thread?.parent; node; node = node.parent) posts.push(node.post);
+  const nodes = [thread];
+  while (nodes.length > 0) {
+    const node = nodes.pop();
+    posts.push(node?.post);
+    nodes.push(...(node?.replies ?? []));
+  }
+  return posts.filter(Boolean);
+}
 
 /**
  * Extract post ID from a URL path segment.
@@ -359,6 +443,14 @@ export class ItemHandler extends Handler {
     };
     document.addEventListener(WATCH_CHANGED_EVENT, this.onWatchChanged);
 
+    installTopicBadgeClicks((tags, badge) => {
+      if (topicMenuAnchor() === badge) closeTopicMenu();
+      else openTopicMenu({ topicId: tags[0].topicId, tags, anchor: badge });
+    });
+    this.onTagsChanged = () => this.refreshTopicPosts();
+    document.addEventListener(TAGS_CHANGED_EVENT, this.onTagsChanged);
+    this.refreshTopicBadges();
+
     // The mobile jump button, for handlers that provide jump targets: mounted only while in
     // mobile view (main.js sends MOBILE_VIEW_EVENT when that changes)
     this.syncJumpButton = this.syncJumpButton.bind(this);
@@ -488,6 +580,12 @@ export class ItemHandler extends Handler {
       document.removeEventListener(WATCH_CHANGED_EVENT, this.onWatchChanged);
       closeWatchMenu();
       this.onWatchChanged = null;
+    }
+    if (this.onTagsChanged) {
+      document.removeEventListener(TAGS_CHANGED_EVENT, this.onTagsChanged);
+      this.onTagsChanged = null;
+      closeTopicMenu();
+      this.stopWatchingTopicBadges();
     }
     window.removeEventListener('resize', this.syncJumpButton);
     window.removeEventListener(constants.MOBILE_VIEW_EVENT, this.syncJumpButton);
@@ -1825,6 +1923,7 @@ export class ItemHandler extends Handler {
   bindSidecarHandlers(container) {
     container.find('.sidecar-post').each((i, post) => {
       $(post).on('mouseover', this.onSidecarItemMouseOver);
+      this.applySidecarTopicBadge(post);
       // Apply filter highlights if available (defined in FeedItemHandler)
       if (this.highlightFilterMatches) {
         this.highlightFilterMatches(post);
@@ -2054,6 +2153,8 @@ export class ItemHandler extends Handler {
       });
       this._markUnrollContainer(item, parent);
       this.unrolledThreads.set($(item)[0], unrolledPosts);
+      this.learnPosts(unrolledPosts);
+      this.applyTopicBadges(item);
       this.onSelfThreadUnrolled(item, unrolledPosts);
       const threadIndex = $(item).closest('.thread').attr('data-bsky-navigator-thread-index');
 
@@ -2123,41 +2224,44 @@ export class ItemHandler extends Handler {
    */
   enterUnrolledThread(item, container) {
     // Use requestAnimationFrame to ensure DOM is fully rendered before applying styles
-    // Also verify item is still selected (could have changed during async operations)
-    requestAnimationFrame(() => {
-      if (this.selectedItem?.[0] !== item[0]) return; // Selection changed during async
-      if (this._threadIndex != null) {
-        // Already focused (an earlier unroll of this selection, or the reader has moved
-        // since): keep the place, just restore the highlight the re-render dropped
-        this.getThreadNavList().updateSelection();
-        this.yieldThreadRingToSidecar();
-        return;
-      }
-      const entry = this._threadEntry?.item === item[0] ? this._threadEntry.direction : 0;
-      this._threadEntry = null;
-      const postSelection = this.config.get('unrolledPostSelection');
-      const index = postSelection && entry < 0 ? this.unrolledReplies.length : 0;
-      this._threadIndex = index;
-      $(this.selectedItem).addClass('item-selection-child-focused');
-      $(this.selectedItem).removeClass('item-selection-active');
-      const navList = this.getThreadNavList();
-      navList.setIndexSilent(index);
-      navList.updateSelection();
+    requestAnimationFrame(() => this.focusUnrolledThread(item, container));
+  }
+
+  /** What enterUnrolledThread() does, at once: for a thread that is on the page already. */
+  focusUnrolledThread(item, container) {
+    // Verify item is still selected (could have changed during async operations)
+    if (this.selectedItem?.[0] !== item[0]) return; // Selection changed during async
+    if (this._threadIndex != null) {
+      // Already focused (an earlier unroll of this selection, or the reader has moved
+      // since): keep the place, just restore the highlight the re-render dropped
+      this.getThreadNavList().updateSelection();
       this.yieldThreadRingToSidecar();
-      // Entered with j/k: start at the end the reader is coming from, as
-      // resetItemInnerScroll() does for a capped post (that only runs with "Fit posts to
-      // screen" on, and the unroll above may have re-rendered the thread since)
-      const scrollContainer = container[0];
-      if (postSelection && entry && scrollContainer) {
-        scrollContainer.scrollTop = entry < 0 ? scrollContainer.scrollHeight : 0;
+      return;
+    }
+    const entry = this._threadEntry?.item === item[0] ? this._threadEntry.direction : 0;
+    this._threadEntry = null;
+    const postSelection = this.config.get('unrolledPostSelection');
+    const index = postSelection && entry < 0 ? this.unrolledReplies.length : 0;
+    this._threadIndex = index;
+    $(this.selectedItem).addClass('item-selection-child-focused');
+    $(this.selectedItem).removeClass('item-selection-active');
+    const navList = this.getThreadNavList();
+    navList.setIndexSilent(index);
+    navList.updateSelection();
+    this.yieldThreadRingToSidecar();
+    // Entered with j/k: start at the end the reader is coming from, as
+    // resetItemInnerScroll() does for a capped post (that only runs with "Fit posts to
+    // screen" on, and the unroll above may have re-rendered the thread since)
+    const scrollContainer = container[0];
+    if (postSelection && entry && scrollContainer) {
+      scrollContainer.scrollTop = entry < 0 ? scrollContainer.scrollHeight : 0;
+    }
+    if (postSelection) this.updateInfoIndicator();
+    if (index > 0) {
+      if (this.isFixedSidecar() && $('#fixed-sidecar-panel').hasClass('visible')) {
+        this.updateSidecarConnector();
       }
-      if (postSelection) this.updateInfoIndicator();
-      if (index > 0) {
-        if (this.isFixedSidecar() && $('#fixed-sidecar-panel').hasClass('visible')) {
-          this.updateSidecarConnector();
-        }
-      }
-    });
+    }
   }
 
   /**
@@ -2440,6 +2544,7 @@ export class ItemHandler extends Handler {
         // a later render of this level (e.g. coming back to the post) then shows them
         node.replies = thread?.replies ?? [];
         markRepliesFetched(node);
+        this.learnThreadPosts(thread);
       } catch (e) {
         console.warn('[bsky-nav] Failed to load sidecar replies:', e);
         error = true;
@@ -2897,6 +3002,11 @@ export class ItemHandler extends Handler {
       case 'w':
         if (!this.config.get('watchThreads')) return false;
         this.toggleWatchForSelection();
+        break;
+
+      case '#':
+        if (!this.topicBadgesOn) return false;
+        if (!event.repeat) this.openTopicMenuForSelection();
         break;
 
       default:
@@ -4343,8 +4453,8 @@ export class ItemHandler extends Handler {
           banner.style.display = 'none';
         }
 
-        // Hide unrolled thread UI elements
-        const unrollElements = item.querySelectorAll('.unrolled-post-number, .unrolled-divider, .feed-map-segment-progress');
+        // Hide unrolled thread UI elements, and what names topics, muted ones too
+        const unrollElements = item.querySelectorAll(`.unrolled-post-number, .unrolled-divider, .feed-map-segment-progress, ${TOPIC_SLOT_SELECTOR}, ${MUTED_LINE_SELECTOR}`);
         unrollElements.forEach(el => {
           hiddenElements.push({ el, display: el.style.display });
           el.style.display = 'none';
@@ -4845,11 +4955,17 @@ export class ItemHandler extends Handler {
     }
     // When marking as unread, remove filtered class so item becomes visible again
     // But only if there's no active text filter - otherwise the filter rules should still apply
-    if (!markedRead && !this.state.filter) {
+    // Nor does it bring back a post in a muted topic
+    if (!markedRead && !this.state.filter && !this.isMutedNow(mainItem)) {
       $(mainItem).removeClass('filtered');
       $(mainItem).closest('.thread').removeClass('filtered');
     }
     this.updateInfoIndicator();
+  }
+
+  /** The tag for which a post is hidden now, as its topic is muted, or null (FeedItemHandler). */
+  isMutedNow(_item) {
+    return null;
   }
 
   /**
@@ -5489,23 +5605,7 @@ export class ItemHandler extends Handler {
         rows.push(row);
       }
     });
-    // Group rows into threads, in DOM order
-    const threadClasses = ['thread-first', 'thread-middle', 'thread-last'];
-    const groups = [];
-    let group = null;
-    for (const row of rows) {
-      if (!group || row.classList.contains('thread-first')) {
-        group = [];
-        groups.push(group);
-      }
-      group.push(row);
-      if (
-        row.classList.contains('thread-last') ||
-        !threadClasses.some((c) => row.classList.contains(c))
-      ) {
-        group = null;
-      }
-    }
+    const groups = this.groupByThread(rows, (row) => row);
     const knownRow = (g) => g.find((row) => row.hasAttribute(ATTR));
     const valueOf = (row) => parseFloat(row.getAttribute(ATTR));
     const known = groups.filter(knownRow).map((g) => valueOf(knownRow(g)));
@@ -5536,6 +5636,35 @@ export class ItemHandler extends Handler {
       max = Math.max(max, ...values);
       i = j - 1;
     }
+  }
+
+  /**
+   * Split items or rows of the feed into threads: runs of thread-first .. thread-last post rows.
+   * @param {Element[]} elements in DOM order
+   * @param {(element: Element) => Element|null} rowOf an element's row
+   * @returns {Element[][]}
+   */
+  groupByThread(elements, rowOf) {
+    const threadClasses = ['thread-first', 'thread-middle', 'thread-last'];
+    const groups = [];
+    let group = null;
+    for (const element of elements) {
+      const classes = rowOf(element)?.classList;
+      if (!group || classes?.contains('thread-first')) {
+        group = [];
+        groups.push(group);
+      }
+      group.push(element);
+      if (classes?.contains('thread-last') || !threadClasses.some((c) => classes?.contains(c))) {
+        group = null;
+      }
+    }
+    return groups;
+  }
+
+  /** The items that the feed shows together, by thread. */
+  threadGroups(items) {
+    return this.groupByThread(items, (item) => item.closest('.thread'));
   }
 
   /**
@@ -8385,6 +8514,7 @@ export class ItemHandler extends Handler {
     if (!uri) return;
     try {
       const thread = await this.api.getThread(uri);
+      this.learnThreadPosts(thread);
       // Cache author DID for most-blocked list checking
       if (thread?.post?.author?.handle && thread?.post?.author?.did) {
         this.handleToDidCache.set(thread.post.author.handle, thread.post.author.did);
@@ -8457,6 +8587,7 @@ export class ItemHandler extends Handler {
     this.applyBlockStatus(element);
     this.applyRuleColorStyling(element);
     this.applyWatchButton(element);
+    this.applyTopicBadges(element);
   }
 
   // ===========================================================================
@@ -8614,6 +8745,264 @@ export class ItemHandler extends Handler {
     const info = this.watchInfoForItem(target) || (button ? watchInfoFromButton(button) : null);
     const anchor = button && this.isElementInViewport(button) ? button : target[0];
     this.openWatchMenu(info, button, anchor);
+  }
+
+  // ===========================================================================
+  // Topic Badges
+  // ===========================================================================
+
+  /**
+   * Bring the topic badges of the page shown up to date, or remove them all when badges are off.
+   * Runs when the handler activates, on a new address and whenever tags may have changed.
+   */
+  refreshTopicBadges() {
+    // Remembered, as asking the service reads the stored settings: with badges off, styling a post
+    // costs only a look at this. The service tells when they go on or off.
+    this.topicBadgesOn = tagService.areBadgesOn();
+    // Also true while badges are off but a topic is muted
+    this.collectsTopicPosts = tagService.isCollecting();
+    // Remembered too: with nothing muted, filtering the feed costs only a look at this
+    this.mutesTopicPosts = this.collectsTopicPosts && this.hasMutedTopics();
+    if (this.topicBadgesOn || this.mutesTopicPosts) this.watchTopicBadges();
+    else this.stopWatchingTopicBadges();
+    if (!this.topicBadgesOn) {
+      closeTopicMenu();
+      removeBadges(document);
+      return;
+    }
+    this.shownOf(document.querySelectorAll('.item')).forEach((el) => this.applyTopicBadges(el));
+    this.shownOf(document.querySelectorAll('.sidecar-post')).forEach((el) =>
+      this.applySidecarTopicBadge(el)
+    );
+  }
+
+  /** The same, and which posts are hidden as their topic is muted. */
+  refreshTopicPosts() {
+    this.refreshTopicBadges();
+    this.refreshMutes();
+  }
+
+  /** Whether topics are muted whose posts this handler hides (FeedItemHandler). */
+  hasMutedTopics() {
+    return false;
+  }
+
+  /** Decide anew which posts are hidden as their topic is muted (FeedItemHandler). */
+  refreshMutes(_options) {}
+
+  /** The same during a load, right before it filters the posts. */
+  updateMutesForLoad() {}
+
+  /** The reader asked for the feed anew: the next load may hide posts on the screen too. */
+  settleMutesOnLoad() {}
+
+  /** bsky.app changed something in these posts, or uses their elements for others. */
+  onItemsRedrawn(_items) {}
+
+  /** Same handler, new address (main.js): bsky.app may show a page it kept hidden again. */
+  onUrlChange() {
+    this.refreshTopicPosts();
+  }
+
+  /**
+   * Those of the elements that aren't on a page (or tab) bsky.app keeps hidden, whose badges can
+   * wait. Once such a page is shown again, the badges are refreshed.
+   * All are looked at before any badge changes, so the layout is worked out only once.
+   * @param {Iterable<Element>} elements posts or sidecar posts
+   * @returns {Element[]}
+   */
+  shownOf(elements) {
+    return [...elements].filter((el) => {
+      const list = postListOf(el);
+      if (!list || !isHidden(list)) return true;
+      this.hiddenListObserver?.observe(list);
+      return false;
+    });
+  }
+
+  /**
+   * Watch for bsky.app redrawing a post's time or using its elements for another post, which can
+   * lose, misplace or outdate a badge, or leave the wrong post hidden. Placing a badge again
+   * changes nothing when it is right, and the script's own changes to badges are skipped, so this
+   * never sets itself off.
+   */
+  watchTopicBadges() {
+    if (this.topicBadgeObserver) return;
+    const changed = new Set();
+    this.topicBadgeObserver = new MutationObserver((records) => {
+      for (const record of records) {
+        if (isOwnMutation(record)) continue;
+        const item = record.target.closest?.('.item');
+        if (item) changed.add(item);
+      }
+      if (changed.size === 0 || this._topicBadgeTimeout) return;
+      this._topicBadgeTimeout = setTimeout(() => {
+        this._topicBadgeTimeout = null;
+        const items = [...changed].filter((item) => item.isConnected);
+        changed.clear();
+        const shown = this.shownOf(items);
+        shown.forEach((item) => this.applyTopicBadges(item));
+        this.onItemsRedrawn(shown);
+      }, TOPIC_BADGE_CHECK_MS);
+    });
+    // Waits a moment, as bsky.app can change the address after it shows the page
+    this.hiddenListObserver = new window.ResizeObserver((entries) => {
+      const shown = entries.filter(({ target }) => !isHidden(target));
+      if (shown.length === 0) return;
+      shown.forEach(({ target }) => this.hiddenListObserver.unobserve(target));
+      clearTimeout(this._shownListTimeout);
+      this._shownListTimeout = setTimeout(() => this.refreshTopicPosts(), TOPIC_BADGE_CHECK_MS);
+    });
+    this.topicBadgeObserver.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['href'],
+    });
+  }
+
+  stopWatchingTopicBadges() {
+    this.topicBadgeObserver?.disconnect();
+    this.topicBadgeObserver = null;
+    this.hiddenListObserver?.disconnect();
+    this.hiddenListObserver = null;
+    clearTimeout(this._shownListTimeout);
+    clearTimeout(this._topicBadgeTimeout);
+    this._topicBadgeTimeout = null;
+  }
+
+  /** Hand the tag service posts the script has loaded, which saves it looking them up. */
+  learnPosts(posts) {
+    if (this.collectsTopicPosts) tagService.learn(posts);
+  }
+
+  /** The same for every post of a loaded thread. */
+  learnThreadPosts(thread) {
+    if (this.collectsTopicPosts) this.learnPosts(postsOfThread(thread));
+  }
+
+  /**
+   * Add, update or remove the topic badge of an item and of the posts unrolled into it.
+   * @param {jQuery|HTMLElement} element
+   */
+  applyTopicBadges(element) {
+    if (!this.topicBadgesOn) return;
+    const el = $(element)[0];
+    // Quoted posts can match the item selectors too
+    if (!el || el.parentElement?.closest('.item, .post-view-modal')) return;
+    const { post, header } = this.ownPostHeader(el);
+    const home = this.isHomeFeedItem(el);
+    let firstTags = post ? tagService.tagsFor({ ...post, home }) : [];
+    // Unrolled from a later post: bsky.app's header now heads the whole thread, whose first post is
+    // the script's
+    const root = el.querySelector('.proactive-unroll-root');
+    if (root) firstTags = this.renderedPostTags(root);
+    placeBadge(el, header && badgePlaceAbove(header), firstTags);
+    for (const reply of el.querySelectorAll('.unrolled-reply')) {
+      this.applyRenderedTopicBadge(reply, firstTags);
+    }
+  }
+
+  /** Add, update or remove the topic badge of a sidecar post. */
+  applySidecarTopicBadge(el) {
+    if (!this.topicBadgesOn || el.closest('.post-view-modal')) return;
+    this.applyRenderedTopicBadge(el);
+  }
+
+  /**
+   * The same for one post the script rendered (src/sidecar.html).
+   * @param {Element} el
+   * @param {object[]} [firstTags] for a later post of an unrolled thread, the first one's tags: it
+   *   gets a badge only when its topics are others
+   */
+  applyRenderedTopicBadge(el, firstTags) {
+    const tags = this.renderedPostTags(el);
+    const isRepeat = firstTags !== undefined && sameTopics(tags, firstTags);
+    // A later post of an unrolled thread has no header: its badge goes above its text
+    const first = el.querySelector(
+      el.matches('.sidecar-post') ? '.sidecar-post-header' : '.sidecar-post-body'
+    );
+    const place = first && { parent: first.parentElement, before: first };
+    placeBadge(el, place, isRepeat ? [] : tags);
+  }
+
+  /** The Tag[] of a post the script rendered. */
+  renderedPostTags(el) {
+    const post = this.renderedPost(el);
+    return post ? tagService.tagsFor(post) : [];
+  }
+
+  /**
+   * `#`: the topic menu of the focused post (as `w`, the sidecar reply or sub-post first). A later
+   * post of an unrolled thread can be in the first one's topics without showing a badge.
+   */
+  openTopicMenuForSelection() {
+    const el = this.watchTargetItem()?.[0];
+    if (el) this.openTopicMenuFor(el, this.topicTagsOf(el));
+  }
+
+  /** The Tag[] of a post on the page: an item, or one the script rendered. */
+  topicTagsOf(el) {
+    if (el.matches('.sidecar-post, .unrolled-reply, .proactive-unroll-root')) {
+      return this.renderedPostTags(el);
+    }
+    const { post } = this.ownPostHeader(el);
+    return post ? tagService.tagsFor(post) : [];
+  }
+
+  /** Open the menu for a post's tags, or say that it has none. */
+  openTopicMenuFor(el, tags) {
+    if (tags.length === 0) {
+      showMessageToast(document, 'No trending topic on this post');
+      return;
+    }
+    // The first post of an unrolled thread can have its badge in the thread's header
+    const isRoot = el.matches('.proactive-unroll-root');
+    const badge = findBadge(isRoot ? el.closest('.item') : el);
+    const anchor = badge && this.isElementInViewport(badge) ? badge : el;
+    openTopicMenu({ topicId: tags[0].topicId, tags, anchor });
+  }
+
+  /** Whether an item is a post of a Home feed (not one on another page Bluesky keeps). */
+  isHomeFeedItem(_el) {
+    return false;
+  }
+
+  /**
+   * An item's own post, by the time bsky.app shows for it, and its header, which its badge goes
+   * above.
+   * @param {Element} el
+   * @returns {{post: {actor: string, rkey: string}|null, header: Element|null}}
+   */
+  ownPostHeader(el) {
+    const time = this.ownPostTime(el);
+    const post = postOfHref(time?.getAttribute('href'));
+    if (post) return { post, header: headerRowOf(time) };
+    return this.mainPostHeader(el, (node) => this.isOwnNode(el, node));
+  }
+
+  /** Whether a node in an item belongs to its own post, not to a quoted or rendered one. */
+  isOwnNode(el, node) {
+    // A quoted post is a link of its own inside the item
+    const link = node.parentElement.closest('a, [role="link"]');
+    const inQuote = link && link !== el && el.contains(link);
+    return !inQuote && !node.closest(RENDERED_IN_ITEM_SELECTOR);
+  }
+
+  /** The time bsky.app shows for an item's own post, which links to it. */
+  ownPostTime(el) {
+    const times = [...el.querySelectorAll(TIMESTAMP_AGE_SELECTOR)];
+    return times.find((node) => this.isOwnNode(el, node));
+  }
+
+  /** A post the script rendered (src/sidecar.html), by its time's link: `{ actor, rkey }` or null. */
+  renderedPost(el) {
+    return postOfHref(el.querySelector('.sidecar-post-timestamp a')?.getAttribute('href'));
+  }
+
+  /** ownPostHeader() for a post page's main post, whose time is plain text (PostItemHandler). */
+  mainPostHeader(_el, _isOwn) {
+    return { post: null, header: null };
   }
 
   /**
@@ -9380,6 +9769,33 @@ export class ItemHandler extends Handler {
     window.scrollTo(0, 0);
   }
 
+  /** What a feed with no post to show says: `{ title, body }`, `body` as HTML. */
+  emptyMessage() {
+    return { title: 'No more unread posts.', body: "<p>You're all caught up.</p>" };
+  }
+
+  /** Say so when the feed has no post to show, with links that load more, or take that back. */
+  updateEmptyMessage() {
+    if ($(this.items).filter(':visible').length == 0) {
+      const { title, body } = this.emptyMessage();
+      this.showMessage(title, `${body}<div id="messageActions"/>`);
+      if ($('#loadOlderAction').length == 0) {
+        $('#messageActions').append($('<div id="loadOlderAction"><a>Load older posts</a></div>'));
+        $('#loadOlderAction > a').on('click', () => this.loadOlderItems());
+      }
+      // Check if load newer button exists (more reliable than checking image class)
+      if (this.loadNewerButton && $('#loadNewerAction').length == 0) {
+        $('#messageActions').append($('<div id="loadNewerAction"><a>Load newer posts</a></div>'));
+        $('#loadNewerAction > a').on('click', () => this.loadNewerItems());
+      }
+      // Hide and clear fixed sidecar panel since there's no selected post
+      this.hideFixedSidecarPanel();
+      this.clearFixedSidecarPanel();
+    } else {
+      this.hideMessage();
+    }
+  }
+
   hideMessage() {
     $('#messageContainer').remove();
     this.messageContainer = null;
@@ -9739,6 +10155,7 @@ export class ItemHandler extends Handler {
     }
 
     this.sortItems();
+    this.updateMutesForLoad();
     this.filterItems();
 
     // Filter out embedded posts (posts that are inside another post)
@@ -9875,27 +10292,7 @@ export class ItemHandler extends Handler {
 
     this.updateInfoIndicator();
     this.enableFooterObserver();
-
-    if ($(this.items).filter(':visible').length == 0) {
-      this.showMessage(
-        'No more unread posts.',
-        `<p>You're all caught up.</p><div id="messageActions"/>`
-      );
-      if ($('#loadOlderAction').length == 0) {
-        $('#messageActions').append($('<div id="loadOlderAction"><a>Load older posts</a></div>'));
-        $('#loadOlderAction > a').on('click', () => this.loadOlderItems());
-      }
-      // Check if load newer button exists (more reliable than checking image class)
-      if (this.loadNewerButton && $('#loadNewerAction').length == 0) {
-        $('#messageActions').append($('<div id="loadNewerAction"><a>Load newer posts</a></div>'));
-        $('#loadNewerAction > a').on('click', () => this.loadNewerItems());
-      }
-      // Hide and clear fixed sidecar panel since there's no selected post
-      this.hideFixedSidecarPanel();
-      this.clearFixedSidecarPanel();
-    } else {
-      this.hideMessage();
-    }
+    this.updateEmptyMessage();
 
     // Re-enable mouse focus after loading
     this.ignoreMouseMovement = false;
@@ -10093,6 +10490,8 @@ export class ItemHandler extends Handler {
     });
     this._markUnrollContainer(item, parent);
     this.unrolledThreads.set($(item)[0], unrolledPosts);
+    this.learnPosts(unrolledPosts);
+    this.applyTopicBadges(item);
 
     // Filter out any other feed items that match unrolled posts
     // (not this item: its own post is among them)
@@ -10197,6 +10596,7 @@ ${
       }
     }
     this.loadingNew = true;
+    this.settleMutesOnLoad();
     this.hideNewPostsPill();
 
     // Show loading indicator (CSS class hides items)
@@ -10223,6 +10623,7 @@ ${
     this._loadNewerTimeout = setTimeout(() => {
       this._loadNewerTimeout = null;
       try {
+        this.settleMutesOnLoad();
         this.loadItems({ postId: oldPostId, index: oldIndex });
       } catch (e) {
         console.warn('[bsky-navigator] Error in loadItems after loadNewer:', e);

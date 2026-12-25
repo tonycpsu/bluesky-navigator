@@ -1,4 +1,4 @@
-import { BASE_ACCOUNTS, World, facet } from './world.mjs';
+import { BASE_ACCOUNTS, World, facet, timeAgo } from './world.mjs';
 
 /**
  * Small, deterministic worlds for tests: a few followed `.test` accounts with vendored avatars,
@@ -132,6 +132,8 @@ export function worldBuilder() {
     profileFollowerCounts: new Map(),
     unfollowed: new Set(),
     customFeed: undefined,
+    trends: undefined,
+    edits: [],
   };
   let built;
   let dirty = false;
@@ -406,11 +408,40 @@ export function worldBuilder() {
         order,
       };
     }
+    if (plan.trends) {
+      world.servesTopics = true;
+      for (const { id, name, category = 'other', posts = 0 } of plan.trends) {
+        const specs = Array.isArray(posts) ? posts : Array.from({ length: posts }, () => ({}));
+        const uris = specs.map((spec, i) =>
+          world.addPost({
+            author: handles[i % handles.length],
+            text: `${name}: ${TOPICS[i % TOPICS.length]} (topic post ${i + 1})`,
+            ...(spec.createdAt === undefined && { minutesAgo: i + 1 }),
+            ...spec,
+            timeline: false,
+          })
+        );
+        const time = (uri) => Date.parse(world.posts.get(uri).createdAt);
+        world.topicFeeds.set(
+          id,
+          uris.sort((a, b) => time(b) - time(a))
+        );
+        world.trends.push({
+          id,
+          name,
+          category,
+          description: `People are talking about ${name}.`,
+          status: 'trending',
+          startedAt: timeAgo(180),
+        });
+      }
+    }
     // Unfollowed last, so the posts above are on the timeline all the same (as if reposted).
     for (const index of plan.unfollowed) {
       if (!handles[index]) throw new Error(`withUnfollowed: there is no account ${index}`);
       world.follows.delete(world.resolve(handles[index]));
     }
+    for (const edit of plan.edits) Object.assign(refs, edit(world, refs));
     return { world, refs };
   }
 
@@ -635,6 +666,37 @@ export function worldBuilder() {
         throw new Error('withCustomFeed order must be a function');
       }
       plan.customFeed = { ...opts };
+      dirty = true;
+      return builder;
+    },
+    /**
+     * Trending topics, in list order (getTrends), each with its topic feed (getFeed). `posts` is
+     * how many posts to make, a minute apart from a minute ago, by the accounts in turn, or one
+     * `addPost` spec per post (each field optional). Topic posts stay out of the home timeline.
+     * A test can edit `world.trends` and `world.topicFeeds` afterwards.
+     * @param {{id: string, name: string, category?: string, posts?: number|object[]}[]} topics
+     */
+    withTrends(topics = []) {
+      const ids = new Set();
+      for (const { id, name, posts = 0 } of topics) {
+        if (!id || !name) throw new Error('withTrends: each topic needs an id and a name');
+        if (!Array.isArray(posts)) requireInteger(posts, 'withTrends posts', 0);
+        if (ids.has(id)) throw new Error(`withTrends: topic id "${id}" is given twice`);
+        ids.add(id);
+      }
+      plan.trends = [...topics];
+      dirty = true;
+      return builder;
+    },
+    /**
+     * Change the finished world, for what the other methods don't cover: posts that refer to a
+     * topic's, feed posts a topic lists too, saved posts. `edit(world, refs)` runs at every build,
+     * after everything else and after earlier edits; what it returns is added to `refs()`.
+     * @param {(world: World, refs: object) => object|void} edit
+     */
+    withEdit(edit) {
+      if (typeof edit !== 'function') throw new Error('withEdit needs a function');
+      plan.edits.push(edit);
       dirty = true;
       return builder;
     },

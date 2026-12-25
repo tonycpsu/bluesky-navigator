@@ -1,6 +1,7 @@
 // The watch bell injected into Bluesky's post action rows, and its click handling.
 // ItemHandler decides which posts get a bell; this module owns the DOM.
 
+import { guardButtonKeys } from '../buttonKeys.js';
 import { watchService } from './WatchService.js';
 import { watchButtonLabel } from './watchCopy.js';
 import { closeWatchMenu, watchMenuAnchor } from './watchMenu.js';
@@ -245,13 +246,6 @@ function bellFromTarget(target) {
   return typeof target?.closest === 'function' ? target.closest(`.${WATCH_BUTTON_CLASS}`) : null;
 }
 
-// Enter or Space on a focused bell: keep the key from the shortcut handlers (Enter would
-// open the post) but leave its default, so the browser clicks the button natively
-function onBellKeydown(event) {
-  if (event.key !== 'Enter' && event.key !== ' ') return;
-  if (bellFromTarget(event.target)) event.stopPropagation();
-}
-
 /**
  * Listen for bell presses in the capture phase, once per page. Later calls only replace
  * the callbacks (each handler passes its own when it activates). A click toggles the watch;
@@ -271,6 +265,5 @@ export function installWatchButtonClicks(onToggle, onMenu) {
   for (const type of ['pointerup', 'pointercancel']) {
     window.addEventListener(type, cancelLongPress, true);
   }
-  // On window so it runs before the handlers' document-level capture keydown listener
-  window.addEventListener('keydown', onBellKeydown, true);
+  guardButtonKeys(`.${WATCH_BUTTON_CLASS}`);
 }

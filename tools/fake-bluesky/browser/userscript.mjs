@@ -4,11 +4,14 @@
  * then runs jQuery, jQuery UI and the script at document start (once `<html>` exists), the way
  * Tampermonkey runs `@require`s before the script. Values live in memory, seeded from `gmValues`, and last as
  * long as the page; with `persistGm` they also last across the tab's page loads (kept in its
- * sessionStorage), as a real script manager's do.
+ * sessionStorage), as a real script manager's do. With `sharedGm` every tab of the context shares
+ * them (kept in localStorage), so one tab reads what another has just written.
  */
 
 /** sessionStorage key where `persistGm` keeps the GM values across the tab's page loads. */
 export const PERSISTED_GM_KEY = '__fakeGmValues';
+/** Prefix of the localStorage keys where `sharedGm` keeps the GM values, one key each. */
+export const SHARED_GM_PREFIX = '__fakeGm:';
 
 /** `@name`, `@version` and `@require` lines from a userscript's header. */
 export function parseHeader(scriptSource) {
@@ -25,7 +28,7 @@ export function parseHeader(scriptSource) {
 // Runs in the page. Kept as a function so it is real, lintable code; serialized with
 // toString() below. It must not close over anything from this module.
 /* global fetch, AbortController, Headers */
-function defineGmApi(window, seed, info, persistKey) {
+function defineGmApi(window, seed, info, persistKey, sharedPrefix) {
   const clone = (value) => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)));
   let initial = seed;
   if (persistKey) {
@@ -36,7 +39,35 @@ function defineGmApi(window, seed, info, persistKey) {
       // No sessionStorage (or a bad value): start from the seed
     }
   }
-  const store = new Map(Object.entries(initial));
+  /** The part of a Map's interface used here, over the localStorage that every tab shares. */
+  function sharedStore() {
+    const { localStorage } = window;
+    const keys = () =>
+      Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i))
+        .filter((key) => key.startsWith(sharedPrefix))
+        .map((key) => key.slice(sharedPrefix.length));
+    const store = {
+      has: (key) => localStorage.getItem(sharedPrefix + key) !== null,
+      get: (key) => JSON.parse(localStorage.getItem(sharedPrefix + key)),
+      set: (key, value) =>
+        localStorage.setItem(
+          sharedPrefix + key,
+          JSON.stringify(value === undefined ? null : value)
+        ),
+      delete: (key) => localStorage.removeItem(sharedPrefix + key),
+      keys,
+      *[Symbol.iterator]() {
+        for (const key of keys()) yield [key, store.get(key)];
+      },
+    };
+    // Only the first tab's first load seeds them; the mark is outside the prefix
+    if (localStorage.getItem('__fakeGmSeeded') === null) {
+      localStorage.setItem('__fakeGmSeeded', '1');
+      for (const [key, value] of Object.entries(seed)) store.set(key, value);
+    }
+    return store;
+  }
+  const store = sharedPrefix ? sharedStore() : new Map(Object.entries(initial));
   function persist() {
     if (!persistKey) return;
     try {
@@ -184,6 +215,9 @@ function part(source) {
  * `persistGm` keeps the GM values across the tab's page loads (reloads and full navigations, in
  * its sessionStorage under PERSISTED_GM_KEY), seeded from `gmValues` on the tab's first load
  * only. Off (the default), every load starts again from `gmValues`.
+ *
+ * `sharedGm` keeps them in localStorage instead (under SHARED_GM_PREFIX), so they also last across
+ * page loads and every tab of the context reads and writes the same ones.
  */
 export function userscriptInitScript({
   scriptSource,
@@ -192,13 +226,14 @@ export function userscriptInitScript({
   gmValues,
   lateInjection = 'none',
   persistGm = false,
+  sharedGm = false,
 }) {
   const { name, version } = parseHeader(scriptSource);
   // Chromium runs init scripts before `<html>` exists, but jQuery needs a documentElement at
   // load (as it has under Tampermonkey's document-start), so the scripts wait for it.
   return [
     `if (location.hostname === 'bsky.app') {`,
-    `(${defineGmApi.toString()})(window, ${JSON.stringify(gmValues)}, ${JSON.stringify({ name, version })}, ${JSON.stringify(persistGm ? PERSISTED_GM_KEY : null)});`,
+    `(${defineGmApi.toString()})(window, ${JSON.stringify(gmValues)}, ${JSON.stringify({ name, version })}, ${JSON.stringify(persistGm && !sharedGm ? PERSISTED_GM_KEY : null)}, ${JSON.stringify(sharedGm ? SHARED_GM_PREFIX : null)});`,
     `const runScripts = () => {`,
     part(jquerySource),
     part(jqueryUiSource),

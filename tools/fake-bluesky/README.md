@@ -17,7 +17,7 @@ import {
   EXPECTED_ERRORS, // error answers a normal run triggers on purpose
   sessionInitScript, // seeds bsky.app's stored login for demo.test on the fake PDS
   FAKE_PDS,
-  userscriptInitScript, // injects the built userscript with stand-ins for the script manager's functions; window.__fakeGm.dump() returns the stored values; `persistGm: true` keeps them across the tab's page loads (sessionStorage)
+  userscriptInitScript, // injects the built userscript with stand-ins for the script manager's functions; window.__fakeGm.dump() returns the stored values; `persistGm: true` keeps them across the tab's page loads (sessionStorage), `sharedGm: true` shares them between the context's tabs (localStorage)
   parseHeader,
   scriptSettings, // the GM values the script reads at start
   World, // the in-memory world; createWorld() in world/world.mjs builds the base one
@@ -52,6 +52,11 @@ walkthrough answers it through this hook (`tools/walkthrough/card-route.mjs`).
   group a custom feed's posts by thread. The feed is longer than bsky.app's first page of 30 items, so the oldest posts
   load only when scrolled to. Writes (likes, posts, follows) change the world. `ENDPOINTS.md` lists
   what bsky.app calls and what the fake answers.
+- **Trending topics** (`withTrends`): `getTrends` lists them, and each has a feed of posts that stay
+  out of the timeline. For what the builder has no method for, `withEdit((world, refs) => …)`
+  changes the finished world, e.g. to have a topic list a feed post
+  (`world.topicFeeds.get(id).push(uri)`), to add a post replying to or quoting a listed one, or to
+  save posts (`world.bookmarks`); what it returns is added to `refs()`.
 - **Reposts and quotes of a post**: `getRepostedBy` lists the reposts the world recorded
   (`world.reposts`: `addRepost`, demo.test's own reposts, and `addReposter({uri, by, createdAt |
 minutesAgo, timeline?})`, which also raises the post's `repostCount`, as a repost made while the
@@ -59,6 +64,8 @@ minutesAgo, timeline?})`, which also raises the post's `repostCount`, as a repos
   `getQuotes` lists the posts whose quote embed points at the post; `addQuote({uri, author, text,
 createdAt | minutesAgo, timeline?})` adds one (and raises `quoteCount`). Both answer newest
   first and page with a cursor.
+- **Searches** (`searchPostsV2`) work on the world's posts, by what they quote, link to or reply
+  to, and answer differently without a login; `ENDPOINTS.md` has the rules.
 - **Skylens** (`fake/skylens.mjs`): the script's request for Skylens' public stats file
   (`https://skylens.redflag.ps/stats.json`) is answered from the world too: its all-time and
   last-24-hours most-blocked lists (`teasers.alltime.blocked` and `top.blocked24h`) list the

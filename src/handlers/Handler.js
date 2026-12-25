@@ -97,7 +97,12 @@ export class Handler {
       } else if (event.key === '?') {
         event.preventDefault();
         this.shortcutOverlay.toggle(this.name);
-      } else if (event.key === 'W' && !event.ctrlKey && this.config.get('watchThreads')) {
+      } else if (
+        event.key === 'W' &&
+        !event.ctrlKey &&
+        // The Watched tab is there when it has threads or topics to show
+        (this.config.get('watchThreads') || this.config.get('trendingTopics'))
+      ) {
         event.preventDefault();
         document.dispatchEvent(new window.CustomEvent(OPEN_WATCHED_TAB_EVENT));
       }

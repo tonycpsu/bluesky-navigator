@@ -17,14 +17,19 @@ function followUri(world, did) {
   return `at://${world.me}/app.bsky.graph.follow/${rkeyFor(`follow:${did}`)}`;
 }
 
+function blockUri(world, did) {
+  return `at://${world.me}/app.bsky.graph.block/${rkeyFor(`block:${did}`)}`;
+}
+
 function viewerState(world, did) {
   const viewer = {
-    muted: false,
+    muted: world.mutes.has(did),
     mutedOnlyReposts: false,
     mutedOnlyQuoteposts: false,
     blockedBy: false,
   };
   if (world.follows.has(did)) viewer.following = followUri(world, did);
+  if (world.blocks.has(did)) viewer.blocking = blockUri(world, did);
   return viewer;
 }
 
@@ -198,7 +203,7 @@ function quoteView(world, uri, state) {
         did: quoted.authorDid,
         viewer: {
           blockedBy: false,
-          blocking: `at://${world.me}/app.bsky.graph.block/${rkeyFor(`block:${quoted.authorDid}`)}`,
+          blocking: blockUri(world, quoted.authorDid),
         },
       },
     };
@@ -248,7 +253,8 @@ function interactionUri(world, flag, collection, uri) {
 export function postView(world, uri) {
   const post = world.posts.get(uri);
   if (!post) throw new Error(`Unknown post: ${uri}`);
-  const viewer = { bookmarked: false, threadMuted: false, embeddingDisabled: false };
+  const bookmarked = world.bookmarks.includes(uri);
+  const viewer = { bookmarked, threadMuted: false, embeddingDisabled: false };
   if (post.viewer.like)
     viewer.like = interactionUri(world, post.viewer.like, 'app.bsky.feed.like', uri);
   if (post.viewer.repost)

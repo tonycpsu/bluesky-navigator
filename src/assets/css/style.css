@@ -5821,6 +5821,56 @@ body.bsky-nav-fit-posts .item:not(.item .item):not(.bsky-nav-fit-capture) [data-
   to { opacity: 0; transform: translateX(-50%) translateY(20px); }
 }
 
+/* The message after muting a topic, with Undo (src/topics/muteToast.js) */
+.bsky-nav-mute-toast {
+  /* It stays for 10 seconds, so above the status bar, which counts the muted posts */
+  bottom: 56px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(480px, calc(100vw - 32px));
+  padding: 8px 8px 8px 20px;
+  font-family: var(--bsky-nav-font-family);
+  font-size: var(--bsky-nav-font-md);
+  line-height: 1.4;
+}
+
+/* On a phone bsky.app's navigation is below the status bar */
+@media only screen and (max-width: 800px) {
+  .bsky-nav-mute-toast {
+    bottom: 116px;
+  }
+}
+
+.bsky-nav-mute-toast-message {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.bsky-nav-mute-toast-undo {
+  flex-shrink: 0;
+  margin: 0;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: var(--bsky-nav-radius-full);
+  background: transparent;
+  color: var(--bsky-nav-accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.bsky-nav-mute-toast-undo:hover {
+  background: var(--bsky-nav-bg-muted);
+}
+
+.bsky-nav-mute-toast-undo:focus-visible {
+  outline: var(--bsky-nav-ring-width) solid var(--bsky-nav-accent);
+  outline-offset: 1px;
+}
+
 /* Sync menu divider */
 .sync-menu-divider {
   margin: 4px 0;
@@ -7103,6 +7153,12 @@ html:not([data-bsky-nav-theme="dim"]):not([data-bsky-nav-theme="dark"]) .bsky-na
   text-overflow: ellipsis;
 }
 
+/* A topic toast's first line ends with its count, so it wraps instead of being cut off */
+.bsky-nav-toast[data-toast-kind='topic'] .bsky-nav-toast-author {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .bsky-nav-toast-handle {
   font-size: 13px;
   color: var(--bsky-nav-text-medium);
@@ -7959,6 +8015,224 @@ html[data-bsky-nav-theme="dark"] {
   outline-offset: 1px;
 }
 
+/* Watched topics and the trending list, below the watched threads */
+.bsky-nav-watched-section-heading {
+  margin: 24px 16px 4px;
+  color: var(--bsky-nav-text);
+  font-size: var(--bsky-nav-font-md);
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.bsky-nav-watched-section-empty,
+.bsky-nav-watched-topic-empty {
+  margin: 8px 16px;
+  color: var(--bsky-nav-text-medium);
+  font-size: var(--bsky-nav-font-sm);
+  line-height: 1.45;
+}
+
+.bsky-nav-watched-topic-empty {
+  margin: 8px 0 0;
+}
+
+.bsky-nav-watched-topic-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.bsky-nav-watched-topic-heading {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font: inherit;
+}
+
+.bsky-nav-watched-topic-toggle,
+.bsky-nav-watched-trend-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  min-width: 0;
+  line-height: 1.4;
+}
+
+.bsky-nav-watched-topic-toggle {
+  position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  padding: 4px 0 4px 18px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
+
+.bsky-nav-watched-topic-toggle::before {
+  content: '';
+  position: absolute;
+  top: 0.7em;
+  left: 3px;
+  border: 4px solid transparent;
+  border-left: 6px solid var(--bsky-nav-text-medium);
+}
+
+.bsky-nav-watched-topic-toggle[aria-expanded="true"]::before {
+  transform: rotate(90deg);
+  transform-origin: 3px 4px;
+}
+
+.bsky-nav-watched-topic-name,
+.bsky-nav-watched-trend-link {
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.bsky-nav-watched-topic-toggle:hover .bsky-nav-watched-topic-name,
+.bsky-nav-watched-trend-link:hover {
+  text-decoration: underline;
+}
+
+.bsky-nav-watched-topic-count {
+  flex-shrink: 0;
+  color: var(--bsky-nav-accent);
+  font-size: var(--bsky-nav-font-xs);
+  font-weight: 600;
+}
+
+.bsky-nav-watched-topic-status,
+.bsky-nav-watched-topic-via {
+  color: var(--bsky-nav-text-medium);
+  font-size: var(--bsky-nav-font-xs);
+}
+
+/* How a post was found; long names make way for it */
+.bsky-nav-watched-topic-via {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.bsky-nav-watched-topic-bell {
+  flex-shrink: 0;
+  margin: 0;
+  padding: 6px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--bsky-nav-text-medium);
+  line-height: 0;
+  cursor: pointer;
+  transition: background-color var(--transition-duration) var(--bsky-nav-ease);
+}
+
+.bsky-nav-watched-topic-bell:hover {
+  background-color: var(--bsky-nav-bg-muted);
+}
+
+.bsky-nav-watched-topic-bell[aria-pressed="true"] {
+  color: var(--bsky-nav-accent);
+}
+
+.bsky-nav-watched-topic-bell[aria-pressed="true"] .bsky-nav-watched-topic-bell-body {
+  fill: currentColor;
+}
+
+.bsky-nav-watched-topic-mute {
+  flex-shrink: 0;
+  margin: 0;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--bsky-nav-text-medium);
+  font: inherit;
+  font-size: var(--bsky-nav-font-sm);
+  line-height: 20px;
+  cursor: pointer;
+  transition: background-color var(--transition-duration) var(--bsky-nav-ease);
+}
+
+.bsky-nav-watched-topic-mute:hover {
+  background-color: var(--bsky-nav-bg-muted);
+}
+
+.bsky-nav-watched-topic-toggle:focus-visible,
+.bsky-nav-watched-topic-mute:focus-visible,
+.bsky-nav-watched-topic-bell:focus-visible,
+.bsky-nav-watched-topic-page:focus-visible,
+.bsky-nav-watched-trend-link:focus-visible {
+  outline: var(--bsky-nav-ring-width) solid var(--bsky-nav-accent);
+  outline-offset: 1px;
+}
+
+.bsky-nav-watched-topic-likes {
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--bsky-nav-text-low);
+}
+
+/* Seen posts stay listed for a day, dimmed */
+.bsky-nav-watched-topic-post-seen .bsky-nav-watched-reply-name,
+.bsky-nav-watched-topic-post-seen .bsky-nav-watched-reply-handle,
+.bsky-nav-watched-topic-post-seen .bsky-nav-watched-topic-via,
+.bsky-nav-watched-topic-post-seen .bsky-nav-watched-reply-text {
+  color: var(--bsky-nav-text-low);
+}
+
+.bsky-nav-watched-section .bsky-nav-watched-actions {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.bsky-nav-watched-topic-page {
+  color: var(--bsky-nav-accent);
+  font-size: var(--bsky-nav-font-sm);
+  text-decoration: none;
+}
+
+.bsky-nav-watched-topic-page:hover {
+  text-decoration: underline;
+}
+
+.bsky-nav-watched-trend {
+  padding: 6px 16px;
+  border-bottom: 1px solid var(--bsky-nav-border);
+}
+
+.bsky-nav-watched-trend-rank {
+  flex-shrink: 0;
+  min-width: 20px;
+  padding: 4px 0;
+  color: var(--bsky-nav-text-low);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  text-align: right;
+}
+
+.bsky-nav-watched-trend-main {
+  flex: 1;
+  padding: 4px 0;
+}
+
+.bsky-nav-watched-trend-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.bsky-nav-watched-topic-limit {
+  margin: 2px 0 6px 28px;
+  color: var(--bsky-nav-negative-text);
+  font-size: var(--bsky-nav-font-sm);
+  line-height: 1.4;
+}
+
 /* Unseen watched replies on the Notifications nav link. Outlined, and at the 24px icon's
    bottom-right: Bluesky's filled unread badge ends 15px down its top-right, and the label
    starts 8px to the right, so ours sits below the one, right-aligned with it, and grows left,
@@ -8178,6 +8452,268 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
   text-transform: uppercase;
   white-space: nowrap;
   align-self: center;
+}
+
+/* ==========================================================================
+   Topic badge: the trending topics a post is in, on a line of its own at the top of the post
+   (src/topics/topicBadge.js)
+   ========================================================================== */
+
+.bsky-nav-topic-slot {
+  display: flex;
+  min-width: 0;
+  padding-bottom: 4px;
+  /* Not part of a post's copied text */
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.bsky-nav-topic-badge {
+  position: relative;
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  height: 17px;
+  margin: 0;
+  padding: 0 6px;
+  border: 1px solid color-mix(in srgb, var(--bsky-nav-text-medium) 60%, transparent);
+  border-radius: var(--bsky-nav-radius-full);
+  background: transparent;
+  color: var(--bsky-nav-text-medium);
+  font-family: var(--bsky-nav-font-family);
+  font-size: var(--bsky-nav-font-xs);
+  font-weight: 500;
+  line-height: 15px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.bsky-nav-topic-badge-guessed {
+  border-style: dashed;
+}
+
+/* A taller target than the pill shows */
+.bsky-nav-topic-badge::after {
+  content: '';
+  position: absolute;
+  inset: -4px 0;
+}
+
+.bsky-nav-topic-badge:hover,
+.bsky-nav-topic-badge[aria-expanded="true"] {
+  background: var(--bsky-nav-bg-muted);
+  color: var(--bsky-nav-text);
+}
+
+.bsky-nav-topic-badge:focus-visible {
+  outline: var(--bsky-nav-ring-width) solid var(--bsky-nav-accent);
+  outline-offset: 1px;
+}
+
+.bsky-nav-topic-badge-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bsky-nav-topic-badge-more {
+  flex: none;
+}
+
+.bsky-nav-topic-badge-more:empty {
+  display: none;
+}
+
+/* ==========================================================================
+   Posts in muted topics on Home (src/handlers/mutedPosts.js)
+   ========================================================================== */
+
+/* Above a post shown again by a click on the count, or opened */
+.bsky-nav-muted-line {
+  display: block;
+  min-width: 0;
+  padding-bottom: 4px;
+  overflow: hidden;
+  color: var(--bsky-nav-text-medium);
+  font-family: var(--bsky-nav-font-family);
+  font-size: var(--bsky-nav-font-xs);
+  line-height: 17px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  /* Not part of a post's copied text */
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* The row of a collapsed post shows its line, although the post in it is hidden. `:not(#_)` outranks
+   the rules above that hide such a row or, in bsky.app's virtualized list, make it 0px high. */
+div:has(> .bsky-nav-muted-stub):not(#_) {
+  display: block !important;
+  height: auto !important;
+  margin: 0 !important;
+  border-top: 1px solid var(--bsky-nav-border) !important;
+}
+
+.bsky-nav-muted-stub {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding: 4px 16px;
+  color: var(--bsky-nav-text-medium);
+  font-family: var(--bsky-nav-font-family);
+  font-size: var(--bsky-nav-font-sm);
+  line-height: 20px;
+  white-space: pre;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.bsky-nav-muted-stub-topic,
+.bsky-nav-muted-stub-author {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Where both don't fit, the topic gives way first */
+.bsky-nav-muted-stub-author {
+  flex-shrink: 0;
+  max-width: 50%;
+}
+
+.bsky-nav-muted-stub-show {
+  flex: none;
+  margin: 0;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: var(--bsky-nav-radius-full);
+  background: transparent;
+  color: var(--bsky-nav-link);
+  font: inherit;
+  cursor: pointer;
+}
+
+.bsky-nav-muted-stub-show:hover {
+  background: var(--bsky-nav-bg-muted);
+}
+
+.bsky-nav-muted-stub-show:focus-visible {
+  outline: var(--bsky-nav-ring-width) solid var(--bsky-nav-accent);
+  outline-offset: 1px;
+}
+
+/* How many posts only their muted topic hides, in the status bar */
+.bsky-nav-muted-count {
+  flex: none;
+  align-self: center;
+  margin: 0;
+  padding: 2px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--bsky-nav-radius-full);
+  background: transparent;
+  color: var(--bsky-nav-text-medium);
+  font-family: var(--bsky-nav-font-family);
+  font-size: var(--bsky-nav-font-xs);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/* On a phone the status bar keeps to one row: the count shares the middle with the position */
+@media only screen and (max-width: 800px) {
+  div#statusBarCenter:has(> .bsky-nav-muted-count) {
+    flex: 5 1 0;
+    min-width: 0;
+  }
+
+  div#statusBarCenter:has(> .bsky-nav-muted-count) > #infoIndicator {
+    min-width: 0;
+    padding: 0 4px;
+  }
+
+  .bsky-nav-muted-count {
+    flex: 0 1 auto;
+    padding: 2px 6px;
+    white-space: normal;
+  }
+}
+
+.bsky-nav-muted-count:hover {
+  background: var(--bsky-nav-bg-muted);
+  color: var(--bsky-nav-text);
+}
+
+.bsky-nav-muted-count[aria-pressed="true"] {
+  border-color: var(--bsky-nav-border-strong);
+  color: var(--bsky-nav-text);
+}
+
+.bsky-nav-muted-count:focus-visible {
+  outline: var(--bsky-nav-ring-width) solid var(--bsky-nav-accent);
+  outline-offset: 1px;
+}
+
+/* The badge's menu (src/topics/topicMenu.js), placed by script against the badge, with the look
+   of .bsky-nav-menu-feedback-menu */
+.bsky-nav-topic-menu {
+  position: fixed;
+  z-index: var(--z-tooltip);
+  box-sizing: border-box;
+  width: 300px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  font-family: var(--bsky-nav-font-family);
+  font-size: var(--bsky-nav-font-md);
+}
+
+.bsky-nav-topic-menu-topic + .bsky-nav-topic-menu-topic {
+  border-top: 1px solid var(--bsky-nav-border);
+}
+
+.bsky-nav-topic-menu-name {
+  padding: 12px 16px 0;
+  font-weight: 600;
+  line-height: var(--bsky-nav-leading-snug);
+  overflow-wrap: anywhere;
+}
+
+.bsky-nav-topic-menu-description {
+  padding: 4px 16px 0;
+  color: var(--bsky-nav-text-medium);
+  font-size: var(--bsky-nav-font-sm);
+  line-height: var(--bsky-nav-leading-snug);
+  overflow-wrap: anywhere;
+}
+
+.bsky-nav-topic-menu .bsky-nav-topic-menu-item {
+  display: block;
+  padding: 10px 16px;
+  color: var(--bsky-nav-text);
+  text-decoration: none;
+  outline: none;
+}
+
+.bsky-nav-topic-menu-description + .bsky-nav-topic-menu-item,
+.bsky-nav-topic-menu-name + .bsky-nav-topic-menu-item {
+  margin-top: 8px;
+}
+
+.bsky-nav-topic-menu .bsky-nav-topic-menu-item:focus-visible {
+  box-shadow: inset 0 0 0 var(--bsky-nav-ring-width) var(--bsky-nav-accent);
+}
+
+.bsky-nav-topic-menu-notice:not(:empty) {
+  position: sticky;
+  bottom: 0;
+  background: var(--bsky-nav-surface);
+  padding: 10px 16px 12px;
+  border-top: 1px solid var(--bsky-nav-border);
+  color: var(--bsky-nav-negative-text);
+  font-size: var(--bsky-nav-font-sm);
+  line-height: var(--bsky-nav-leading-snug);
 }
 
 /* ==========================================================================

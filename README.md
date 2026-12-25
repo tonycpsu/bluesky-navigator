@@ -215,6 +215,108 @@ device the same replies show as new on another, minus any already read on either
 
 [▶ Watch the clip](https://tonycpsu.github.io/bluesky-navigator/#ages-watch)
 
+### Watching trending topics
+
+The Watched tab on Notifications (`W`) also lists Bluesky's 25 trending topics under **Trending
+now**. Click a topic's bell to watch it: it moves into **Topics you're watching** as well, and stays
+there until you stop watching it (click the bell again), even after it drops off the trending list.
+Expand a watched topic to read its new posts, newest first, and click one to open its thread; the
+posts listed are marked seen and stay, dimmed, for 24 hours. New posts arrive as a digest toast,
+never one toast per post: about every 3 hours for a busy topic (10 or more posts in the last hour)
+and about hourly otherwise, counted from when you started watching. Topics due around the same time
+share a toast, and there are at least 9 minutes between two of these toasts. A topic with no new
+posts for 24 hours is marked **Ended**; it keeps its posts, is still checked hourly for a week and
+whenever it trends again, and resumes if new posts appear. You can watch up to 20 active topics, and
+50 including ended ones.
+
+Bluesky lists only some of a topic's posts (about 150 of a busy one), so watched topics are also
+searched for new posts that quote the listed ones or share a link that at least 3 accounts in the
+topic have shared. They appear among the others, labeled **Quote** or **Shared link**, and count as
+new posts in the digests. Posts that share a link without any words of their own, or that link to
+more than 3 pages, are left out. Turn this off with **Find more posts in watched topics** (Topics
+settings, on by default). **Include replies to the topic's posts** (off by default) adds new replies
+in the topic's most active threads, labeled **Reply**, with or without the other setting. A topic
+keeps up to 200 posts; beyond that, posts you saw over a day ago go first (except in ended topics),
+then those found by searching. The number of posts here can differ from the count Bluesky shows for
+a topic: not every post it counts can be found, and some found here may not be in its count.
+
+A topic can't be both watched and [muted](#muting-topics): watching a muted topic unmutes it, and
+muting a watched one stops watching it. Muted topics are left out of **Trending now** and of
+new-topic alerts.
+
+Uses **Trending topics** (Topics settings, on by default). **Alert on new trending topics**
+(off by default) shows a toast when a topic new to the list matches **Topic keywords** (whole words
+or phrases in its name or description) or **Topic categories**, both comma-separated; more than
+three matches at once share one toast, and the other new topics are collected into one toast an
+hour. Topic toasts need **Toast notifications**. Topics are checked every 10 minutes while a Bluesky
+tab is visible, and watched topics sync between devices when remote state sync is on. No App
+Password is needed, but without one (AT Protocol settings), posts by accounts you've muted or
+blocked can't be left out, and each search for more posts finds only the newest 100; with one that
+isn't working, topics aren't checked for new posts.
+
+### Topic badges
+
+With **Show topic badges on posts** on (Topics settings, off by default, shown while
+**Trending topics** is on), posts that belong to one of Bluesky's trending topics get a small badge
+with the topic's name at the top, and `+1` if they are in another topic too. A solid outline
+means Bluesky itself lists the post in the topic. A dashed one means the script recognized it: it
+replies in a listed post's thread, quotes a listed post, shares a link or quoted post that at least
+3 accounts in the topic have shared, or continues its author's own tagged thread. Hover over the
+badge for the topic's summary and the reason. In an unrolled thread, later posts have a badge only if
+their topics differ from the first post's.
+
+Click a badge, or press `#` on the selected post, for the topic's menu: its description, **Watch** /
+**Stop watching**, **Open topic page**, and **Mute topic** / **Unmute topic**. Trending now in the
+Watched tab says how many of the posts loaded on Home since the page opened are tagged, and why,
+e.g. "41 of 260 posts tagged: 25 listed, 9 by thread, 4 by quote, 3 by link".
+
+This reads all 25 trending topics about every 30 minutes, which uses about 5 MB of data an hour
+while Bluesky is open and visible. Looking up the posts you see (in feeds, profiles and threads)
+comes on top of that. With the setting off and no topic muted, nothing extra is read. What it
+collects (up to about 3.3 MB) stays on the device, and turning the setting off deletes it, except
+what muting still needs. No App Password is needed.
+
+### Muting topics
+
+Mute a trending topic to see less of it on your Home feeds: press `M` on the selected post, choose
+**Mute topic** in a badge's menu (or `#`), or click **Mute** beside the topic in the Watched tab
+(`W`). `M` needs **Show topic badges on posts**; if the post is in several topics, the menu opens to
+choose one. On profiles `M` still mutes the account. The other two ways work with badges off.
+
+A post is in a topic for the same reasons it would get a badge: Bluesky lists it, it replies in a
+listed post's thread, quotes a listed post, shares a link or quoted post that at least 3 accounts in
+the topic have shared, or continues its author's tagged thread. For a repost, the reposted post
+counts. Posts shown as one group are muted together when the first one matches; when only a later
+one does, only that one is muted (in an unrolled thread it stays). Your own posts, posts and
+threads you watch, and posts that are also in a watched topic are never muted, nor is a group
+holding one. Posts that only talk about the subject, with no listing, link, quote or thread to go
+by, get through. Only Home feeds are affected, not profiles, search, saved posts, post pages or
+notifications.
+
+**Posts in muted topics** (Topics settings, shown while **Trending topics** is on) sets what happens
+to them. **Hide** (the default) takes them out of the feed, and the status bar says how many, e.g.
+"12 in muted topics"; click that to show them in place, each under a line naming the topic, and
+again to hide them. **Collapse** leaves one line per post or muted group, e.g. "Muted: Kerch Bridge
+attack · @author · Show"; **Show** opens it until the page reloads. `j` / `k` skip collapsed posts.
+Muting never marks a post read.
+
+Muting applies to the loaded feed at once, and shows a message with **Undo** for 10 seconds, which
+also restores a watch that muting ended. A post recognized later is muted at once if it is below the
+screen; one on the screen or above it waits for the next reload, feed change, sort, refresh, load of
+newer posts, or change of the filter or unread-only view, so it doesn't vanish while you read. On a
+fresh feed, until you first scroll, click or press a key, matches are muted as they are found.
+
+The Watched tab's **Muted topics** section has **Unmute** and the number of posts each mute has
+caught on Home since the page loaded. You can mute up to 20 topics. A mute ends by itself once a
+check finds that the topic's feed has listed nothing new for 7 days. Mutes sync between devices when
+remote state sync is on; each device collects the topics' posts itself. Turning **Trending topics**
+off shows all posts again and keeps the mutes.
+
+A muted topic is read about every 30 minutes, also with badges off (about 0.2 MB of data an hour
+per topic, plus lookups of the posts you see) and after it leaves the trending list. No App Password
+is needed; with one that isn't working, topics aren't read, and only posts listed in what was
+collected before are caught.
+
 ### Author timeouts
 
 `!` on a post opens the timeout popup: pick how long (1 hour to 30 days) and confirm, and the
@@ -327,6 +429,8 @@ post, or profile).
  | S            | open share menu                                    |
  | w            | watch/unwatch thread for new replies               |
  | Alt+w        | watch menu: replies, reposts, quotes (Option+w)    |
+ | #            | topic menu: trending topics the post is in         |
+ | M            | mute the post's trending topic (Home feeds)        |
  | ] / [        | next / previous new reply of a watched thread      |
  | c            | capture selected post screenshot to clipboard      |
  | C            | capture a clean screenshot (no script styling)     |
@@ -380,6 +484,7 @@ post, or profile).
  | Alt+f        | open feeds page                                    |
  | Alt+l        | open lists page                                    |
  | Alt+p        | open profile page                                  |
+ | W            | open the Watched tab (watched threads and topics)  |
  | Alt+,        | open settings page                                 |
  | Alt+.        | open Bluesky Navigator config panel                |
  | x            | dismiss oldest toast notification                  |

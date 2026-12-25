@@ -10,6 +10,7 @@ import {
   needsListing,
   stopPaging,
 } from './engagement.js';
+import { PollerTimeouts, REAL_TIMERS, REAL_VISIBILITY } from './pollerTools.js';
 import { resolveKinds } from './watchKinds.js';
 
 export const DEFAULT_INTERVAL_MS = 180000;
@@ -26,20 +27,6 @@ const NO_OPTIONS = () => ({ reposts: false, quotes: false });
 function validIntervalMs(ms) {
   return Number.isFinite(ms) && ms >= MIN_ROUND_SPACING_MS ? ms : DEFAULT_INTERVAL_MS;
 }
-
-const REAL_TIMERS = {
-  setTimeout: (fn, ms) => setTimeout(fn, ms),
-  clearTimeout: (id) => clearTimeout(id),
-  now: () => Date.now(),
-};
-
-const REAL_VISIBILITY = {
-  isHidden: () => typeof document !== 'undefined' && document.hidden,
-  onChange: (cb) => {
-    document.addEventListener('visibilitychange', cb);
-    return () => document.removeEventListener('visibilitychange', cb);
-  },
-};
 
 export class WatchPoller {
   constructor({
@@ -64,14 +51,12 @@ export class WatchPoller {
     this.getKinds = getKinds ?? ((record) => resolveKinds(record, this.getOptions()));
     this.intervalMs = validIntervalMs(intervalMs);
     this.timers = timers;
+    this.timeouts = new PollerTimeouts(timers);
     this.visibility = visibility;
     this.started = false;
     this.running = false;
-    this.timerId = null;
     this.unsubscribe = null;
     this.stopRequested = false;
-    // Pending sleeps (a round's gap, and a checkNow's listing gaps can overlap it)
-    this.sleepers = new Set();
     this.lastRoundStartedAt = -Infinity;
   }
 
@@ -86,11 +71,8 @@ export class WatchPoller {
   stop() {
     this.started = false;
     this.stopRequested = true;
-    this._clearTimer();
-    for (const sleeper of [...this.sleepers]) {
-      this.timers.clearTimeout(sleeper.id);
-      sleeper.resolve();
-    }
+    this.timeouts.unschedule();
+    this.timeouts.wakeAll();
     if (this.unsubscribe) {
       this.unsubscribe();
       this.unsubscribe = null;
@@ -118,7 +100,7 @@ export class WatchPoller {
           const outcome = await this._checkOne(watches[i]);
           if (outcome === 'stop') break;
           if (outcome === 'done') checked++;
-          if (i < watches.length - 1) await this._sleep(CHECK_GAP_MS);
+          if (i < watches.length - 1) await this.timeouts.sleep(CHECK_GAP_MS);
           if (this.stopRequested) break;
         }
       } catch (error) {
@@ -215,7 +197,7 @@ export class WatchPoller {
     let cursor;
     let newFound = 0;
     for (let page = 0; page < MAX_ENGAGEMENT_PAGES; page++) {
-      await this._sleep(LISTING_GAP_MS);
+      await this.timeouts.sleep(LISTING_GAP_MS);
       if (this.stopRequested || this.api.isRateLimited()) return null;
       let data;
       try {
@@ -239,31 +221,8 @@ export class WatchPoller {
     return { listed, more: Boolean(cursor) };
   }
 
-  _sleep(ms) {
-    return new Promise((resolve) => {
-      const sleeper = { id: null, resolve: null };
-      sleeper.resolve = () => {
-        this.sleepers.delete(sleeper);
-        resolve();
-      };
-      sleeper.id = this.timers.setTimeout(sleeper.resolve, ms);
-      this.sleepers.add(sleeper);
-    });
-  }
-
-  _clearTimer() {
-    if (this.timerId !== null) {
-      this.timers.clearTimeout(this.timerId);
-      this.timerId = null;
-    }
-  }
-
   _schedule() {
-    this._clearTimer();
-    this.timerId = this.timers.setTimeout(() => {
-      this.timerId = null;
-      this._tick();
-    }, this.intervalMs);
+    this.timeouts.schedule(() => this._tick(), this.intervalMs);
   }
 
   async _tick() {
@@ -280,9 +239,9 @@ export class WatchPoller {
   _onVisibilityChange() {
     if (!this.started) return;
     if (this.visibility.isHidden()) {
-      this._clearTimer();
+      this.timeouts.unschedule();
     } else if (this.timers.now() - this.lastRoundStartedAt >= MIN_ROUND_SPACING_MS) {
-      this._clearTimer();
+      this.timeouts.unschedule();
       this._tick();
     } else {
       this._schedule();

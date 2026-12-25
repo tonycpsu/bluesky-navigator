@@ -43,7 +43,7 @@ the UI.
 | `<pds>.<region>.host.bsky.network` | The account's PDS. **Every authenticated XRPC call goes here** (to `session.currentAccount.pdsUrl`), with `atproto-proxy` choosing the appview or chat service. The test account's PDS was in the `us-east` region.                                                                                                                | fake                                                                                                           |
 | `bsky.social`                      | The entryway: `describeServer` and `createSession` when the login form's identifier doesn't resolve to a PDS. The userscript's `BlueskyAPI` defaults to it too (`src/api.js`).                                                                                                                                                     | fake                                                                                                           |
 | `public.api.bsky.app`              | Unauthenticated appview reads, before login: `ageassurance.getConfig`, `unspecced.getConfig`, `labeler.getServices`, `unspecced.getTrends`, `identity.resolveHandle` (login form), `_health`                                                                                                                                       | fake                                                                                                           |
-| `api.bsky.app`                     | Logged-out Discover feed (`app.bsky.feed.getFeed`)                                                                                                                                                                                                                                                                                 | fake (only needed logged out)                                                                                  |
+| `api.bsky.app`                     | Logged-out Discover feed (`app.bsky.feed.getFeed`); the userscript's searches without an app password (`app.bsky.feed.searchPostsV2`)                                                                                                                                                                                              | fake (only needed logged out)                                                                                  |
 | `plc.directory`                    | `GET /:did`. Seen in an earlier run at login, after `resolveHandle` succeeded, to find the PDS from the DID document. In the final run `resolveHandle` answered 400 and login went to `bsky.social` instead.                                                                                                                       | fake or abort (the fake can make `resolveHandle` fail, or answer with a DID document pointing at the fake PDS) |
 | `cdn.bsky.app`                     | Images: `/img/{avatar,avatar_thumbnail,banner,feed_thumbnail}/plain/:did/:cid…` (served as `image/webp`; some avatar thumbnails returned 404)                                                                                                                                                                                      | fake                                                                                                           |
 | `video.bsky.app`                   | HLS for video embeds: `/watch/:did/:cid/playlist.m3u8`, `/{360p,720p}/video.m3u8`, segments `videoN.ts` (302 to `video.cdn.bsky.app`), `/subtitles/en.{m3u8,vtt}`, `/thumbnail.jpg` (302)                                                                                                                                          | fake or abort (no videos in fixtures)                                                                          |
@@ -357,9 +357,11 @@ must either return a `didDoc` that points at itself, or omit `didDoc`.
 | `getLists`                            | `GET app.bsky.graph.getLists` (`actor`, `limit=100`, `cursor`)                          | read  | yes (recon's own call)                         |
 | `getMyFollowDids`                     | `GET app.bsky.graph.getFollows` (`actor` self, `limit=100`, `cursor`)                   | read  | yes (bsky.app's, `limit=10`)                   |
 | `getFollowersCounts`                  | `GET app.bsky.actor.getProfiles` (`actors`, up to 25)                                   | read  | yes                                            |
+| `getProfiles`                         | `GET app.bsky.actor.getProfiles` (`actors`, up to 25)                                   | read  | yes                                            |
 | `getPosts`                            | `GET app.bsky.feed.getPosts` (`uris`, up to 25)                                         | read  | no (bsky.app's own call)                       |
 | `getRepostedBy`                       | `GET app.bsky.feed.getRepostedBy` (`uri`, `limit=100`, `cursor`)                        | read  | no (lexicon)                                   |
 | `getQuotes`                           | `GET app.bsky.feed.getQuotes` (`uri`, `limit=100`, `cursor`)                            | read  | no (lexicon)                                   |
+| `searchPosts`                         | `GET app.bsky.feed.searchPostsV2` (one filter, `sort=recent`, `limit=100`, `cursor`)    | read  | no (lexicon)                                   |
 | `getListMembers`                      | `GET app.bsky.graph.getList` (`list`, `limit=100`, `cursor`)                            | read  | yes (recon's own call)                         |
 | `getNotifications`                    | `GET app.bsky.notification.listNotifications`                                           | read  | yes                                            |
 | `markNotificationsSeen`               | `POST app.bsky.notification.updateSeen` (`{seenAt}`)                                    | write | no (blocked)                                   |
@@ -377,6 +379,23 @@ ProfileView[]}` (profiles only, no repost times); `getQuotes` → `{uri, cid?, c
 PostView[]}` (`sort` defaults to `latest`, newest first). The fake lists reposts the world
 recorded (`addRepost`, `addReposter`, demo.test's own reposts) newest first, and quotes as the
 posts whose quote embed points at the post, newest first; both page with `cursor`.
+
+`searchPosts` finds more posts in watched topics, with `atproto-proxy:
+did:web:api.bsky.app#bsky_appview`; without an app password the script asks `api.bsky.app` itself.
+The answer is `{posts: PostView[], cursor?, hitsTotal?}`. What Bluesky does is from the checks in
+`docs/superpowers/specs/2026-12-24-topic-search-design.md` unless another source is given. The fake
+knows three filters, each of which can be repeated except the last, and a post must match all that
+are given: `embeddedAtUris` (quotes any of these posts), `urls` (links to any of these pages, in its
+card or text; `www.`, a final slash and `utm_` parameters don't count, `http` and `https` differ)
+and `threadRootUri` (is a reply in this thread, nested or not). It answers newest first and pages
+with `cursor`; the default `limit` of 25 is an assumption. As on Bluesky, 400 `InvalidRequest` for
+no filter, for a `urls` value without `http(s)` and for `since` with `urls` or `embeddedAtUris` (the
+fake refuses any `since`, which the script must not send); without a login, 403 `Forbidden` for a
+`cursor`, and for any search on `public.api.bsky.app`. Checked live on 2026-12-24, apart from the
+design's list: how `urls` are matched, the refusal of one without `http(s)`, and the name
+`Forbidden`. The refusal for no filter is from the API's description. Posts by muted and blocked
+accounts are returned, and with a login their author's `viewer` says so (not yet checked on Bluesky;
+it makes a test of the script's own filter possible); without one there is no `viewer`.
 
 Write responses per the lexicons (not recorded): `createRecord` → `{uri, cid, commit?: {cid, rev},
 validationStatus?}`, `deleteRecord` → `{commit?}`, `uploadBlob` → `{blob: {$type: "blob", ref:
@@ -444,7 +463,18 @@ shows content in the scenes:
 - `tools.ozone.inbox.getUnreadCount` → `{"unreadCounts": {"accountStatus": 0, "reports": 0, "subjects": 0, "total": 0}}`
 - `app.bsky.ageassurance.getState` → `{state: {status: "unknown", access: …}, metadata: {accountCreatedAt}}`, and `app.bsky.ageassurance.getConfig` → `{regions: []}`
 - `app.bsky.unspecced.getConfig` → `{"checkEmailConfirmed": false, "liveNow": [], "topicsEnabled": false}`
-- `app.bsky.unspecced.getTrends` → `{"trends": [], "recIdStr": "0"}`
+- `app.bsky.unspecced.getTrends` → `{"trends": [], "recIdStr": "0"}`, unless the world has
+  trending topics (`withTrends`): then `world.trends` in order (`limit` 10 by default; over 25 is
+  400 `InvalidRequest`, as the real API answers), and `app.bsky.feed.getFeed` for
+  `at://did:plc:qrz3lhbyuxbeilrc6nekdqme/app.bsky.feed.generator/<topic>` pages the topic's posts
+  (`world.topicFeeds`), or answers 400 `UnknownFeed` for a topic with no feed there. As on the
+  real service, posts by accounts the user has muted or blocked (`world.mutes`, `world.blocks`)
+  are left out of a topic's feed, after paging, so nothing in it tells whose they were;
+  `app.bsky.actor.getProfiles` does (`viewer.muted`, `viewer.blocking`). For a topic's
+  own page, `getFeedGenerator` answers with the topic's name while it has a feed there
+- `app.bsky.feed.getPosts` and `app.bsky.actor.getProfiles` → 400 `InvalidRequest` for more than 25
+  posts or accounts; `getPosts` leaves out posts by blocked accounts (`world.blocks`)
+- `app.bsky.bookmark.getBookmarks` → the posts in `world.bookmarks` (none by default), in that order
 - `app.bsky.labeler.getServices` → `{"views": []}` (or the default moderation labeler with no labels)
 - `app.bsky.graph.getSuggestedFollowsByActor` → `{"suggestions": [], "recIdStr": "0"}`
 - `app.bsky.draft.getDrafts` → `{"drafts": [], "cursor": ""}`

@@ -64,6 +64,7 @@ const SHORTCUTS = {
       { keys: ['S'], description: 'Share menu' },
       { keys: ['w'], description: 'Watch/unwatch thread for new replies' },
       { keys: ['Alt+w'], description: 'Watch menu: choose replies, reposts, quotes' },
+      { keys: ['#'], description: 'Topic menu: topics this post belongs to' },
       { keys: ['i'], description: 'Open first link' },
       { keys: ['m'], description: "View media or link preview (an unrolled thread's too) / play video" },
       { keys: ['c'], description: 'Screenshot to clipboard' },
@@ -95,6 +96,10 @@ const SHORTCUTS = {
       { keys: [','], description: 'Refresh items' },
       { keys: ['.'], description: 'Toggle read status' },
     ],
+  },
+  'Trending Topics': {
+    contexts: ['feed'], // Home; on a profile M mutes the account
+    shortcuts: [{ keys: ['M'], description: 'Mute topic of post' }],
   },
   'Quick Filters': {
     contexts: ['feed', 'profile'], // Filters apply to feeds

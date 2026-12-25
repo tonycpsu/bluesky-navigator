@@ -3,7 +3,8 @@ import { Buffer } from 'node:buffer';
 import { test } from 'node:test';
 import { HARMLESS } from '../fake/allowlist.mjs';
 import { KNOWN_NUXS, createFakeBluesky } from '../fake/xrpc.mjs';
-import { WALKTHROUGH_NOW, createWorld } from '../world/world.mjs';
+import { worldBuilder } from '../world/builders.mjs';
+import { TOPIC_FEED_PREFIX, WALKTHROUGH_NOW, createWorld, textFacets } from '../world/world.mjs';
 
 function setup(extraPosts = 0) {
   const world = createWorld();
@@ -690,4 +691,362 @@ test('getQuotes lists quote posts newest first; addQuote raises the quote count'
     [newer, older]
   );
   assert.equal(res.json.posts[0].record.text, 'Newer quote');
+});
+
+function topicSetup(topics) {
+  const world = worldBuilder().withAccounts(3).withFeed(2).withTrends(topics).build();
+  const fake = createFakeBluesky(world);
+  const call = (nsid, params = {}) => fake.handle({ method: 'GET', nsid, params });
+  const trends = (params) => call('app.bsky.unspecced.getTrends', params).json.trends;
+  const topicFeed = (id, params = {}) =>
+    call('app.bsky.feed.getFeed', { feed: TOPIC_FEED_PREFIX + id, ...params });
+  return { world, fake, call, trends, topicFeed };
+}
+
+const manyTopics = (n) =>
+  Array.from({ length: n }, (_, i) => ({ id: `t${i}`, name: `Topic ${i}`, posts: 1 }));
+
+test('getTrends lists trends in order with their feed link, count and actors', () => {
+  const { trends } = topicSetup([
+    { id: '111', name: 'Comet watch', category: 'science', posts: 4 },
+    { id: '222', name: 'Bake off' },
+  ]);
+  const [first, second] = trends();
+  assert.equal(first.topic, '111');
+  assert.equal(first.displayName, 'Comet watch');
+  assert.equal(first.category, 'science');
+  assert.equal(first.link, '/profile/did:plc:qrz3lhbyuxbeilrc6nekdqme/feed/111');
+  assert.equal(first.postCount, 4);
+  assert.equal(first.status, 'trending');
+  assert.ok(first.description);
+  assert.ok(Date.parse(first.startedAt) < Date.parse(WALKTHROUGH_NOW));
+  assert.ok(first.actors.length > 0);
+  assert.ok(first.actors.every((a) => a.handle.endsWith('.test') && a.avatar));
+  assert.equal(second.topic, '222');
+  assert.equal(second.postCount, 0);
+  assert.deepEqual(second.actors, []);
+});
+
+test('getTrends defaults to 10, respects limit and rejects more than 25', () => {
+  const { call, trends } = topicSetup(manyTopics(30));
+  assert.equal(trends().length, 10);
+  assert.equal(trends({ limit: '3' }).length, 3);
+  assert.equal(trends({ limit: '25' }).length, 25);
+  const tooMany = call('app.bsky.unspecced.getTrends', { limit: '26' });
+  assert.equal(tooMany.status, 400);
+  assert.deepEqual(tooMany.json, {
+    error: 'InvalidRequest',
+    message: 'Invalid app.bsky.unspecced.getTrends params: integer too big (maximum 25, got 26)',
+  });
+});
+
+test('a topic feed pages by up to 100 and leaves the home timeline alone', () => {
+  const { world, topicFeed } = topicSetup([{ id: '111', name: 'Busy', posts: 130 }]);
+  const page1 = topicFeed('111', { limit: '200' }).json;
+  assert.equal(page1.feed.length, 100);
+  const page2 = topicFeed('111', { limit: '100', cursor: page1.cursor }).json;
+  assert.equal(page2.feed.length, 30);
+  assert.equal(page2.cursor, undefined);
+  const posts = [...page1.feed, ...page2.feed].map((item) => item.post);
+  assert.deepEqual(
+    posts.map((p) => p.uri),
+    world.topicFeeds.get('111')
+  );
+  const times = posts.map((p) => Date.parse(p.indexedAt));
+  assert.deepEqual(
+    times,
+    [...times].sort((a, b) => b - a)
+  );
+  assert.equal(world.timeline.length, 2);
+});
+
+test('trends and topic feeds can be edited while running', () => {
+  const { world, trends, topicFeed } = topicSetup([
+    { id: '111', name: 'One', posts: [{ author: 'orla.test', text: 'First', minutesAgo: 9 }] },
+    { id: '222', name: 'Two', posts: 1 },
+  ]);
+  const uri = world.addPost({
+    author: 'tobias.test',
+    text: 'Second',
+    minutesAgo: 1,
+    timeline: false,
+  });
+  world.topicFeeds.get('111').unshift(uri);
+  world.trends.reverse();
+  assert.deepEqual(
+    trends().map((t) => [t.topic, t.postCount]),
+    [
+      ['222', 1],
+      ['111', 2],
+    ]
+  );
+  assert.deepEqual(
+    topicFeed('111').json.feed.map((item) => item.post.record.text),
+    ['Second', 'First']
+  );
+});
+
+test('a removed topic feed answers UnknownFeed', () => {
+  const { world, topicFeed } = topicSetup([{ id: '111', name: 'Gone', posts: 1 }]);
+  world.topicFeeds.delete('111');
+  const res = topicFeed('111');
+  assert.equal(res.status, 400);
+  assert.equal(res.json.error, 'UnknownFeed');
+});
+
+test('a topic feed leaves out muted and blocked authors, and getProfiles says who they are', () => {
+  const { world, call, topicFeed } = topicSetup([
+    {
+      id: '111',
+      name: 'Loud',
+      posts: [
+        { author: 'orla.test', text: 'Muted one' },
+        { author: 'pellmill.test', text: 'Blocked one' },
+        { author: 'tobias.test', text: 'Heard one' },
+      ],
+    },
+  ]);
+  const [muted, blocked, heard] = ['orla.test', 'pellmill.test', 'tobias.test'].map((handle) =>
+    world.resolve(handle)
+  );
+  assert.equal(topicFeed('111').json.feed.length, 3);
+  world.mutes.add(muted);
+  world.blocks.add(blocked);
+  const texts = (page) => page.feed.map((item) => item.post.record.text);
+  assert.deepEqual(texts(topicFeed('111').json), ['Heard one']);
+  // They still count towards a page, as on Bluesky
+  const first = topicFeed('111', { limit: '2' }).json;
+  assert.deepEqual(texts(first), []);
+  assert.deepEqual(texts(topicFeed('111', { limit: '2', cursor: first.cursor }).json), [
+    'Heard one',
+  ]);
+
+  const { profiles } = call('app.bsky.actor.getProfiles', { actors: [muted, blocked, heard] }).json;
+  assert.deepEqual(
+    profiles.map(({ viewer }) => [viewer.muted, Boolean(viewer.blocking)]),
+    [
+      [true, false],
+      [false, true],
+      [false, false],
+    ]
+  );
+});
+
+test('a world without trends answers getTrends and topic feeds with nothing', () => {
+  const { call } = setup();
+  for (const params of [{}, { limit: '26' }]) {
+    assert.deepEqual(call('app.bsky.unspecced.getTrends', params), {
+      status: 200,
+      json: { trends: [], recIdStr: '0' },
+    });
+  }
+  assert.deepEqual(call('app.bsky.feed.getFeed', { feed: `${TOPIC_FEED_PREFIX}111` }), {
+    status: 200,
+    json: { feed: [] },
+  });
+});
+
+test('posts are looked up with what they reply to, quote and link to', () => {
+  const { world, call, topicFeed } = topicSetup([
+    { id: '111', name: 'Busy', posts: [{ author: 'orla.test' }] },
+  ]);
+  const [listed] = world.topicFeeds.get('111');
+  const link = 'https://news.example.test/bridge-attack';
+  const text = `More at ${link}`;
+  const add = (spec) => world.addPost({ author: 'tobias.test', minutesAgo: 1, text, ...spec });
+  const reply = add({ replyTo: listed });
+  const nested = add({ replyTo: reply });
+  const quote = world.addQuote({ uri: listed, author: 'tobias.test', text, minutesAgo: 1 });
+  const card = add({ embed: { type: 'external', uri: link, title: 'News', description: '' } });
+  const inText = add({ facets: textFacets(world, text) });
+  const uris = [reply, nested, quote, card, inText];
+  world.topicFeeds.get('111').push(...uris);
+
+  const records = (posts) => posts.map(({ record }) => record);
+  const looked = records(call('app.bsky.feed.getPosts', { uris }).json.posts);
+  assert.deepEqual([looked[0].reply.root.uri, looked[0].reply.parent.uri], [listed, listed]);
+  assert.deepEqual([looked[1].reply.root.uri, looked[1].reply.parent.uri], [listed, reply]);
+  assert.equal(looked[2].embed.record.uri, listed);
+  assert.equal(looked[3].embed.external.uri, link);
+  assert.equal(looked[4].facets[0].features[0].uri, link);
+  // The topic's feed says the same of them
+  const inFeed = topicFeed('111').json.feed.map((item) => item.post);
+  assert.deepEqual(records(inFeed.filter((post) => uris.includes(post.uri))), looked);
+
+  const { profiles } = call('app.bsky.actor.getProfiles', {
+    actors: ['orla.test', 'gone.test'],
+  }).json;
+  assert.deepEqual(
+    profiles.map(({ did, handle }) => [did, handle]),
+    [[world.resolve('orla.test'), 'orla.test']]
+  );
+});
+
+test('lookups take 25 posts or accounts at most, and leave out posts by blocked accounts', () => {
+  const { world, call } = topicSetup([]);
+  const [mine, theirs] = ['orla.test', 'tobias.test'].map((author) =>
+    world.addPost({ author, minutesAgo: 1, text: 'Hello.' })
+  );
+  const found = () =>
+    call('app.bsky.feed.getPosts', { uris: [mine, theirs] }).json.posts.map(({ uri }) => uri);
+  assert.deepEqual(found(), [mine, theirs]);
+  world.mutes.add(world.resolve('orla.test'));
+  world.blocks.add(world.resolve('tobias.test'));
+  assert.deepEqual(found(), [mine]);
+
+  for (const [nsid, name, item] of [
+    ['app.bsky.feed.getPosts', 'uris', mine],
+    ['app.bsky.actor.getProfiles', 'actors', 'orla.test'],
+  ]) {
+    assert.equal(call(nsid, { [name]: Array(25).fill(item) }).status, 200);
+    const tooMany = call(nsid, { [name]: Array(26).fill(item) });
+    assert.equal(tooMany.status, 400);
+    assert.equal(tooMany.json.error, 'InvalidRequest');
+  }
+});
+
+test("a trending topic's page has its feed's name, while the feed exists", () => {
+  const { world, call } = topicSetup([{ id: '111', name: 'Comet watch', posts: 1 }]);
+  const feed = `${TOPIC_FEED_PREFIX}111`;
+  const { view } = call('app.bsky.feed.getFeedGenerator', { feed }).json;
+  assert.equal(view.uri, feed);
+  assert.equal(view.displayName, 'Comet watch');
+  assert.equal(view.creator.did, TOPIC_FEED_PREFIX.split('/')[2]);
+  const views = call('app.bsky.feed.getFeedGenerators', { feeds: [feed] }).json.feeds;
+  assert.deepEqual(views, [view]);
+  world.topicFeeds.delete('111');
+  assert.equal(call('app.bsky.feed.getFeedGenerator', { feed }).status, 400);
+});
+
+test('getBookmarks lists the saved posts in order, in pages', () => {
+  const { world, call } = topicSetup([]);
+  const bookmarks = (params) => call('app.bsky.bookmark.getBookmarks', params).json;
+  assert.deepEqual(bookmarks().bookmarks, []);
+  world.bookmarks.push(...world.timeline);
+  const first = bookmarks({ limit: '1' });
+  assert.equal(first.bookmarks[0].item.uri, world.timeline[0]);
+  assert.equal(first.bookmarks[0].item.viewer.bookmarked, true);
+  assert.equal(first.bookmarks[0].subject.uri, world.timeline[0]);
+  const second = bookmarks({ limit: '1', cursor: first.cursor });
+  assert.equal(second.bookmarks[0].item.uri, world.timeline[1]);
+  assert.equal(second.cursor, undefined);
+});
+
+const SEARCH = 'app.bsky.feed.searchPostsV2';
+const LOGIN = { auth: 'Bearer x', host: 'pds.walkthrough.test' };
+const SIGNED_OUT = { host: 'api.bsky.app' };
+
+/** A world with two posts to refer to, and searches of it. `find` gives the texts found. */
+function searchSetup() {
+  const { world, fake } = topicSetup([]);
+  let minutesAgo = 60;
+  // Each is newer than the one before
+  const add = (text, spec = {}) =>
+    world.addPost({ author: 'tobias.test', text, minutesAgo: minutesAgo--, ...spec });
+  const search = (params, from = LOGIN) =>
+    fake.handle({ method: 'GET', nsid: SEARCH, params, ...from });
+  const find = (params, from) => search(params, from).json.posts.map((p) => p.record.text);
+  return { world, add, search, find, first: add('First'), second: add('Second') };
+}
+const card = (uri) => ({ type: 'external', uri, title: 'News', description: '' });
+
+test('searchPostsV2 finds the posts that quote any of the given ones, newest first', () => {
+  const { add, find, first, second } = searchSetup();
+  const quote = (uri) => ({ embed: { type: 'quote', uri } });
+  const media = card('https://news.example.test/a');
+  add('Quotes the second', quote(second));
+  add('Quotes the first', quote(first));
+  add('Quotes it with a link', { embed: { type: 'recordWithMedia', uri: first, media } });
+  add('Replies to it', { replyTo: first });
+  assert.deepEqual(find({ embeddedAtUris: first }), ['Quotes it with a link', 'Quotes the first']);
+  assert.deepEqual(find({ embeddedAtUris: [first, second] }), [
+    'Quotes it with a link',
+    'Quotes the first',
+    'Quotes the second',
+  ]);
+});
+
+test('searchPostsV2 finds the posts that link to any of the given pages', () => {
+  const { world, add, find, first } = searchSetup();
+  const page = 'https://news.example.test/a';
+  const inText = `Read ${page}`;
+  add('As a card', { embed: card(page) });
+  add(inText, { facets: textFacets(world, inText) });
+  add('Beside a quote', { embed: { type: 'recordWithMedia', uri: first, media: card(page) } });
+  add('Spelled otherwise', { embed: card('https://www.news.example.test/a/?utm_source=x') });
+  add('Without encryption', { embed: card('http://news.example.test/a') });
+  add('Another page', { embed: card('https://news.example.test/b') });
+  add('The page of a number', { embed: card('https://news.example.test/a?id=1') });
+  const same = ['Spelled otherwise', 'Beside a quote', inText, 'As a card'];
+  assert.deepEqual(find({ urls: page }), same);
+  assert.deepEqual(find({ urls: 'https://www.news.example.test/a/?utm_medium=y' }), same);
+  assert.deepEqual(find({ urls: [page, 'https://news.example.test/b'] }), [
+    'Another page',
+    ...same,
+  ]);
+  assert.deepEqual(find({ urls: 'http://news.example.test/a' }), ['Without encryption']);
+});
+
+test("searchPostsV2 finds all replies in a thread, but not the thread's first post", () => {
+  const { add, find, first, second } = searchSetup();
+  const reply = add('Reply', { replyTo: first });
+  add('Nested', { replyTo: reply });
+  add('Elsewhere', { replyTo: second });
+  assert.deepEqual(find({ threadRootUri: first }), ['Nested', 'Reply']);
+});
+
+test('searchPostsV2 pages with a login, and gives only the first page without one', () => {
+  const { add, search, first } = searchSetup();
+  for (let i = 0; i < 5; i++) add(`Quote ${i}`, { embed: { type: 'quote', uri: first } });
+  const params = { embeddedAtUris: first, limit: '2' };
+  const texts = [];
+  let cursor;
+  do {
+    const { status, json } = search({ ...params, ...(cursor && { cursor }) });
+    assert.equal(status, 200);
+    assert.ok(json.posts.length <= 2);
+    texts.push(...json.posts.map((p) => p.record.text));
+    cursor = json.cursor;
+  } while (cursor);
+  assert.deepEqual(texts, ['Quote 4', 'Quote 3', 'Quote 2', 'Quote 1', 'Quote 0']);
+
+  const page = search(params, SIGNED_OUT);
+  assert.equal(page.json.posts.length, 2);
+  assert.ok(page.json.cursor);
+  const next = search({ ...params, cursor: page.json.cursor }, SIGNED_OUT);
+  assert.deepEqual([next.status, next.json.error], [403, 'Forbidden']);
+  const elsewhere = search(params, { host: 'public.api.bsky.app' });
+  assert.deepEqual([elsewhere.status, elsewhere.json.error], [403, 'Forbidden']);
+});
+
+test('searchPostsV2 refuses what Bluesky refuses', () => {
+  const { search, first } = searchSetup();
+  const since = '2026-06-01T00:00:00.000Z';
+  for (const params of [
+    {},
+    { sort: 'recent' },
+    { embeddedAtUris: first, since },
+    { urls: 'https://news.example.test/a', since },
+    { urls: 'news.example.test/a' },
+    { urls: ['https://news.example.test/a', 'at://news.example.test/a'] },
+  ]) {
+    const { status, json } = search(params);
+    assert.deepEqual([status, json.error], [400, 'InvalidRequest'], JSON.stringify(params));
+  }
+  assert.equal(search({ urls: 'https://news.example.test/a' }).status, 200);
+});
+
+test('searchPostsV2 lists muted and blocked authors, and says so only with a login', () => {
+  const { world, add, search, first } = searchSetup();
+  const embed = { type: 'quote', uri: first };
+  add('Muted', { author: 'orla.test', embed });
+  add('Blocked', { author: 'pellmill.test', embed });
+  world.mutes.add(world.resolve('orla.test'));
+  world.blocks.add(world.resolve('pellmill.test'));
+  const viewers = (from) =>
+    search({ embeddedAtUris: first }, from).json.posts.map(({ author }) => author.viewer);
+  const [blocked, muted] = viewers(LOGIN);
+  assert.ok(blocked.blocking);
+  assert.equal(muted.muted, true);
+  assert.deepEqual(viewers(SIGNED_OUT), [undefined, undefined]);
 });

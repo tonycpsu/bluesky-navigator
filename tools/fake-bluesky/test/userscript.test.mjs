@@ -123,20 +123,26 @@ test('does nothing outside bsky.app', () => {
   assert.equal(sandbox.GM_getValue, undefined);
 });
 
-/** A sessionStorage stand-in shared by the "page loads" of one tab. */
+/** A sessionStorage stand-in shared by the "page loads" of one tab (or a localStorage, by tabs). */
 function fakeSessionStorage() {
   const items = new Map();
   return {
     getItem: (key) => (items.has(key) ? items.get(key) : null),
     setItem: (key, value) => items.set(key, String(value)),
+    removeItem: (key) => items.delete(key),
+    key: (i) => [...items.keys()][i] ?? null,
+    get length() {
+      return items.size;
+    },
   };
 }
 
-function load(options, sessionStorage) {
+function load(options, sessionStorage, localStorage) {
   const sandbox = {
     location: { hostname: 'bsky.app' },
     document: { head: null, documentElement: { appendChild: () => {} } },
     sessionStorage,
+    localStorage,
   };
   sandbox.window = sandbox;
   vm.createContext(sandbox);
@@ -163,6 +169,20 @@ test('persistGm keeps the GM values across page loads of the tab', () => {
   assert.equal(second.GM_getValue('kept'), 'yes');
   // The seed is only the first load's
   assert.equal(second.GM_getValue('seeded', 'gone'), 'gone');
+});
+
+test('sharedGm shares the GM values between tabs as they change', () => {
+  const localStorage = fakeSessionStorage();
+  const a = load({ sharedGm: true }, fakeSessionStorage(), localStorage);
+  const b = load({ sharedGm: true, gmValues: { seeded: 2 } }, fakeSessionStorage(), localStorage);
+  // The seed is only the first tab's
+  assert.equal(b.GM_getValue('seeded'), 1);
+  a.GM_setValue('from a', { n: 1 });
+  assert.deepEqual({ ...b.GM_getValue('from a') }, { n: 1 });
+  b.GM_deleteValue('seeded');
+  assert.equal(a.GM_getValue('seeded', 'gone'), 'gone');
+  assert.deepEqual([...a.GM_listValues()], ['from a']);
+  assert.equal(JSON.stringify(a.__fakeGm.dump()), '{"from a":{"n":1}}');
 });
 
 test('without persistGm every load starts from the seed', () => {

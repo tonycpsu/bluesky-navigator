@@ -1,5 +1,8 @@
 import { AtpAgent } from '@atproto/api';
 
+/** Sends a request on to Bluesky's own appview, whatever the account's server would use. */
+const BLUESKY_APPVIEW_HEADERS = { 'atproto-proxy': 'did:web:api.bsky.app#bsky_appview' };
+
 export class BlueskyAPI {
   constructor(service = 'https://bsky.social', identifier, password) {
     this.service = service;
@@ -276,6 +279,67 @@ export class BlueskyAPI {
       if (limit !== undefined) params.limit = limit;
       const { data } = await this.agent.app.bsky.feed.getQuotes(params);
       return data;
+    } catch (error) {
+      this.handleApiError(error);
+    }
+  }
+
+  /**
+   * The trending topics (app.bsky.unspecced.getTrends), highest ranked first. No paging.
+   * @param {number} [limit] - 1-25 (default 10)
+   * @returns {Promise<{trends: Object[]}>}
+   */
+  async getTrends(limit) {
+    this.checkRateLimit();
+
+    try {
+      const params = {};
+      if (limit !== undefined) params.limit = limit;
+      const { data } = await this.agent.app.bsky.unspecced.getTrends(params);
+      return data;
+    } catch (error) {
+      this.handleApiError(error);
+    }
+  }
+
+  /**
+   * One page of a feed generator's posts (app.bsky.feed.getFeed), in the feed's own order.
+   * @param {string} uri - The feed generator's at:// URI
+   * @param {{cursor?: string, limit?: number}} [options] - `limit` is 1-100 (default 50)
+   * @returns {Promise<{cursor?: string, feed: Object[]}>}
+   */
+  async getFeed(uri, { cursor, limit } = {}) {
+    this.checkRateLimit();
+
+    try {
+      const params = { feed: uri };
+      if (cursor) params.cursor = cursor;
+      if (limit !== undefined) params.limit = limit;
+      const { data } = await this.agent.app.bsky.feed.getFeed(params);
+      return data;
+    } catch (error) {
+      this.handleApiError(error);
+    }
+  }
+
+  /**
+   * One page of the posts that match a filter (app.bsky.feed.searchPostsV2), newest first.
+   * @param {{embeddedAtUris: string[]}|{urls: string[]}|{threadRootUri: string}} filter - Posts
+   *   that quote any of these posts, link to any of these full addresses, or are in this thread
+   * @param {{cursor?: string, limit?: number}} [options] - `limit` is 1-100
+   * @returns {Promise<{posts: Object[], cursor?: string}>}
+   */
+  async searchPosts(filter, { cursor, limit } = {}) {
+    this.checkRateLimit();
+
+    try {
+      const params = { ...filter, sort: 'recent' };
+      if (limit !== undefined) params.limit = limit;
+      if (cursor) params.cursor = cursor;
+      const { data } = await this.agent.app.bsky.feed.searchPostsV2(params, {
+        headers: BLUESKY_APPVIEW_HEADERS,
+      });
+      return { posts: data.posts, cursor: data.cursor };
     } catch (error) {
       this.handleApiError(error);
     }
@@ -700,6 +764,23 @@ export class BlueskyAPI {
         cursor = data.follows.length ? data.cursor : null;
       } while (cursor);
       return dids;
+    } catch (error) {
+      this.handleApiError(error);
+    }
+  }
+
+  /**
+   * Profiles of up to 25 accounts (one app.bsky.actor.getProfiles call), with what the logged-in
+   * user has muted or blocked in `viewer`. Accounts the API doesn't return are left out.
+   * @param {string[]} actors - DIDs or handles
+   * @returns {Promise<Object[]>}
+   */
+  async getProfiles(actors) {
+    this.checkRateLimit();
+
+    try {
+      const { data } = await this.agent.getProfiles({ actors });
+      return data.profiles;
     } catch (error) {
       this.handleApiError(error);
     }

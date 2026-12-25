@@ -1,9 +1,9 @@
 // The per-post watch menu: Replies / Reposts / Quotes checkboxes for one post's watch, opened by
 // a right-click or long press on its bell, or Alt+w on the focused post. It has the look and
-// keys of the sidecar's repost menu (src/sidecarActions.js): arrows or j/k move, Enter or Space
-// toggle the focused kind (the menu stays open), Escape or Tab close it, and while it is open it
-// takes every key before the script's shortcuts and bsky.app see them.
+// keys of the sidecar's repost menu (src/sidecarActions.js); src/popupMenu.js has the keys, focus
+// and closing. Enter or Space toggle the focused kind, and the menu stays open.
 
+import { openPopupMenu } from '../popupMenu.js';
 import { watchService, WATCH_CHANGED_EVENT } from './WatchService.js';
 import { KIND_LABELS, WATCH_KINDS } from './watchKinds.js';
 
@@ -16,10 +16,7 @@ const CHECK_SVG =
   'stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ' +
   'focusable="false"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>';
 
-/**
- * The open menu, if any: {el, anchor, info, items, index, returnFocus, onError, listeners}.
- * Only one is open at a time.
- */
+/** The open menu, if any: {popup, anchor, info, items, onResult}. Only one is open at a time. */
 let menu = null;
 let menuSeq = 0;
 
@@ -38,39 +35,8 @@ export function watchMenuAnchor() {
  * @param {{focus?: boolean}} [options] focus: hand the keyboard back to where it was when the
  *   menu opened
  */
-export function closeWatchMenu({ focus = false } = {}) {
-  const current = menu;
-  if (!current) return;
-  menu = null;
-  for (const [target, type, fn, capture] of current.listeners) {
-    target.removeEventListener(type, fn, capture);
-  }
-  current.anchor.removeAttribute?.('aria-controls');
-  if (current.anchor.getAttribute?.('aria-haspopup')) {
-    current.anchor.setAttribute('aria-expanded', 'false');
-  }
-  current.el.remove();
-  const target = current.returnFocus;
-  if (focus && target && target !== document.body && target.isConnected) {
-    target.focus({ preventScroll: true });
-  }
-}
-
-/** Place the menu below its anchor (above it when there is no room), inside the viewport. */
-function positionMenu(el, anchor) {
-  const rect = anchor.getBoundingClientRect();
-  const width = el.offsetWidth;
-  const height = el.offsetHeight;
-  const margin = 8;
-  let top = rect.bottom + 4;
-  if (top + height > window.innerHeight - margin && rect.top - height - 4 >= margin) {
-    top = rect.top - height - 4;
-  }
-  // A tall anchor (a whole post) can reach past the viewport; keep the menu on screen
-  top = Math.min(Math.max(margin, top), Math.max(margin, window.innerHeight - height - margin));
-  const left = Math.min(Math.max(margin, rect.left), window.innerWidth - width - margin);
-  el.style.top = `${top}px`;
-  el.style.left = `${Math.max(margin, left)}px`;
+export function closeWatchMenu(options) {
+  menu?.popup?.close(options);
 }
 
 function createItem(kind) {
@@ -100,17 +66,6 @@ function syncItems() {
   }
 }
 
-/** Move the keyboard focus to item `index` (wrapping). */
-function focusItem(index) {
-  if (!menu) return;
-  const count = menu.items.length;
-  menu.index = ((index % count) + count) % count;
-  menu.items.forEach((item, i) =>
-    item.classList.toggle('bsky-nav-menu-item-selected', i === menu.index)
-  );
-  menu.items[menu.index].focus({ preventScroll: true });
-}
-
 /** Toggle an item's kind. Turning the last kind off stops watching the post. */
 function toggleItem(item) {
   if (!menu) return;
@@ -120,47 +75,6 @@ function toggleItem(item) {
   const result = watchService.setKind(info, kind, on);
   syncItems();
   onResult?.(result, { kind, on });
-}
-
-function onKeydown(event) {
-  if (!menu) return;
-  event.stopPropagation();
-  event.stopImmediatePropagation();
-  // Browser shortcuts (Ctrl/Cmd/Alt+...) keep working
-  if (event.ctrlKey || event.metaKey || event.altKey) return;
-  const handled = () => event.preventDefault();
-  switch (event.key) {
-    case 'ArrowDown':
-    case 'j':
-      handled();
-      focusItem(menu.index + 1);
-      break;
-    case 'ArrowUp':
-    case 'k':
-      handled();
-      focusItem(menu.index - 1);
-      break;
-    case 'Home':
-      handled();
-      focusItem(0);
-      break;
-    case 'End':
-      handled();
-      focusItem(menu.items.length - 1);
-      break;
-    case 'Enter':
-    case ' ':
-      handled();
-      if (!event.repeat) toggleItem(menu.items[menu.index]);
-      break;
-    case 'Escape':
-    case 'Tab':
-      handled();
-      closeWatchMenu({ focus: true });
-      break;
-    default:
-      break;
-  }
 }
 
 /**
@@ -198,69 +112,23 @@ export function openWatchMenu({ info, anchor, returnFocus = null, onResult }) {
   heading.textContent = 'Watch for new';
   const items = WATCH_KINDS.map(createItem);
   el.append(heading, ...items);
-  document.body.appendChild(el);
-  positionMenu(el, anchor);
-
-  anchor.setAttribute?.('aria-controls', id);
-  if (anchor.getAttribute?.('aria-haspopup')) anchor.setAttribute('aria-expanded', 'true');
-
-  const listeners = [];
-  const listen = (target, type, fn, capture = false) => {
-    target.addEventListener(type, fn, capture);
-    listeners.push([target, type, fn, capture]);
-  };
-  listen(
-    window,
-    'pointerdown',
-    (event) => {
-      // A press on the anchor (the bell) is the bell's own: it closes the menu on click
-      if (el.contains(event.target) || anchor.contains(event.target)) return;
-      closeWatchMenu();
-    },
-    true
-  );
-  // The menu follows its anchor as the page scrolls, and closes once the anchor is gone
-  const onScroll = () => {
-    const rect = anchor.getBoundingClientRect();
-    const gone =
-      !anchor.isConnected ||
-      rect.bottom <= 0 ||
-      rect.top >= window.innerHeight ||
-      (rect.width === 0 && rect.height === 0);
-    if (gone) closeWatchMenu();
-    else positionMenu(el, anchor);
-  };
-  listen(window, 'scroll', onScroll, true);
-  listen(window, 'resize', onScroll);
-  // Ahead of the handlers' document-level capture listener and bsky.app's own
-  listen(window, 'keydown', onKeydown, true);
-  for (const type of ['keypress', 'keyup']) {
-    listen(window, type, (event) => event.stopImmediatePropagation(), true);
-  }
-  // Another tab, the Watched tab or the bell may change the watch while the menu is open
-  listen(document, WATCH_CHANGED_EVENT, () => syncItems());
-
-  el.addEventListener('click', (event) => {
-    event.preventDefault();
-    event.stopPropagation();
-    const item = event.target.closest?.(`.${ITEM_CLASS}`);
-    if (!item) return;
-    focusItem(items.indexOf(item));
-    toggleItem(item);
-  });
-  // Keep presses inside the menu from reaching the post under it
-  for (const type of ['pointerdown', 'mousedown']) {
-    el.addEventListener(type, (event) => event.stopPropagation());
-  }
   el.addEventListener('contextmenu', (event) => event.preventDefault());
-  // The pointer moves the selection as the keys do
-  el.addEventListener('pointermove', (event) => {
-    const index = items.indexOf(event.target.closest?.(`.${ITEM_CLASS}`));
-    if (index >= 0 && menu && index !== menu.index) focusItem(index);
-  });
 
-  menu = { el, anchor, info, items, index: 0, returnFocus, onResult, listeners };
+  menu = { popup: null, anchor, info, items, onResult };
   syncItems();
-  focusItem(0);
+  // Another tab, the Watched tab or the bell may change the watch while the menu is open
+  document.addEventListener(WATCH_CHANGED_EVENT, syncItems);
+  menu.popup = openPopupMenu({
+    el,
+    menuId: id,
+    items,
+    anchor,
+    returnFocus,
+    onUse: toggleItem,
+    onClose: () => {
+      menu = null;
+      document.removeEventListener(WATCH_CHANGED_EVENT, syncItems);
+    },
+  });
   return { ok: true };
 }

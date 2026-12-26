@@ -1796,6 +1796,10 @@ function startNavigator() {
     function setContext(ctx, forceRefresh = false) {
       const contextChanged = context !== ctx;
 
+      // No page handler runs while the focus is in an input or a bsky.app dialog, so none would
+      // take the loading cover off it (bsky.app's welcome dialog on a first visit signed out)
+      if (ctx === 'input') document.getElementById('feedLoadingIndicator')?.remove();
+
       if (contextChanged) {
         context = ctx;
         for (const [name, handler] of Object.entries(handlers)) {

@@ -900,7 +900,8 @@ test.describe('the setting', () => {
       });
       await page.reload();
       await expect(feedPost(page, 6)).toHaveCount(1);
-      await readTopics(page, ['bridge']);
+      // The first load may have read it before the listener was there: wait for another read
+      await readAgain(page, ['bridge']);
       await nextRound(page);
       expect([...read]).toEqual(['bridge']);
       expect((await savedTopics(page)).map(({ topicId }) => topicId)).toEqual(['bridge']);

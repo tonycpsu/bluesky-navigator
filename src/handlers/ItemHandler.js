@@ -461,6 +461,10 @@ export class ItemHandler extends Handler {
     super.activate();
   }
 
+  /**
+   * Restart the timer for a scroll that has settled. Every `scroll` event restarts it too: some
+   * browsers send no `scrollend` (Firefox for some wheel scrolls, older Safari).
+   */
   onScrollEnd() {
     clearTimeout(this._scrollEndTimeout);
     this._scrollEndTimeout = setTimeout(() => {
@@ -532,7 +536,7 @@ export class ItemHandler extends Handler {
     this._touchSettleTimeout = null;
     this.touchActive = false;
     this._touchScrolled = false;
-    // The scrollend timer normally resets these; don't carry them into the next
+    // The scroll-settled timer normally resets these; don't carry them into the next
     // activation (selectBestVisibleItem would move selection off a restored post)
     this.userInitiatedScroll = false;
     this.ignoreMouseMovement = false;
@@ -5295,6 +5299,7 @@ export class ItemHandler extends Handler {
    */
   onScroll(_event) {
     this.perfLog('onScroll');
+    this.onScrollEnd();
     if (!this.enableScrollMonitor) {
       return;
     }

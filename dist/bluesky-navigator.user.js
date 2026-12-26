@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        bluesky-navigator
 // @description Adds Vim-like navigation, read/unread post-tracking, and other features to Bluesky
-// @version     1.0.85+723.36023e98
+// @version     1.0.86+724.143e5adc
 // @author      https://bsky.app/profile/tonyc.org
 // @namespace   https://tonyc.org/
 // @match       https://bsky.app/*
@@ -86061,6 +86061,10 @@ ${piece.url}`;
       this.syncJumpButton();
       super.activate();
     }
+    /**
+     * Restart the timer for a scroll that has settled. Every `scroll` event restarts it too: some
+     * browsers send no `scrollend` (Firefox for some wheel scrolls, older Safari).
+     */
     onScrollEnd() {
       clearTimeout(this._scrollEndTimeout);
       this._scrollEndTimeout = setTimeout(() => {
@@ -89873,6 +89877,7 @@ ${piece.url}`;
      */
     onScroll(_event) {
       this.perfLog("onScroll");
+      this.onScrollEnd();
       if (!this.enableScrollMonitor) {
         return;
       }

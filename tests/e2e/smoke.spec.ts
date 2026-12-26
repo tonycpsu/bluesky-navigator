@@ -20,6 +20,7 @@ import type { Page } from '@playwright/test';
 import { test, expect } from '../fixtures/index.js';
 import { FeedPage } from '../shared/pages/FeedPage.js';
 import { ThreadPage } from '../shared/pages/ThreadPage.js';
+import { describePageState } from '../shared/pageState.js';
 
 const SERVICE = 'https://bsky.social';
 
@@ -158,6 +159,13 @@ test.describe('real-server smoke', () => {
     await feed.waitForReady();
     await expectStateSyncOff(page, feed);
     await showReadPosts(feed);
+  });
+
+  // The job keeps no screenshots (they could show login values), so say what was on the page
+  test.afterEach(async ({ authenticatedPage: page }, testInfo) => {
+    if (testInfo.status === testInfo.expectedStatus) return;
+    const state = await describePageState(page).catch((error: Error) => error.message);
+    console.log(`[Page state after "${testInfo.title}" failed]\n${state}`);
   });
 
   test('the logged-in home feed appears', async ({ authenticatedPage: page }) => {

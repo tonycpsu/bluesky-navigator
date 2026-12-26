@@ -107,7 +107,10 @@ const sidecarSettings = (): Setting[] => [
   { tab: 'Threads & Sidecar', name: 'showReplySidecar', value: true },
 ];
 
-/** Wait for the replies sidecar to show something for the selected post (replies or "No replies"). */
+/**
+ * Wait for the replies sidecar to hold the selected post's thread. A post without replies leaves
+ * the panel blank, but only a thread that was read puts this element, with the post's id, in it.
+ */
 async function expectSidecarLoaded(page: Page, feed: FeedPage): Promise<void> {
   const thread = new ThreadPage(page);
   // The panel may be remembered as closed from an earlier run; t toggles it.
@@ -117,7 +120,7 @@ async function expectSidecarLoaded(page: Page, feed: FeedPage): Promise<void> {
     .catch(() => false);
   if (!opened) await feed.pressKey('t');
   await expect(thread.panel).toHaveClass(/visible/);
-  await expect(thread.panel.locator('.sidecar-post, .sidecar-replies-none').first()).toBeAttached({
+  await expect(thread.panel.locator('.sidecar-replies[id^="sidecar-replies-"]')).toBeAttached({
     timeout: 20000,
   });
   await expect(thread.panel.locator('.sidecar-skeleton')).toHaveCount(0);
@@ -186,14 +189,12 @@ test.describe('real-server smoke', () => {
       "precondition: the test account's home feed needs at least 2 posts"
     ).toBeGreaterThanOrEqual(2);
     await feed.pressKey('Home');
-    await expect.poll(() => feed.getCurrentIndex()).not.toBeNull();
-    const start = (await feed.getCurrentIndex())!;
+    await expect.poll(() => feed.getSelectedIndex()).not.toBeNull();
+    const start = (await feed.getSelectedIndex())!;
 
-    await feed.pressKey('j');
-    await expect.poll(() => feed.getCurrentIndex()).toBeGreaterThan(start);
-
-    await feed.pressKey('k');
-    await expect.poll(() => feed.getCurrentIndex()).toBe(start);
+    // The posts are whatever the account's feed holds now, some taller than the view
+    expect(await feed.pressUntilMoved('j')).toBeGreaterThan(start);
+    expect(await feed.pressUntilMoved('k')).toBe(start);
     await expect(feed.selectedPost).toHaveCount(1);
   });
 
@@ -204,7 +205,7 @@ test.describe('real-server smoke', () => {
     await applySettings(page, feed, sidecarSettings());
     await feed.pressKey('Home');
     await expectSidecarLoaded(page, feed);
-    // The empty state also shows when the thread read fails; the script logs a failed login.
+    // The script logs a failed login
     expect(loginFailures).toEqual([]);
   });
 

@@ -99,6 +99,37 @@ export class FeedPage {
   }
 
   /**
+   * The selected post's index, or null, leaving the page where it is. getCurrentIndex() scrolls
+   * the post to the center, which undoes a j or k that scrolls within a tall post.
+   */
+  async getSelectedIndex(): Promise<number | null> {
+    const index = await this.page.evaluate(
+      () =>
+        document
+          .querySelector(".item-selection-active")
+          ?.getAttribute("data-bsky-navigator-item-index") ?? null
+    );
+    return index !== null ? parseInt(index, 10) : null;
+  }
+
+  /**
+   * Press j or k until the selection moves, and return the new index. In a post taller than the
+   * view the first presses scroll through it. If it never moves, returns the index it stayed on.
+   */
+  async pressUntilMoved(key: "j" | "k", maxPresses = 10): Promise<number | null> {
+    const start = await this.getSelectedIndex();
+    for (let press = 0; press < maxPresses; press++) {
+      await this.pressKey(key);
+      for (let wait = 0; wait < 10; wait++) {
+        const index = await this.getSelectedIndex();
+        if (index !== null && index !== start) return index;
+        await this.page.waitForTimeout(100);
+      }
+    }
+    return start;
+  }
+
+  /**
    * Get all feed posts
    */
   async getAllPosts() {

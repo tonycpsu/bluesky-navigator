@@ -9,7 +9,7 @@
  */
 
 import { worldBuilder } from '../../tools/fake-bluesky/index.mjs';
-import type { Locator } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { test, expect } from '../fixtures/fake';
 import { FeedPage } from '../shared/pages/FeedPage';
 import { ThreadPage } from '../shared/pages/ThreadPage';
@@ -307,7 +307,7 @@ test.describe('replies sidecar after scrolling', () => {
 
   // Scroll-to-focus moves the selection without the sidecar; once the scroll settles the panel
   // must catch up with the post selected
-  test('shows the replies of the post the scroll selected', async ({ page }) => {
+  const expectPanelToFollowScroll = async (page: Page) => {
     const feed = new FeedPage(page);
     const thread = new ThreadPage(page);
     const selected = selectedNumber(feed);
@@ -322,6 +322,18 @@ test.describe('replies sidecar after scrolling', () => {
       await expect.poll(selected, { timeout: 1000 }).toBeGreaterThan(1);
     }).toPass();
     await expect.poll(async () => (await thread.replies.count()) === (await selected())).toBe(true);
+  };
+
+  test('shows the replies of the post the scroll selected', async ({ page }) => {
+    await expectPanelToFollowScroll(page);
+  });
+
+  // Firefox sends none for some wheel scrolls, and older Safari never does
+  test('does so in a browser that sends no scrollend event', async ({ page }) => {
+    await page.evaluate(() =>
+      window.addEventListener('scrollend', (event) => event.stopImmediatePropagation(), true)
+    );
+    await expectPanelToFollowScroll(page);
   });
 });
 

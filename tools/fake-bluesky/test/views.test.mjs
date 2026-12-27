@@ -272,3 +272,16 @@ test('postView has viewCount and editedAt only when the post has them', () => {
   assert.equal(editedView.viewCount, 1234);
   assert.equal(editedView.editedAt, '2026-01-01T00:00:00.000Z');
 });
+
+test('a reply to a deleted post has a notFoundPost parent, in feeds and threads', () => {
+  const { world, root, second, third } = threadWorld();
+  world.posts.delete(second);
+  const missing = { $type: 'app.bsky.feed.defs#notFoundPost', uri: second, notFound: true };
+  const { post, reply } = feedViewPost(world, third);
+  assert.deepEqual(reply.parent, missing);
+  assert.equal(reply.root.uri, root);
+  assert.equal(reply.grandparentAuthor, undefined);
+  assert.equal(post.record.reply.parent.uri, second);
+  assert.match(post.record.reply.parent.cid, /^bafyrei/);
+  assert.deepEqual(threadView(world, third).parent, missing);
+});

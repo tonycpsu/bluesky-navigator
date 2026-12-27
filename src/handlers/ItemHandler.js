@@ -2382,7 +2382,8 @@ export class ItemHandler extends Handler {
 
     const data = {
       postId: post.cid,
-      parent: !drilled && thread.parent ? this.formatPostData(thread.parent.post) : null,
+      // A deleted or blocked parent comes without its post
+      parent: !drilled && thread.parent?.post ? this.formatPostData(thread.parent.post) : null,
       replies: replies,
     };
     if (drilled) {
@@ -2673,7 +2674,7 @@ export class ItemHandler extends Handler {
         const toggle = $('#fixed-sidecar-toggle');
 
         // Show indicator if thread has context (parent or replies)
-        const hasContext = thread && (thread.parent || (thread.replies && thread.replies.length > 0));
+        const hasContext = thread && (thread.parent?.post || (thread.replies && thread.replies.length > 0));
         toggle.toggleClass('has-context', hasContext);
 
         // Show reply count on toggle button (exclude self-replies when unrolling is enabled)

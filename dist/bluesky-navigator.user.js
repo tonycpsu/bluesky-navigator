@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        bluesky-navigator
 // @description Adds Vim-like navigation, read/unread post-tracking, and other features to Bluesky
-// @version     1.0.89+727.098e922e
+// @version     1.0.90+728.4e51e4c8
 // @author      https://bsky.app/profile/tonyc.org
 // @namespace   https://tonyc.org/
 // @match       https://bsky.app/*
@@ -87548,7 +87548,8 @@ ${piece.url}`;
       }).map((node) => this.formatSidecarNode(node));
       const data = {
         postId: post.cid,
-        parent: !drilled && thread.parent ? this.formatPostData(thread.parent.post) : null,
+        // A deleted or blocked parent comes without its post
+        parent: !drilled && thread.parent?.post ? this.formatPostData(thread.parent.post) : null,
         replies
       };
       if (drilled) {
@@ -87798,7 +87799,7 @@ ${piece.url}`;
           await this.updateFixedSidecarPanel(item, thread);
         } else {
           const toggle = $("#fixed-sidecar-toggle");
-          const hasContext = thread && (thread.parent || thread.replies && thread.replies.length > 0);
+          const hasContext = thread && (thread.parent?.post || thread.replies && thread.replies.length > 0);
           toggle.toggleClass("has-context", hasContext);
           let replyCount = thread?.replies?.length || 0;
           if (replyCount > 0 && this.shouldUnroll(item) && thread?.post?.author?.did) {

@@ -78,8 +78,9 @@ export function profileViewDetailed(world, did) {
   };
 }
 
+/** A record keeps its reference to a post deleted since. */
 function strongRef(world, uri) {
-  return { uri, cid: world.posts.get(uri).cid };
+  return { uri, cid: world.posts.get(uri)?.cid ?? cidFor(uri) };
 }
 
 function blobRef(key) {
@@ -293,12 +294,10 @@ export function feedViewPost(world, entry) {
   const item = { post: postView(world, uri) };
   if (post.reply) {
     const parent = world.posts.get(post.reply.parent);
-    item.reply = {
-      root: postView(world, post.reply.root),
-      parent: postView(world, post.reply.parent),
-    };
-    if (parent.reply) {
-      const grandparent = world.posts.get(parent.reply.parent);
+    const viewOf = (uri) => (world.posts.has(uri) ? postView(world, uri) : notFound(uri));
+    item.reply = { root: viewOf(post.reply.root), parent: viewOf(post.reply.parent) };
+    const grandparent = world.posts.get(parent?.reply?.parent);
+    if (grandparent) {
       item.reply.grandparentAuthor = profileViewBasic(world, grandparent.authorDid);
     }
   }

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        bluesky-navigator
 // @description Adds Vim-like navigation, read/unread post-tracking, and other features to Bluesky
-// @version     1.0.91+729.fd5f1e34
+// @version     1.0.92+730.e6c872ee
 // @author      https://bsky.app/profile/tonyc.org
 // @namespace   https://tonyc.org/
 // @match       https://bsky.app/*
@@ -56052,6 +56052,17 @@ div:has(> .proactive-unroll-root) > :not(.proactive-unroll-root, .unrolled-repli
     font-variant: no-contextual;
 }
 
+/* The post of the author's thread a reply answers ("to post 6") */
+.sidecar-post-header a.sidecar-post-target {
+    flex: none;
+    color: var(--bsky-nav-text-medium);
+    font-size: var(--bsky-nav-font-sm);
+}
+
+.sidecar-post-header a.sidecar-post-target:hover {
+    text-decoration: underline;
+}
+
 .sidecar-post-dot {
     flex: none;
     color: var(--bsky-nav-text-medium);
@@ -63682,6 +63693,7 @@ div:has(> .bsky-nav-muted-stub):not(#_) {
   <span class="sidecar-post-dot" aria-hidden="true">\xB7</span>
   </span>
   <span class="sidecar-post-timestamp"><a href="{{postUrl}}" class="bsky-nav-ts-age"{{#if postedMs}} data-bsky-nav-posted="{{postedMs}}"{{/if}}>{{timestamp}}</a></span>
+  {{#if target}}<a class="sidecar-post-target" href="{{target.url}}" title="{{target.text}}">{{target.label}}</a>{{/if}}
   </div>
   {{> bodyTemplate this}}
   {{> footerTemplate this hideTimestamp=true}}
@@ -75457,6 +75469,49 @@ div:has(> .bsky-nav-muted-stub):not(#_) {
     const nodeByPost = new Map(visible.map((reply) => [reply.post, reply]));
     return sortedPosts.map((post) => nodeByPost.get(post));
   }
+  function authorThreadNodes(start) {
+    const did2 = start?.post?.author?.did;
+    const nodes = [];
+    const walk = (node) => {
+      nodes.push(node);
+      for (const reply of node.replies ?? []) {
+        if (did2 && reply.post?.author?.did === did2) walk(reply);
+      }
+    };
+    if (start?.post) walk(start);
+    return nodes;
+  }
+  function postsAbove(node) {
+    let count2 = 0;
+    const did2 = node.post.author?.did;
+    for (let up = node.parent; did2 && up?.post?.author?.did === did2; up = up.parent) count2 += 1;
+    return count2;
+  }
+  function isAuthorThreadCutOff(start) {
+    return authorThreadNodes(start).some((node) => node.post.replyCount > 0 && !node.replies);
+  }
+  function getThreadReplies(thread, { sortOrder, excludePostIds, top }) {
+    const start = top ?? thread;
+    const posts = authorThreadNodes(start);
+    if (posts.length <= 1) {
+      return getLevelReplies(start, { sortOrder, excludePostIds }).map((node) => ({
+        node,
+        target: null
+      }));
+    }
+    const first = postsAbove(start) + 1;
+    const inThread = new Set(posts);
+    const entryByPost = /* @__PURE__ */ new Map();
+    posts.forEach((parent, i) => {
+      for (const node of getLevelReplies(parent, { sortOrder: "Default", excludePostIds })) {
+        const continues = inThread.has(node);
+        if (continues && parent.post.uri !== thread.post.uri) continue;
+        const target2 = continues ? null : { post: parent.post, number: first + i };
+        entryByPost.set(node.post, { node, target: target2 });
+      }
+    });
+    return sortReplyPosts([...entryByPost.keys()], sortOrder).map((post) => entryByPost.get(post));
+  }
   const REPLIES_FETCHED = Symbol("repliesFetched");
   function markRepliesFetched(node) {
     if (node) node[REPLIES_FETCHED] = true;
@@ -85904,6 +85959,8 @@ ${piece.url}`;
       this.selfThreadCache = {};
       this.unrolledThreads = /* @__PURE__ */ new WeakMap();
       this.unrolledPostIds = /* @__PURE__ */ new Set();
+      this.wholeThreads = /* @__PURE__ */ new Map();
+      this._completedThreads = /* @__PURE__ */ new WeakSet();
       this._prehiddenSelfReplies = /* @__PURE__ */ new Map();
       this.sidecarThread = null;
       this.sidecarDrill = null;
@@ -87523,12 +87580,45 @@ ${piece.url}`;
     /**
      * Format a thread node's post for the sidecar templates, with its drill data
      */
-    formatSidecarNode(node, { marker = true } = {}) {
+    formatSidecarNode(node, { marker = true, target: target2 = null } = {}) {
       return {
+        // The post of the author's thread a reply answers, when the list covers several
+        target: target2 && {
+          label: `to post ${target2.number}`,
+          url: urlForPost(target2.post),
+          text: target2.post.record?.text ?? ""
+        },
         ...this.formatPostData(node.post),
         uri: node.post.uri,
         hasReplies: marker && hasChildReplies(node)
       };
+    }
+    /** The first post's node of the whole thread an item shows, when it starts above the item's post */
+    wholeThreadFor(thread) {
+      return this.wholeThreads.get(thread?.post?.uri?.split("/").pop());
+    }
+    /** The replies the sidecar's top level lists for a post (see getThreadReplies) */
+    getTopLevelReplies(thread) {
+      return getThreadReplies(thread, {
+        sortOrder: this.config.get("sidecarReplySortOrder"),
+        // Replies already shown in an unrolled thread
+        excludePostIds: this.unrolledPostIds,
+        top: this.wholeThreadFor(thread)
+      });
+    }
+    /**
+     * Load the rest of an author's thread longer than one request returns, so the replies to its
+     * last posts are listed too. Without them (the request failed) the list has the others.
+     */
+    async completeAuthorThread(thread) {
+      if (this._completedThreads.has(thread) || !isAuthorThreadCutOff(thread)) return;
+      this._completedThreads.add(thread);
+      try {
+        await this.api.unrollThread(thread);
+        this.learnThreadPosts(thread);
+      } catch (error) {
+        console.warn("[bsky-nav] Failed to load the rest of the thread:", error);
+      }
     }
     /**
      * Build the sidecar HTML for a post. With a non-empty drillStack, show the breadcrumb,
@@ -87542,10 +87632,17 @@ ${piece.url}`;
       const sortOrder = this.config.get("sidecarReplySortOrder");
       const drilled = drillStack.length > 0;
       const levelNode = drilled ? drillStack[drillStack.length - 1].node : thread;
-      const replies = getLevelReplies(levelNode, {
-        sortOrder,
-        excludePostIds: drilled ? void 0 : this.unrolledPostIds
-      }).map((node) => this.formatSidecarNode(node));
+      let replies;
+      if (drilled) {
+        replies = getLevelReplies(levelNode, { sortOrder }).map(
+          (node) => this.formatSidecarNode(node)
+        );
+      } else {
+        await this.completeAuthorThread(thread);
+        replies = this.getTopLevelReplies(thread).map(
+          ({ node, target: target2 }) => this.formatSidecarNode(node, { target: target2 })
+        );
+      }
       const data = {
         postId: post.cid,
         // A deleted or blocked parent comes without its post
@@ -87611,10 +87708,16 @@ ${piece.url}`;
       return true;
     }
     /**
-     * The node among levelNode's direct replies whose post has the given uri
+     * The node of the reply with the given uri in the level showing: among the replies of the post
+     * drilled into, else those the top level lists
      */
-    findReplyNode(levelNode, uri2) {
-      return (levelNode?.replies ?? []).find((node) => node.post?.uri === uri2) ?? null;
+    findReplyNode(thread, stack, uri2) {
+      const parents = stack.length ? [stack[stack.length - 1].node] : [thread, ...authorThreadNodes(this.wholeThreadFor(thread) ?? thread)];
+      for (const parent of parents) {
+        const found = (parent.replies ?? []).find((node) => node.post?.uri === uri2);
+        if (found) return found;
+      }
+      return null;
     }
     /**
      * The thread node of the reply at index in the current sidecar level, when it has
@@ -87625,8 +87728,7 @@ ${piece.url}`;
       if (index2 == null || !this.sidecarThread || !this.isSidecarDrillCurrent(drill)) return null;
       const reply = this.getSidecarReplies().eq(index2);
       if (reply.attr("data-has-replies") !== "true") return null;
-      const levelNode = drill.stack.length ? drill.stack[drill.stack.length - 1].node : this.sidecarThread;
-      return this.findReplyNode(levelNode, reply.attr("data-uri"));
+      return this.findReplyNode(this.sidecarThread, drill.stack, reply.attr("data-uri"));
     }
     /**
      * Move sidecar focus to index, re-applying the highlight after a re-render
@@ -87745,8 +87847,7 @@ ${piece.url}`;
         target: (index2) => {
           const reply = modal?.getSidecarItems()[index2];
           if (!drill?.thread || reply?.dataset.hasReplies !== "true") return null;
-          const levelNode = drill.stack.length ? drill.stack[drill.stack.length - 1].node : drill.thread;
-          return this.findReplyNode(levelNode, reply.dataset.uri);
+          return this.findReplyNode(drill.thread, drill.stack, reply.dataset.uri);
         },
         render: (state2) => this.renderModalLevel(drill, state2),
         focus: (index2) => modal.focusSidecarReply(index2),
@@ -87799,13 +87900,8 @@ ${piece.url}`;
           await this.updateFixedSidecarPanel(item, thread);
         } else {
           const toggle = $("#fixed-sidecar-toggle");
-          const hasContext = thread && (thread.parent?.post || thread.replies && thread.replies.length > 0);
-          toggle.toggleClass("has-context", hasContext);
-          let replyCount = thread?.replies?.length || 0;
-          if (replyCount > 0 && this.shouldUnroll(item) && thread?.post?.author?.did) {
-            const authorDid = thread.post.author.did;
-            replyCount = thread.replies.filter((r) => r.post?.author?.did !== authorDid).length;
-          }
+          const replyCount = thread ? this.getTopLevelReplies(thread).length : 0;
+          toggle.toggleClass("has-context", !!thread?.parent?.post || replyCount > 0);
           const countEl = toggle.find(".fixed-sidecar-toggle-count");
           if (replyCount > 0) {
             countEl.text(replyCount).show();
@@ -93500,6 +93596,7 @@ ${rule}`;
           });
         }
         this.unrolledPostIds.clear();
+        this.wholeThreads.clear();
         try {
           $(".unrolled-duplicate").removeClass("unrolled-duplicate");
         } catch (e) {
@@ -93856,6 +93953,12 @@ ${rule}`;
       }
       this.selfThreadCache[rootPostId] = true;
       this.enterProactiveThread(item);
+      this.wholeThreads.set(currentPostId, rootThread);
+      const shown = this.sidecarThread?.post?.uri.split("/").pop();
+      if (shown === currentPostId && !this.sidecarDrill?.stack.length) {
+        await this.renderSidecarLevel();
+        this.restoreSidecarFocus();
+      }
     }
     applyThreadIndicatorStyles() {
       $("div.r-1mhb1uw").each((i, el) => {

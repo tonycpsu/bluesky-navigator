@@ -1374,6 +1374,17 @@ div:has(> .proactive-unroll-root) > :not(.proactive-unroll-root, .unrolled-repli
     font-variant: no-contextual;
 }
 
+/* The post of the author's thread a reply answers ("to post 6") */
+.sidecar-post-header a.sidecar-post-target {
+    flex: none;
+    color: var(--bsky-nav-text-medium);
+    font-size: var(--bsky-nav-font-sm);
+}
+
+.sidecar-post-header a.sidecar-post-target:hover {
+    text-decoration: underline;
+}
+
 .sidecar-post-dot {
     flex: none;
     color: var(--bsky-nav-text-medium);

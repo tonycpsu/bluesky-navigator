@@ -85,6 +85,7 @@
   <span class="sidecar-post-dot" aria-hidden="true">·</span>
   </span>
   <span class="sidecar-post-timestamp"><a href="{{postUrl}}" class="bsky-nav-ts-age"{{#if postedMs}} data-bsky-nav-posted="{{postedMs}}"{{/if}}>{{timestamp}}</a></span>
+  {{#if target}}<a class="sidecar-post-target" href="{{target.url}}" title="{{target.text}}">{{target.label}}</a>{{/if}}
   </div>
   {{> bodyTemplate this}}
   {{> footerTemplate this hideTimestamp=true}}

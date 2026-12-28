@@ -38,8 +38,11 @@ import {
 } from './threadMedia.js';
 import { chooseCaptureColumns, chooseCapturePixelRatio } from './captureLayout.js';
 import {
+  authorThreadNodes,
   getLevelReplies,
+  getThreadReplies,
   hasChildReplies,
+  isAuthorThreadCutOff,
   markRepliesFetched,
   needsFetch,
 } from '../sidecarDrill.js';
@@ -252,6 +255,9 @@ export class ItemHandler extends Handler {
     // Item element -> the posts (API views) of the thread unrolled into it
     this.unrolledThreads = new WeakMap();
     this.unrolledPostIds = new Set(); // Track post IDs shown in unrolled threads
+    // Post ID of an item showing its whole thread (_renderProactiveUnroll) -> the first post's node
+    this.wholeThreads = new Map();
+    this._completedThreads = new WeakSet(); // Threads completeAuthorThread() has dealt with
     // Feed items hidden up front as self-replies an earlier item's unrolled thread will show
     // (FeedItemHandler, selfReplyPrehide.js): post uri -> uri of the post whose item unrolls it
     this._prehiddenSelfReplies = new Map();
@@ -2354,12 +2360,48 @@ export class ItemHandler extends Handler {
   /**
    * Format a thread node's post for the sidecar templates, with its drill data
    */
-  formatSidecarNode(node, { marker = true } = {}) {
+  formatSidecarNode(node, { marker = true, target = null } = {}) {
     return {
+      // The post of the author's thread a reply answers, when the list covers several
+      target: target && {
+        label: `to post ${target.number}`,
+        url: urlForPost(target.post),
+        text: target.post.record?.text ?? '',
+      },
       ...this.formatPostData(node.post),
       uri: node.post.uri,
       hasReplies: marker && hasChildReplies(node),
     };
+  }
+
+  /** The first post's node of the whole thread an item shows, when it starts above the item's post */
+  wholeThreadFor(thread) {
+    return this.wholeThreads.get(thread?.post?.uri?.split('/').pop());
+  }
+
+  /** The replies the sidecar's top level lists for a post (see getThreadReplies) */
+  getTopLevelReplies(thread) {
+    return getThreadReplies(thread, {
+      sortOrder: this.config.get('sidecarReplySortOrder'),
+      // Replies already shown in an unrolled thread
+      excludePostIds: this.unrolledPostIds,
+      top: this.wholeThreadFor(thread),
+    });
+  }
+
+  /**
+   * Load the rest of an author's thread longer than one request returns, so the replies to its
+   * last posts are listed too. Without them (the request failed) the list has the others.
+   */
+  async completeAuthorThread(thread) {
+    if (this._completedThreads.has(thread) || !isAuthorThreadCutOff(thread)) return;
+    this._completedThreads.add(thread);
+    try {
+      await this.api.unrollThread(thread);
+      this.learnThreadPosts(thread);
+    } catch (error) {
+      console.warn('[bsky-nav] Failed to load the rest of the thread:', error);
+    }
   }
 
   /**
@@ -2376,11 +2418,17 @@ export class ItemHandler extends Handler {
     const drilled = drillStack.length > 0;
     const levelNode = drilled ? drillStack[drillStack.length - 1].node : thread;
 
-    // Only the top level omits replies already shown in the unrolled thread
-    const replies = getLevelReplies(levelNode, {
-      sortOrder,
-      excludePostIds: drilled ? undefined : this.unrolledPostIds,
-    }).map((node) => this.formatSidecarNode(node));
+    let replies;
+    if (drilled) {
+      replies = getLevelReplies(levelNode, { sortOrder }).map((node) =>
+        this.formatSidecarNode(node)
+      );
+    } else {
+      await this.completeAuthorThread(thread);
+      replies = this.getTopLevelReplies(thread).map(({ node, target }) =>
+        this.formatSidecarNode(node, { target })
+      );
+    }
 
     const data = {
       postId: post.cid,
@@ -2453,10 +2501,18 @@ export class ItemHandler extends Handler {
   }
 
   /**
-   * The node among levelNode's direct replies whose post has the given uri
+   * The node of the reply with the given uri in the level showing: among the replies of the post
+   * drilled into, else those the top level lists
    */
-  findReplyNode(levelNode, uri) {
-    return (levelNode?.replies ?? []).find((node) => node.post?.uri === uri) ?? null;
+  findReplyNode(thread, stack, uri) {
+    const parents = stack.length
+      ? [stack[stack.length - 1].node]
+      : [thread, ...authorThreadNodes(this.wholeThreadFor(thread) ?? thread)];
+    for (const parent of parents) {
+      const found = (parent.replies ?? []).find((node) => node.post?.uri === uri);
+      if (found) return found;
+    }
+    return null;
   }
 
   /**
@@ -2468,10 +2524,7 @@ export class ItemHandler extends Handler {
     if (index == null || !this.sidecarThread || !this.isSidecarDrillCurrent(drill)) return null;
     const reply = this.getSidecarReplies().eq(index);
     if (reply.attr('data-has-replies') !== 'true') return null;
-    const levelNode = drill.stack.length
-      ? drill.stack[drill.stack.length - 1].node
-      : this.sidecarThread;
-    return this.findReplyNode(levelNode, reply.attr('data-uri'));
+    return this.findReplyNode(this.sidecarThread, drill.stack, reply.attr('data-uri'));
   }
 
   /**
@@ -2611,10 +2664,7 @@ export class ItemHandler extends Handler {
       target: (index) => {
         const reply = modal?.getSidecarItems()[index];
         if (!drill?.thread || reply?.dataset.hasReplies !== 'true') return null;
-        const levelNode = drill.stack.length
-          ? drill.stack[drill.stack.length - 1].node
-          : drill.thread;
-        return this.findReplyNode(levelNode, reply.dataset.uri);
+        return this.findReplyNode(drill.thread, drill.stack, reply.dataset.uri);
       },
       render: (state) => this.renderModalLevel(drill, state),
       focus: (index) => modal.focusSidecarReply(index),
@@ -2675,16 +2725,11 @@ export class ItemHandler extends Handler {
         // Show the toggle button when sidecar is hidden
         const toggle = $('#fixed-sidecar-toggle');
 
-        // Show indicator if thread has context (parent or replies)
-        const hasContext = thread && (thread.parent?.post || (thread.replies && thread.replies.length > 0));
-        toggle.toggleClass('has-context', hasContext);
+        // The replies the panel would list, on the toggle button
+        const replyCount = thread ? this.getTopLevelReplies(thread).length : 0;
 
-        // Show reply count on toggle button (exclude self-replies when unrolling is enabled)
-        let replyCount = thread?.replies?.length || 0;
-        if (replyCount > 0 && this.shouldUnroll(item) && thread?.post?.author?.did) {
-          const authorDid = thread.post.author.did;
-          replyCount = thread.replies.filter((r) => r.post?.author?.did !== authorDid).length;
-        }
+        // Show indicator if thread has context (parent or replies)
+        toggle.toggleClass('has-context', !!thread?.parent?.post || replyCount > 0);
         const countEl = toggle.find('.fixed-sidecar-toggle-count');
         if (replyCount > 0) {
           countEl.text(replyCount).show();
@@ -9974,6 +10019,7 @@ export class ItemHandler extends Handler {
 
       // Clear tracked unrolled post IDs when unrolled content is removed
       this.unrolledPostIds.clear();
+      this.wholeThreads.clear();
       // Remove unrolled-duplicate class from items (safely)
       // Note: Only remove unrolled-duplicate class, NOT filtered class
       // The filtered class may have been set by an active filter rule and should persist
@@ -10521,6 +10567,14 @@ export class ItemHandler extends Handler {
 
     // Selected before its thread was rendered: step through its posts from here
     this.enterProactiveThread(item);
+
+    // The sidecar lists the replies to every post the item shows; draw it again if it is up
+    this.wholeThreads.set(currentPostId, rootThread);
+    const shown = this.sidecarThread?.post?.uri.split('/').pop();
+    if (shown === currentPostId && !this.sidecarDrill?.stack.length) {
+      await this.renderSidecarLevel();
+      this.restoreSidecarFocus();
+    }
   }
 
   applyThreadIndicatorStyles() {

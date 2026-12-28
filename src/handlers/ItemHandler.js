@@ -1020,7 +1020,9 @@ export class ItemHandler extends Handler {
     const oldPostId = oldItem ? this.postIdForItem(oldItem) : null;
     const samePost =
       newItem === oldItem || (oldPostId != null && this.postIdForItem(newItem) === oldPostId);
-    if (newIndex === oldIndex && samePost) return;
+    // The same post in another element (re-created, or another tab's copy of it) still needs
+    // the highlight moved to it: a hidden tab stays mounted and would keep its own
+    if (newIndex === oldIndex && newItem === oldItem) return;
 
     this._index = newIndex;
     if (this.mainNavList) {

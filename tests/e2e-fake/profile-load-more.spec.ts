@@ -75,6 +75,43 @@ test.describe('U on a profile', () => {
   });
 });
 
+test.describe('the selection on a profile', () => {
+  test.use({ world: WORLD, startPath: PROFILE, settings: { disableLoadMoreOnScroll: true } });
+
+  // The tabs start with the same post at the same place, but each has its own element. Going back
+  // to Posts right after more replies were added runs their reload with the Posts tab on screen:
+  // the hidden tab's copy of the post kept its highlight
+  test('leaves the hidden tab when the tab shown has the same post', async ({ page }) => {
+    const feed = new FeedPage(page);
+    const selected = page.locator('.item-selection-active');
+    await expect(page.locator('body.bsky-nav-feed-ready')).toBeAttached();
+    await expect.poll(shownCount(page)).toBe(30);
+    await expect(selected).toBeVisible();
+    const inPosts = await selected.elementHandle();
+    await page.getByRole('tab', { name: 'Replies' }).click();
+    await expect.poll(() => inPosts!.isVisible()).toBe(false);
+    await expect(selected).toBeVisible();
+    await expect(page.locator('body.bsky-nav-feed-ready')).toBeAttached();
+
+    // In the page, to be on time: the added replies' reload comes 500 ms after them
+    // (ITEM_ADDED_RELOAD_MS) and the tab switch's own 500 ms after the click, so a click 200 ms
+    // after they appear has the former run first, on the Posts tab
+    const switched = page.evaluate(async () => {
+      const count = () => document.querySelectorAll('[data-testid^="feedItem-by-"]').length;
+      const before = count();
+      while (count() === before) await new Promise(requestAnimationFrame);
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      const tabs = [...document.querySelectorAll<HTMLElement>('[role="tab"]')];
+      tabs.find((tab) => tab.textContent === 'Posts')!.click();
+    });
+    await feed.pressKey('Shift+U');
+    await switched;
+    await expect.poll(() => inPosts!.isVisible()).toBe(true);
+    await expect(selected.filter({ visible: true })).toHaveCount(1);
+    await expect(selected).toHaveCount(1);
+  });
+});
+
 test.describe('U on a profile opened from the home feed', () => {
   test.use({ world: WORLD, settings: { disableLoadMoreOnScroll: true } });
 
@@ -104,11 +141,12 @@ test.describe('moving to the last post of a profile', () => {
     await visitRepliesTab(page);
     await expect.poll(selectedNumber(feed)).not.toBeNull();
     // G: to the last post, which the footer observer sees scroll into view
-    // (again if the tab switch's reload moved the selection back to the top meanwhile)
+    // (again if the tab switch's reload moved the selection back to the top meanwhile; more
+    // posts may have loaded by then, and the last post is a later one)
     await expect(async () => {
       await feed.pressKey('Shift+G');
-      expect(await selectedNumber(feed)()).toBe(30);
-    }).toPass();
-    await expect.poll(shownCount(page), { timeout: 10_000 }).toBeGreaterThan(30);
+      await expect.poll(selectedNumber(feed), { timeout: 1000 }).toBeGreaterThanOrEqual(30);
+      await expect.poll(shownCount(page), { timeout: 3000 }).toBeGreaterThan(30);
+    }).toPass({ timeout: 20_000 });
   });
 });

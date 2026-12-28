@@ -17,6 +17,8 @@ import { selectedNumber } from './helpers';
 
 const COMPOSER = '[data-testid=composePostView]';
 const REPLIES = 3;
+/** Reply 3 is by the post's own author, so the sidecar lists the reply to it too ("to post 2"). */
+const LISTED = REPLIES + 1;
 
 test.use({
   world: worldBuilder().withAccounts().withFeed(3).withReplies(0, REPLIES, { nested: 1 }),
@@ -41,7 +43,7 @@ const menuItem = (page: Page, name: string | RegExp) =>
 /** Wait for the sidecar to list the first post's replies. */
 async function sidecarReady(page: Page) {
   await expect.poll(selectedNumber(new FeedPage(page))).toBe(1);
-  await expect(new ThreadPage(page).replies).toHaveCount(REPLIES);
+  await expect(new ThreadPage(page).replies).toHaveCount(LISTED);
 }
 
 /**
@@ -226,7 +228,7 @@ test.describe('the repost menu', () => {
     await expect(button).toBeFocused();
     await expect(button).toHaveAttribute('aria-expanded', 'false');
     // The sidecar stays open (Escape didn't reach the script)
-    await expect(new ThreadPage(page).replies).toHaveCount(REPLIES);
+    await expect(new ThreadPage(page).replies).toHaveCount(LISTED);
   });
 
   test('a click outside closes it, doing nothing', async ({ page, fake }) => {
@@ -347,7 +349,7 @@ test.describe('keys on a focused sidecar reply', () => {
     await sidecarReady(page);
     const feed = new FeedPage(page);
     await feed.pressKey('v');
-    await expect(page.locator('.post-view-modal-sidecar .sidecar-post')).toHaveCount(REPLIES);
+    await expect(page.locator('.post-view-modal-sidecar .sidecar-post')).toHaveCount(LISTED);
     // The first reply is focused on opening
     await expect(page.locator('.post-view-modal-sidecar .modal-item-selected')).toContainText(
       '(reply 1)'

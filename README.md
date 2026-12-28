@@ -631,6 +631,9 @@ has replies (or click its reply count or ›), press ← or click a breadcrumb t
 back up, and press `r` to reply to the focused reply. The full-screen post view
 (`v`) drills the same way, independently of the sidecar.
 
+When the selected post's author continued it in a thread, the sidecar also lists other
+people's replies to those later posts, each marked with the post it answers ("to post 6").
+
 **Fixed panel features:**
 - Stays visible as you navigate through posts
 - Keyboard navigation within the panel (arrow keys when focused)

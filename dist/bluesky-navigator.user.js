@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        bluesky-navigator
 // @description Adds Vim-like navigation, read/unread post-tracking, and other features to Bluesky
-// @version     1.0.90+728.4e51e4c8
+// @version     1.0.91+729.fd5f1e34
 // @author      https://bsky.app/profile/tonyc.org
 // @namespace   https://tonyc.org/
 // @match       https://bsky.app/*
@@ -86513,7 +86513,7 @@ ${piece.url}`;
       const newItem = newItems[newIndex];
       const oldPostId = oldItem ? this.postIdForItem(oldItem) : null;
       const samePost = newItem === oldItem || oldPostId != null && this.postIdForItem(newItem) === oldPostId;
-      if (newIndex === oldIndex && samePost) return;
+      if (newIndex === oldIndex && newItem === oldItem) return;
       this._index = newIndex;
       if (this.mainNavList) {
         this.mainNavList.setIndexSilent(newIndex);

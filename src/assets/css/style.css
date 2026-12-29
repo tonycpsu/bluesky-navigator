@@ -8189,7 +8189,10 @@ html[data-bsky-nav-theme="dark"] {
   color: var(--bsky-nav-text-low);
 }
 
-/* Seen posts stay listed for a day, dimmed */
+/* Seen posts, and read replies and quotes, stay listed for a day, dimmed */
+.bsky-nav-watched-reply-read .bsky-nav-watched-reply-name,
+.bsky-nav-watched-reply-read .bsky-nav-watched-reply-handle,
+.bsky-nav-watched-reply-read .bsky-nav-watched-reply-text,
 .bsky-nav-watched-topic-post-seen .bsky-nav-watched-reply-name,
 .bsky-nav-watched-topic-post-seen .bsky-nav-watched-reply-handle,
 .bsky-nav-watched-topic-post-seen .bsky-nav-watched-topic-via,
@@ -8427,8 +8430,8 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
 
 /* ==========================================================================
    New replies of a watched thread (PostItemHandler, src/watch/seenBatch.js):
-   the replies that were unseen when the watch was marked seen, on the thread
-   page and in the sidecar. Green, so it never reads as the (accent) selection.
+   the unread replies its watch lists, on the thread page and in the sidecar.
+   Green, so it never reads as the (accent) selection.
    ========================================================================== */
 
 [data-bsky-nav-new-reply] {

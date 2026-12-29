@@ -1,15 +1,14 @@
-// "Just seen" batches: the replies a watch had unseen at the moment they were marked seen.
-// Opening a watched thread marks its replies seen right away (the Watched tab's links, a
-// watch toast, or just visiting the post's page), so the thread page can no longer tell
-// which replies were new from `unseen`. markWatchSeen keeps a copy of those replies in the
-// watch record instead (`seenBatch: {at, replies: [{rkey, uri, indexedAt}]}`), which
-// PostItemHandler reads to mark them on the page.
+// "Just seen" batches: the replies a watch had unseen at the moment they were marked seen, as
+// kept in the watch record (`seenBatch: {at, replies: [{rkey, uri, indexedAt}]}`) by versions
+// that cleared a whole thread when it was opened. They are no longer written (replies now have
+// read marks, readMarks.js), but PostItemHandler still marks the live ones on the page.
 //
-// The batch is part of the watch record, so it is stored and synced with it: opening the
-// thread on one device shows the same replies as new on the others. A reply shows as new
-// only while it is in a live batch and not read (the `seen` read state, synced on its own),
-// so reading it on any device clears its mark everywhere. A batch lasts SEEN_BATCH_TTL_MS;
+// The batch is part of the watch record, so it is stored and synced with it. Together with the
+// replies in the record's `unseen` it makes up what a thread page can show as new
+// (newReplyBatches): those of them not read yet. A stored batch lasts SEEN_BATCH_TTL_MS;
 // stopping the watch drops it with the record.
+
+import { isReadHidden } from './readMarks.js';
 
 /** How long a batch keeps its unread replies marked as new. */
 export const SEEN_BATCH_TTL_MS = 24 * 60 * 60 * 1000;
@@ -47,8 +46,8 @@ export function postPathOfUri(uri) {
   return rkey ? `/profile/${uri.split('/')[2]}/post/${rkey}` : null;
 }
 
-/** Usable batch replies from a list: each rkey once, oldest first, at most MAX_BATCH_REPLIES. */
-function cleanReplies(replies) {
+/** Usable batch replies from a list: each rkey once, oldest first, at most `max` of them. */
+function cleanReplies(replies, max = MAX_BATCH_REPLIES) {
   const seen = new Set();
   const kept = [];
   for (const reply of Array.isArray(replies) ? replies : []) {
@@ -61,19 +60,7 @@ function cleanReplies(replies) {
     kept.push({ rkey, uri, indexedAt });
   }
   kept.sort(byIndexedAt);
-  return kept.slice(-MAX_BATCH_REPLIES);
-}
-
-/**
- * A batch from a watch's unseen replies, oldest first.
- * @param {object[]} replies ReplyInfo[] (`record.unseen`)
- * @param {string} nowIso
- * @returns {{at: string, replies: {rkey: string, uri: string, indexedAt: string}[]} | null}
- *   null when there are no usable replies
- */
-export function batchFromReplies(replies, nowIso) {
-  const kept = cleanReplies(replies);
-  return kept.length > 0 ? { at: nowIso, replies: kept } : null;
+  return kept.slice(-max);
 }
 
 /**
@@ -141,6 +128,28 @@ export function activeBatches(map, nowMs, ttlMs = SEEN_BATCH_TTL_MS) {
     if (!isPlainObject(record) || record.removedAt) continue;
     const batch = normalizeSeenBatch(record.seenBatch);
     if (batch && isActiveBatch(batch, nowMs, ttlMs)) result[postId] = batch;
+  }
+  return result;
+}
+
+/**
+ * The replies a thread page can show as new, by watched post: those a live watch lists in
+ * `unseen`, but for ones read long enough ago to be hidden, and those of its active batch, each
+ * once. Shaped like a batch, with `at` the newest reply's `indexedAt`. A watch with none is left
+ * out.
+ * @param {object} map WatchMap
+ * @param {number} nowMs
+ * @returns {object} postId -> {at, replies: {rkey, uri, indexedAt}[]}
+ */
+export function newReplyBatches(map, nowMs) {
+  const batches = activeBatches(map, nowMs);
+  const result = {};
+  for (const [postId, record] of Object.entries(isPlainObject(map) ? map : {})) {
+    if (!isPlainObject(record) || record.removedAt) continue;
+    const current = (record.unseen || []).filter((reply) => !isReadHidden(reply, nowMs));
+    const listed = [...(batches[postId]?.replies || []), ...current];
+    const replies = cleanReplies(listed, Infinity);
+    if (replies.length > 0) result[postId] = { at: replies.at(-1).indexedAt, replies };
   }
   return result;
 }

@@ -200,18 +200,27 @@ watch: new watches report replies, plus reposts and quotes when **Watch reposts 
 only when the post's repost or quote count has grown, and the first check after turning one on
 only notes what is already there.
 
-Opening a watched thread (from the Watched tab, a watch toast, or just visiting the post) marks
-its new replies seen, and the thread page then marks every one of them with a green bar and a
-**New** pill, in the replies sidecar too. The oldest is focused, a short message says how many
-there are, and `]` / `[` move to the next / previous one (including ones read since arriving),
-stopping at the last / first. Bluesky's thread page leaves out some nested replies (by default it
-shows one response to each nested reply): the message says how many of the new ones aren't on the
-page. With **Show replies sidecar** on, `]` / `[` go through those in the sidecar, one conversation
-at a time, without leaving the page (showing the sidecar again if `t` hid it). With it off, or in a
-window too narrow for it, `]` past the last one shown opens the rest, each on its own page. A reply stays marked until you read it: moving off it with `j` / `k` or `]` / `[` marks it read
-(even with **Save post state** off), and `.` toggles it. The new replies are kept with the watch
-for 24 hours and sync with it when remote state sync is on, so after opening the thread on one
-device the same replies show as new on another, minus any already read on either.
+A new reply or quote post stops counting as new once you read it: move off it with `j` / `k` or `]`
+/ `[` (on a thread page this works even with **Save post state** off), or mark it with `.`, which
+also marks it unread again. `.` marks a reply on the page, not one focused in the sidecar. Opening
+the watched thread (from the Watched tab, a watch toast, or just visiting the post) doesn't clear
+replies or quotes; it only clears new reposts. Read replies and quotes stay in the Watched tab,
+dimmed, for 24 hours, and **Mark seen** there clears everything for that post. A new reply that is
+deleted before you read it stays counted until you press **Mark seen**.
+
+The thread page marks every new reply with a green bar and a **New** pill, in the replies sidecar
+too. The oldest is focused, a short message says how many there are, and `]` / `[` move to the next
+/ previous one (including ones read since arriving), stopping at the last / first. Bluesky's thread
+page leaves out some nested replies (by default it shows one response to each nested reply): the
+message says how many of the new ones aren't on the page. With **Show replies sidecar** on, `]` /
+`[` go through those in the sidecar, one conversation at a time, without leaving the page (showing
+the sidecar again if `t` hid it). With it off, or in a window too narrow for it, `]` past the last
+one shown opens the rest, each on its own page.
+
+What you've read syncs with the watch when remote state sync is on, so a reply read on one device
+isn't new on another. A device still running an older version of the script may count replies you
+have read as new until it updates, for up to about a week, and opening the thread there still clears
+all of its replies on every device.
 
 [▶ Watch the clip](https://tonycpsu.github.io/bluesky-navigator/#ages-watch)
 

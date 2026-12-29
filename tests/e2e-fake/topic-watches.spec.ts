@@ -811,9 +811,11 @@ test.describe('settings and logins', () => {
 
 test.describe('the page with several watched threads', () => {
   const uris: string[] = world().refs().feed;
-  test.use({ gmValues: { [WATCHES_KEY]: watchedThreads(uris) } });
+  test.use({ gmValues: { [WATCHES_KEY]: watchedThreads(uris) }, sharedGm: true });
 
-  test('marking one seen by its link moves the thread, not the page', async ({ page }) => {
+  test('opening one moves nothing; one seen in another tab moves, but not the page', async ({
+    page,
+  }) => {
     await ready(page);
     await openPanel(page);
     const entries = panelOf(page).locator('[data-post-id]');
@@ -827,11 +829,25 @@ test.describe('the page with several watched threads', () => {
     ).not.toBeInViewport();
 
     // A middle click, which opens the reply in another tab; dispatched, so that none opens
+    const watches = await stored(page, WATCHES_KEY);
     await entries
       .nth(1)
       .locator('.bsky-nav-watched-reply-link')
       .first()
       .dispatchEvent('auxclick', { button: 1 });
+    expect(await stored(page, WATCHES_KEY)).toEqual(watches);
+    expect(await order()).toEqual(ids);
+
+    // Another tab marks it seen, and the reader comes back to this one
+    const record = watches.watches[ids[1]];
+    watches.watches[ids[1]] = { ...record, unseen: [], updatedAt: timeAgo(0) };
+    await page.evaluate(
+      ([key, json]) => {
+        localStorage.setItem(`__fakeGm:${key}`, JSON.stringify(json));
+        document.dispatchEvent(new Event('visibilitychange'));
+      },
+      [WATCHES_KEY, JSON.stringify(watches)]
+    );
     await expect.poll(order).toEqual([ids[0], ...ids.slice(2), ids[1]]);
     expect(await scrollTop(page)).toBe(100);
   });

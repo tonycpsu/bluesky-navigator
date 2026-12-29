@@ -545,3 +545,447 @@ test('an unchanged check result saves nothing and does not notify', () => {
   assert.equal(t.store.saves, 1, 'a real change is still saved');
   assert.equal(t.notifyCount(), 1);
 });
+
+// Read marks
+
+const READ_AT = new Date(NOW_MS - 1000).toISOString();
+
+/** A quote entry as a watch record keeps it. */
+function quote(n) {
+  return {
+    uri: `at://did:plc:carol/app.bsky.feed.post/q${n}`,
+    rkey: `q${n}`,
+    authorDid: 'did:plc:carol',
+    indexedAt: new Date(NOW_MS - 30000 + n * 1000).toISOString(),
+  };
+}
+
+/** A quote as getQuotes lists it. */
+function quoteView(n) {
+  const { uri, indexedAt } = quote(n);
+  return { uri, indexedAt, author: { did: 'did:plc:carol' }, record: { text: `quote ${n}` } };
+}
+
+/** A baselined watch with these unseen replies. */
+function unreadWatch(postId, ...ns) {
+  const replies = ns.map((n) => reply(n));
+  return { ...baselined(postId), known: replies.map((r) => r.uri), unseen: replies };
+}
+
+function quotesState(...unseen) {
+  return { count: unseen.length, known: unseen.map((q) => q.uri), knownBefore: null, unseen };
+}
+
+/** A service over a fake store, with `seen` standing in for the script's read state. */
+function setupRead(initial, seen = {}, extra = {}) {
+  const store = makeStore(initial);
+  const createPoller = makePollerFactory();
+  const toasts = [];
+  let notified = 0;
+  const service = new WatchService();
+  service.init({
+    store,
+    api: {},
+    enabled: true,
+    follow: { quotes: true },
+    selfDid: () => 'did:plc:me',
+    showToasts: (t) => toasts.push(t),
+    notify: () => notified++,
+    createPoller,
+    now: () => NOW_MS,
+    readTimeOf: (postId) => seen[postId],
+    ...extra,
+  });
+  return { service, store, seen, toasts, notifyCount: () => notified };
+}
+
+test('notePostRead reads one reply, saving only once', () => {
+  const t = setupRead({ a: unreadWatch('a', 1, 2, 3, 4, 5) });
+  t.service.notePostRead('r1', true);
+  assert.equal(t.service.unseenCountFor('a'), 4);
+  assert.equal(t.store.saves, 1);
+  assert.equal(t.notifyCount(), 1);
+  t.service.notePostRead('r1', true);
+  assert.equal(t.store.saves, 1);
+  assert.equal(t.notifyCount(), 1);
+  t.service.notePostRead('r1', false);
+  assert.equal(t.service.unseenCountFor('a'), 5);
+  assert.equal(t.store.saves, 2);
+  t.service.notePostRead('r1', false);
+  assert.equal(t.store.saves, 2);
+});
+
+test('notePostRead clears a reply in every watch that lists it, quotes included', () => {
+  const t = setupRead({
+    a: unreadWatch('a', 1, 2),
+    b: unreadWatch('b', 1),
+    c: { ...baselined('c'), quotes: quotesState(quote(1)) },
+    d: { ...unreadWatch('d', 1), removedAt: READ_AT },
+  });
+  t.service.notePostRead('r1', true);
+  assert.equal(t.service.unseenCountFor('a'), 1);
+  assert.equal(t.service.unseenCountFor('b'), 0);
+  assert.equal(t.store.saves, 1);
+  t.service.notePostRead('q1', true);
+  assert.equal(t.service.unseenCountFor('c'), 0);
+  assert.equal(t.store.saves, 2);
+});
+
+test('notePostRead for a post no watch lists saves and notifies nothing', () => {
+  const t = setupRead({ a: unreadWatch('a', 1) });
+  t.service.notePostRead('other', true);
+  t.service.notePostRead('other', false);
+  assert.equal(t.store.saves, 0);
+  assert.equal(t.notifyCount(), 0);
+});
+
+test('notePostRead saves even when the read state was already copied into this tab', () => {
+  const seen = {};
+  const t = setupRead({ a: unreadWatch('a', 1) }, seen);
+  // The script marks the post read, something reloads the map, then the service is told
+  seen.r1 = READ_AT;
+  t.service.markRepostsSeen('a');
+  assert.equal(t.service.unseenCountFor('a'), 0);
+  assert.equal(t.store.saves, 0);
+  t.service.notePostRead('r1', true);
+  assert.equal(t.store.saves, 1);
+  assert.ok(t.store.load().a.unseen[0].readAt);
+});
+
+test('marking unread undoes a read time only this tab has copied', () => {
+  const seen = { r1: READ_AT };
+  const t = setupRead({ a: unreadWatch('a', 1) }, seen);
+  assert.equal(t.service.unseenCountFor('a'), 0);
+  delete seen.r1;
+  t.service.notePostRead('r1', false);
+  assert.equal(t.service.unseenCountFor('a'), 1);
+  assert.equal(t.store.saves, 1);
+});
+
+test('notePostRead in a stale tab reads a reply another tab found', () => {
+  const { makeStore: make } = sharedGm();
+  seedBaselined(make, 'p1');
+  const seen = {};
+  const tabB = makeTab(make(), { readTimeOf: (postId) => seen[postId] });
+  const tabA = makeTab(make());
+  tabA.round('p1', [reply(1)]);
+  seen.r1 = READ_AT;
+  tabB.service.notePostRead('r1', true);
+  assert.ok(make().load().p1.unseen[0].readAt);
+  assert.equal(tabB.service.unseenCountFor('p1'), 0);
+});
+
+test('read times are copied on init, on startSync and when the page becomes visible', async () => {
+  let onChange = null;
+  const visibility = {
+    isHidden: () => false,
+    onChange: (cb) => {
+      onChange = cb;
+      return () => {};
+    },
+  };
+  const seen = { r1: READ_AT };
+  const t = setupRead({ a: unreadWatch('a', 1, 2, 3) }, seen, { visibility });
+  assert.equal(t.service.unseenCountFor('a'), 2);
+  assert.equal(t.store.saves, 0);
+  seen.r2 = READ_AT;
+  t.store.syncRemote = async () => t.store.load();
+  await t.service.startSync();
+  assert.equal(t.service.unseenCountFor('a'), 1);
+  seen.r3 = READ_AT;
+  onChange();
+  assert.equal(t.service.unseenCountFor('a'), 0);
+});
+
+test('a reply whose mark an older version dropped is still read after a refresh', () => {
+  const seen = {};
+  const t = setupRead({ a: unreadWatch('a', 1, 2) }, seen);
+  seen.r1 = READ_AT;
+  // The older version wrote the record back without any marks
+  t.store.save({ a: unreadWatch('a', 1, 2) });
+  t.service.markRepostsSeen('a');
+  assert.equal(t.service.unseenCountFor('a'), 1);
+});
+
+test('the toast counts only replies not read yet', () => {
+  const t = setupRead({ a: baselined('a') }, { r1: READ_AT });
+  t.service.handleResult('a', { status: 'ok', replies: [reply(1), reply(2)] });
+  t.service.handleRoundDone();
+  assert.equal(t.toasts.length, 1);
+  assert.deepEqual(
+    t.toasts[0].map((toast) => toast.url),
+    ['/profile/bob.test/post/r2']
+  );
+  assert.equal(t.service.unseenCountFor('a'), 1);
+  assert.equal(t.store.load().a.unseen[0].readAt, READ_AT, 'the mark is saved with the reply');
+});
+
+test('no toast when every reply found was already read', () => {
+  const t = setupRead({ a: baselined('a') }, { r1: READ_AT, r2: READ_AT });
+  t.service.handleResult('a', { status: 'ok', replies: [reply(1), reply(2)] });
+  t.service.handleRoundDone();
+  assert.deepEqual(t.toasts, []);
+});
+
+test('the toast counts only quotes not read yet', () => {
+  const watch = () => ({ ...baselined('a'), quotes: quotesState() });
+  const result = {
+    status: 'ok',
+    replies: [],
+    quotes: { count: 2, listed: [quoteView(2), quoteView(1)] },
+  };
+  const one = setupRead({ a: watch() }, { q1: READ_AT });
+  one.service.handleResult('a', result);
+  one.service.handleRoundDone();
+  assert.equal(one.toasts.length, 1);
+  assert.deepEqual(
+    one.toasts[0].map((toast) => toast.url),
+    ['/profile/did:plc:carol/post/q2']
+  );
+  const both = setupRead({ a: watch() }, { q1: READ_AT, q2: READ_AT });
+  both.service.handleResult('a', result);
+  both.service.handleRoundDone();
+  assert.deepEqual(both.toasts, []);
+});
+
+test('isListedPost and isReadPost look at every live watch listing the post', () => {
+  const read = { ...reply(1), readAt: READ_AT };
+  const t = setupRead({
+    a: { ...baselined('a'), unseen: [read, reply(2)] },
+    b: { ...baselined('b'), unseen: [reply(1)], quotes: quotesState(quote(1)) },
+    c: { ...unreadWatch('c', 3), removedAt: READ_AT },
+  });
+  assert.equal(t.service.isListedPost('r1'), true);
+  assert.equal(t.service.isListedPost('q1'), true);
+  assert.equal(t.service.isListedPost('r3'), false);
+  assert.equal(t.service.isReadPost('r1'), false, 'unread in b');
+  assert.equal(t.service.isReadPost('other'), false);
+  t.service.notePostRead('r1', true);
+  assert.equal(t.service.isReadPost('r1'), true);
+  assert.equal(t.service.isListedPost('r1'), true);
+});
+
+test('reading a reply again a day after it was read leaves it hidden', () => {
+  const readAt = new Date(NOW_MS - 2 * 24 * 3600000).toISOString();
+  const old = { ...reply(1), readAt };
+  const t = setupRead({ a: { ...unreadWatch('a', 2), unseen: [old, reply(2)] } }, { r1: READ_AT });
+  t.service.notePostRead('r1', true);
+  t.service.notePostRead('r2', true);
+  assert.equal(t.store.load().a.unseen[0].readAt, readAt);
+
+  // An unread mark still brings it back, and reading it then counts
+  t.service.notePostRead('r1', false);
+  assert.equal(t.service.unseenCountFor('a'), 1);
+  t.service.notePostRead('r1', true);
+  assert.equal(t.service.unseenCountFor('a'), 0);
+  assert.equal(t.store.load().a.unseen[0].readAt, new Date(NOW_MS).toISOString());
+});
+
+test('while disabled the thread page sees no new replies, but reading is still recorded', () => {
+  const read = { ...reply(2), readAt: READ_AT };
+  const t = setupRead(
+    { a: { ...baselined('a'), unseen: [reply(1), read] } },
+    {},
+    { enabled: false }
+  );
+  assert.deepEqual(t.service.newReplyBatches(), {});
+  assert.equal(t.service.isListedPost('r1'), false);
+  assert.equal(t.service.isReadPost('r2'), false);
+  t.service.notePostRead('r1', true);
+
+  // Turned on again: it isn't new
+  t.service.applyConfig({ enabled: true });
+  assert.deepEqual(Object.keys(t.service.newReplyBatches()), ['a']);
+  assert.equal(t.service.isReadPost('r1'), true);
+  assert.equal(t.service.isReadPost('r2'), true);
+  assert.equal(t.service.unseenCountFor('a'), 0);
+});
+
+test('markRepostsSeen clears reposts only, and saves only when there are some', () => {
+  const reposts = { count: 1, known: ['did:a'], unseen: [{ did: 'did:a', foundAt: READ_AT }] };
+  const t = setupRead({
+    a: { ...unreadWatch('a', 1), reposts, quotes: quotesState(quote(1)) },
+    b: unreadWatch('b', 2),
+  });
+  t.service.markRepostsSeen('a');
+  assert.deepEqual(t.service.unseenBreakdownFor('a'), { replies: 1, reposts: 0, quotes: 1 });
+  assert.equal(t.store.saves, 1);
+  assert.equal(t.notifyCount(), 1);
+  t.service.markRepostsSeen('a');
+  t.service.markRepostsSeen('b');
+  t.service.markRepostsSeen('missing');
+  assert.equal(t.store.saves, 1);
+});
+
+/** Replies 1..n as read: false, filling a watch's unseen list. */
+const replyRange = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => reply(from + i));
+
+test('a found reply already read pushes no unread one over the cap', () => {
+  const unseen = replyRange(1, 200);
+  const record = { ...baselined('a'), known: unseen.map((r) => r.uri), unseen };
+  const t = setupRead({ a: record }, { r201: READ_AT });
+  t.service.handleResult('a', { status: 'ok', replies: [reply(201)] });
+  assert.equal(t.service.unseenCountFor('a'), 200);
+});
+
+test('a read reply dropped by the cap is not toasted', () => {
+  const t = setupRead({ a: baselined('a') }, { r1: READ_AT });
+  t.service.handleResult('a', { status: 'ok', replies: replyRange(1, 201) });
+  t.service.handleRoundDone();
+  const [toast] = t.toasts[0];
+  assert.equal(toast.replyUris.length, 200);
+  assert.equal(toast.replyUris.includes(reply(1).uri), false);
+});
+
+test('unread replies dropped by the cap are still toasted', () => {
+  const t = setupRead({ a: baselined('a') });
+  t.service.handleResult('a', { status: 'ok', replies: replyRange(1, 201) });
+  t.service.handleRoundDone();
+  assert.equal(t.toasts[0][0].replyUris.length, 201);
+});
+
+test('a found quote already read pushes no unread one over the cap, nor is it toasted', () => {
+  const unseen = Array.from({ length: 200 }, (_, i) => quote(i + 1));
+  const t = setupRead(
+    { a: { ...baselined('a'), quotes: quotesState(...unseen) } },
+    { q201: READ_AT }
+  );
+  t.service.handleResult('a', {
+    status: 'ok',
+    replies: [],
+    quotes: { count: 201, listed: [quoteView(201)] },
+  });
+  t.service.handleRoundDone();
+  assert.equal(t.service.unseenCountFor('a'), 200);
+  assert.deepEqual(t.toasts, []);
+});
+
+test('marking unread holds against another tab with the old read time', () => {
+  const { makeStore: make } = sharedGm();
+  make().save({ p1: unreadWatch('p1', 1) });
+  const seen = {};
+  const tabA = makeTab(make(), { readTimeOf: (postId) => seen[postId] });
+  const tabB = makeTab(make(), { readTimeOf: () => READ_AT });
+  // Neither the stored copy nor tab A has a read time; tab B holds one it never saved
+  tabA.service.notePostRead('r1', false);
+  assert.ok(make().load().p1.unseen[0].unreadAt);
+  tabB.service.markRepostsSeen('p1');
+  assert.equal(tabB.service.unseenCountFor('p1'), 1);
+  const notified = tabA.notifyCount();
+  tabA.service.notePostRead('r1', false);
+  assert.equal(tabA.notifyCount(), notified, 'a repeat saves nothing');
+});
+
+test('a stale tab does not re-date a mark already saved', () => {
+  const { makeStore: make } = sharedGm();
+  make().save({ p1: unreadWatch('p1', 1) });
+  let now = NOW_MS;
+  const stale = makeTab(make(), { now: () => now });
+  const other = makeTab(make());
+  other.service.notePostRead('r1', true);
+  const before = make().load().p1;
+  now += 5000;
+  stale.service.notePostRead('r1', true);
+  assert.deepEqual(make().load().p1, before);
+  assert.equal(stale.service.unseenCountFor('p1'), 0);
+});
+
+test('reading or unreading an entry sets updatedAt', () => {
+  let now = NOW_MS;
+  const t = setupRead({ a: unreadWatch('a', 1), b: unreadWatch('b', 2) }, {}, { now: () => now });
+  const untouched = t.service.getWatch('b').updatedAt;
+  t.service.notePostRead('r1', true);
+  assert.equal(t.service.getWatch('a').updatedAt, new Date(NOW_MS).toISOString());
+  now += 1000;
+  t.service.notePostRead('r1', false);
+  assert.equal(t.service.getWatch('a').updatedAt, new Date(now).toISOString());
+  assert.equal(t.service.getWatch('b').updatedAt, untouched);
+});
+
+test('saving a read post also copies other read times', () => {
+  const seen = {};
+  const t = setupRead({ a: unreadWatch('a', 1, 2) }, seen);
+  seen.r1 = READ_AT;
+  seen.r2 = READ_AT;
+  t.service.notePostRead('r1', true);
+  assert.equal(t.service.unseenCountFor('a'), 0);
+  assert.equal(t.store.load().a.unseen[1].readAt, READ_AT);
+});
+
+test('notePostsRead saves and notifies once for all the posts', () => {
+  const t = setupRead({ a: unreadWatch('a', 1, 2), b: unreadWatch('b', 3, 4) });
+  let loads = 0;
+  const load = t.store.load.bind(t.store);
+  t.store.load = () => {
+    loads++;
+    return load();
+  };
+  t.service.notePostsRead(
+    new Map([
+      ['r1', true],
+      ['r2', true],
+      ['r3', true],
+      ['other', true],
+    ])
+  );
+  assert.equal(t.service.unseenTotal(), 1);
+  assert.equal(loads, 1);
+  assert.equal(t.store.saves, 1);
+  assert.equal(t.notifyCount(), 1);
+  t.service.notePostsRead(
+    new Map([
+      ['r1', false],
+      ['r4', true],
+    ])
+  );
+  assert.equal(t.service.unseenCountFor('a'), 1);
+  assert.equal(t.service.unseenCountFor('b'), 0);
+  assert.equal(t.store.saves, 2);
+  t.service.notePostsRead(new Map([['other', true]]));
+  t.service.notePostsRead(new Map());
+  assert.equal(t.store.saves, 2);
+  assert.equal(t.notifyCount(), 2);
+});
+
+test('a reply or quote read before the round ends is not toasted', () => {
+  const seen = {};
+  const t = setupRead({ a: { ...baselined('a'), quotes: quotesState() } }, seen);
+  t.service.handleResult('a', {
+    status: 'ok',
+    replies: [reply(1), reply(2)],
+    quotes: { count: 1, listed: [quoteView(1)] },
+  });
+  seen.r1 = READ_AT;
+  t.service.notePostRead('r1', true);
+  // Read in the read state only, not yet told to the service
+  seen.q1 = READ_AT;
+  t.service.handleRoundDone();
+  assert.deepEqual(t.toasts[0][0].replyUris, [reply(2).uri]);
+});
+
+test('a thread marked seen before the round ends shows no toast', () => {
+  const reposter = { did: 'did:a', handle: 'a.test' };
+  const reposts = { count: 0, known: [], unseen: [] };
+  const t = setupRead({ a: { ...baselined('a'), reposts } }, {}, { follow: { reposts: true } });
+  t.service.handleResult('a', {
+    status: 'ok',
+    replies: [reply(1)],
+    reposts: { count: 1, listed: [reposter] },
+  });
+  t.service.markSeen('a');
+  t.service.handleRoundDone();
+  assert.deepEqual(t.toasts, []);
+});
+
+test('reposts seen before the round ends are not toasted', () => {
+  const reposts = { count: 0, known: [], unseen: [] };
+  const t = setupRead({ a: { ...baselined('a'), reposts } }, {}, { follow: { reposts: true } });
+  t.service.handleResult('a', {
+    status: 'ok',
+    replies: [],
+    reposts: { count: 1, listed: [{ did: 'did:a', handle: 'a.test' }] },
+  });
+  t.service.markRepostsSeen('a');
+  t.service.handleRoundDone();
+  assert.deepEqual(t.toasts, []);
+});

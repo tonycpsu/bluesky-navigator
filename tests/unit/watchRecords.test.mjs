@@ -12,6 +12,7 @@ import {
   canAddWatch,
   applyCheck,
   markUnavailable,
+  markRepostsSeen,
   markWatchSeen,
   removeWatch,
   mergeWatch,
@@ -22,6 +23,7 @@ import {
   unseenCountFor,
   sortForList,
 } from '../../src/watch/watchRecords.js';
+import { unseenBreakdown } from '../../src/watch/engagement.js';
 
 const NOW = '2026-11-27T12:00:00.000Z';
 const NOW_MS = Date.parse(NOW);
@@ -60,6 +62,11 @@ const r1 = reply(1, '2026-11-20T00:00:00.000Z');
 const r2 = reply(2, '2026-11-21T00:00:00.000Z');
 const r3 = reply(3, '2026-11-22T00:00:00.000Z');
 const r4 = reply(4, '2026-11-23T00:00:00.000Z');
+
+/** A stored `seenBatch`, as versions before the read marks wrote it. */
+function batchOf(at, ...replies) {
+  return { at, replies: replies.map(({ rkey, uri, indexedAt }) => ({ rkey, uri, indexedAt })) };
+}
 
 function live(postId, overrides = {}) {
   return {
@@ -460,19 +467,15 @@ test('applyCheck leaves updatedAt alone when an over-cap record has nothing to c
 
 // The replies just seen (`seenBatch`, src/watch/seenBatch.js); more in watchSeenBatch.test.mjs
 
-test('markWatchSeen keeps the replies it clears as seenBatch; nothing unseen keeps the batch', () => {
-  const seen = markWatchSeen(live('p', { known: [r1.uri, r2.uri], unseen: [r2, r1] }), before(0.5));
-  assert.equal(seen.seenBatch.at, before(0.5));
-  assert.deepEqual(
-    seen.seenBatch.replies.map((r) => r.rkey),
-    ['r1', 'r2']
-  );
-  assert.deepEqual(markWatchSeen(seen, NOW).seenBatch, seen.seenBatch);
+test('markWatchSeen writes no seenBatch, and leaves an existing one alone', () => {
+  assert.equal('seenBatch' in markWatchSeen(live('p', { unseen: [r1] }), NOW), false);
+  const seenBatch = batchOf(before(0.5), r2);
+  assert.deepEqual(markWatchSeen(live('p', { unseen: [r1], seenBatch }), NOW).seenBatch, seenBatch);
 });
 
 test('merge: the later seenBatch wins, and a copy without one keeps the other', () => {
-  const a = markWatchSeen(live('p', { unseen: [r1] }), before(0.5));
-  const b = markWatchSeen(live('p', { unseen: [r2] }), before(0.25));
+  const a = live('p', { seenBatch: batchOf(before(0.5), r1) });
+  const b = live('p', { seenBatch: batchOf(before(0.25), r2) });
   for (const [x, y] of [
     [a, b],
     [b, a],
@@ -490,7 +493,155 @@ test('merge: the later seenBatch wins, and a copy without one keeps the other', 
 });
 
 test('pruneWatches drops a batch only once it is 24 hours old', () => {
-  const seen = markWatchSeen(live('p', { unseen: [r1], lastActivityAt: NOW }), NOW);
+  const seen = live('p', { seenBatch: batchOf(NOW, r1), lastActivityAt: NOW });
   assert.ok(pruneWatches({ p: seen }, NOW_MS + DAY - 1).p.seenBatch);
   assert.equal('seenBatch' in pruneWatches({ p: seen }, NOW_MS + DAY).p, false);
+});
+
+// Read marks (src/watch/readMarks.js)
+
+const q1 = reply(11, '2026-11-24T00:00:00.000Z');
+const q2 = reply(12, '2026-11-25T00:00:00.000Z');
+const read = (entry, at = NOW) => ({ ...entry, readAt: at });
+const quoteState = (...unseen) => ({
+  count: 2,
+  known: [q1.uri, q2.uri],
+  knownBefore: null,
+  unseen,
+});
+const marked = (replies, quotes, overrides = {}) =>
+  live('p', {
+    known: [r1.uri, r2.uri],
+    unseen: replies,
+    quotes: quoteState(...quotes),
+    lastActivityAt: NOW,
+    ...overrides,
+  });
+const uris = (entries) => entries.map((e) => e.uri);
+
+test('only unread replies and quotes are counted', () => {
+  const record = marked([read(r1), r2], [read(q1), q2]);
+  assert.deepEqual(unseenBreakdown(record), { replies: 1, reposts: 0, quotes: 1 });
+});
+
+test('mergeWatch keeps a reply and a quote read in either copy, either way round', () => {
+  const a = marked([read(r1), r2], [read(q1), q2]);
+  const b = marked([r1, r2], [q1, q2], { updatedAt: NOW });
+  for (const merged of [mergeWatch(a, b), mergeWatch(b, a)]) {
+    assert.deepEqual(merged.unseen, [read(r1), r2]);
+    assert.deepEqual(merged.quotes.unseen, [read(q1), q2]);
+  }
+});
+
+test('mergeWatch drops a reply one copy knows but no longer lists, read or not', () => {
+  const a = marked([read(r1), r2], []);
+  const b = marked([r2], []);
+  assert.deepEqual(uris(mergeWatch(a, b).unseen), [r2.uri]);
+  assert.deepEqual(uris(mergeWatch(b, a).unseen), [r2.uri]);
+});
+
+test('pruneWatches drops replies and quotes 7 days after they were read', () => {
+  const record = marked([read(r1), r2], [read(q1), q2]);
+  const kept = pruneWatches({ p: record }, NOW_MS + 7 * DAY - 60000).p;
+  assert.deepEqual(uris(kept.unseen), [r1.uri, r2.uri]);
+  assert.deepEqual(uris(kept.quotes.unseen), [q1.uri, q2.uri]);
+  const pruned = pruneWatches({ p: record }, NOW_MS + 7 * DAY).p;
+  assert.deepEqual(uris(pruned.unseen), [r2.uri]);
+  assert.deepEqual(uris(pruned.quotes.unseen), [q2.uri]);
+  assert.deepEqual(pruned.quotes.known, record.quotes.known);
+  assert.equal(pruned.updatedAt, record.updatedAt);
+  assert.deepEqual(uris(record.unseen), [r1.uri, r2.uri], 'input is not mutated');
+});
+
+test('an unread mark survives a device that read the post over a day ago and saves later', () => {
+  const HOUR = DAY / 24;
+  // What a device does to save: merge with the other copy, then prune
+  const save = (copy, other, nowMs) => pruneWatches({ p: mergeWatch(copy, other) }, nowMs).p;
+  const start = marked([r1, r2], [q1, q2], { updatedAt: before(1) });
+  // Device A reads both, and device B, left open, gets that
+  const readOnA = marked([read(r1), r2], [read(q1), q2], { updatedAt: NOW });
+  const onB = save(start, readOnA, NOW_MS);
+  // A marks them unread; B doesn't get that before it saves, over a day after the read
+  const unreadAt = iso(NOW_MS + 8 * HOUR);
+  const unread = (entry) => ({ ...read(entry), unreadAt });
+  const onA = marked([unread(r1), r2], [unread(q1), q2], { updatedAt: unreadAt });
+  const later = NOW_MS + 25 * HOUR;
+  const stale = pruneWatches({ p: { ...onB, updatedAt: iso(later) } }, later).p;
+  for (const merged of [save(stale, onA, later), save(onA, stale, later)]) {
+    assert.deepEqual(merged.unseen, [unread(r1), r2]);
+    assert.deepEqual(merged.quotes.unseen, [unread(q1), q2]);
+    assert.deepEqual(unseenBreakdown(merged), { replies: 2, reposts: 0, quotes: 2 });
+  }
+});
+
+test('sortForList ranks by unread entries only', () => {
+  const allRead = live('allRead', { unseen: [read(r4)], lastActivityAt: before(1) });
+  const quiet = live('quiet', { lastActivityAt: before(0.5) });
+  const unread = live('unread', { unseen: [r3], lastActivityAt: before(3) });
+  // Its newest reply is read, so it ranks by r2, below r3
+  const partly = live('partly', { unseen: [r2, read(r4)], lastActivityAt: before(4) });
+  const list = sortForList(mapOf([allRead, quiet, unread, partly]));
+  assert.deepEqual(
+    list.map((r) => r.postId),
+    ['unread', 'partly', 'quiet', 'allRead']
+  );
+});
+
+test('sortForList ranks by unread quotes only', () => {
+  const unread = live('unread', { unseen: [r3] });
+  // Its newest quote is read, so it ranks by the one as old as r2
+  const quotes = { count: 2, known: [], unseen: [r2, read(r4)] };
+  const partly = live('partly', { quotes });
+  assert.deepEqual(
+    sortForList(mapOf([partly, unread])).map((r) => r.postId),
+    ['unread', 'partly']
+  );
+});
+
+test('a check over the unseen cap drops read replies before unread ones', () => {
+  const old = Array.from({ length: MAX_UNSEEN_REPLIES }, (_, i) =>
+    reply(100 + i, '2026-11-19T00:00:00.000Z')
+  );
+  old[5] = read(old[5]);
+  const record = live('p', { unseen: old, known: old.map((r) => r.uri) });
+  const unseen = applyCheck(record, [r1], { nowIso: NOW }).record.unseen;
+  assert.deepEqual(uris(unseen), uris([...old.filter((_, i) => i !== 5), r1]));
+});
+
+test('markWatchSeen empties replies, reposts and quotes', () => {
+  const reposts = { count: 1, known: ['did:a'], unseen: [{ did: 'did:a', foundAt: NOW }] };
+  const seen = markWatchSeen(marked([read(r1), r2], [read(q1), q2], { reposts }), NOW);
+  assert.deepEqual(seen.unseen, []);
+  assert.deepEqual(seen.reposts.unseen, []);
+  assert.deepEqual(seen.quotes.unseen, []);
+});
+
+test('markRepostsSeen empties reposts only', () => {
+  const reposts = { count: 1, known: ['did:a'], unseen: [{ did: 'did:a', foundAt: NOW }] };
+  const record = marked([read(r1), r2], [q1], { reposts, updatedAt: before(1) });
+  const seen = markRepostsSeen(record, NOW);
+  assert.deepEqual(seen.reposts, { ...reposts, unseen: [] });
+  assert.equal(seen.unseen, record.unseen);
+  assert.equal(seen.quotes, record.quotes);
+  assert.equal(seen.updatedAt, NOW);
+  assert.equal(markRepostsSeen(seen, NOW), seen);
+  const none = marked([r1], []);
+  assert.equal(markRepostsSeen(none, NOW), none);
+});
+
+test('changedIds lists a record when only a mark changed', () => {
+  const a = marked([r1], [q1]);
+  assert.deepEqual([...changedIds({ p: a }, { p: marked([read(r1)], [q1]) })], ['p']);
+  assert.deepEqual([...changedIds({ p: a }, { p: marked([r1], [read(q1)]) })], ['p']);
+});
+
+test('applyCheck applies read times to new replies before capping', () => {
+  const old = Array.from({ length: MAX_UNSEEN_REPLIES }, (_, i) =>
+    reply(100 + i, '2026-11-19T00:00:00.000Z')
+  );
+  const record = live('p', { unseen: old, known: old.map((r) => r.uri) });
+  const readTimeOf = (rkey) => (rkey === 'r1' ? NOW : undefined);
+  const result = applyCheck(record, [r1], { nowIso: NOW, readTimeOf });
+  assert.deepEqual(uris(result.record.unseen), uris(old));
+  assert.equal(result.newReplies[0].readAt, NOW);
 });

@@ -1359,13 +1359,13 @@ function startNavigator() {
       intervalMs: watchIntervalMs(config),
       follow: watchFollow(config),
       selfDid: () => api?.agent?.session?.did ?? null,
-      // Clicking a watch toast marks that thread's replies seen; dismissing it doesn't
+      readTimeOf: (postId) => state.seen?.[postId],
+      // Clicking a watch toast opens the thread, which clears no replies or quotes
       showToasts: (toasts) => {
         for (const t of toasts) {
           showToast({
             ...t,
             onClick: () => {
-              if (t.postId) watchService.markSeen(t.postId);
               // Toast URLs come from watch records, which remote sync can deliver
               const path = safeAppPath(t.url);
               if (path !== '#') window.location.href = path;
@@ -1375,7 +1375,7 @@ function startNavigator() {
       },
       notify: () => document.dispatchEvent(new window.CustomEvent(WATCH_CHANGED_EVENT)),
     });
-    // The replies just seen now live in the watch record; older versions kept them here
+    // New replies live in the watch record; older versions kept the ones just seen here
     removeLegacySeenBatches(() => window.localStorage);
     watchService.startSync().catch((error) => {
       console.error('Failed to sync watched threads:', error);
@@ -1834,10 +1834,11 @@ function startNavigator() {
       // Some screens (e.g. Messages) use a different nav width
       if (urlChanged) leftSidebar?.scheduleApply();
 
-      // Opening a watched post's page marks its new replies, reposts and quotes seen
+      // Opening a watched post's page marks its new reposts seen. Its replies and quotes clear
+      // one by one, as each is read.
       if (urlChanged) {
         const watchedPostId = postIdFromPath(window.location.pathname);
-        if (watchedPostId) watchService.markSeen(watchedPostId);
+        if (watchedPostId) watchService.markRepostsSeen(watchedPostId);
       }
 
       let matched = false;

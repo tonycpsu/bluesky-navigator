@@ -9,6 +9,7 @@ import {
   replyUrl,
   NEEDS_LOGIN_MESSAGE,
 } from './watchCopy.js';
+import { isReadHidden, isUnread } from './readMarks.js';
 import { KIND_LABELS, WATCH_KINDS, resolveKinds } from './watchKinds.js';
 
 export const WATCHED_EMPTY_MESSAGE =
@@ -44,6 +45,8 @@ export function safeAppPath(path) {
  * @returns {object[]} one view model per watch, raw (unescaped) text
  */
 export function buildWatchedEntries(watches, nowMs, follow) {
+  // Read replies and quotes stay listed for a day, and stored for longer
+  const listed = (posts) => (posts || []).filter((post) => !isReadHidden(post, nowMs));
   return watches.map((record) => ({
     postId: record.postId,
     kinds: resolveKinds(record, follow),
@@ -52,8 +55,8 @@ export function buildWatchedEntries(watches, nowMs, follow) {
     snippet: record.snippet || '',
     watchedLabel: `Watched ${relativeTime(record.watchedAt, nowMs)}`,
     unavailable: Boolean(record.unavailable),
-    replies: (record.unseen || []).map((reply) => postEntry(reply, nowMs)),
-    quotes: (record.quotes?.unseen || []).map((quote) => postEntry(quote, nowMs)),
+    replies: listed(record.unseen).map((reply) => postEntry(reply, nowMs)),
+    quotes: listed(record.quotes?.unseen).map((quote) => postEntry(quote, nowMs)),
     reposts: (record.reposts?.unseen || []).map((repost) => ({
       href: safeAppPath(profileUrl(repost)),
       name: repost.name || repost.handle || '',
@@ -61,9 +64,9 @@ export function buildWatchedEntries(watches, nowMs, follow) {
       time: relativeTime(repost.foundAt, nowMs),
     })),
     summary: activitySummary({
-      replies: (record.unseen || []).length,
+      replies: (record.unseen || []).filter(isUnread).length,
       reposts: (record.reposts?.unseen || []).length,
-      quotes: (record.quotes?.unseen || []).length,
+      quotes: (record.quotes?.unseen || []).filter(isUnread).length,
     }),
   }));
 }
@@ -76,6 +79,7 @@ function postEntry(post, nowMs) {
     handle: post.authorHandle ? `@${post.authorHandle}` : '',
     text: post.text || '',
     time: relativeTime(post.indexedAt, nowMs),
+    isRead: !isUnread(post),
   };
 }
 
@@ -94,12 +98,15 @@ function repostHtml(repost) {
 }
 
 function replyHtml(reply, kind = 'reply') {
-  const extraClass = kind === 'quote' ? ' bsky-nav-watched-quote' : '';
+  const quoteClass = kind === 'quote' ? ' bsky-nav-watched-quote' : '';
+  const readClass = reply.isRead ? ' bsky-nav-watched-reply-read' : '';
+  const readLabel = reply.isRead ? '<span class="sr-only">Read</span>' : '';
   const kindLabel = kind === 'quote' ? '<span class="bsky-nav-watched-kind">Quoted</span>' : '';
   return `
-      <li class="bsky-nav-watched-reply${extraClass}">
+      <li class="bsky-nav-watched-reply${quoteClass}${readClass}">
         <a class="bsky-nav-watched-reply-link" href="${escapeHtml(reply.href)}">
           <span class="bsky-nav-watched-reply-head">
+            ${readLabel}
             <span class="bsky-nav-watched-reply-name">${escapeHtml(reply.name)}</span>
             <span class="bsky-nav-watched-reply-handle">${escapeHtml(reply.handle)}</span>
             <span class="bsky-nav-watched-reply-time">${escapeHtml(reply.time)}</span>
@@ -129,7 +136,7 @@ function kindsHtml(entry) {
 function entryHtml(entry) {
   const reposts = entry.reposts || [];
   const quotes = entry.quotes || [];
-  const hasUnseen = entry.replies.length + reposts.length + quotes.length > 0;
+  const hasUnseen = reposts.length > 0 || [...entry.replies, ...quotes].some((p) => !p.isRead);
   const classes = ['bsky-nav-watched-entry'];
   if (hasUnseen) classes.push('bsky-nav-watched-entry-unseen');
   if (entry.unavailable) classes.push('bsky-nav-watched-entry-unavailable');
@@ -142,7 +149,7 @@ function entryHtml(entry) {
       : '';
   const quoteList =
     quotes.length > 0
-      ? `<ul class="bsky-nav-watched-replies bsky-nav-watched-quotes" aria-label="New quotes">${quotes.map((q) => replyHtml(q, 'quote')).join('')}</ul>`
+      ? `<ul class="bsky-nav-watched-replies bsky-nav-watched-quotes" aria-label="Quotes">${quotes.map((q) => replyHtml(q, 'quote')).join('')}</ul>`
       : '';
   const repostList =
     reposts.length > 0

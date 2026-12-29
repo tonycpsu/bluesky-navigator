@@ -192,6 +192,66 @@ test.describe('new replies', () => {
   });
 });
 
+// J and K read a whole unrolled thread. Its posts may all be new ones of a watched thread.
+test.describe('reading a whole thread with J', () => {
+  const LENGTH = 3;
+  const world = () => worldBuilder().withAccounts().withFeed(3).withSelfThread({ length: LENGTH });
+  const { feed, selfThread } = world().refs() as { feed: string[]; selfThread: string[] };
+  test.use({
+    world: world(),
+    settings: { unrollThreads: true, hoverToFocus: false },
+    gmValues: {
+      [WATCHES_KEY]: JSON.stringify({
+        version: 1,
+        watches: {
+          [rkey(feed[0])]: {
+            postId: rkey(feed[0]),
+            uri: feed[0],
+            url: `/profile/x/post/${rkey(feed[0])}`,
+            watchedAt: FAKE_NOW,
+            lastActivityAt: FAKE_NOW,
+            removedAt: null,
+            updatedAt: FAKE_NOW,
+            baselined: true,
+            known: selfThread,
+            knownBefore: null,
+            unseen: selfThread.map((uri) => ({ uri, rkey: rkey(uri), indexedAt: FAKE_NOW })),
+          },
+        },
+      }),
+    },
+  });
+
+  test('updates the watch once, and goes to the next post', async ({ page, fake }) => {
+    const home = new FeedPage(page);
+    await expect(page.locator('.unrolled-reply')).toHaveCount(LENGTH - 1);
+    const count = page
+      .locator('[data-testid^="feedItem-by-"]')
+      .filter({ hasText: '(post 1)' })
+      .locator('.bsky-nav-watch-count:not([hidden])');
+    await expect(count).toHaveText(String(LENGTH));
+    // Read on the page itself, so that a check of the watches in between can't add to it
+    const changes = await page.evaluate(() => {
+      let changed = 0;
+      const note = () => changed++;
+      document.addEventListener('bsky-nav-watch-changed', note);
+      document.activeElement!.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'J', code: 'KeyJ', shiftKey: true, bubbles: true })
+      );
+      document.removeEventListener('bsky-nav-watch-changed', note);
+      return changed;
+    });
+    expect(changes).toBe(1);
+    await expect(count).toHaveCount(0);
+    await expect.poll(selectedNumber(home)).toBe(1);
+    const raw = (await fake.gm())[WATCHES_KEY] as string;
+    const { unseen } = JSON.parse(raw).watches[rkey(feed[0])];
+    expect(unseen.map((reply: { readAt?: string }) => Boolean(reply.readAt))).toEqual(
+      selfThread.map(() => true)
+    );
+  });
+});
+
 const NOTIF_SCREEN = '[data-testid="notificationsScreen"]';
 const WATCHED_PANEL = `${NOTIF_SCREEN} .bsky-nav-watched-panel`;
 // bsky.app's list of notifications (one page per tab), hidden while Watched is open
@@ -280,6 +340,58 @@ test.describe('a new reply with hide-read on', () => {
     });
   });
 
+  // A read watched post shows while it has new replies. Reading the last one is no reason to
+  // take it away either: the next filter does.
+  test.describe('read in the feed', () => {
+    const { feed: uris } = world().refs();
+    const [first, , third] = uris.map(rkey);
+    const at = '2026-06-01T15:00:00.000Z';
+    test.use({
+      world: world(),
+      gmValues: {
+        ...state({ [first]: at }),
+        [WATCHES_KEY]: JSON.stringify({
+          version: 1,
+          watches: {
+            [first]: {
+              postId: first,
+              uri: uris[0],
+              url: `/profile/x/post/${first}`,
+              watchedAt: at,
+              lastActivityAt: at,
+              removedAt: null,
+              updatedAt: at,
+              baselined: true,
+              known: [uris[2]],
+              knownBefore: at,
+              unseen: [{ uri: uris[2], rkey: third, indexedAt: at }],
+            },
+          },
+        }),
+      },
+      settings: { hoverToFocus: false },
+    });
+
+    test('takes no post away until the next filter', async ({ page }) => {
+      const feed = new FeedPage(page);
+      const all = Array.from({ length: FEED }, (_, i) => i + 1);
+      const count = feed.feedItems.first().locator('.bsky-nav-watch-count:not([hidden])');
+      await expect(count).toHaveText('1');
+      await expect.poll(visiblePosts(feed)).toEqual(all);
+      await readTo(feed, 3);
+      await expect(count).toHaveText('1');
+      await readTo(feed, 4);
+      await expect(count).toHaveCount(0);
+      await page.clock.fastForward(1000); // past the debounced refilter
+      expect(await visiblePosts(feed)()).toEqual(all);
+      expect(await selectedNumber(feed)()).toBe(4);
+
+      await feed.pressKey('"');
+      await feed.pressKey('"');
+      await expect.poll(visiblePosts(feed)).toEqual(all.slice(3));
+    });
+  });
+
   test.describe('to a post hidden as read', () => {
     const [first, second] = world().refs().feed.map(rkey);
     const at = '2026-06-01T15:00:00.000Z';
@@ -324,5 +436,71 @@ test.describe('a new reply with hide-read on', () => {
       expect(await selectedNumber(feed)()).toBe(6);
       expect(Math.abs((await selectedTop(feed)()) - top)).toBeLessThanOrEqual(1);
     });
+  });
+});
+
+// A new reply read in the feed stays in the Watched tab's list, dimmed, among the ones still new.
+test.describe('the Watched tab after reading a new reply', () => {
+  const world = () => worldBuilder().withAccounts().withFeed(5);
+  const { feed: uris } = world().refs();
+  const [first, , third, fourth] = uris.map(rkey);
+  const at = '2026-06-01T15:00:00.000Z';
+  const unseen = [
+    { uri: uris[2], rkey: third, indexedAt: at, authorHandle: 'x.test', text: 'Read this.' },
+    { uri: uris[3], rkey: fourth, indexedAt: at, authorHandle: 'y.test', text: 'Not this.' },
+  ];
+  test.use({
+    world: world(),
+    settings: { hoverToFocus: false },
+    gmValues: {
+      [WATCHES_KEY]: JSON.stringify({
+        version: 1,
+        watches: {
+          [first]: {
+            postId: first,
+            uri: uris[0],
+            url: `/profile/x/post/${first}`,
+            watchedAt: at,
+            lastActivityAt: at,
+            removedAt: null,
+            updatedAt: at,
+            baselined: true,
+            known: [uris[2], uris[3]],
+            knownBefore: at,
+            unseen,
+          },
+        },
+      }),
+    },
+  });
+
+  test('dims that reply, and leaves the other as it was', async ({ page }) => {
+    const feed = await ready(page);
+    const count = feed.feedItems.first().locator('.bsky-nav-watch-count:not([hidden])');
+    await expect(count).toHaveText('2');
+    // Moving off the third post reads it.
+    for (const n of [2, 3, 4]) {
+      await feed.pressKey('j');
+      await expect.poll(selectedNumber(feed)).toBe(n);
+    }
+    await expect(count).toHaveText('1');
+
+    await feed.pressKey('W');
+    const entry = page.locator(`${WATCHED_PANEL} [data-post-id="${first}"]`);
+    const rows = entry.locator('.bsky-nav-watched-reply');
+    await expect(rows.locator('.bsky-nav-watched-reply-text')).toHaveText([
+      'Read this.',
+      'Not this.',
+    ]);
+    await expect(rows.nth(0)).toHaveClass(/bsky-nav-watched-reply-read/);
+    await expect(rows.nth(0).locator('.sr-only')).toHaveText('Read');
+    await expect(rows.nth(1)).not.toHaveClass(/bsky-nav-watched-reply-read/);
+    await expect(entry.locator('.bsky-nav-watched-summary')).toHaveText('1 new reply');
+    const color = (n: number) =>
+      rows
+        .nth(n)
+        .locator('.bsky-nav-watched-reply-text')
+        .evaluate((el) => getComputedStyle(el).color);
+    expect(await color(0)).not.toBe(await color(1));
   });
 });

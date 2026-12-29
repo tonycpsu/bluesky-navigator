@@ -1065,6 +1065,58 @@ test.describe('watching a revealed post', () => {
   });
 });
 
+// Reading a post that a watch lists tells the script, in the middle of moving off it, that the
+// watches changed. That can bring back a muted post above, which moves every later one down.
+test.describe('reading a new reply of a watched thread', () => {
+  const COUNT_ALL = 8;
+  const refs = base(COUNT_ALL, [2]).refs();
+  const watch = (uri: string, unseen: string[] = []) => ({
+    postId: rkeyOf(uri),
+    uri,
+    url: `/profile/${uri.split('/')[2]}/post/${rkeyOf(uri)}`,
+    watchedAt: FAKE_NOW,
+    updatedAt: FAKE_NOW,
+    lastActivityAt: FAKE_NOW,
+    removedAt: null,
+    baselined: true,
+    known: unseen,
+    knownBefore: null,
+    unseen: unseen.map((reply) => ({ uri: reply, rkey: rkeyOf(reply), indexedAt: FAKE_NOW })),
+  });
+  const watchesValue = (...records: ReturnType<typeof watch>[]) =>
+    JSON.stringify({
+      version: 1,
+      watches: Object.fromEntries(records.map((record) => [record.postId, record])),
+    });
+  const withNewReply = watch(refs.feed[7], [refs.feed[2]]);
+  test.use({
+    world: base(COUNT_ALL, [2]),
+    gmValues: { ...MUTED, [WATCHES_KEY]: watchesValue(withNewReply) },
+    sharedGm: true,
+  });
+
+  test('moves on to the next post, though a muted one above comes back', async ({ page }) => {
+    await shows(page, numbers(1, COUNT_ALL, 2));
+    await selectPost(page, 3);
+    // Another tab watched the muted post meanwhile
+    await page.evaluate(
+      ([key, json]) => localStorage.setItem(`__fakeGm:${key}`, JSON.stringify(json)),
+      [WATCHES_KEY, watchesValue(withNewReply, watch(refs.feed[1]))]
+    );
+    const feed = new FeedPage(page);
+    await expect(async () => {
+      if ((await selectedNumber(feed)()) === 3) await feed.pressKey('j');
+      expect(await selectedNumber(feed)()).toBe(4);
+    }).toPass({ timeout: 20_000, intervals: [50] });
+    await expect.poll(() => shown(page)).toEqual(numbers(1, COUNT_ALL));
+    await expect(selectedItem(page)).toHaveCount(1);
+    // The script's own place in the list is the same: the counter says so, and j goes on from it
+    await expect(selectedItem(page).locator('.item-banner > strong').first()).toHaveText('4');
+    await selectPost(page, 5);
+    await expect(selectedItem(page).locator('.item-banner > strong').first()).toHaveText('5');
+  });
+});
+
 test.describe("when it becomes known which posts are the user's", () => {
   test.describe('from the navigation', () => {
     test.use({ world: base(4, [2]), settings: SIGNED_OUT });

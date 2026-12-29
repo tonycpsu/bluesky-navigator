@@ -146,8 +146,11 @@ export class GestureHandler {
     if (this.itemHandler) {
       // Capture now: handleTouchEnd clears activeElement before the timeout fires
       const element = this.activeElement;
-      $(element).removeClass('item-unread').addClass('item-read');
-      this.itemHandler.markItemRead(element);
+      const index = this.itemHandler.getIndexFromItem(element);
+      // No longer in the list (the page redrew it)
+      if (index < 0) return;
+      // Styles the post too
+      this.itemHandler.markItemRead(index, true);
 
       // Animate out and jump to next
       const animDuration = getAnimationDuration(200, this.config);
@@ -165,7 +168,8 @@ export class GestureHandler {
         this.itemHandler.jumpToNextUnseenItem();
       }, animDuration);
 
-      announceToScreenReader('Post marked as read');
+      // Thread pages mark only new replies with "Save post state" off
+      if ($(element).hasClass('item-read')) announceToScreenReader('Post marked as read');
     }
   }
 

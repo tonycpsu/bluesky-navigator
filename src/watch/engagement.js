@@ -9,6 +9,7 @@
 // records, or the settings off) work as before.
 
 import { postInfo } from './replyTree.js';
+import { capUnseen, isUnread, mergeMarks, withRead } from './readMarks.js';
 
 /** The kinds a watch can follow besides replies. */
 export const ENGAGEMENT_KINDS = ['reposts', 'quotes'];
@@ -117,11 +118,14 @@ function capKnown(known) {
  * @param {object|undefined} state the record's sub-record (undefined: not baselined)
  * @param {{count: number, listed: object[]|null, more?: boolean}} result `listed` is null when
  *   no listing was needed; `more` says the listing stopped before its end
- * @param {{nowIso: string, selfDid?: string|null}} options
+ * @param {{nowIso: string, selfDid?: string|null,
+ *   readTimeOf?: (rkey: string) => string|undefined}} options `readTimeOf` marks new quotes
+ *   already read, before the unseen cap chooses what to drop
  * @returns {{state: object, found: object[], changed: boolean}} `found` is the new items
  *   (RepostInfo or ReplyInfo, oldest first), never the user's own
  */
-export function applyListing(kind, state, result, { nowIso, selfDid }) {
+export function applyListing(kind, state, result, options) {
+  const { nowIso, selfDid, readTimeOf = () => undefined } = options;
   const count = Number.isFinite(result?.count) ? result.count : 0;
   // Listings are newest first; records keep oldest first
   const listed = [...(result?.listed || [])].filter((item) => listedKey(kind, item)).reverse();
@@ -151,7 +155,12 @@ export function applyListing(kind, state, result, { nowIso, selfDid }) {
     added.push(key);
     const author = kind === 'reposts' ? item.did : item.author?.did;
     if (selfDid && author === selfDid) continue;
-    found.push(kind === 'reposts' ? repostInfo(item, nowIso) : postInfo(item));
+    if (kind === 'reposts') {
+      found.push(repostInfo(item, nowIso));
+    } else {
+      const quote = postInfo(item);
+      found.push(withRead(quote, readTimeOf(quote.rkey)));
+    }
   }
   const changed = added.length > 0 || count !== state.count;
   if (!changed) return { state, found, changed };
@@ -160,7 +169,7 @@ export function applyListing(kind, state, result, { nowIso, selfDid }) {
       ...state,
       count,
       known: capKnown([...(state.known || []), ...added]),
-      unseen: [...(state.unseen || []), ...found].slice(-MAX_UNSEEN_ENGAGEMENT),
+      unseen: capUnseen([...(state.unseen || []), ...found], MAX_UNSEEN_ENGAGEMENT),
     },
     found,
     changed,
@@ -172,7 +181,8 @@ export function applyListing(kind, state, result, { nowIso, selfDid }) {
  * is off, or the listing failed) are left as they are.
  * @param {object} record WatchRecord (live)
  * @param {{reposts?: object, quotes?: object}} result
- * @param {{nowIso: string, selfDid?: string|null}} options
+ * @param {{nowIso: string, selfDid?: string|null,
+ *   readTimeOf?: (rkey: string) => string|undefined}} options as for `applyListing`
  * @returns {{record: object, newReposts: object[], newQuotes: object[], changed: boolean}}
  */
 export function applyEngagement(record, result, options) {
@@ -198,7 +208,8 @@ export function applyEngagement(record, result, options) {
 
 /**
  * Merge the copies of one kind's sub-record. An unseen item stays unless a copy knows it
- * without listing it as unseen (that copy marked it seen).
+ * without listing it as unseen (that copy marked it seen). An item listed by both keeps the
+ * latest of each read mark.
  * @param {'reposts'|'quotes'} kind
  * @param {object[]} copies the WatchRecords being merged
  * @param {object} newer the most recently updated of them
@@ -212,10 +223,10 @@ export function mergeListing(kind, copies, newer) {
   const byKey = new Map();
   for (const entry of states.flatMap((s) => s.unseen || [])) {
     const key = unseenKey(kind, entry);
-    if (!byKey.has(key)) byKey.set(key, entry);
+    byKey.set(key, byKey.has(key) ? mergeMarks(byKey.get(key), entry) : entry);
   }
   const knows = (s, key) => (s.known || []).includes(key);
-  const unseen = [...byKey.entries()]
+  const listed = [...byKey.entries()]
     .filter(
       ([key]) =>
         !states.some(
@@ -223,8 +234,9 @@ export function mergeListing(kind, copies, newer) {
         )
     )
     .map(([, entry]) => entry)
-    .sort((x, y) => timeOf(unseenTime(kind, x)) - timeOf(unseenTime(kind, y)))
-    .slice(-MAX_UNSEEN_ENGAGEMENT);
+    .sort((x, y) => timeOf(unseenTime(kind, x)) - timeOf(unseenTime(kind, y)));
+  // Reposts have no read marks, so the oldest of them go first
+  const unseen = capUnseen(listed, MAX_UNSEEN_ENGAGEMENT);
   const merged = {
     count: (newer[kind] ?? states[0]).count,
     known,
@@ -237,15 +249,15 @@ export function mergeListing(kind, copies, newer) {
 }
 
 /**
- * Unseen activity counts for one record.
+ * Unseen activity counts for one record. Read replies and quotes don't count.
  * @param {object|undefined} record WatchRecord
  * @returns {{replies: number, reposts: number, quotes: number}}
  */
 export function unseenBreakdown(record) {
   return {
-    replies: (record?.unseen || []).length,
+    replies: (record?.unseen || []).filter(isUnread).length,
     reposts: (record?.reposts?.unseen || []).length,
-    quotes: (record?.quotes?.unseen || []).length,
+    quotes: (record?.quotes?.unseen || []).filter(isUnread).length,
   };
 }
 

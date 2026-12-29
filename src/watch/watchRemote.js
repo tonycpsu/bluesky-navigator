@@ -24,6 +24,27 @@ const TIMESTAMP_FIELDS = [
   'kindsUpdatedAt',
 ];
 
+/**
+ * An unseen reply or quote with its times normalized, and without a read mark that isn't a
+ * valid time.
+ */
+function cleanEntry(entry) {
+  if (!entry || typeof entry !== 'object') return entry;
+  const clean = { ...entry };
+  for (const field of ['indexedAt', 'foundAt']) {
+    if (field in clean) clean[field] = normalizeTime(clean[field]);
+  }
+  for (const mark of ['readAt', 'unreadAt']) {
+    if (!(mark in clean)) continue;
+    if (typeof clean[mark] === 'string' && !isNaN(Date.parse(clean[mark]))) {
+      clean[mark] = normalizeTime(clean[mark]);
+    } else {
+      delete clean[mark];
+    }
+  }
+  return clean;
+}
+
 /** The server may return datetimes in another format; store them as toISOString does. */
 export function normalizeTime(value) {
   if (typeof value !== 'string') return value;
@@ -49,9 +70,9 @@ export const buildWatchCleanupQuery = queries.buildCleanup;
 /**
  * Turn remote rows into a WatchMap. Drops the record `id`, skips rows without a valid
  * postId, fills missing `known`/`unseen` arrays (the record's own and those of its optional
- * `reposts`/`quotes` sub-records), cleans up the optional `seenBatch` (dropped when it has no
- * valid `at` or no usable replies) and normalizes timestamps (so an unchanged record compares
- * equal to the local copy).
+ * `reposts`/`quotes` sub-records), drops invalid read marks, cleans up the optional
+ * `seenBatch` (dropped when it has no valid `at` or no usable replies) and normalizes
+ * timestamps (so an unchanged record compares equal to the local copy).
  * @param {object[]} rows
  * @returns {object} WatchMap
  */
@@ -64,11 +85,7 @@ export function parseWatchRows(rows) {
     const parsed = {
       ...record,
       known: Array.isArray(record.known) ? record.known : [],
-      unseen: Array.isArray(record.unseen)
-        ? record.unseen.map((r) =>
-            r && typeof r === 'object' ? { ...r, indexedAt: normalizeTime(r.indexedAt) } : r
-          )
-        : [],
+      unseen: Array.isArray(record.unseen) ? record.unseen.map(cleanEntry) : [],
     };
     for (const field of TIMESTAMP_FIELDS) {
       if (field in parsed) parsed[field] = normalizeTime(parsed[field]);
@@ -83,17 +100,7 @@ export function parseWatchRows(rows) {
       parsed[kind] = {
         ...sub,
         known: Array.isArray(sub.known) ? sub.known : [],
-        unseen: Array.isArray(sub.unseen)
-          ? sub.unseen.map((r) =>
-              r && typeof r === 'object'
-                ? {
-                    ...r,
-                    ...('indexedAt' in r && { indexedAt: normalizeTime(r.indexedAt) }),
-                    ...('foundAt' in r && { foundAt: normalizeTime(r.foundAt) }),
-                  }
-                : r
-            )
-          : [],
+        unseen: Array.isArray(sub.unseen) ? sub.unseen.map(cleanEntry) : [],
       };
       if ('knownBefore' in sub) parsed[kind].knownBefore = normalizeTime(sub.knownBefore);
     }

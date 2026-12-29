@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        bluesky-navigator
 // @description Adds Vim-like navigation, read/unread post-tracking, and other features to Bluesky
-// @version     1.0.94+732.cc9fab7a
+// @version     1.0.95+733.df560b82
 // @author      https://bsky.app/profile/tonyc.org
 // @namespace   https://tonyc.org/
 // @match       https://bsky.app/*
@@ -62867,7 +62867,10 @@ html[data-bsky-nav-theme="dark"] {
   color: var(--bsky-nav-text-low);
 }
 
-/* Seen posts stay listed for a day, dimmed */
+/* Seen posts, and read replies and quotes, stay listed for a day, dimmed */
+.bsky-nav-watched-reply-read .bsky-nav-watched-reply-name,
+.bsky-nav-watched-reply-read .bsky-nav-watched-reply-handle,
+.bsky-nav-watched-reply-read .bsky-nav-watched-reply-text,
 .bsky-nav-watched-topic-post-seen .bsky-nav-watched-reply-name,
 .bsky-nav-watched-topic-post-seen .bsky-nav-watched-reply-handle,
 .bsky-nav-watched-topic-post-seen .bsky-nav-watched-topic-via,
@@ -63105,8 +63108,8 @@ html[data-bsky-nav-ts-age] [data-bsky-nav-age-level="5"] {
 
 /* ==========================================================================
    New replies of a watched thread (PostItemHandler, src/watch/seenBatch.js):
-   the replies that were unseen when the watch was marked seen, on the thread
-   page and in the sidecar. Green, so it never reads as the (accent) selection.
+   the unread replies its watch lists, on the thread page and in the sidecar.
+   Green, so it never reads as the (accent) selection.
    ========================================================================== */
 
 [data-bsky-nav-new-reply] {
@@ -64577,19 +64580,68 @@ div:has(> .bsky-nav-muted-stub):not(#_) {
     if (record.authorDid) return `at://${record.authorDid}/app.bsky.feed.post/${record.postId}`;
     return null;
   }
+  function timeOf$3(timestamp) {
+    const t = timestamp ? Date.parse(timestamp) : NaN;
+    return isNaN(t) ? 0 : t;
+  }
+  const HIDE_READ_AFTER_MS = 24 * 60 * 60 * 1e3;
+  const REMOVE_READ_AFTER_MS = 7 * 24 * 60 * 60 * 1e3;
+  function laterOf$4(a, b) {
+    if (!a) return b;
+    if (!b) return a;
+    return timeOf$3(b) > timeOf$3(a) ? b : a;
+  }
+  function withMarks(entry, readAt, unreadAt) {
+    if (readAt === entry.readAt && unreadAt === entry.unreadAt) return entry;
+    return { ...entry, ...readAt && { readAt }, ...unreadAt && { unreadAt } };
+  }
+  function isUnread(entry) {
+    return !entry.readAt || timeOf$3(entry.unreadAt) > timeOf$3(entry.readAt);
+  }
+  function withRead(entry, atIso) {
+    return withMarks(entry, laterOf$4(entry.readAt, atIso), entry.unreadAt);
+  }
+  function readNow(entry, nowIso) {
+    return withMarks(entry, laterOf$4(nowIso, entry.unreadAt), entry.unreadAt);
+  }
+  function unreadNow(entry, nowIso) {
+    const read2 = timeOf$3(entry.readAt);
+    const unreadAt = entry.readAt && read2 >= timeOf$3(nowIso) ? new Date(read2 + 1).toISOString() : nowIso;
+    return withMarks(entry, entry.readAt, unreadAt);
+  }
+  function mergeMarks(a, b) {
+    return withMarks(a, laterOf$4(a.readAt, b.readAt), laterOf$4(a.unreadAt, b.unreadAt));
+  }
+  function isReadFor(entry, ms, nowMs) {
+    return !isUnread(entry) && nowMs - timeOf$3(entry.readAt) >= ms;
+  }
+  function isReadHidden(entry, nowMs) {
+    return isReadFor(entry, HIDE_READ_AFTER_MS, nowMs);
+  }
+  function isReadExpired(entry, nowMs) {
+    return isReadFor(entry, REMOVE_READ_AFTER_MS, nowMs);
+  }
+  function capUnseen(entries, max) {
+    const excess = entries.length - max;
+    if (excess <= 0) return entries;
+    const readFirst = [...entries.filter((e) => !isUnread(e)), ...entries.filter(isUnread)];
+    const dropped = new Set(readFirst.slice(0, excess));
+    return entries.filter((e) => !dropped.has(e));
+  }
   const ENGAGEMENT_KINDS = ["reposts", "quotes"];
   const ENGAGEMENT_PAGE_SIZE = 100;
   const MAX_ENGAGEMENT_PAGES = 3;
   const MAX_KNOWN_ENGAGEMENT = 1e3;
+  const MAX_UNSEEN_ENGAGEMENT = 200;
   const COUNT_FIELDS = { reposts: "repostCount", quotes: "quoteCount" };
-  function timeOf$3(timestamp) {
+  function timeOf$2(timestamp) {
     const t = timestamp ? Date.parse(timestamp) : NaN;
     return isNaN(t) ? 0 : t;
   }
   function laterOf$3(a, b) {
     if (!a) return b || null;
     if (!b) return a;
-    return timeOf$3(b) > timeOf$3(a) ? b : a;
+    return timeOf$2(b) > timeOf$2(a) ? b : a;
   }
   function listedKey(kind, item) {
     return kind === "reposts" ? item?.did : item?.uri;
@@ -64629,7 +64681,8 @@ div:has(> .bsky-nav-muted-stub):not(#_) {
   function capKnown(known) {
     return known.length > MAX_KNOWN_ENGAGEMENT ? known.slice(-MAX_KNOWN_ENGAGEMENT) : known;
   }
-  function applyListing(kind, state2, result, { nowIso, selfDid }) {
+  function applyListing(kind, state2, result, options) {
+    const { nowIso, selfDid, readTimeOf = () => void 0 } = options;
     const count2 = Number.isFinite(result?.count) ? result.count : 0;
     const listed = [...result?.listed || []].filter((item) => listedKey(kind, item)).reverse();
     if (!state2) {
@@ -64654,7 +64707,12 @@ div:has(> .bsky-nav-muted-stub):not(#_) {
       added.push(key);
       const author = kind === "reposts" ? item.did : item.author?.did;
       if (selfDid && author === selfDid) continue;
-      found.push(kind === "reposts" ? repostInfo(item, nowIso) : postInfo(item));
+      if (kind === "reposts") {
+        found.push(repostInfo(item, nowIso));
+      } else {
+        const quote = postInfo(item);
+        found.push(withRead(quote, readTimeOf(quote.rkey)));
+      }
     }
     const changed = added.length > 0 || count2 !== state2.count;
     if (!changed) return { state: state2, found, changed };
@@ -64663,7 +64721,7 @@ div:has(> .bsky-nav-muted-stub):not(#_) {
         ...state2,
         count: count2,
         known: capKnown([...state2.known || [], ...added]),
-        unseen: [...state2.unseen || [], ...found].slice(-200)
+        unseen: capUnseen([...state2.unseen || [], ...found], MAX_UNSEEN_ENGAGEMENT)
       },
       found,
       changed
@@ -64697,14 +64755,15 @@ div:has(> .bsky-nav-muted-stub):not(#_) {
     const byKey = /* @__PURE__ */ new Map();
     for (const entry of states.flatMap((s) => s.unseen || [])) {
       const key = unseenKey(kind, entry);
-      if (!byKey.has(key)) byKey.set(key, entry);
+      byKey.set(key, byKey.has(key) ? mergeMarks(byKey.get(key), entry) : entry);
     }
     const knows2 = (s, key) => (s.known || []).includes(key);
-    const unseen = [...byKey.entries()].filter(
+    const listed = [...byKey.entries()].filter(
       ([key]) => !states.some(
         (s) => knows2(s, key) && !(s.unseen || []).some((u) => unseenKey(kind, u) === key)
       )
-    ).map(([, entry]) => entry).sort((x, y) => timeOf$3(unseenTime(kind, x)) - timeOf$3(unseenTime(kind, y))).slice(-200);
+    ).map(([, entry]) => entry).sort((x, y) => timeOf$2(unseenTime(kind, x)) - timeOf$2(unseenTime(kind, y)));
+    const unseen = capUnseen(listed, MAX_UNSEEN_ENGAGEMENT);
     const merged = {
       count: (newer[kind] ?? states[0]).count,
       known,
@@ -64717,9 +64776,9 @@ div:has(> .bsky-nav-muted-stub):not(#_) {
   }
   function unseenBreakdown(record) {
     return {
-      replies: (record?.unseen || []).length,
+      replies: (record?.unseen || []).filter(isUnread).length,
       reposts: (record?.reposts?.unseen || []).length,
-      quotes: (record?.quotes?.unseen || []).length
+      quotes: (record?.quotes?.unseen || []).filter(isUnread).length
     };
   }
   function breakdownTotal(b) {
@@ -64727,7 +64786,7 @@ div:has(> .bsky-nav-muted-stub):not(#_) {
   }
   const WATCH_KINDS = ["replies", "reposts", "quotes"];
   const KIND_LABELS = { replies: "Replies", reposts: "Reposts", quotes: "Quotes" };
-  function timeOf$2(timestamp) {
+  function timeOf$1(timestamp) {
     const t = timestamp ? Date.parse(timestamp) : NaN;
     return isNaN(t) ? 0 : t;
   }
@@ -64766,17 +64825,18 @@ div:has(> .bsky-nav-muted-stub):not(#_) {
         best = { copy, kinds };
         continue;
       }
-      const diff = timeOf$2(copy.kindsUpdatedAt) - timeOf$2(best.copy.kindsUpdatedAt);
+      const diff = timeOf$1(copy.kindsUpdatedAt) - timeOf$1(best.copy.kindsUpdatedAt);
       if (diff > 0 || diff === 0 && copy === newer) best = { copy, kinds };
     }
     return best ? { kinds: best.kinds, kindsUpdatedAt: best.copy.kindsUpdatedAt ?? null } : null;
   }
   const SEEN_BATCH_TTL_MS = 24 * 60 * 60 * 1e3;
+  const MAX_BATCH_REPLIES = 200;
   const LEGACY_SEEN_BATCHES_KEY = "bluesky_navigator_watch_seen_batches";
   function isPlainObject$1(value) {
     return Boolean(value) && typeof value === "object" && !Array.isArray(value);
   }
-  function timeOf$1(timestamp) {
+  function timeOf(timestamp) {
     const t = typeof timestamp === "string" ? Date.parse(timestamp) : NaN;
     return isNaN(t) ? null : t;
   }
@@ -64792,7 +64852,7 @@ div:has(> .bsky-nav-muted-stub):not(#_) {
     const rkey = rkeyOfUri$1(uri2);
     return rkey ? `/profile/${uri2.split("/")[2]}/post/${rkey}` : null;
   }
-  function cleanReplies(replies) {
+  function cleanReplies(replies, max = MAX_BATCH_REPLIES) {
     const seen = /* @__PURE__ */ new Set();
     const kept = [];
     for (const reply of Array.isArray(replies) ? replies : []) {
@@ -64805,22 +64865,18 @@ div:has(> .bsky-nav-muted-stub):not(#_) {
       kept.push({ rkey, uri: uri2, indexedAt });
     }
     kept.sort(byIndexedAt$1);
-    return kept.slice(-200);
-  }
-  function batchFromReplies(replies, nowIso) {
-    const kept = cleanReplies(replies);
-    return kept.length > 0 ? { at: nowIso, replies: kept } : null;
+    return kept.slice(-max);
   }
   function normalizeSeenBatch(value) {
     if (!isPlainObject$1(value)) return null;
-    const at = timeOf$1(value.at);
+    const at = timeOf(value.at);
     if (at == null) return null;
     const replies = cleanReplies(value.replies);
     return replies.length > 0 ? { at: new Date(at).toISOString(), replies } : null;
   }
   function isActiveBatch(batch, nowMs, ttlMs = SEEN_BATCH_TTL_MS) {
     if (!isPlainObject$1(batch)) return false;
-    const at = timeOf$1(batch.at);
+    const at = timeOf(batch.at);
     return at != null && Math.abs(nowMs - at) < ttlMs && Array.isArray(batch.replies) && batch.replies.length > 0;
   }
   function mergeSeenBatch(copies, newer) {
@@ -64832,7 +64888,7 @@ div:has(> .bsky-nav-muted-stub):not(#_) {
         best = { copy, batch };
         continue;
       }
-      const diff = timeOf$1(batch.at) - timeOf$1(best.batch.at);
+      const diff = timeOf(batch.at) - timeOf(best.batch.at);
       if (diff > 0 || diff === 0 && copy === newer) best = { copy, batch };
     }
     return best ? best.batch : null;
@@ -64843,6 +64899,18 @@ div:has(> .bsky-nav-muted-stub):not(#_) {
       if (!isPlainObject$1(record) || record.removedAt) continue;
       const batch = normalizeSeenBatch(record.seenBatch);
       if (batch && isActiveBatch(batch, nowMs, ttlMs)) result[postId] = batch;
+    }
+    return result;
+  }
+  function newReplyBatches(map, nowMs) {
+    const batches = activeBatches(map, nowMs);
+    const result = {};
+    for (const [postId, record] of Object.entries(isPlainObject$1(map) ? map : {})) {
+      if (!isPlainObject$1(record) || record.removedAt) continue;
+      const current2 = (record.unseen || []).filter((reply) => !isReadHidden(reply, nowMs));
+      const listed = [...batches[postId]?.replies || [], ...current2];
+      const replies = cleanReplies(listed, Infinity);
+      if (replies.length > 0) result[postId] = { at: replies.at(-1).indexedAt, replies };
     }
     return result;
   }
@@ -64863,18 +64931,15 @@ div:has(> .bsky-nav-muted-stub):not(#_) {
     } catch {
     }
   }
-  function timeOf(timestamp) {
-    const t = timestamp ? Date.parse(timestamp) : NaN;
-    return isNaN(t) ? 0 : t;
-  }
   const MAX_WATCHES = 50;
   const MAX_KNOWN_REPLIES = 2e3;
+  const MAX_UNSEEN_REPLIES = 200;
   const WATCH_EXPIRY_MS = 30 * 24 * 60 * 60 * 1e3;
   const WATCH_TOMBSTONE_TTL_MS = 30 * 24 * 60 * 60 * 1e3;
   function laterOf$2(a, b) {
     if (!a) return b || null;
     if (!b) return a;
-    return timeOf(b) > timeOf(a) ? b : a;
+    return timeOf$3(b) > timeOf$3(a) ? b : a;
   }
   function knows(record, reply) {
     if ((record.known || []).includes(reply.uri)) return true;
@@ -64990,7 +65055,8 @@ div:has(> .bsky-nav-muted-stub):not(#_) {
   function canAddWatch(map) {
     return liveWatches(map).length < MAX_WATCHES;
   }
-  function applyCheck(record, replies, { nowIso, selfDid, report = true }) {
+  function applyCheck(record, replies, options) {
+    const { nowIso, selfDid, report = true, readTimeOf = () => void 0 } = options;
     let known;
     let unseen = record.unseen || [];
     let lastActivityAt = record.lastActivityAt;
@@ -65002,11 +65068,11 @@ div:has(> .bsky-nav-muted-stub):not(#_) {
     } else {
       const found = findNewReplies(replies, record, selfDid);
       const added = [...found.newReplies, ...found.ownNew].map((r) => r.uri);
-      if (report) newReplies = found.newReplies;
+      if (report) newReplies = found.newReplies.map((r) => withRead(r, readTimeOf(r.rkey)));
       known = [...record.known || [], ...added];
       if (added.length > 0) changed = true;
       if (newReplies.length > 0) {
-        unseen = [...unseen, ...newReplies].slice(-200);
+        unseen = capUnseen([...unseen, ...newReplies], MAX_UNSEEN_REPLIES);
         lastActivityAt = nowIso;
       }
     }
@@ -65040,12 +65106,14 @@ div:has(> .bsky-nav-muted-stub):not(#_) {
   }
   function markWatchSeen(record, nowIso) {
     const next = { ...record, unseen: [], updatedAt: nowIso };
-    const batch = batchFromReplies(record.unseen, nowIso);
-    if (batch) next.seenBatch = batch;
     for (const kind of ENGAGEMENT_KINDS) {
       if (record[kind]) next[kind] = { ...record[kind], unseen: [] };
     }
     return next;
+  }
+  function markRepostsSeen(record, nowIso) {
+    if (!record.reposts?.unseen?.length) return record;
+    return { ...record, reposts: { ...record.reposts, unseen: [] }, updatedAt: nowIso };
   }
   function removeWatch(record, nowIso) {
     return tombstone(record, nowIso);
@@ -65055,22 +65123,23 @@ div:has(> .bsky-nav-muted-stub):not(#_) {
     if (!b) return a;
     const epoch = laterOf$2(a.watchedAt, b.watchedAt);
     const removed = laterOf$2(a.removedAt, b.removedAt);
-    if (removed && timeOf(removed) >= timeOf(epoch)) {
+    if (removed && timeOf$3(removed) >= timeOf$3(epoch)) {
       const source = a.removedAt === removed ? a : b;
       return tombstone(source, removed, epoch);
     }
-    const copies = [a, b].filter((c) => !removed || timeOf(c.watchedAt) > timeOf(removed));
+    const copies = [a, b].filter((c) => !removed || timeOf$3(c.watchedAt) > timeOf$3(removed));
     if (copies.length === 1) return copies[0];
-    const newer = timeOf(b.updatedAt) > timeOf(a.updatedAt) ? b : a;
+    const newer = timeOf$3(b.updatedAt) > timeOf$3(a.updatedAt) ? b : a;
     const older = newer === a ? b : a;
     const known = [.../* @__PURE__ */ new Set([...a.known || [], ...b.known || []])];
     const byUri = /* @__PURE__ */ new Map();
     for (const r of [...a.unseen || [], ...b.unseen || []]) {
-      if (!byUri.has(r.uri)) byUri.set(r.uri, r);
+      byUri.set(r.uri, byUri.has(r.uri) ? mergeMarks(byUri.get(r.uri), r) : r);
     }
-    const unseen = [...byUri.values()].filter(
+    const listed = [...byUri.values()].filter(
       (r) => !copies.some((c) => knows(c, r) && !(c.unseen || []).some((u) => u.uri === r.uri))
-    ).sort(byIndexedAt).slice(-200);
+    ).sort(byIndexedAt);
+    const unseen = capUnseen(listed, MAX_UNSEEN_REPLIES);
     const engagement = {};
     for (const kind of ENGAGEMENT_KINDS) {
       const merged = mergeListing(kind, copies, newer);
@@ -65122,18 +65191,29 @@ div:has(> .bsky-nav-muted-stub):not(#_) {
     delete next.seenBatch;
     return next;
   }
+  function withoutExpiredRead(record, nowMs) {
+    const kept = (entries) => (entries || []).filter((entry) => !isReadExpired(entry, nowMs));
+    let next = record;
+    const unseen = kept(record.unseen);
+    if (unseen.length < (record.unseen || []).length) next = { ...next, unseen };
+    const quotes = kept(record.quotes?.unseen);
+    if (quotes.length < (record.quotes?.unseen || []).length) {
+      next = { ...next, quotes: { ...record.quotes, unseen: quotes } };
+    }
+    return next;
+  }
   function pruneWatches(map, nowMs) {
     const nowIso = new Date(nowMs).toISOString();
     const result = {};
     for (const [id2, record] of Object.entries(map || {})) {
       if (isLive(record)) {
-        result[id2] = nowMs - timeOf(record.lastActivityAt) > WATCH_EXPIRY_MS ? tombstone(record, nowIso) : withoutExpiredBatch(record, nowMs);
-      } else if (nowMs - timeOf(record.removedAt) <= WATCH_TOMBSTONE_TTL_MS) {
+        result[id2] = nowMs - timeOf$3(record.lastActivityAt) > WATCH_EXPIRY_MS ? tombstone(record, nowIso) : withoutExpiredRead(withoutExpiredBatch(record, nowMs), nowMs);
+      } else if (nowMs - timeOf$3(record.removedAt) <= WATCH_TOMBSTONE_TTL_MS) {
         result[id2] = record;
       }
     }
     const live = liveWatches(result).sort(
-      (x, y) => timeOf(y.lastActivityAt) - timeOf(x.lastActivityAt)
+      (x, y) => timeOf$3(y.lastActivityAt) - timeOf$3(x.lastActivityAt)
     );
     for (const record of live.slice(MAX_WATCHES)) {
       result[record.postId] = tombstone(record, nowIso);
@@ -65161,9 +65241,11 @@ div:has(> .bsky-nav-muted-stub):not(#_) {
     return breakdownTotal(unseenBreakdownFor(map, postId));
   }
   function newestUnseenTime(record) {
-    const times = (record.unseen || []).map((r) => timeOf(r.indexedAt));
+    const times = (record.unseen || []).filter(isUnread).map((r) => timeOf$3(r.indexedAt));
     for (const kind of ENGAGEMENT_KINDS) {
-      for (const entry of record[kind]?.unseen || []) times.push(timeOf(unseenTime(kind, entry)));
+      for (const entry of (record[kind]?.unseen || []).filter(isUnread)) {
+        times.push(timeOf$3(unseenTime(kind, entry)));
+      }
     }
     return Math.max(...times);
   }
@@ -65171,7 +65253,7 @@ div:has(> .bsky-nav-muted-stub):not(#_) {
     const live = liveWatches(map);
     const hasUnseen = (r) => breakdownTotal(unseenBreakdown(r)) > 0;
     const withUnseen = live.filter(hasUnseen).sort((x, y) => newestUnseenTime(y) - newestUnseenTime(x));
-    const rest = live.filter((r) => !hasUnseen(r)).sort((x, y) => timeOf(y.lastActivityAt) - timeOf(x.lastActivityAt));
+    const rest = live.filter((r) => !hasUnseen(r)).sort((x, y) => timeOf$3(y.lastActivityAt) - timeOf$3(x.lastActivityAt));
     return [...withUnseen, ...rest];
   }
   function hiddenAsRead(isRead, watchEnabled, unseenCount) {
@@ -65675,6 +65757,33 @@ div:has(> .bsky-nav-muted-stub):not(#_) {
       }
     };
   }
+  const isPost = (postId) => (entry) => entry.rkey === postId;
+  function markedEntries(record) {
+    return [...record?.unseen || [], ...record?.quotes?.unseen || []];
+  }
+  function needsMark(entry, isRead) {
+    return isRead ? isUnread(entry) : !isUnread(entry) || !entry.unreadAt;
+  }
+  const TOASTED = ["newReplies", "newReposts", "newQuotes"];
+  const itemKey = (item) => item.uri ?? item.did;
+  function unseenByKey(record) {
+    const entries = [...markedEntries(record), ...record?.reposts?.unseen || []];
+    return new Map(entries.map((entry) => [itemKey(entry), entry]));
+  }
+  function mapMarked(record, fn) {
+    const apply = (entries = []) => {
+      const next = entries.map(fn);
+      return next.some((entry, i) => entry !== entries[i]) ? next : null;
+    };
+    const unseen = apply(record.unseen);
+    const quotes = apply(record.quotes?.unseen);
+    if (!unseen && !quotes) return record;
+    return {
+      ...record,
+      ...unseen && { unseen },
+      ...quotes && { quotes: { ...record.quotes, unseen: quotes } }
+    };
+  }
   class WatchService {
     constructor() {
       this.store = null;
@@ -65685,6 +65794,7 @@ div:has(> .bsky-nav-muted-stub):not(#_) {
       this.showToasts = () => {
       };
       this.selfDid = () => null;
+      this.readTimeOf = () => void 0;
       this.notify = () => {
       };
       this.createPoller = (opts) => new WatchPoller(opts);
@@ -65708,6 +65818,8 @@ div:has(> .bsky-nav-muted-stub):not(#_) {
      * @param {number} [options.intervalMs]
      * @param {(toasts: object[]) => void} [options.showToasts]
      * @param {() => string|null} [options.selfDid]
+     * @param {(postId: string) => string|undefined} [options.readTimeOf] when the script's read
+     *   state says a post was read, if it does
      * @param {() => void} [options.notify] dispatches WATCH_CHANGED_EVENT
      * @param {(opts: object) => object} [options.createPoller] defaults to `new WatchPoller`
      * @param {() => number} [options.now]
@@ -65722,6 +65834,7 @@ div:has(> .bsky-nav-muted-stub):not(#_) {
       intervalMs,
       showToasts,
       selfDid,
+      readTimeOf,
       notify: notify2,
       createPoller,
       now,
@@ -65735,12 +65848,14 @@ div:has(> .bsky-nav-muted-stub):not(#_) {
       if (intervalMs) this.intervalMs = intervalMs;
       if (showToasts) this.showToasts = showToasts;
       if (selfDid) this.selfDid = selfDid;
+      if (readTimeOf) this.readTimeOf = readTimeOf;
       if (notify2) this.notify = notify2;
       if (createPoller) this.createPoller = createPoller;
       if (now) this.now = now;
       this.timers = timers;
       this.visibility = visibility;
       this.map = store.load();
+      this._copyReadTimes();
       this._watchVisibility();
       if (this.enabled) this._ensurePoller()?.start();
     }
@@ -65774,14 +65889,24 @@ div:has(> .bsky-nav-muted-stub):not(#_) {
     unseenBreakdownTotal() {
       return unseenBreakdownTotal(this.map);
     }
+    // For the thread page. While watching is turned off these find nothing, as the Watched tab,
+    // where a thread can be marked seen, doesn't list the threads then. Reading is recorded all
+    // the same (notePostsRead).
+    /** Whether any live watch lists the post as a reply or quote, read or not. */
+    isListedPost(postId) {
+      return this._entriesOf(postId).length > 0;
+    }
+    /** Whether the post is listed, and read in every watch that lists it. */
+    isReadPost(postId) {
+      const entries = this._entriesOf(postId);
+      return entries.length > 0 && !entries.some(isUnread);
+    }
     /**
-     * The replies last marked seen on each live watch (its `seenBatch`, synced with the record),
-     * while the batch is younger than SEEN_BATCH_TTL_MS: what the thread page shows as new
-     * (those not read yet) after markSeen cleared them.
+     * The replies a thread page can show as new, by watched post (see seenBatch.js).
      * @returns {object} postId -> {at, replies: {rkey, uri, indexedAt}[]}
      */
-    recentlySeenBatches() {
-      return activeBatches(this.map, this.now());
+    newReplyBatches() {
+      return this.enabled ? newReplyBatches(this.map, this.now()) : {};
     }
     /** What a new watch reports: replies, plus reposts / quotes when their settings are on. */
     defaultKinds() {
@@ -65888,15 +66013,62 @@ div:has(> .bsky-nav-muted-stub):not(#_) {
       return this.setKinds(info, { ...current2, [kind]: Boolean(on) });
     }
     /**
-     * Mark every unseen reply, repost and quote of a watch as seen. The unseen replies become
-     * the record's `seenBatch` (markWatchSeen); with nothing unseen the record, batch included,
-     * is left alone.
+     * Mark every unseen reply, repost and quote of a watch as seen, removing them
+     * (markWatchSeen). With nothing unread the record is left alone.
      */
     markSeen(postId) {
       this._refresh();
       const record = this.map[postId];
       if (!isLive(record) || breakdownTotal(unseenBreakdown(record)) === 0) return;
       this.map = { ...this.map, [postId]: markWatchSeen(record, this._nowIso()) };
+      this._commit();
+    }
+    /** The reader marked a post read or unread; see `notePostsRead`. */
+    notePostRead(postId, isRead) {
+      this.notePostsRead(/* @__PURE__ */ new Map([[postId, isRead]]));
+    }
+    /**
+     * The reader marked posts read or unread: record it on every live watch listing them as a
+     * reply or quote, with one save at most. Only a change is saved. Called for every post
+     * marked read, so posts no watch lists cost one read of storage and no merge.
+     * @param {Map<string, boolean>} changes post id -> whether it is now read
+     */
+    notePostsRead(changes) {
+      if (!this.store || changes.size === 0) return;
+      const stored = this.store.load();
+      const listed = (entry) => changes.has(entry.rkey);
+      const wants = (entry) => listed(entry) && needsMark(entry, Boolean(changes.get(entry.rkey)));
+      const idsWith = (map, test) => liveWatches(map).filter((record) => markedEntries(record).some(test)).map((record) => record.postId);
+      if (idsWith(stored, listed).length === 0 && idsWith(this.map, listed).length === 0) return;
+      const differing = /* @__PURE__ */ new Set([...idsWith(stored, wants), ...idsWith(this.map, wants)]);
+      this.map = mergeWatchMaps(stored, this.map);
+      const ids = [...differing].filter((id2) => isLive(this.map[id2]));
+      if (ids.length === 0) {
+        this._copyReadTimes();
+        return;
+      }
+      const nowIso = this._nowIso();
+      const next = { ...this.map };
+      for (const id2 of ids) {
+        const marked = mapMarked(next[id2], (entry) => {
+          if (!wants(entry)) return entry;
+          return (changes.get(entry.rkey) ? readNow : unreadNow)(entry, nowIso);
+        });
+        const changed = marked !== next[id2] || markedEntries(stored[id2]).some(wants);
+        if (changed) next[id2] = { ...marked, updatedAt: nowIso };
+      }
+      this.map = next;
+      this._copyReadTimes();
+      this._commit();
+    }
+    /** Mark a watch's reposts as seen, as opening the watched post's page does. */
+    markRepostsSeen(postId) {
+      this._refresh();
+      const record = this.map[postId];
+      if (!isLive(record)) return;
+      const next = markRepostsSeen(record, this._nowIso());
+      if (next === record) return;
+      this.map = { ...this.map, [postId]: next };
       this._commit();
     }
     /** Apply settings: stop polling when disabled, else (re)start with the new interval. */
@@ -65937,25 +66109,33 @@ div:has(> .bsky-nav-muted-stub):not(#_) {
       const wasBaselined = record.baselined;
       const selfDid = this.selfDid();
       const kinds = resolveKinds(record, this.follow);
+      const { readTimeOf } = this;
       const checked = applyCheck(record, result.replies || [], {
         nowIso,
         selfDid,
-        report: kinds.replies
+        report: kinds.replies,
+        readTimeOf
       });
       const listings = {};
       for (const kind of ENGAGEMENT_KINDS) {
         if (kinds[kind] && result[kind]) listings[kind] = result[kind];
       }
-      const engaged = applyEngagement(checked.record, listings, { nowIso, selfDid });
+      const engaged = applyEngagement(checked.record, listings, { nowIso, selfDid, readTimeOf });
       const newReplies = wasBaselined ? checked.newReplies : [];
       const { newReposts, newQuotes } = engaged;
       const unchanged = wasBaselined && checked.newReplies.length === 0 && checked.record.updatedAt === record.updatedAt && !engaged.changed;
       if (unchanged) return;
       this.map = { ...this.map, [postId]: engaged.record };
       this._commit();
-      const found = newReplies.length + newReposts.length + newQuotes.length;
+      const toToast = {
+        newReplies: newReplies.filter(isUnread),
+        newReposts,
+        newQuotes: newQuotes.filter(isUnread)
+      };
+      const found = TOASTED.reduce((total, name) => total + toToast[name].length, 0);
       if (found > 0 && !this.checkingNow.has(postId)) {
-        this.roundResults.push({ record: engaged.record, newReplies, newReposts, newQuotes });
+        const listed = new Set(unseenByKey(this.map[postId]).keys());
+        this.roundResults.push({ record: engaged.record, listed, ...toToast });
       }
     }
     /** The poller's onRoundDone: show this round's toasts once, then clear them. */
@@ -65964,15 +66144,34 @@ div:has(> .bsky-nav-muted-stub):not(#_) {
       this.roundResults = [];
       if (!this.enabled || results.length === 0) return;
       this._refresh();
-      results = results.filter((r) => isLive(this.map[r.record.postId]));
+      results = results.filter((r) => isLive(this.map[r.record.postId])).map((r) => this._stillNews(r));
       const toasts = planRoundToasts(results, this.now());
       if (toasts.length > 0) this.showToasts(toasts);
+    }
+    /**
+     * A round result without what was read or seen since its check: entries now read, or no
+     * longer listed. Ones the cap never let into the record are kept unless since read.
+     * @param {object} result
+     * @returns {object}
+     */
+    _stillNews(result) {
+      const current2 = unseenByKey(this.map[result.record.postId]);
+      const isNews = (item) => {
+        const entry = current2.get(itemKey(item));
+        if (entry) return isUnread(entry);
+        if (result.listed.has(itemKey(item))) return false;
+        return isUnread(withRead(item, this.readTimeOf(item.rkey)));
+      };
+      const next = { ...result };
+      for (const name of TOASTED) next[name] = result[name].filter(isNews);
+      return next;
     }
     /** Merge the remote watch table into local storage and adopt the result. */
     async startSync() {
       const merged = await this.store.syncRemote();
       if (merged) {
         this.map = mergeWatchMaps(merged, this.store.load());
+        this._copyReadTimes();
         this.notify();
       }
     }
@@ -66004,6 +66203,11 @@ div:has(> .bsky-nav-muted-stub):not(#_) {
       return uri2;
     }
     // Internals
+    /** The reply and quote entries for a post in live watches; none while disabled. */
+    _entriesOf(postId) {
+      if (!this.enabled) return [];
+      return liveWatches(this.map).flatMap(markedEntries).filter(isPost(postId));
+    }
     _nowIso() {
       return new Date(this.now()).toISOString();
     }
@@ -66018,6 +66222,23 @@ div:has(> .bsky-nav-muted-stub):not(#_) {
     /** Pick up what other tabs saved since this tab last read storage. */
     _refresh() {
       this.map = mergeWatchMaps(this.store.load(), this.map);
+      this._copyReadTimes();
+    }
+    /**
+     * Copy the script's read state into the replies and quotes of live watches, so one read
+     * elsewhere (or whose mark an older version dropped) stays read. Saved with the next change.
+     * One already hidden keeps its read time, as a later one would list it again.
+     */
+    _copyReadTimes() {
+      const nowMs = this.now();
+      const next = { ...this.map };
+      for (const record of liveWatches(this.map)) {
+        next[record.postId] = mapMarked(
+          record,
+          (entry) => isReadHidden(entry, nowMs) ? entry : withRead(entry, this.readTimeOf(entry.rkey))
+        );
+      }
+      this.map = next;
     }
     /**
      * Reload from storage when the page becomes visible, so the badge, the Watched tab and
@@ -75700,8 +75921,9 @@ div:has(> .bsky-nav-muted-stub):not(#_) {
     onSwipeLeft() {
       if (this.itemHandler) {
         const element = this.activeElement;
-        $(element).removeClass("item-unread").addClass("item-read");
-        this.itemHandler.markItemRead(element);
+        const index2 = this.itemHandler.getIndexFromItem(element);
+        if (index2 < 0) return;
+        this.itemHandler.markItemRead(index2, true);
         const animDuration = getAnimationDuration$1(200, this.config);
         $(element).css({
           transition: `transform ${animDuration}ms ease-out, opacity ${animDuration}ms ease-out`,
@@ -75715,7 +75937,7 @@ div:has(> .bsky-nav-muted-stub):not(#_) {
           });
           this.itemHandler.jumpToNextUnseenItem();
         }, animDuration);
-        announceToScreenReader$2("Post marked as read");
+        if ($(element).hasClass("item-read")) announceToScreenReader$2("Post marked as read");
       }
     }
     createSwipeIndicators() {
@@ -75958,11 +76180,13 @@ div:has(> .bsky-nav-muted-stub):not(#_) {
         case "open":
           this.itemHandler.openItem(this.currentItem);
           break;
-        case "markRead":
-          $(this.currentItem).removeClass("item-unread").addClass("item-read");
-          this.itemHandler.markItemRead(this.currentItem);
-          announceToScreenReader$2("Marked as read");
+        case "markRead": {
+          const index2 = this.itemHandler.getIndexFromItem(this.currentItem);
+          if (index2 < 0) break;
+          this.itemHandler.markItemRead(index2, true);
+          if ($(this.currentItem).hasClass("item-read")) announceToScreenReader$2("Marked as read");
           break;
+        }
         case "screenshot":
           this.itemHandler.capturePostScreenshot(this.currentItem);
           break;
@@ -79050,6 +79274,7 @@ ${MENU_HINT}`;
     }
   }
   function buildWatchedEntries(watches, nowMs, follow) {
+    const listed = (posts) => (posts || []).filter((post) => !isReadHidden(post, nowMs));
     return watches.map((record) => ({
       postId: record.postId,
       kinds: resolveKinds(record, follow),
@@ -79058,8 +79283,8 @@ ${MENU_HINT}`;
       snippet: record.snippet || "",
       watchedLabel: `Watched ${relativeTime(record.watchedAt, nowMs)}`,
       unavailable: Boolean(record.unavailable),
-      replies: (record.unseen || []).map((reply) => postEntry(reply, nowMs)),
-      quotes: (record.quotes?.unseen || []).map((quote) => postEntry(quote, nowMs)),
+      replies: listed(record.unseen).map((reply) => postEntry(reply, nowMs)),
+      quotes: listed(record.quotes?.unseen).map((quote) => postEntry(quote, nowMs)),
       reposts: (record.reposts?.unseen || []).map((repost) => ({
         href: safeAppPath(profileUrl(repost)),
         name: repost.name || repost.handle || "",
@@ -79067,9 +79292,9 @@ ${MENU_HINT}`;
         time: relativeTime(repost.foundAt, nowMs)
       })),
       summary: activitySummary({
-        replies: (record.unseen || []).length,
+        replies: (record.unseen || []).filter(isUnread).length,
         reposts: (record.reposts?.unseen || []).length,
-        quotes: (record.quotes?.unseen || []).length
+        quotes: (record.quotes?.unseen || []).filter(isUnread).length
       })
     }));
   }
@@ -79079,7 +79304,8 @@ ${MENU_HINT}`;
       name: post.authorName || post.authorHandle || "",
       handle: post.authorHandle ? `@${post.authorHandle}` : "",
       text: post.text || "",
-      time: relativeTime(post.indexedAt, nowMs)
+      time: relativeTime(post.indexedAt, nowMs),
+      isRead: !isUnread(post)
     };
   }
   function repostHtml(repost) {
@@ -79096,12 +79322,15 @@ ${MENU_HINT}`;
       </li>`;
   }
   function replyHtml(reply, kind = "reply") {
-    const extraClass = kind === "quote" ? " bsky-nav-watched-quote" : "";
+    const quoteClass = kind === "quote" ? " bsky-nav-watched-quote" : "";
+    const readClass = reply.isRead ? " bsky-nav-watched-reply-read" : "";
+    const readLabel = reply.isRead ? '<span class="sr-only">Read</span>' : "";
     const kindLabel = kind === "quote" ? '<span class="bsky-nav-watched-kind">Quoted</span>' : "";
     return `
-      <li class="bsky-nav-watched-reply${extraClass}">
+      <li class="bsky-nav-watched-reply${quoteClass}${readClass}">
         <a class="bsky-nav-watched-reply-link" href="${escapeHtml(reply.href)}">
           <span class="bsky-nav-watched-reply-head">
+            ${readLabel}
             <span class="bsky-nav-watched-reply-name">${escapeHtml(reply.name)}</span>
             <span class="bsky-nav-watched-reply-handle">${escapeHtml(reply.handle)}</span>
             <span class="bsky-nav-watched-reply-time">${escapeHtml(reply.time)}</span>
@@ -79128,13 +79357,13 @@ ${MENU_HINT}`;
   function entryHtml(entry) {
     const reposts = entry.reposts || [];
     const quotes = entry.quotes || [];
-    const hasUnseen = entry.replies.length + reposts.length + quotes.length > 0;
+    const hasUnseen = reposts.length > 0 || [...entry.replies, ...quotes].some((p) => !p.isRead);
     const classes = ["bsky-nav-watched-entry"];
     if (hasUnseen) classes.push("bsky-nav-watched-entry-unseen");
     if (entry.unavailable) classes.push("bsky-nav-watched-entry-unavailable");
     const unavailable = entry.unavailable ? '<span class="bsky-nav-watched-unavailable">Post unavailable</span>' : "";
     const replies = entry.replies.length > 0 ? `<ul class="bsky-nav-watched-replies">${entry.replies.map((r) => replyHtml(r)).join("")}</ul>` : "";
-    const quoteList = quotes.length > 0 ? `<ul class="bsky-nav-watched-replies bsky-nav-watched-quotes" aria-label="New quotes">${quotes.map((q) => replyHtml(q, "quote")).join("")}</ul>` : "";
+    const quoteList = quotes.length > 0 ? `<ul class="bsky-nav-watched-replies bsky-nav-watched-quotes" aria-label="Quotes">${quotes.map((q) => replyHtml(q, "quote")).join("")}</ul>` : "";
     const repostList = reposts.length > 0 ? `<ul class="bsky-nav-watched-replies bsky-nav-watched-reposts" aria-label="New reposts">${reposts.map(repostHtml).join("")}</ul>` : "";
     const summary = hasUnseen && entry.summary ? `<span class="bsky-nav-watched-summary">${escapeHtml(entry.summary)}</span>` : "";
     const markSeen = hasUnseen ? '<button type="button" class="bsky-nav-watched-btn" data-watched-action="mark-seen">Mark seen</button>' : "";
@@ -79310,7 +79539,7 @@ ${MENU_HINT}`;
   function laterOf(a, b) {
     if (!a) return b || null;
     if (!b) return a;
-    const diff = timeOf(b) - timeOf(a);
+    const diff = timeOf$3(b) - timeOf$3(a);
     if (diff !== 0) return diff > 0 ? b : a;
     return b > a ? b : a;
   }
@@ -79332,7 +79561,7 @@ ${MENU_HINT}`;
     return a < b ? -1 : a > b ? 1 : 0;
   }
   function newestFirst(atField) {
-    return (a, b) => timeOf(b[atField]) - timeOf(a[atField]) || compare$1(a.uri, b.uri);
+    return (a, b) => timeOf$3(b[atField]) - timeOf$3(a[atField]) || compare$1(a.uri, b.uri);
   }
   function hasState(entry) {
     return Boolean(entry.hidden || entry.seenAt || entry.reportedAt);
@@ -79357,7 +79586,7 @@ ${MENU_HINT}`;
     const newest = [...entries].sort(newestFirst("at"));
     const hiddenFirst = newest.filter(hasState).sort((a, b) => Boolean(b.hidden) - Boolean(a.hidden));
     const states = new Set(hiddenFirst.slice(0, MAX_DROPPED_STATES));
-    const isAfter = (entry, before2) => !before2 || timeOf(entry.at) > timeOf(before2);
+    const isAfter = (entry, before2) => !before2 || timeOf$3(entry.at) > timeOf$3(before2);
     const others = newest.filter((k) => !states.has(k) && isAfter(k, knownBefore));
     const firstLeftOut = others[MAX_KNOWN_POSTS - states.size];
     const before = firstLeftOut ? laterOf(knownBefore, firstLeftOut.at) : knownBefore;
@@ -79367,7 +79596,7 @@ ${MENU_HINT}`;
     };
   }
   function isSeenListed(post, nowMs, endedAt) {
-    return Boolean(endedAt) || nowMs - timeOf(post.seenAt) <= SEEN_LISTED_MS;
+    return Boolean(endedAt) || nowMs - timeOf$3(post.seenAt) <= SEEN_LISTED_MS;
   }
   function flagHidden(posts, authorDids) {
     const dids = new Set(authorDids);
@@ -79377,7 +79606,7 @@ ${MENU_HINT}`;
   function boundPosts(posts, { endedAt, lastCheckedAt, updatedAt }) {
     const newest = [...posts].sort(newestFirst("indexedAt"));
     if (newest.length <= MAX_TOPIC_POSTS) return newest;
-    const asOfMs = timeOf(laterOf(lastCheckedAt, updatedAt));
+    const asOfMs = timeOf$3(laterOf(lastCheckedAt, updatedAt));
     const isUnlisted = (p) => p.seenAt && !isSeenListed(p, asOfMs, endedAt);
     const dropOrder = (p) => p.hidden ? 3 : isUnlisted(p) ? 2 : p.via ? 1 : 0;
     return newest.sort((a, b) => dropOrder(a) - dropOrder(b)).slice(0, MAX_TOPIC_POSTS).sort(newestFirst("indexedAt"));
@@ -79476,12 +79705,12 @@ ${MENU_HINT}`;
         if (refreshed.unfiltered !== old.unfiltered || refreshed.via !== old.via) changed = true;
         stored.set(post.uri, refreshed);
       }
-      const isKnown = knownUris.has(post.uri) || record.knownBefore && timeOf(post.indexedAt) <= timeOf(record.knownBefore);
+      const isKnown = knownUris.has(post.uri) || record.knownBefore && timeOf$3(post.indexedAt) <= timeOf$3(record.knownBefore);
       if (isKnown) continue;
       knownUris.add(post.uri);
       added.push({ uri: post.uri, at: post.indexedAt });
       changed = true;
-      if (!old && timeOf(post.indexedAt) > timeOf(record.watchedAt)) {
+      if (!old && timeOf$3(post.indexedAt) > timeOf$3(record.watchedAt)) {
         stored.set(post.uri, { ...storedPost(post), ...found ? { via: post.via } : {} });
       }
     }
@@ -79497,8 +79726,8 @@ ${MENU_HINT}`;
     if (!isLiveTopic(record)) return record;
     const nowIso = isoOf(nowMs);
     const lastNewestAt = posts.map((p) => p.indexedAt).reduce(laterOf, record.lastNewestAt);
-    const stale = nowMs - timeOf(lastNewestAt ?? record.watchedAt) > TOPIC_ENDED_MS;
-    const settled = record.endedAt && timeOf(lastNewestAt) <= timeOf(record.lastNewestAt);
+    const stale = nowMs - timeOf$3(lastNewestAt ?? record.watchedAt) > TOPIC_ENDED_MS;
+    const settled = record.endedAt && timeOf$3(lastNewestAt) <= timeOf$3(record.lastNewestAt);
     let endedAt = record.endedAt;
     if (!settled && !stale) endedAt = null;
     else if (!settled && !partial) endedAt = record.endedAt ?? nowIso;
@@ -79547,7 +79776,7 @@ ${MENU_HINT}`;
     };
   }
   function isBusy(record, nowMs) {
-    const recent = knownOf(record).filter((k) => nowMs - timeOf(k.at) <= HOUR_MS$1);
+    const recent = knownOf(record).filter((k) => nowMs - timeOf$3(k.at) <= HOUR_MS$1);
     return recent.length >= BUSY_POSTS_PER_HOUR;
   }
   function isShown$1(post, { includeUnfiltered = false } = {}) {
@@ -79560,12 +79789,12 @@ ${MENU_HINT}`;
   function isDue(record, nowMs, joinMs = 0, options) {
     if (unreported(record, options).length === 0) return false;
     const wait2 = isBusy(record, nowMs) ? BUSY_DUE_MS : DUE_MS;
-    return nowMs - timeOf(record.lastAlertAt ?? record.watchedAt) >= wait2 - joinMs;
+    return nowMs - timeOf$3(record.lastAlertAt ?? record.watchedAt) >= wait2 - joinMs;
   }
   function needsCheck(record, nowMs, trendingIds) {
     if (!isLiveTopic(record)) return false;
     if (!isEnded(record) || trendingIds.has(record.topicId)) return true;
-    return nowMs - timeOf(record.endedAt) <= ENDED_CHECK_FOR_MS && nowMs - timeOf(record.lastCheckedAt) >= ENDED_CHECK_MS;
+    return nowMs - timeOf$3(record.endedAt) <= ENDED_CHECK_FOR_MS && nowMs - timeOf$3(record.lastCheckedAt) >= ENDED_CHECK_MS;
   }
   function unseenPosts(record, options) {
     return postsOf(record).filter((p) => !p.seenAt && isShown$1(p, options)).sort(newestFirst("indexedAt"));
@@ -79624,18 +79853,18 @@ ${MENU_HINT}`;
     return [...byUri.values()];
   }
   function newerValue(a, b, field) {
-    const order = timeOf(a.updatedAt) - timeOf(b.updatedAt) || compare$1(a[field], b[field]);
+    const order = timeOf$3(a.updatedAt) - timeOf$3(b.updatedAt) || compare$1(a[field], b[field]);
     return order >= 0 ? a[field] : b[field];
   }
   function mergeEndedAt(a, b) {
-    const order = timeOf(a.lastNewestAt) - timeOf(b.lastNewestAt);
+    const order = timeOf$3(a.lastNewestAt) - timeOf$3(b.lastNewestAt);
     if (order !== 0) return order > 0 ? a.endedAt : b.endedAt;
     return earlierOf(a.endedAt, b.endedAt);
   }
   function mergeTopicWatch(a, b) {
     if (!a || !b) return a || b ? withLists(a || b) : void 0;
     const cleared = [a.removedAt, a.clearedAt, b.removedAt, b.clearedAt].reduce(laterOf, null);
-    const survives = (c) => !c.removedAt && (!cleared || timeOf(c.watchedAt) > timeOf(cleared));
+    const survives = (c) => !c.removedAt && (!cleared || timeOf$3(c.watchedAt) > timeOf$3(cleared));
     const names = () => ({
       topicId: a.topicId,
       name: newerValue(a, b, "name"),
@@ -79678,7 +79907,7 @@ ${MENU_HINT}`;
   function pruneTopics(map, nowMs) {
     return Object.fromEntries(
       Object.entries(map || {}).filter(
-        ([, r]) => isLiveTopic(r) || nowMs - timeOf(r.removedAt) <= TOPIC_TOMBSTONE_TTL_MS
+        ([, r]) => isLiveTopic(r) || nowMs - timeOf$3(r.removedAt) <= TOPIC_TOMBSTONE_TTL_MS
       )
     );
   }
@@ -79689,7 +79918,7 @@ ${MENU_HINT}`;
   function sortTopics(map, options) {
     const hasUnseen = (r) => unseenPosts(r, options).length > 0;
     return Object.values(map || {}).filter(isLiveTopic).sort(
-      (a, b) => isEnded(a) - isEnded(b) || hasUnseen(b) - hasUnseen(a) || timeOf(b.lastNewestAt) - timeOf(a.lastNewestAt) || compare$1(a.topicId, b.topicId)
+      (a, b) => isEnded(a) - isEnded(b) || hasUnseen(b) - hasUnseen(a) || timeOf$3(b.lastNewestAt) - timeOf$3(a.lastNewestAt) || compare$1(a.topicId, b.topicId)
     );
   }
   const MAX_PAGES = 3;
@@ -80481,6 +80710,22 @@ ${MENU_HINT}`;
     "knownBefore",
     "kindsUpdatedAt"
   ];
+  function cleanEntry(entry) {
+    if (!entry || typeof entry !== "object") return entry;
+    const clean2 = { ...entry };
+    for (const field of ["indexedAt", "foundAt"]) {
+      if (field in clean2) clean2[field] = normalizeTime(clean2[field]);
+    }
+    for (const mark of ["readAt", "unreadAt"]) {
+      if (!(mark in clean2)) continue;
+      if (typeof clean2[mark] === "string" && !isNaN(Date.parse(clean2[mark]))) {
+        clean2[mark] = normalizeTime(clean2[mark]);
+      } else {
+        delete clean2[mark];
+      }
+    }
+    return clean2;
+  }
   function normalizeTime(value) {
     if (typeof value !== "string") return value;
     const t = Date.parse(value);
@@ -80504,9 +80749,7 @@ ${MENU_HINT}`;
       const parsed = {
         ...record,
         known: Array.isArray(record.known) ? record.known : [],
-        unseen: Array.isArray(record.unseen) ? record.unseen.map(
-          (r) => r && typeof r === "object" ? { ...r, indexedAt: normalizeTime(r.indexedAt) } : r
-        ) : []
+        unseen: Array.isArray(record.unseen) ? record.unseen.map(cleanEntry) : []
       };
       for (const field of TIMESTAMP_FIELDS) {
         if (field in parsed) parsed[field] = normalizeTime(parsed[field]);
@@ -80520,13 +80763,7 @@ ${MENU_HINT}`;
         parsed[kind] = {
           ...sub,
           known: Array.isArray(sub.known) ? sub.known : [],
-          unseen: Array.isArray(sub.unseen) ? sub.unseen.map(
-            (r) => r && typeof r === "object" ? {
-              ...r,
-              ..."indexedAt" in r && { indexedAt: normalizeTime(r.indexedAt) },
-              ..."foundAt" in r && { foundAt: normalizeTime(r.foundAt) }
-            } : r
-          ) : []
+          unseen: Array.isArray(sub.unseen) ? sub.unseen.map(cleanEntry) : []
         };
         if ("knownBefore" in sub) parsed[kind].knownBefore = normalizeTime(sub.knownBefore);
       }
@@ -80564,24 +80801,24 @@ ${MENU_HINT}`;
     return Boolean(record) && !record.removedAt;
   }
   function liveMutes(map) {
-    return Object.values(map || {}).filter(isMuted).sort((a, b) => timeOf(b.mutedAt) - timeOf(a.mutedAt) || compare$1(a.topicId, b.topicId));
+    return Object.values(map || {}).filter(isMuted).sort((a, b) => timeOf$3(b.mutedAt) - timeOf$3(a.mutedAt) || compare$1(a.topicId, b.topicId));
   }
   function canAddMute(map) {
     return liveMutes(map).length < MAX_MUTES;
   }
   function noteMuteRead(record, facts, nowMs, { partial = false } = {}) {
     if (!isMuted(record)) return record;
-    const newestMs = facts.map(({ at }) => Math.min(at, nowMs)).reduce((newest, at) => at > newest ? at : newest, timeOf(record.lastActiveAt));
-    if (!partial && nowMs - Math.max(newestMs, timeOf(record.mutedAt)) >= MUTE_ENDS_AFTER_MS) {
+    const newestMs = facts.map(({ at }) => Math.min(at, nowMs)).reduce((newest, at) => at > newest ? at : newest, timeOf$3(record.lastActiveAt));
+    if (!partial && nowMs - Math.max(newestMs, timeOf$3(record.mutedAt)) >= MUTE_ENDS_AFTER_MS) {
       return removeMute(record, new Date(nowMs).toISOString());
     }
-    if (newestMs === timeOf(record.lastActiveAt)) return record;
+    if (newestMs === timeOf$3(record.lastActiveAt)) return record;
     return { ...record, lastActiveAt: new Date(newestMs).toISOString() };
   }
   function mergeMute(a, b) {
     if (!a || !b) return a || b;
     const clearedAt = [a.removedAt, a.clearedAt, b.removedAt, b.clearedAt].reduce(laterOf, null);
-    const survives = (c) => isMuted(c) && (!clearedAt || timeOf(c.mutedAt) > timeOf(clearedAt));
+    const survives = (c) => isMuted(c) && (!clearedAt || timeOf$3(c.mutedAt) > timeOf$3(clearedAt));
     if (survives(a) !== survives(b)) return { ...survives(a) ? a : b, clearedAt };
     const merged = {
       topicId: a.topicId,
@@ -80607,7 +80844,7 @@ ${MENU_HINT}`;
     return result;
   }
   function isOldTombstone(record, nowMs) {
-    return !isMuted(record) && nowMs - timeOf(record.removedAt) > TOPIC_TOMBSTONE_TTL_MS;
+    return !isMuted(record) && nowMs - timeOf$3(record.removedAt) > TOPIC_TOMBSTONE_TTL_MS;
   }
   function hasOldTombstones(map, nowMs) {
     return Object.values(map || {}).some((record) => isOldTombstone(record, nowMs));
@@ -81647,18 +81884,18 @@ ${MENU_HINT}`;
      * @returns {string} ISO
      */
     _isoAfter(...times) {
-      const ms = Math.max(this.now(), ...times.map((time) => timeOf(time) + 1));
+      const ms = Math.max(this.now(), ...times.map((time) => timeOf$3(time) + 1));
       return new Date(ms).toISOString();
     }
     /** See `mute`. `mutedAt` tells the mute to undo from a later one of the same topic. */
     _undoMute(topicId, mutedAt, watched) {
       this._refresh();
       const mute = this._mute(topicId);
-      if (!isMuted(mute) || timeOf(mute.clearedAt) >= timeOf(mutedAt)) return false;
+      if (!isMuted(mute) || timeOf$3(mute.clearedAt) >= timeOf$3(mutedAt)) return false;
       const ended = watched ?? this.endedWatches.get(topicId);
       this._saveMute(removeMute(mute, this._nowIso()));
       if (ended) {
-        const lastMs = Math.max(timeOf(this._topic(topicId)?.removedAt), timeOf(mute.mutedAt));
+        const lastMs = Math.max(timeOf$3(this._topic(topicId)?.removedAt), timeOf$3(mute.mutedAt));
         const restored = {
           ...ended,
           // Just after the removal, or the merge would drop the record with its posts
@@ -81727,12 +81964,12 @@ ${MENU_HINT}`;
      * tombstone would be deleted before other devices, or even the remote table, have it.
      */
     _keepApart() {
-      const isLongAgo = (time) => this.now() - timeOf(time) > TOPIC_TOMBSTONE_TTL_MS / 2;
+      const isLongAgo = (time) => this.now() - timeOf$3(time) > TOPIC_TOMBSTONE_TTL_MS / 2;
       const endAt = (startedAt) => isLongAgo(startedAt) ? this._nowIso() : startedAt;
       for (const mute of liveMutes(this.mutes)) {
         const topic = this._topic(mute.topicId);
         if (!isLiveTopic(topic)) continue;
-        if (timeOf(mute.mutedAt) > timeOf(topic.watchedAt)) {
+        if (timeOf$3(mute.mutedAt) > timeOf$3(topic.watchedAt)) {
           this.endedWatches.set(mute.topicId, topic);
           this._saveTopic(removeTopicWatch(topic, endAt(mute.mutedAt)));
         } else {
@@ -87914,11 +88151,11 @@ ${piece.url}`;
       if (!container.length || !document.contains(container[0])) {
         return;
       }
-      const itemKey = this.postIdForItem(item) || Date.now();
-      if (container.data("sidecar-loading") === itemKey) {
+      const itemKey2 = this.postIdForItem(item) || Date.now();
+      if (container.data("sidecar-loading") === itemKey2) {
         return;
       }
-      container.data("sidecar-loading", itemKey);
+      container.data("sidecar-loading", itemKey2);
       const drillStack = this.setSidecarThread(item, thread);
       container.find(".sidecar-replies").each((i, el) => {
         try {
@@ -89023,20 +89260,22 @@ ${piece.url}`;
       const startIndex = this.index;
       const mainItem = this.items[startIndex];
       const mainPostId = this.postIdForItem(mainItem);
-      if (mainPostId) {
-        this.markPostRead(mainPostId, true);
-        this.markPrehiddenRepliesRead(mainPostId);
-        this.applyItemStyle(mainItem, false);
-      }
-      if (this.unrolledReplies.length) {
-        this.unrolledReplies.each((i, reply) => {
-          const replyPostId = this.postIdForItem(reply);
-          if (replyPostId) {
-            this.markPostRead(replyPostId, true);
-          }
-          $(reply).addClass("item-read").removeClass("item-unread");
-        });
-      }
+      this.batchSeenUpdates(() => {
+        if (mainPostId) {
+          this.markPostRead(mainPostId, true);
+          this.markPrehiddenRepliesRead(mainPostId);
+          this.applyItemStyle(mainItem, false);
+        }
+        if (this.unrolledReplies.length) {
+          this.unrolledReplies.each((i, reply) => {
+            const replyPostId = this.postIdForItem(reply);
+            if (replyPostId) {
+              this.markPostRead(replyPostId, true);
+            }
+            $(reply).addClass("item-read").removeClass("item-unread");
+          });
+        }
+      });
       this.threadIndex = null;
       const targetIndex = startIndex + direction;
       if (targetIndex >= 0 && targetIndex < this.items.length) {
@@ -89735,31 +89974,38 @@ ${piece.url}`;
       } else {
         delete seen[postId];
       }
+      const markedRead = !!seen[postId];
       if (batching) {
         if (seen[postId] !== before) this._seenBatchChanged = true;
+        this._seenBatchMarks.set(postId, markedRead);
       } else {
         this.state.stateManager.updateState({ seen, lastUpdated: currentTime });
+        watchService.notePostRead(postId, markedRead);
       }
-      return !!seen[postId];
+      return markedRead;
     }
     /**
      * Run fn with markPostRead() calls batched: the seen map is copied once, mutated in
      * place (and exposed as state.seen so read styling sees each change immediately),
-     * then persisted with a single updateState().
+     * then persisted with a single updateState(), and watched threads are told once.
      */
     batchSeenUpdates(fn) {
       if (this._seenBatch) return fn();
       const seen = { ...this.state.seen };
       this._seenBatch = seen;
       this._seenBatchChanged = false;
+      const marks = /* @__PURE__ */ new Map();
+      this._seenBatchMarks = marks;
       this.state.seen = seen;
       try {
         return fn();
       } finally {
         this._seenBatch = null;
+        this._seenBatchMarks = null;
         if (this._seenBatchChanged) {
           this.state.stateManager.updateState({ seen, lastUpdated: (/* @__PURE__ */ new Date()).toISOString() });
         }
+        watchService.notePostsRead(marks);
       }
     }
     markVisibleRead() {
@@ -95557,7 +95803,9 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       this._timeoutClearedHandler = () => this.filterItems();
       window.addEventListener("bsky-nav-timeout-cleared", this._timeoutClearedHandler);
       this._watchChangedFilterHandler = () => {
-        this.refreshMutes();
+        window.queueMicrotask(() => {
+          if (this._watchChangedFilterHandler) this.refreshMutes();
+        });
         if (!this.state.feedHideRead || !this.watchChangeRevealsPosts()) return;
         clearTimeout(this._watchRefilterTimeout);
         this._watchRefilterTimeout = setTimeout(() => {
@@ -98835,7 +99083,9 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       document.addEventListener(WATCH_CHANGED_EVENT, () => {
         if (!this.isActive() || !this.items) return;
         this.markNewReplies();
-        this.focusFirstNewReply();
+        window.queueMicrotask(() => {
+          if (this.isActive() && this.items) this.focusFirstNewReply();
+        });
       });
       this.handleInput = this.handleInput.bind(this);
     }
@@ -98926,14 +99176,13 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       super.bindSidecarHandlers(container);
       this.markNewSidecarReplies(container);
     }
-    // Watched threads: replies that were new when the watch was marked seen. A reply shows as
-    // new while it is in a live batch (the watch record's `seenBatch`, synced) and not read
-    // (the synced `seen` read state), so reading it on any device clears its mark.
+    // Watched threads: a reply shows as new while a watch lists it (its record's `unseen`, or
+    // the `seenBatch` an older version stored; both sync) and it isn't read, so reading it on any
+    // device clears its mark. Opening the thread clears none.
     /**
-     * Start a visit to a thread: read which replies were just marked seen (the Watched tab's
-     * link, a watch toast and opening the page all mark them seen first). On a fresh visit,
-     * also queue the oldest unread one of this thread's new replies to be focused once it
-     * renders (or once its batch arrives, within NEW_REPLY_FOCUS_WAIT_MS).
+     * Start a visit to a thread: read which replies the watches list. On a fresh visit, also
+     * queue the oldest unread one of this thread's new replies to be focused once it renders (or
+     * once it is found, within NEW_REPLY_FOCUS_WAIT_MS).
      * @param {{focus: boolean}} options
      */
     startNewReplyVisit({ focus }) {
@@ -98948,21 +99197,27 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       this.newReplyVisit = focus ? { deadline: Date.now() + NEW_REPLY_FOCUS_WAIT_MS } : null;
       this.refreshNewReplyKeys();
     }
-    /** Whether a reply is read (the synced `seen` read state). */
+    /**
+     * Whether a reply is read: by its marks in the watches' records, which know whether it was read
+     * or marked unread last (this tab's `seen` read state may be behind another tab's). The read
+     * state decides for one that only an older version's `seenBatch` has. While posts are being
+     * marked, the watches are told last; the event they send then has the marks redone.
+     */
     isReplyRead(postId) {
-      return Boolean(postId && this.state?.seen?.[postId]);
+      if (!postId) return false;
+      if (watchService.isListedPost(postId)) return watchService.isReadPost(postId);
+      return Boolean(this.state?.seen?.[postId]);
     }
-    /** Whether a reply shows as new: in a live batch and not read. */
+    /** Whether a reply shows as new: listed by a watch and not read. */
     isNewReply(postId) {
       return postId != null && this.newReplyKeys.has(postId) && !this.isReplyRead(postId);
     }
     /**
-     * Pick up the current batches (markSeen may run a moment after the visit starts, and remote
-     * sync can bring another device's), and queue this visit's arrival focus once this thread
-     * has unread new replies.
+     * Pick up the replies the watches list now (a poll or remote sync can bring more during the
+     * visit), and queue this visit's arrival focus once this thread has unread new replies.
      */
     refreshNewReplyKeys() {
-      const batches = watchService.recentlySeenBatches();
+      const batches = watchService.newReplyBatches();
       this.newReplyKeys = new Set(newReplyKeys(Object.values(batches)));
       const visit = this.newReplyVisit;
       if (!visit || this.newReplyFocus) return;
@@ -99029,14 +99284,16 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
     }
     /**
      * Reading a new reply clears its mark. Thread pages mark posts read only with **Save post
-     * state** on (ItemHandler.markItemRead); a reply shown as new on this visit is marked read
-     * (or unread, with `.`) either way, so its mark can clear. It is marked read when the
-     * selection leaves it with a move that marks (j / k, ] / [), never on arrival.
+     * state** on (ItemHandler.markItemRead); a reply shown as new on this visit, and any reply or
+     * quote a watch lists, is marked read (or unread, with `.`) either way, so that it can clear.
+     * It is marked read when the selection leaves it with a move that marks (j / k, ] / [), never
+     * on arrival.
      */
     markItemRead(index2, isRead) {
       const item = this.items ? $(this.items)[index2] : null;
       const postId = item ? this.postIdForItem(item) : null;
-      if (postId && this.visitNewReplyKeys.has(postId) && !this.config.get("savePostState")) {
+      const isNews = this.visitNewReplyKeys.has(postId) || watchService.isListedPost(postId);
+      if (postId && isNews && !this.config.get("savePostState")) {
         this.markPostRead(postId, isRead);
         this.applyItemStyle(item, index2 == this.index);
         this.updateInfoIndicator?.();
@@ -99057,7 +99314,7 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
     }
     /** The batches of new replies this page's thread belongs to, by watched post. */
     pageBatches() {
-      const all = watchService.recentlySeenBatches();
+      const all = watchService.newReplyBatches();
       const onPage = batchesForPage(all, this.postIdFromUrl());
       return Object.fromEntries(Object.entries(all).filter(([, batch]) => onPage.includes(batch)));
     }
@@ -99085,7 +99342,7 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       for (const [watchedId, batch] of Object.entries(batches)) {
         const tree = this.newReplyThreads.get(watchedId);
         for (const reply of batch.replies) {
-          const gone = tree?.keys && !tree.keys.has(reply.rkey) && Date.parse(batch.at) < tree.loadedAt;
+          const gone = tree?.keys && tree.listed.has(reply.rkey) && !tree.keys.has(reply.rkey);
           if (!gone) replies.set(reply.rkey, reply);
         }
       }
@@ -99105,17 +99362,17 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
     loadNewReplyThreads() {
       if (!this.canShowNewRepliesInSidecar()) return null;
       const threads = this.newReplyThreads;
-      for (const watchedId of Object.keys(this.pageBatches())) {
+      for (const [watchedId, batch] of Object.entries(this.pageBatches())) {
         if (threads.has(watchedId)) continue;
         const uri2 = atUriForWatch(watchService.getWatch(watchedId) || {});
         if (!uri2) continue;
-        const entry = { promise: null, thread: null, keys: null, loadedAt: 0 };
+        const listed = new Set(batch.replies.map((reply) => reply.rkey));
+        const entry = { promise: null, thread: null, keys: null, listed };
         threads.set(watchedId, entry);
         entry.promise = this.api.getThread(uri2, { depth: THREAD_DEPTH, parentHeight: 0 }).then((thread) => {
           if (!thread?.post) return;
           entry.thread = thread;
           entry.keys = threadKeys(thread);
-          entry.loadedAt = Date.now();
         }).catch((error) => {
           console.warn("[bsky-nav] Failed to load the watched thread:", error);
         }).finally(() => {
@@ -99341,7 +99598,7 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
     /** Open a new reply that isn't on this page, on its own page (loaded afresh, like a toast). */
     openNewReplyElsewhere(reply) {
       const urlPostId = this.postIdFromUrl();
-      const newKeys = newReplyKeys(Object.values(watchService.recentlySeenBatches()));
+      const newKeys = newReplyKeys(Object.values(watchService.newReplyBatches()));
       if (newKeys.includes(urlPostId) && !this.visitNewReplyKeys.has(urlPostId)) {
         this.markPostRead(urlPostId, true);
       }
@@ -102408,8 +102665,8 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
       el.focus({ preventScroll: true });
     }
     /**
-     * Render after the current event finishes. A link's click marks its watch seen, which
-     * re-renders the list; replacing the link mid-click would cancel its navigation.
+     * Render after the current event finishes. A click on a link to a topic's post marks the post
+     * read, which re-renders the list; replacing the link mid-click would cancel its navigation.
      */
     _scheduleRender() {
       if (this.renderFrame) return;
@@ -102611,9 +102868,7 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
         this.focusAfterRender = { postId, index: entries.indexOf(entry) };
         if (action === "mark-seen") this.service.markSeen(postId);
         else if (action === "unwatch") this.service.unwatch(postId);
-        return;
       }
-      if (event.target.closest("a[href]")) this.service.markSeen(postId);
     }
     _onTopicClick(event) {
       const row = event.target.closest("[data-topic-id]");
@@ -103818,13 +104073,13 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
         intervalMs: watchIntervalMs(config),
         follow: watchFollow(config),
         selfDid: () => api?.agent?.session?.did ?? null,
-        // Clicking a watch toast marks that thread's replies seen; dismissing it doesn't
+        readTimeOf: (postId) => state.seen?.[postId],
+        // Clicking a watch toast opens the thread, which clears no replies or quotes
         showToasts: (toasts) => {
           for (const t of toasts) {
             showToast2({
               ...t,
               onClick: () => {
-                if (t.postId) watchService.markSeen(t.postId);
                 const path = safeAppPath(t.url);
                 if (path !== "#") window.location.href = path;
               }
@@ -104211,7 +104466,7 @@ ${this.itemStats.oldest ? `${format(this.itemStats.oldest, "yyyy-MM-dd hh:mmaaa"
         if (urlChanged) leftSidebar?.scheduleApply();
         if (urlChanged) {
           const watchedPostId = postIdFromPath(window.location.pathname);
-          if (watchedPostId) watchService.markSeen(watchedPostId);
+          if (watchedPostId) watchService.markRepostsSeen(watchedPostId);
         }
         let matched = false;
         for (const [name, handler] of Object.entries(handlers)) {

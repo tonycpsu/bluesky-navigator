@@ -10,7 +10,8 @@ import {
   unseenTime,
 } from './engagement.js';
 import { mergeKinds, normalizeKinds, storedKinds } from './watchKinds.js';
-import { batchFromReplies, isActiveBatch, mergeSeenBatch } from './seenBatch.js';
+import { isActiveBatch, mergeSeenBatch } from './seenBatch.js';
+import { capUnseen, isReadExpired, isUnread, mergeMarks, withRead } from './readMarks.js';
 import { timeOf } from './times.js';
 
 /** Most posts that can be watched at once. */
@@ -206,11 +207,14 @@ export function canAddWatch(map) {
  * Apply the replies found by a check to a watch.
  * @param {object} record WatchRecord (live)
  * @param {object[]} replies ReplyInfo[] currently in the thread
- * @param {{nowIso: string, selfDid?: string, report?: boolean}} options `report: false` (the
- *   watch doesn't report replies) adds new replies to `known` without reporting them
+ * @param {{nowIso: string, selfDid?: string, report?: boolean,
+ *   readTimeOf?: (rkey: string) => string|undefined}} options `report: false` (the watch
+ *   doesn't report replies) adds new replies to `known` without reporting them; `readTimeOf`
+ *   marks the new ones already read, before the unseen cap chooses what to drop
  * @returns {{record: object, newReplies: object[]}}
  */
-export function applyCheck(record, replies, { nowIso, selfDid, report = true }) {
+export function applyCheck(record, replies, options) {
+  const { nowIso, selfDid, report = true, readTimeOf = () => undefined } = options;
   let known;
   let unseen = record.unseen || [];
   let lastActivityAt = record.lastActivityAt;
@@ -223,11 +227,11 @@ export function applyCheck(record, replies, { nowIso, selfDid, report = true }) 
   } else {
     const found = findNewReplies(replies, record, selfDid);
     const added = [...found.newReplies, ...found.ownNew].map((r) => r.uri);
-    if (report) newReplies = found.newReplies;
+    if (report) newReplies = found.newReplies.map((r) => withRead(r, readTimeOf(r.rkey)));
     known = [...(record.known || []), ...added];
     if (added.length > 0) changed = true;
     if (newReplies.length > 0) {
-      unseen = [...unseen, ...newReplies].slice(-MAX_UNSEEN_REPLIES);
+      unseen = capUnseen([...unseen, ...newReplies], MAX_UNSEEN_REPLIES);
       lastActivityAt = nowIso;
     }
   }
@@ -274,22 +278,29 @@ export function markUnavailable(record, nowIso) {
 }
 
 /**
- * Mark every unseen reply, repost and quote of a watch as seen. The unseen replies become the
- * record's `seenBatch` (seenBatch.js), which the thread page marks as new, on every device, until
- * they are read or the batch expires. With no unseen replies, the batch is left as it is, so a
- * second device opening the thread (whose `unseen` is already empty after sync) keeps it.
+ * Mark every unseen reply, repost and quote of a watch as seen, removing them. A `seenBatch`
+ * stored by an older version is left to expire.
  * @param {object} record WatchRecord
  * @param {string} nowIso
  * @returns {object} WatchRecord
  */
 export function markWatchSeen(record, nowIso) {
   const next = { ...record, unseen: [], updatedAt: nowIso };
-  const batch = batchFromReplies(record.unseen, nowIso);
-  if (batch) next.seenBatch = batch;
   for (const kind of ENGAGEMENT_KINDS) {
     if (record[kind]) next[kind] = { ...record[kind], unseen: [] };
   }
   return next;
+}
+
+/**
+ * Mark a watch's reposts as seen; replies and quotes are left alone.
+ * @param {object} record WatchRecord
+ * @param {string} nowIso
+ * @returns {object} WatchRecord, the same object if there are no unseen reposts
+ */
+export function markRepostsSeen(record, nowIso) {
+  if (!record.reposts?.unseen?.length) return record;
+  return { ...record, reposts: { ...record.reposts, unseen: [] }, updatedAt: nowIso };
 }
 
 /**
@@ -331,14 +342,14 @@ export function mergeWatch(a, b) {
 
   const byUri = new Map();
   for (const r of [...(a.unseen || []), ...(b.unseen || [])]) {
-    if (!byUri.has(r.uri)) byUri.set(r.uri, r);
+    byUri.set(r.uri, byUri.has(r.uri) ? mergeMarks(byUri.get(r.uri), r) : r);
   }
-  const unseen = [...byUri.values()]
+  const listed = [...byUri.values()]
     .filter(
       (r) => !copies.some((c) => knows(c, r) && !(c.unseen || []).some((u) => u.uri === r.uri))
     )
-    .sort(byIndexedAt)
-    .slice(-MAX_UNSEEN_REPLIES);
+    .sort(byIndexedAt);
+  const unseen = capUnseen(listed, MAX_UNSEEN_REPLIES);
 
   const engagement = {};
   for (const kind of ENGAGEMENT_KINDS) {
@@ -413,9 +424,22 @@ function withoutExpiredBatch(record, nowMs) {
   return next;
 }
 
+/** A record without the replies and quotes read long enough ago to remove. */
+function withoutExpiredRead(record, nowMs) {
+  const kept = (entries) => (entries || []).filter((entry) => !isReadExpired(entry, nowMs));
+  let next = record;
+  const unseen = kept(record.unseen);
+  if (unseen.length < (record.unseen || []).length) next = { ...next, unseen };
+  const quotes = kept(record.quotes?.unseen);
+  if (quotes.length < (record.quotes?.unseen || []).length) {
+    next = { ...next, quotes: { ...record.quotes, unseen: quotes } };
+  }
+  return next;
+}
+
 /**
- * Expire idle watches, drop old tombstones and expired batches of replies just seen, and
- * enforce the watch limit.
+ * Expire idle watches, drop old tombstones, expired batches of replies just seen and replies
+ * and quotes read long enough ago, and enforce the watch limit.
  * @param {object} map WatchMap
  * @param {number} nowMs
  * @returns {object} WatchMap
@@ -428,7 +452,7 @@ export function pruneWatches(map, nowMs) {
       result[id] =
         nowMs - timeOf(record.lastActivityAt) > WATCH_EXPIRY_MS
           ? tombstone(record, nowIso)
-          : withoutExpiredBatch(record, nowMs);
+          : withoutExpiredRead(withoutExpiredBatch(record, nowMs), nowMs);
     } else if (nowMs - timeOf(record.removedAt) <= WATCH_TOMBSTONE_TTL_MS) {
       result[id] = record;
     }
@@ -489,9 +513,11 @@ export function unseenCountFor(map, postId) {
 }
 
 function newestUnseenTime(record) {
-  const times = (record.unseen || []).map((r) => timeOf(r.indexedAt));
+  const times = (record.unseen || []).filter(isUnread).map((r) => timeOf(r.indexedAt));
   for (const kind of ENGAGEMENT_KINDS) {
-    for (const entry of record[kind]?.unseen || []) times.push(timeOf(unseenTime(kind, entry)));
+    for (const entry of (record[kind]?.unseen || []).filter(isUnread)) {
+      times.push(timeOf(unseenTime(kind, entry)));
+    }
   }
   return Math.max(...times);
 }

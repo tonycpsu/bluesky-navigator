@@ -702,8 +702,8 @@ export class WatchedTab {
   }
 
   /**
-   * Render after the current event finishes. A link's click marks its watch seen, which
-   * re-renders the list; replacing the link mid-click would cancel its navigation.
+   * Render after the current event finishes. A click on a link to a topic's post marks the post
+   * read, which re-renders the list; replacing the link mid-click would cancel its navigation.
    */
   _scheduleRender() {
     if (this.renderFrame) return;
@@ -897,7 +897,7 @@ export class WatchedTab {
       muteKeysGuarded = true;
       guardButtonKeys(MUTE_BUTTONS, { once: true });
     }
-    // Middle-click opens a link in a new tab; that counts as opening it too
+    // Middle-click opens a link in a new tab; that counts as opening a topic's post too
     panel.addEventListener('auxclick', (event) => {
       if (event.button === 1) this._onPanelClick(event);
     });
@@ -931,10 +931,9 @@ export class WatchedTab {
       this.focusAfterRender = { postId, index: entries.indexOf(entry) };
       if (action === 'mark-seen') this.service.markSeen(postId);
       else if (action === 'unwatch') this.service.unwatch(postId);
-      return;
     }
-    // Links navigate normally; the re-render this causes waits for the next frame
-    if (event.target.closest('a[href]')) this.service.markSeen(postId);
+    // Links navigate normally. Opening a thread clears nothing: each new reply or quote clears
+    // once it is read.
   }
 
   _onTopicClick(event) {

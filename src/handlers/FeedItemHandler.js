@@ -1161,8 +1161,11 @@ export class FeedItemHandler extends ItemHandler {
 
     // With hide-read on, bring back (debounced) a hidden post when it gets unseen replies
     this._watchChangedFilterHandler = () => {
-      // Watched posts and threads are never muted
-      this.refreshMutes();
+      // Watched posts and threads are never muted. Once the current code is done: reading a post
+      // sends this event in the middle of moving off it, when the list must not change.
+      window.queueMicrotask(() => {
+        if (this._watchChangedFilterHandler) this.refreshMutes();
+      });
       if (!this.state.feedHideRead || !this.watchChangeRevealsPosts()) return;
       clearTimeout(this._watchRefilterTimeout);
       this._watchRefilterTimeout = setTimeout(() => {

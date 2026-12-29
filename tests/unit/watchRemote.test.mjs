@@ -165,3 +165,23 @@ test('parseWatchRows keeps a valid seenBatch (normalized) and drops bad ones', (
   // Older records have none
   assert.equal('seenBatch' in parseWatchRows([record('p')]).p, false);
 });
+
+test('parseWatchRows normalizes read marks and drops invalid ones', () => {
+  const entry = { uri: 'at://did:bob/app.bsky.feed.post/r1', indexedAt: NOW };
+  const marks = { ...entry, readAt: '2026-12-29T10:00:00Z', unreadAt: '2026-12-29T11:00:00Z' };
+  const bad = { ...entry, readAt: 'never', unreadAt: 7 };
+  const parsed = parseWatchRows([
+    {
+      ...record('p'),
+      unseen: [marks, bad],
+      quotes: { count: 2, known: [], unseen: [marks, bad] },
+    },
+  ]).p;
+  const cleaned = {
+    ...entry,
+    readAt: '2026-12-29T10:00:00.000Z',
+    unreadAt: '2026-12-29T11:00:00.000Z',
+  };
+  assert.deepEqual(parsed.unseen, [cleaned, entry]);
+  assert.deepEqual(parsed.quotes.unseen, [cleaned, entry]);
+});

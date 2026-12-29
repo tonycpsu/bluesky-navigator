@@ -4162,22 +4162,24 @@ export class ItemHandler extends Handler {
     // Mark the main post as read
     const mainItem = this.items[startIndex];
     const mainPostId = this.postIdForItem(mainItem);
-    if (mainPostId) {
-      this.markPostRead(mainPostId, true);
-      this.markPrehiddenRepliesRead(mainPostId);
-      this.applyItemStyle(mainItem, false);
-    }
+    this.batchSeenUpdates(() => {
+      if (mainPostId) {
+        this.markPostRead(mainPostId, true);
+        this.markPrehiddenRepliesRead(mainPostId);
+        this.applyItemStyle(mainItem, false);
+      }
 
-    // Mark all unrolled replies as read
-    if (this.unrolledReplies.length) {
-      this.unrolledReplies.each((i, reply) => {
-        const replyPostId = this.postIdForItem(reply);
-        if (replyPostId) {
-          this.markPostRead(replyPostId, true);
-        }
-        $(reply).addClass('item-read').removeClass('item-unread');
-      });
-    }
+      // Mark all unrolled replies as read
+      if (this.unrolledReplies.length) {
+        this.unrolledReplies.each((i, reply) => {
+          const replyPostId = this.postIdForItem(reply);
+          if (replyPostId) {
+            this.markPostRead(replyPostId, true);
+          }
+          $(reply).addClass('item-read').removeClass('item-unread');
+        });
+      }
+    });
 
     // Reset thread navigation state
     this.threadIndex = null;
@@ -5052,32 +5054,41 @@ export class ItemHandler extends Handler {
       // This ensures proper persistence and remote sync
       delete seen[postId];
     }
+    const markedRead = !!seen[postId];
+    // Watched threads clear a new reply or quote once it is read. The watch service looks at
+    // the read state too, so it is told after that is updated.
     if (batching) {
       if (seen[postId] !== before) this._seenBatchChanged = true;
+      this._seenBatchMarks.set(postId, markedRead);
     } else {
       this.state.stateManager.updateState({ seen, lastUpdated: currentTime });
+      watchService.notePostRead(postId, markedRead);
     }
-    return !!seen[postId];
+    return markedRead;
   }
 
   /**
    * Run fn with markPostRead() calls batched: the seen map is copied once, mutated in
    * place (and exposed as state.seen so read styling sees each change immediately),
-   * then persisted with a single updateState().
+   * then persisted with a single updateState(), and watched threads are told once.
    */
   batchSeenUpdates(fn) {
     if (this._seenBatch) return fn(); // already batching
     const seen = { ...this.state.seen };
     this._seenBatch = seen;
     this._seenBatchChanged = false;
+    const marks = new Map(); // post id -> whether it is now read
+    this._seenBatchMarks = marks;
     this.state.seen = seen;
     try {
       return fn();
     } finally {
       this._seenBatch = null;
+      this._seenBatchMarks = null;
       if (this._seenBatchChanged) {
         this.state.stateManager.updateState({ seen, lastUpdated: new Date().toISOString() });
       }
+      watchService.notePostsRead(marks);
     }
   }
 

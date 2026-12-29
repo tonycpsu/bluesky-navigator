@@ -144,6 +144,91 @@ test.describe('with both settings on', () => {
     );
   });
 
+  test.describe('opened', () => {
+    // Opening a post from the Watched tab loads its page afresh
+    test.use({
+      settings: {
+        watchReposts: true,
+        watchQuotes: true,
+        savePostState: false,
+        hoverToFocus: false,
+      },
+      persistGm: true,
+    });
+
+    /** Watch the first feed post, and have the poller find a repost and a quote of it. */
+    async function getRepostAndQuote(page: Page, fake: Fake) {
+      const feed = await watchFirst(page);
+      const uri = fake.refs.feed[0];
+      await baselined(fake, uri, ['reposts', 'quotes']);
+      const other = otherAccount(fake, uri);
+      fake.world.addReposter({ uri, by: other, createdAt: AFTER_START });
+      const quote: string = fake.world.addQuote({
+        uri,
+        author: other,
+        text: QUOTE,
+        createdAt: AFTER_START,
+      });
+      await poll(page);
+      await expect.poll(unseen(fake, uri)).toEqual({ reposts: 1, quotes: 1, readQuotes: 0 });
+      await feed.pressKey('W');
+      const entry = page.locator(WATCHED_PANEL).locator(`[data-post-id="${rkey(uri)}"]`);
+      return { uri, quote, entry };
+    }
+
+    /** What the stored watch lists, and how many of its quotes are read. */
+    const unseen = (fake: Fake, uri: string) => async () => {
+      const record = await storedWatch(fake, uri);
+      const quotes: { readAt?: string }[] = record.quotes.unseen;
+      return {
+        reposts: record.reposts.unseen.length,
+        quotes: quotes.length,
+        readQuotes: quotes.filter((entry) => entry.readAt).length,
+      };
+    };
+
+    const selectedText = (page: Page) => () =>
+      page.evaluate(() => document.querySelector('.item-selection-active')?.textContent ?? '');
+    const navBadge = (page: Page) =>
+      page.locator('.bsky-nav-watch-nav-badge:not([hidden])').first();
+
+    test('opening the watched post clears its repost, not its quote', async ({ page, fake }) => {
+      const { uri, entry } = await getRepostAndQuote(page, fake);
+      await expect(navBadge(page)).toHaveText('2');
+      await entry.locator('.bsky-nav-watched-entry-link').click();
+      await expect(page).toHaveURL(new RegExp(`/post/${rkey(uri)}$`));
+      await expect.poll(selectedText(page)).toContain('(post 1)');
+      await expect(navBadge(page)).toHaveText('1');
+      expect(await unseen(fake, uri)()).toEqual({ reposts: 0, quotes: 1, readQuotes: 0 });
+    });
+
+    test('a quote opened on its own page is read on moving off it', async ({ page, fake }) => {
+      const { uri, quote, entry } = await getRepostAndQuote(page, fake);
+      fake.world.addPost({
+        author: fake.world.posts.get(uri)!.authorDid,
+        createdAt: AFTER_START,
+        text: REPLY,
+        replyTo: quote,
+        timeline: false,
+      });
+      await entry
+        .locator('.bsky-nav-watched-quotes .bsky-nav-watched-reply-link')
+        .filter({ hasText: QUOTE })
+        .click();
+      await expect(page).toHaveURL(new RegExp(`/post/${rkey(quote)}$`));
+      await expect.poll(selectedText(page)).toContain(QUOTE);
+      await expect(page.locator('[data-testid^="postThreadItem-by-"]')).toHaveCount(2);
+      // Opening it clears nothing: neither the quote nor the watched post's repost
+      await expect(navBadge(page)).toHaveText('2');
+      expect(await unseen(fake, uri)()).toEqual({ reposts: 1, quotes: 1, readQuotes: 0 });
+
+      await page.keyboard.press('j');
+      await expect.poll(selectedText(page)).toContain(REPLY);
+      await expect(navBadge(page)).toHaveText('1');
+      expect(await unseen(fake, uri)()).toEqual({ reposts: 1, quotes: 1, readQuotes: 1 });
+    });
+  });
+
   test('no new activity: no listing requests after the baseline, and no toast', async ({
     page,
     fake,

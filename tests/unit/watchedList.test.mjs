@@ -90,6 +90,7 @@ test('buildWatchedEntries keeps the given order and builds the view model', () =
         handle: '@alice.test',
         text: 'first',
         time: '10m',
+        isRead: false,
       },
     ],
     quotes: [],
@@ -239,4 +240,103 @@ test('panel: a Replies / Reposts / Quotes checkbox per entry, checked by its kin
   assert.equal(box('reposts')?.[1], ' checked');
   assert.equal(box('quotes')?.[1], ' checked');
   assert.match(html, /<legend class="bsky-nav-watched-kinds-legend">Watch for<\/legend>/);
+});
+
+test('read replies and quotes stay listed, marked as read, and are not counted', () => {
+  const read = (post) => ({ ...post, readAt: ago(MIN) });
+  const watch = record('a', {
+    unseen: [read(reply('r1', 'alice', 10, 'one')), reply('r2', 'bob', 5, 'two')],
+    quotes: {
+      count: 1,
+      known: [],
+      knownBefore: null,
+      unseen: [read(reply('q1', 'carol', 4, 'quoting'))],
+    },
+  });
+  const [entry] = buildWatchedEntries([watch], NOW_MS);
+  assert.deepEqual(
+    entry.replies.map((r) => [r.text, r.isRead]),
+    [
+      ['one', true],
+      ['two', false],
+    ]
+  );
+  assert.equal(entry.quotes[0].isRead, true);
+  assert.equal(entry.summary, '1 new reply');
+});
+
+test('a reply or quote marked unread after it was read is listed as new', () => {
+  const marked = { ...reply('r1', 'alice', 10, 'one'), readAt: ago(2 * MIN), unreadAt: ago(MIN) };
+  const [entry] = buildWatchedEntries([record('a', { unseen: [marked] })], NOW_MS);
+  assert.equal(entry.replies[0].isRead, false);
+  assert.equal(entry.summary, '1 new reply');
+});
+
+test('replies and quotes read 24 hours ago or more are left out', () => {
+  const DAY = 24 * 60 * MIN;
+  const readAgo = (post, ms) => ({ ...post, readAt: ago(ms) });
+  const watch = record('a', {
+    unseen: [
+      readAgo(reply('r1', 'alice', 3000, 'expired'), DAY),
+      readAgo(reply('r2', 'bob', 3000, 'kept'), DAY - MIN),
+    ],
+    quotes: {
+      count: 1,
+      known: [],
+      knownBefore: null,
+      unseen: [readAgo(reply('q1', 'carol', 3000, 'old quote'), DAY + MIN)],
+    },
+  });
+  const [entry] = buildWatchedEntries([watch], NOW_MS);
+  assert.deepEqual(
+    entry.replies.map((r) => r.text),
+    ['kept']
+  );
+  assert.deepEqual(entry.quotes, []);
+});
+
+test('panel: a read row has its class and hidden "Read" text, an unread one neither', () => {
+  const [entry] = buildWatchedEntries(
+    [
+      record('a', {
+        unseen: [
+          { ...reply('r1', 'alice', 10, 'one'), readAt: ago(MIN) },
+          reply('r2', 'bob', 5, 'two'),
+        ],
+      }),
+    ],
+    NOW_MS
+  );
+  const html = watchedPanelHtml({ entries: [entry], hasApi: true });
+  const [, first, second] = html.split('<li class="bsky-nav-watched-reply');
+  assert.ok(first.startsWith(' bsky-nav-watched-reply-read"'));
+  assert.ok(first.includes('<span class="sr-only">Read</span>'));
+  assert.ok(second.startsWith('"'));
+  assert.ok(!second.includes('sr-only'));
+  assert.ok(html.includes('bsky-nav-watched-entry-unseen'));
+  assert.ok(html.includes('mark-seen'));
+});
+
+test('panel: with only read rows, no Mark seen, no summary and no unseen bar', () => {
+  const read = (post) => ({ ...post, readAt: ago(MIN) });
+  const [entry] = buildWatchedEntries(
+    [
+      record('a', {
+        unseen: [read(reply('r1', 'alice', 10, 'one'))],
+        quotes: {
+          count: 1,
+          known: [],
+          knownBefore: null,
+          unseen: [read(reply('q1', 'carol', 4, 'quoting'))],
+        },
+      }),
+    ],
+    NOW_MS
+  );
+  const html = watchedPanelHtml({ entries: [entry], hasApi: true });
+  assert.ok(html.includes('bsky-nav-watched-reply bsky-nav-watched-reply-read'));
+  assert.ok(html.includes('bsky-nav-watched-quote bsky-nav-watched-reply-read'));
+  assert.ok(!html.includes('mark-seen'));
+  assert.ok(!html.includes('bsky-nav-watched-summary'));
+  assert.ok(!html.includes('bsky-nav-watched-entry-unseen'));
 });

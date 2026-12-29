@@ -263,11 +263,16 @@ export class BottomSheet {
       case 'open':
         this.itemHandler.openItem(this.currentItem);
         break;
-      case 'markRead':
-        $(this.currentItem).removeClass('item-unread').addClass('item-read');
-        this.itemHandler.markItemRead(this.currentItem);
-        announceToScreenReader('Marked as read');
+      case 'markRead': {
+        const index = this.itemHandler.getIndexFromItem(this.currentItem);
+        // No longer in the list (the page redrew it)
+        if (index < 0) break;
+        // Styles the post too
+        this.itemHandler.markItemRead(index, true);
+        // Thread pages mark only new replies with "Save post state" off
+        if ($(this.currentItem).hasClass('item-read')) announceToScreenReader('Marked as read');
         break;
+      }
       case 'screenshot':
         this.itemHandler.capturePostScreenshot(this.currentItem);
         break;

@@ -5,7 +5,6 @@ import {
   MAX_BATCH_REPLIES,
   SEEN_BATCH_TTL_MS,
   activeBatches,
-  batchFromReplies,
   batchesForPage,
   isActiveBatch,
   mergeSeenBatch,
@@ -57,6 +56,14 @@ function watched(postId, unseen, overrides = {}) {
 
 const keys = (batch) => batch.replies.map((r) => r.rkey);
 
+/** A stored batch, as versions before the read marks wrote it (oldest first). */
+function batchOf(replies, at = NOW) {
+  return { at, replies: replies.map(({ rkey, uri, indexedAt }) => ({ rkey, uri, indexedAt })) };
+}
+
+/** A record with a batch and nothing unseen. */
+const batched = (replies, at = NOW) => watched('p1', [], { seenBatch: batchOf(replies, at) });
+
 test('the TTL is 24 hours', () => {
   assert.equal(SEEN_BATCH_TTL_MS, 24 * 60 * 60 * 1000);
 });
@@ -68,9 +75,9 @@ test('rkeyOfUri takes the record key of a post URI only', () => {
   assert.equal(rkeyOfUri(undefined), null);
 });
 
-test('batchFromReplies keeps each reply once, oldest first, with its time', () => {
+test('normalizeSeenBatch keeps each reply once, oldest first', () => {
   // Out of order, and r2 twice
-  const batch = batchFromReplies([reply(3), reply(1), reply(2), reply(2)], NOW);
+  const batch = normalizeSeenBatch(batchOf([reply(3), reply(1), reply(2), reply(2)]));
   assert.equal(batch.at, NOW);
   assert.deepEqual(keys(batch), ['r1', 'r2', 'r3']);
   assert.deepEqual(batch.replies[0], {
@@ -80,24 +87,15 @@ test('batchFromReplies keeps each reply once, oldest first, with its time', () =
   });
 });
 
-test('batchFromReplies falls back to the URI for the rkey and drops unusable entries', () => {
-  const { rkey, ...noRkey } = reply(1);
-  assert.equal(rkey, 'r1');
-  const batch = batchFromReplies([noRkey, { text: 'no uri' }, null], NOW);
-  assert.deepEqual(keys(batch), ['r1']);
-  assert.equal(batchFromReplies([], NOW), null);
-  assert.equal(batchFromReplies(undefined, NOW), null);
-});
-
-test('batchFromReplies keeps the newest MAX_BATCH_REPLIES', () => {
+test('normalizeSeenBatch keeps the newest MAX_BATCH_REPLIES', () => {
   const many = Array.from({ length: MAX_BATCH_REPLIES + 5 }, (_, i) => reply(i, 1000 - i));
-  const batch = batchFromReplies(many, NOW);
+  const batch = normalizeSeenBatch(batchOf(many));
   assert.equal(batch.replies.length, MAX_BATCH_REPLIES);
   assert.equal(batch.replies[0].rkey, 'r5');
 });
 
 test('a batch expires after SEEN_BATCH_TTL_MS', () => {
-  const batch = batchFromReplies([reply(1)], NOW);
+  const batch = batchOf([reply(1)]);
   assert.equal(isActiveBatch(batch, NOW_MS), true);
   assert.equal(isActiveBatch(batch, NOW_MS + 30 * MINUTE), true, 'well past the old 30 minutes');
   assert.equal(isActiveBatch(batch, NOW_MS + SEEN_BATCH_TTL_MS - 1), true);
@@ -141,15 +139,15 @@ test('normalizeSeenBatch drops bad shapes and cleans up the rest', () => {
 });
 
 test('mergeSeenBatch: the later batch wins; a copy without one never wins', () => {
-  const older = watched('p1', [], { seenBatch: batchFromReplies([reply(1)], iso(NOW_MS - 5000)) });
-  const newer = watched('p1', [], { seenBatch: batchFromReplies([reply(2)], NOW) });
+  const older = watched('p1', [], { seenBatch: batchOf([reply(1)], iso(NOW_MS - 5000)) });
+  const newer = watched('p1', [], { seenBatch: batchOf([reply(2)]) });
   const none = watched('p1', []);
   assert.deepEqual(keys(mergeSeenBatch([older, newer], older)), ['r2']);
   assert.deepEqual(keys(mergeSeenBatch([newer, older], newer)), ['r2']);
   assert.deepEqual(keys(mergeSeenBatch([none, older], none)), ['r1']);
   assert.equal(mergeSeenBatch([none, none], none), null);
   // A tie goes to the copy updated last
-  const tieA = watched('p1', [], { seenBatch: batchFromReplies([reply(3)], NOW) });
+  const tieA = watched('p1', [], { seenBatch: batchOf([reply(3)]) });
   assert.deepEqual(keys(mergeSeenBatch([newer, tieA], tieA)), ['r3']);
   assert.deepEqual(keys(mergeSeenBatch([newer, tieA], newer)), ['r2']);
   // A bad batch counts as none
@@ -159,13 +157,13 @@ test('mergeSeenBatch: the later batch wins; a copy without one never wins', () =
 
 test('activeBatches lists the live, unexpired batches of a watch map', () => {
   const map = {
-    p1: watched('p1', [], { seenBatch: batchFromReplies([reply(1)], NOW) }),
+    p1: watched('p1', [], { seenBatch: batchOf([reply(1)]) }),
     p2: watched('p2', [], {
-      seenBatch: batchFromReplies([reply(2)], iso(NOW_MS - SEEN_BATCH_TTL_MS)),
+      seenBatch: batchOf([reply(2)], iso(NOW_MS - SEEN_BATCH_TTL_MS)),
     }),
     p3: watched('p3', [], { seenBatch: { at: NOW, replies: 'bad' } }),
     p4: watched('p4', []),
-    p5: removeWatch(watched('p5', [], { seenBatch: batchFromReplies([reply(5)], NOW) }), NOW),
+    p5: removeWatch(watched('p5', [], { seenBatch: batchOf([reply(5)]) }), NOW),
   };
   assert.deepEqual(Object.keys(activeBatches(map, NOW_MS)), ['p1']);
   assert.deepEqual(activeBatches(null, NOW_MS), {});
@@ -173,8 +171,8 @@ test('activeBatches lists the live, unexpired batches of a watch map', () => {
 
 test("batchesForPage finds the watched post's batch, and the one holding a reply page", () => {
   const batches = {
-    p1: batchFromReplies([reply(1), reply(2)], NOW),
-    p2: batchFromReplies([reply(3)], NOW),
+    p1: batchOf([reply(1), reply(2)]),
+    p2: batchOf([reply(3)]),
   };
   assert.deepEqual(batchesForPage(batches, 'p1'), [batches.p1]);
   assert.deepEqual(batchesForPage(batches, 'r3'), [batches.p2]);
@@ -183,8 +181,8 @@ test("batchesForPage finds the watched post's batch, and the one holding a reply
 });
 
 test('newReplyKeys lists the rkeys oldest first, once each', () => {
-  const a = batchFromReplies([reply(2), reply(4)], NOW);
-  const b = batchFromReplies([reply(1), reply(2)], NOW);
+  const a = batchOf([reply(2), reply(4)]);
+  const b = batchOf([reply(1), reply(2)]);
   assert.deepEqual(newReplyKeys([a, b]), ['r1', 'r2', 'r4']);
   assert.deepEqual(newReplyKeys([]), []);
 });
@@ -202,41 +200,26 @@ test('removeLegacySeenBatches deletes the old localStorage key and survives no s
 
 // Watch records
 
-test('markWatchSeen keeps the unseen replies as the record batch', () => {
-  const seen = markWatchSeen(watched('p1', [reply(3), reply(1), reply(2)]), NOW);
+test('markWatchSeen writes no batch', () => {
+  const seen = markWatchSeen(watched('p1', [reply(1)]), NOW);
   assert.deepEqual(seen.unseen, []);
-  assert.equal(seen.seenBatch.at, NOW);
-  assert.deepEqual(keys(seen.seenBatch), ['r1', 'r2', 'r3']);
+  assert.equal('seenBatch' in seen, false);
 });
 
-test('markWatchSeen with no unseen replies keeps the batch there is', () => {
-  const first = markWatchSeen(watched('p1', [reply(1)]), iso(NOW_MS - MINUTE));
-  // Only a repost unseen: the reply batch stays
-  const withRepost = {
-    ...first,
-    reposts: { count: 1, known: [], unseen: [{ did: 'did:plc:carol', foundAt: NOW }] },
-  };
-  const again = markWatchSeen(withRepost, NOW);
-  assert.deepEqual(again.seenBatch, first.seenBatch);
-  assert.deepEqual(again.reposts.unseen, []);
+test('markWatchSeen leaves a batch there is alone', () => {
+  const record = { ...batched([reply(1)], iso(NOW_MS - MINUTE)), unseen: [reply(2)] };
+  assert.deepEqual(markWatchSeen(record, NOW).seenBatch, record.seenBatch);
 });
 
-test('a newer markSeen replaces the batch', () => {
-  const first = markWatchSeen(watched('p1', [reply(1)]), iso(NOW_MS - MINUTE));
-  const second = markWatchSeen({ ...first, unseen: [reply(2)] }, NOW);
-  assert.deepEqual(keys(second.seenBatch), ['r2']);
-});
-
-test('mergeWatch: the copy marked seen last brings its batch, either way round', () => {
-  const base = watched('p1', [reply(1), reply(2)]);
-  const deviceA = markWatchSeen(base, iso(NOW_MS - MINUTE));
-  const deviceB = markWatchSeen({ ...deviceA, unseen: [reply(3)] }, NOW);
+test('mergeWatch: the copy with the later batch brings it, either way round', () => {
+  const deviceA = batched([reply(1), reply(2)], iso(NOW_MS - MINUTE));
+  const deviceB = batched([reply(3)], NOW);
   assert.deepEqual(keys(mergeWatch(deviceA, deviceB).seenBatch), ['r3']);
   assert.deepEqual(keys(mergeWatch(deviceB, deviceA).seenBatch), ['r3']);
 });
 
 test("mergeWatch: a copy without a batch (another device, an older version) doesn't drop it", () => {
-  const seen = markWatchSeen(watched('p1', [reply(1)]), iso(NOW_MS - MINUTE));
+  const seen = batched([reply(1)], iso(NOW_MS - MINUTE));
   // The other device later found nothing new but wrote the record (newer updatedAt)
   const { seenBatch, ...withoutBatch } = { ...seen, updatedAt: NOW };
   assert.ok(seenBatch);
@@ -250,7 +233,7 @@ test("mergeWatch: a copy without a batch (another device, an older version) does
 test('second device: opening the thread there after sync keeps the batch', () => {
   const service = new WatchService();
   // Device B's storage after sync: unseen already empty, the batch from device A
-  const fromA = markWatchSeen(watched('p1', [reply(1), reply(2)]), iso(NOW_MS - MINUTE));
+  const fromA = batched([reply(1), reply(2)], iso(NOW_MS - MINUTE));
   let stored = { p1: fromA };
   service.init({
     store: {
@@ -267,11 +250,11 @@ test('second device: opening the thread there after sync keeps the batch', () =>
   });
   service.markSeen('p1');
   assert.deepEqual(stored.p1.seenBatch, fromA.seenBatch);
-  assert.deepEqual(keys(service.recentlySeenBatches().p1), ['r1', 'r2']);
+  assert.deepEqual(keys(service.newReplyBatches().p1), ['r1', 'r2']);
 });
 
 test('stopping the watch drops its batch, and a merge with the tombstone keeps it gone', () => {
-  const seen = markWatchSeen(watched('p1', [reply(1)]), iso(NOW_MS - MINUTE));
+  const seen = batched([reply(1)], iso(NOW_MS - MINUTE));
   const stopped = removeWatch(seen, NOW);
   assert.equal('seenBatch' in stopped, false);
   assert.equal('seenBatch' in mergeWatch(seen, stopped), false);
@@ -279,14 +262,14 @@ test('stopping the watch drops its batch, and a merge with the tombstone keeps i
 });
 
 test('turning replies off drops the batch', () => {
-  const seen = markWatchSeen(watched('p1', [reply(1)]), iso(NOW_MS - MINUTE));
+  const seen = batched([reply(1)], iso(NOW_MS - MINUTE));
   const off = setWatchKinds(seen, { replies: false, reposts: true, quotes: false }, NOW);
   assert.equal('seenBatch' in off, false);
 });
 
 test('pruneWatches drops expired batches and keeps live ones', () => {
-  const fresh = markWatchSeen(watched('p1', [reply(1)]), NOW);
-  const old = markWatchSeen(watched('p2', [reply(2)]), NOW);
+  const fresh = batched([reply(1)]);
+  const old = watched('p2', [], { seenBatch: batchOf([reply(2)]) });
   const pruned = pruneWatches({ p1: fresh, p2: old }, NOW_MS + SEEN_BATCH_TTL_MS - 1);
   assert.ok(pruned.p1.seenBatch);
   const later = pruneWatches({ p1: fresh }, NOW_MS + SEEN_BATCH_TTL_MS);
@@ -299,7 +282,7 @@ test('pruneWatches drops expired batches and keeps live ones', () => {
 // Remote
 
 test('the batch round-trips through the remote table', () => {
-  const seen = markWatchSeen(watched('p1', [reply(2), reply(1)]), NOW);
+  const seen = batched([reply(1), reply(2)]);
   const { statements } = buildWatchUpsertStatements([seen]);
   const content = JSON.parse(statements[0].replace(/^UPSERT \S+ CONTENT /, '').replace(/;$/, ''));
   assert.deepEqual(content.seenBatch, seen.seenBatch);
@@ -309,7 +292,7 @@ test('the batch round-trips through the remote table', () => {
 });
 
 test('parseWatchRows normalizes the batch time and drops bad batches', () => {
-  const seen = markWatchSeen(watched('p1', [reply(1)]), NOW);
+  const seen = batched([reply(1)]);
   // The server may hand back another datetime format
   const row = { ...seen, seenBatch: { ...seen.seenBatch, at: '2026-12-01T12:00:00Z' } };
   assert.equal(parseWatchRows([row]).p1.seenBatch.at, NOW);
@@ -356,47 +339,77 @@ function serviceWith(record, now = () => NOW_MS) {
   return { service, stored: () => stored };
 }
 
-test('markSeen keeps the unseen replies as the record batch before clearing them', () => {
-  const { service, stored } = serviceWith(watched('p1', [reply(3), reply(1), reply(2)]));
-  assert.deepEqual(service.recentlySeenBatches(), {});
+test('markSeen writes no batch, and leaves a stored one as it is', () => {
+  const fresh = serviceWith(watched('p1', [reply(1)]));
+  fresh.service.markSeen('p1');
+  assert.equal(fresh.service.unseenCountFor('p1'), 0);
+  assert.equal('seenBatch' in fresh.stored().p1, false);
+
+  const record = { ...batched([reply(1)], iso(NOW_MS - MINUTE)), unseen: [reply(2)] };
+  const { service, stored } = serviceWith(record);
   service.markSeen('p1');
-  assert.equal(service.unseenCountFor('p1'), 0);
-  const batches = service.recentlySeenBatches();
-  assert.deepEqual(keys(batches.p1), ['r1', 'r2', 'r3']);
-  // Saved with the record (so it syncs), not anywhere else
-  assert.deepEqual(stored().p1.seenBatch, batches.p1);
-  // Nothing unseen the second time: the batch stays as it was
-  service.markSeen('p1');
-  assert.deepEqual(service.recentlySeenBatches(), batches);
+  assert.deepEqual(stored().p1.seenBatch, record.seenBatch);
+  assert.deepEqual(keys(service.newReplyBatches().p1), ['r1']);
 });
 
-test('a kept batch is gone once it expires', () => {
+test('a stored batch is gone once it expires', () => {
   let now = NOW_MS;
-  const { service } = serviceWith(watched('p1', [reply(1)]), () => now);
-  service.markSeen('p1');
-  assert.ok(service.recentlySeenBatches().p1);
+  const { service } = serviceWith(batched([reply(1)]), () => now);
+  assert.ok(service.newReplyBatches().p1);
   now += 23 * 60 * MINUTE;
-  assert.ok(service.recentlySeenBatches().p1, 'still there 23 hours later');
+  assert.ok(service.newReplyBatches().p1, 'still there 23 hours later');
   now = NOW_MS + SEEN_BATCH_TTL_MS;
-  assert.deepEqual(service.recentlySeenBatches(), {});
+  assert.deepEqual(service.newReplyBatches(), {});
 });
 
-test('markSeen with only reposts or quotes unseen keeps no batch', () => {
-  const record = {
-    ...watched('p1', []),
-    reposts: { count: 1, known: [], unseen: [{ did: 'did:plc:carol', foundAt: 'x' }] },
-  };
-  const { service } = serviceWith(record);
-  service.markSeen('p1');
-  assert.deepEqual(service.recentlySeenBatches(), {});
-});
-
-test('unwatching drops the batch from recentlySeenBatches', () => {
-  const { service } = serviceWith(watched('p1', [reply(1)]));
-  service.markSeen('p1');
-  assert.ok(service.recentlySeenBatches().p1);
+test('unwatching drops the batch from newReplyBatches', () => {
+  const { service } = serviceWith(batched([reply(1)]));
+  assert.ok(service.newReplyBatches().p1);
   service.unwatch('p1');
-  assert.deepEqual(service.recentlySeenBatches(), {});
+  assert.deepEqual(service.newReplyBatches(), {});
+});
+
+test('newReplyBatches lists the replies of each watch and its live batch, each once', () => {
+  const read = { ...reply(2), readAt: NOW };
+  const quotes = { count: 1, known: [reply(9).uri], unseen: [reply(9)] };
+  const record = { ...batched([reply(1), reply(2)]), unseen: [read, reply(3)], quotes };
+  const { service } = serviceWith(record);
+  const { p1 } = service.newReplyBatches();
+  assert.deepEqual(keys(p1), ['r1', 'r2', 'r3']);
+  assert.deepEqual(p1.replies[0], batchOf([reply(1)]).replies[0]);
+  assert.equal(p1.at, reply(3).indexedAt, 'the newest reply, not when the record changed');
+});
+
+test('newReplyBatches leaves out watches with no replies, and expired batches', () => {
+  const none = serviceWith(watched('p1', []));
+  assert.deepEqual(none.service.newReplyBatches(), {});
+  const expired = serviceWith(batched([reply(1)], iso(NOW_MS - SEEN_BATCH_TTL_MS)));
+  assert.deepEqual(expired.service.newReplyBatches(), {});
+  const stopped = serviceWith(removeWatch(watched('p1', [reply(1)]), NOW));
+  assert.deepEqual(stopped.service.newReplyBatches(), {});
+});
+
+test('newReplyBatches leaves out replies read 24 hours ago or more, until marked unread', () => {
+  const DAY = 24 * 60 * MINUTE;
+  const kept = { ...reply(1), readAt: iso(NOW_MS - DAY + MINUTE) };
+  const hidden = { ...reply(2), readAt: iso(NOW_MS - DAY) };
+  assert.deepEqual(keys(serviceWith(watched('p1', [kept, hidden])).service.newReplyBatches().p1), [
+    'r1',
+  ]);
+  // One with nothing else to show is left out, so the page doesn't look its thread up
+  const { service } = serviceWith(watched('p1', [hidden]));
+  assert.deepEqual(service.newReplyBatches(), {});
+  assert.equal(service.isReadPost('r2'), true);
+  service.notePostRead('r2', false);
+  assert.deepEqual(keys(service.newReplyBatches().p1), ['r2']);
+  assert.equal(service.unseenCountFor('p1'), 1);
+});
+
+test('newReplyBatches keeps every reply past the size of a stored batch', () => {
+  const stored = Array.from({ length: MAX_BATCH_REPLIES }, (_, i) => reply(i, 1000 - i));
+  const record = { ...batched(stored), unseen: [reply(500, 1)] };
+  const { service } = serviceWith(record);
+  assert.equal(service.newReplyBatches().p1.replies.length, MAX_BATCH_REPLIES + 1);
 });
 
 test('postPathOfUri gives the app path of a post, or null', () => {

@@ -18,6 +18,7 @@ import {
   unseenBreakdownTotal,
   mergeWatchMaps,
   setWatchKinds,
+  markRepostsSeen,
 } from './watchRecords.js';
 import {
   ENGAGEMENT_KINDS,
@@ -28,7 +29,8 @@ import {
 import { defaultKinds, hasAnyKind, normalizeKinds, resolveKinds } from './watchKinds.js';
 import { planRoundToasts } from './watchCopy.js';
 import { WatchPoller, DEFAULT_INTERVAL_MS } from './WatchPoller.js';
-import { activeBatches } from './seenBatch.js';
+import { newReplyBatches } from './seenBatch.js';
+import { isReadHidden, isUnread, readNow, unreadNow, withRead } from './readMarks.js';
 
 /** Dispatched on `document` whenever the watch map changes. */
 export const WATCH_CHANGED_EVENT = 'bsky-nav-watch-changed';
@@ -55,6 +57,51 @@ function defaultVisibility() {
   };
 }
 
+/** Whether a reply or quote entry is for this post. */
+const isPost = (postId) => (entry) => entry.rkey === postId;
+
+/** The reply and quote entries of a record, the ones with read marks. */
+function markedEntries(record) {
+  return [...(record?.unseen || []), ...(record?.quotes?.unseen || [])];
+}
+
+/**
+ * Whether the reader's marking a post read or unread has to mark this entry. Unread also
+ * stamps an entry that was never read here: the read state may hold a read time that another
+ * tab or device would otherwise copy back.
+ */
+function needsMark(entry, isRead) {
+  return isRead ? isUnread(entry) : !isUnread(entry) || !entry.unreadAt;
+}
+
+/** What a toast reports, by the name it has in a round result. */
+const TOASTED = ['newReplies', 'newReposts', 'newQuotes'];
+
+/** The key that finds a toasted item in its record: a URI, or a reposter's DID. */
+const itemKey = (item) => item.uri ?? item.did;
+
+/** Every unseen entry of a record, reposts included, by `itemKey`. */
+function unseenByKey(record) {
+  const entries = [...markedEntries(record), ...(record?.reposts?.unseen || [])];
+  return new Map(entries.map((entry) => [itemKey(entry), entry]));
+}
+
+/** A record with `fn` applied to each reply and quote entry; the same object if none changes. */
+function mapMarked(record, fn) {
+  const apply = (entries = []) => {
+    const next = entries.map(fn);
+    return next.some((entry, i) => entry !== entries[i]) ? next : null;
+  };
+  const unseen = apply(record.unseen);
+  const quotes = apply(record.quotes?.unseen);
+  if (!unseen && !quotes) return record;
+  return {
+    ...record,
+    ...(unseen && { unseen }),
+    ...(quotes && { quotes: { ...record.quotes, unseen: quotes } }),
+  };
+}
+
 export class WatchService {
   constructor() {
     this.store = null;
@@ -66,6 +113,7 @@ export class WatchService {
     this.intervalMs = DEFAULT_INTERVAL_MS;
     this.showToasts = () => {};
     this.selfDid = () => null;
+    this.readTimeOf = () => undefined;
     this.notify = () => {};
     this.createPoller = (opts) => new WatchPoller(opts);
     this.now = () => Date.now();
@@ -89,6 +137,8 @@ export class WatchService {
    * @param {number} [options.intervalMs]
    * @param {(toasts: object[]) => void} [options.showToasts]
    * @param {() => string|null} [options.selfDid]
+   * @param {(postId: string) => string|undefined} [options.readTimeOf] when the script's read
+   *   state says a post was read, if it does
    * @param {() => void} [options.notify] dispatches WATCH_CHANGED_EVENT
    * @param {(opts: object) => object} [options.createPoller] defaults to `new WatchPoller`
    * @param {() => number} [options.now]
@@ -103,6 +153,7 @@ export class WatchService {
     intervalMs,
     showToasts,
     selfDid,
+    readTimeOf,
     notify,
     createPoller,
     now,
@@ -116,12 +167,14 @@ export class WatchService {
     if (intervalMs) this.intervalMs = intervalMs;
     if (showToasts) this.showToasts = showToasts;
     if (selfDid) this.selfDid = selfDid;
+    if (readTimeOf) this.readTimeOf = readTimeOf;
     if (notify) this.notify = notify;
     if (createPoller) this.createPoller = createPoller;
     if (now) this.now = now;
     this.timers = timers;
     this.visibility = visibility;
     this.map = store.load();
+    this._copyReadTimes();
     this._watchVisibility();
     if (this.enabled) this._ensurePoller()?.start();
   }
@@ -166,14 +219,27 @@ export class WatchService {
     return unseenBreakdownTotal(this.map);
   }
 
+  // For the thread page. While watching is turned off these find nothing, as the Watched tab,
+  // where a thread can be marked seen, doesn't list the threads then. Reading is recorded all
+  // the same (notePostsRead).
+
+  /** Whether any live watch lists the post as a reply or quote, read or not. */
+  isListedPost(postId) {
+    return this._entriesOf(postId).length > 0;
+  }
+
+  /** Whether the post is listed, and read in every watch that lists it. */
+  isReadPost(postId) {
+    const entries = this._entriesOf(postId);
+    return entries.length > 0 && !entries.some(isUnread);
+  }
+
   /**
-   * The replies last marked seen on each live watch (its `seenBatch`, synced with the record),
-   * while the batch is younger than SEEN_BATCH_TTL_MS: what the thread page shows as new
-   * (those not read yet) after markSeen cleared them.
+   * The replies a thread page can show as new, by watched post (see seenBatch.js).
    * @returns {object} postId -> {at, replies: {rkey, uri, indexedAt}[]}
    */
-  recentlySeenBatches() {
-    return activeBatches(this.map, this.now());
+  newReplyBatches() {
+    return this.enabled ? newReplyBatches(this.map, this.now()) : {};
   }
 
   /** What a new watch reports: replies, plus reposts / quotes when their settings are on. */
@@ -293,9 +359,8 @@ export class WatchService {
   }
 
   /**
-   * Mark every unseen reply, repost and quote of a watch as seen. The unseen replies become
-   * the record's `seenBatch` (markWatchSeen); with nothing unseen the record, batch included,
-   * is left alone.
+   * Mark every unseen reply, repost and quote of a watch as seen, removing them
+   * (markWatchSeen). With nothing unread the record is left alone.
    */
   markSeen(postId) {
     // A stale copy may show nothing unseen while storage has replies another tab found
@@ -303,6 +368,65 @@ export class WatchService {
     const record = this.map[postId];
     if (!isLive(record) || breakdownTotal(unseenBreakdown(record)) === 0) return;
     this.map = { ...this.map, [postId]: markWatchSeen(record, this._nowIso()) };
+    this._commit();
+  }
+
+  /** The reader marked a post read or unread; see `notePostsRead`. */
+  notePostRead(postId, isRead) {
+    this.notePostsRead(new Map([[postId, isRead]]));
+  }
+
+  /**
+   * The reader marked posts read or unread: record it on every live watch listing them as a
+   * reply or quote, with one save at most. Only a change is saved. Called for every post
+   * marked read, so posts no watch lists cost one read of storage and no merge.
+   * @param {Map<string, boolean>} changes post id -> whether it is now read
+   */
+  notePostsRead(changes) {
+    if (!this.store || changes.size === 0) return;
+    // Another tab may have found a post since this one last read storage
+    const stored = this.store.load();
+    const listed = (entry) => changes.has(entry.rkey);
+    const wants = (entry) => listed(entry) && needsMark(entry, Boolean(changes.get(entry.rkey)));
+    const idsWith = (map, test) =>
+      liveWatches(map)
+        .filter((record) => markedEntries(record).some(test))
+        .map((record) => record.postId);
+    if (idsWith(stored, listed).length === 0 && idsWith(this.map, listed).length === 0) return;
+    // Either copy can be the one behind: storage, or this tab (a read time it only copied)
+    const differing = new Set([...idsWith(stored, wants), ...idsWith(this.map, wants)]);
+    // Merged without copying read times: the read state already has these changes, and
+    // copying them first would make an unsaved mark look saved
+    this.map = mergeWatchMaps(stored, this.map);
+    const ids = [...differing].filter((id) => isLive(this.map[id]));
+    if (ids.length === 0) {
+      this._copyReadTimes();
+      return;
+    }
+    const nowIso = this._nowIso();
+    const next = { ...this.map };
+    for (const id of ids) {
+      // Only where the merged entry still differs, so a mark already saved keeps its date
+      const marked = mapMarked(next[id], (entry) => {
+        if (!wants(entry)) return entry;
+        return (changes.get(entry.rkey) ? readNow : unreadNow)(entry, nowIso);
+      });
+      const changed = marked !== next[id] || markedEntries(stored[id]).some(wants);
+      if (changed) next[id] = { ...marked, updatedAt: nowIso };
+    }
+    this.map = next;
+    this._copyReadTimes();
+    this._commit();
+  }
+
+  /** Mark a watch's reposts as seen, as opening the watched post's page does. */
+  markRepostsSeen(postId) {
+    this._refresh();
+    const record = this.map[postId];
+    if (!isLive(record)) return;
+    const next = markRepostsSeen(record, this._nowIso());
+    if (next === record) return;
+    this.map = { ...this.map, [postId]: next };
     this._commit();
   }
 
@@ -348,16 +472,18 @@ export class WatchService {
     const selfDid = this.selfDid();
     // What the watch reports now: its kinds may have changed while the check ran
     const kinds = resolveKinds(record, this.follow);
+    const { readTimeOf } = this;
     const checked = applyCheck(record, result.replies || [], {
       nowIso,
       selfDid,
       report: kinds.replies,
+      readTimeOf,
     });
     const listings = {};
     for (const kind of ENGAGEMENT_KINDS) {
       if (kinds[kind] && result[kind]) listings[kind] = result[kind];
     }
-    const engaged = applyEngagement(checked.record, listings, { nowIso, selfDid });
+    const engaged = applyEngagement(checked.record, listings, { nowIso, selfDid, readTimeOf });
     const newReplies = wasBaselined ? checked.newReplies : [];
     const { newReposts, newQuotes } = engaged;
     const unchanged =
@@ -368,9 +494,16 @@ export class WatchService {
     if (unchanged) return;
     this.map = { ...this.map, [postId]: engaged.record };
     this._commit();
-    const found = newReplies.length + newReposts.length + newQuotes.length;
+    // Ones already read aren't news. Taken from what was found, not from what the cap kept
+    const toToast = {
+      newReplies: newReplies.filter(isUnread),
+      newReposts,
+      newQuotes: newQuotes.filter(isUnread),
+    };
+    const found = TOASTED.reduce((total, name) => total + toToast[name].length, 0);
     if (found > 0 && !this.checkingNow.has(postId)) {
-      this.roundResults.push({ record: engaged.record, newReplies, newReposts, newQuotes });
+      const listed = new Set(unseenByKey(this.map[postId]).keys());
+      this.roundResults.push({ record: engaged.record, listed, ...toToast });
     }
   }
 
@@ -382,9 +515,30 @@ export class WatchService {
     if (!this.enabled || results.length === 0) return;
     // Another tab may have stopped watching one of these threads during the round
     this._refresh();
-    results = results.filter((r) => isLive(this.map[r.record.postId]));
+    results = results
+      .filter((r) => isLive(this.map[r.record.postId]))
+      .map((r) => this._stillNews(r));
     const toasts = planRoundToasts(results, this.now());
     if (toasts.length > 0) this.showToasts(toasts);
+  }
+
+  /**
+   * A round result without what was read or seen since its check: entries now read, or no
+   * longer listed. Ones the cap never let into the record are kept unless since read.
+   * @param {object} result
+   * @returns {object}
+   */
+  _stillNews(result) {
+    const current = unseenByKey(this.map[result.record.postId]);
+    const isNews = (item) => {
+      const entry = current.get(itemKey(item));
+      if (entry) return isUnread(entry);
+      if (result.listed.has(itemKey(item))) return false;
+      return isUnread(withRead(item, this.readTimeOf(item.rkey)));
+    };
+    const next = { ...result };
+    for (const name of TOASTED) next[name] = result[name].filter(isNews);
+    return next;
   }
 
   /** Merge the remote watch table into local storage and adopt the result. */
@@ -393,6 +547,7 @@ export class WatchService {
     if (merged) {
       // `merged` was taken before the remote push; keep anything committed since
       this.map = mergeWatchMaps(merged, this.store.load());
+      this._copyReadTimes();
       this.notify();
     }
   }
@@ -427,6 +582,12 @@ export class WatchService {
 
   // Internals
 
+  /** The reply and quote entries for a post in live watches; none while disabled. */
+  _entriesOf(postId) {
+    if (!this.enabled) return [];
+    return liveWatches(this.map).flatMap(markedEntries).filter(isPost(postId));
+  }
+
   _nowIso() {
     return new Date(this.now()).toISOString();
   }
@@ -444,6 +605,23 @@ export class WatchService {
   /** Pick up what other tabs saved since this tab last read storage. */
   _refresh() {
     this.map = mergeWatchMaps(this.store.load(), this.map);
+    this._copyReadTimes();
+  }
+
+  /**
+   * Copy the script's read state into the replies and quotes of live watches, so one read
+   * elsewhere (or whose mark an older version dropped) stays read. Saved with the next change.
+   * One already hidden keeps its read time, as a later one would list it again.
+   */
+  _copyReadTimes() {
+    const nowMs = this.now();
+    const next = { ...this.map };
+    for (const record of liveWatches(this.map)) {
+      next[record.postId] = mapMarked(record, (entry) =>
+        isReadHidden(entry, nowMs) ? entry : withRead(entry, this.readTimeOf(entry.rkey))
+      );
+    }
+    this.map = next;
   }
 
   /**

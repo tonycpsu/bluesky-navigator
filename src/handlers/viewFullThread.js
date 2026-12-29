@@ -16,7 +16,7 @@
 // the handler builds the descriptors from the DOM.
 //
 // Row descriptors (in DOM order unless stated otherwise):
-//   { kind: 'post', sortIndex, itemIndex, first, last, postId, hidden }
+//   { kind: 'post', sortIndex, first, last, postId, hidden }
 //     first / last: the row has thread-first / thread-last; postId: the post's rkey
 //     (null if unknown); hidden: the row is filtered out.
 //   { kind: 'vft', postId, stampedSortIndex, owner }
@@ -110,22 +110,24 @@ export function resolveViewFullThreadOwners(rows) {
 
 /**
  * Target order of the feed rows: post rows by sort index (descending when reversed),
- * posts of one thread by item index, and each "View full thread" row right after its
+ * posts of one thread in the order given, and each "View full thread" row right after its
  * owner (the thread root), so it stays between the root and the rest of the thread.
  *
- * @param {object[]} posts - post row descriptors, any order
+ * Bluesky adds a thread's rows in thread order and sorting never splits them, so their DOM
+ * order is the thread's. The item index is no substitute: loads renumber only the posts that
+ * show, so a hidden post's index is out of date and could put it after its reply.
+ *
+ * @param {object[]} posts - post row descriptors, in DOM order
  * @param {object[]} vfts - vft descriptors with `owner` set
  * @param {boolean} reversed
  * @returns {{order: object[], orphans: object[]}} orphans: links whose owner is not
  *   among `posts`; they are left out of the order (and should be hidden)
  */
 export function orderFeedRows(posts, vfts, reversed) {
-  const order = [...posts].sort((a, b) => {
-    if (a.sortIndex !== b.sortIndex) {
-      return reversed ? b.sortIndex - a.sortIndex : a.sortIndex - b.sortIndex;
-    }
-    return a.itemIndex - b.itemIndex;
-  });
+  // Array sort is stable: posts of one thread keep their order
+  const order = [...posts].sort((a, b) =>
+    reversed ? b.sortIndex - a.sortIndex : a.sortIndex - b.sortIndex
+  );
   const byOwner = new Map();
   const orphans = [];
   for (const v of vfts) {

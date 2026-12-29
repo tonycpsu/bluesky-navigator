@@ -5738,7 +5738,6 @@ export class ItemHandler extends Handler {
           kind: 'post',
           node: el,
           sortIndex: parseFloat(el.getAttribute(SORT_ATTR)),
-          itemIndex: parseInt($(el).find('.item').attr('data-bsky-navigator-item-index')),
           first: el.classList.contains('thread-first'),
           last: el.classList.contains('thread-last'),
           postId: null,

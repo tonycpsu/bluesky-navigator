@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        bluesky-navigator
 // @description Adds Vim-like navigation, read/unread post-tracking, and other features to Bluesky
-// @version     1.0.92+730.e6c872ee
+// @version     1.0.93+731.3d6db201
 // @author      https://bsky.app/profile/tonyc.org
 // @namespace   https://tonyc.org/
 // @match       https://bsky.app/*
@@ -75564,12 +75564,9 @@ div:has(> .bsky-nav-muted-stub):not(#_) {
     return owners;
   }
   function orderFeedRows(posts, vfts, reversed) {
-    const order = [...posts].sort((a, b) => {
-      if (a.sortIndex !== b.sortIndex) {
-        return reversed ? b.sortIndex - a.sortIndex : a.sortIndex - b.sortIndex;
-      }
-      return a.itemIndex - b.itemIndex;
-    });
+    const order = [...posts].sort(
+      (a, b) => reversed ? b.sortIndex - a.sortIndex : a.sortIndex - b.sortIndex
+    );
     const byOwner = /* @__PURE__ */ new Map();
     const orphans = [];
     for (const v of vfts) {
@@ -90284,7 +90281,6 @@ ${piece.url}`;
             kind: "post",
             node: el,
             sortIndex: parseFloat(el.getAttribute(SORT_ATTR)),
-            itemIndex: parseInt($(el).find(".item").attr("data-bsky-navigator-item-index")),
             first: el.classList.contains("thread-first"),
             last: el.classList.contains("thread-last"),
             postId: null,

@@ -405,6 +405,21 @@ test.describe('the focus ring in an unrolled thread', () => {
   });
 });
 
+/** Wait until the page has stopped scrolling. */
+const scrollingStopped = async (page: Page) => {
+  let scrollY = -1;
+  await expect
+    .poll(
+      async () => {
+        const before = scrollY;
+        scrollY = await page.evaluate(() => window.scrollY);
+        return scrollY === before;
+      },
+      { intervals: [300] }
+    )
+    .toBe(true);
+};
+
 // An author answers someone in a conversation they opened, then goes on replying to themselves.
 // bsky.app shows the opening post and the newest two of those replies; with the opening post read
 // and hidden, the script unrolls the replies into the first row left: from that row's own post if
@@ -449,20 +464,10 @@ for (const { length, row } of [
       await feed.pressKey('ArrowDown');
       await expect(thread.unrolledItem).toHaveClass(/item-selection-inactive/);
       await expect.poll(ringed(thread)).toEqual([]);
-      // Back in from below: at the last post. Not while the page still scrolls: a press then only
-      // brings the selected post into view
-      let scrollY = -1;
-      await expect
-        .poll(
-          async () => {
-            const before = scrollY;
-            scrollY = await page.evaluate(() => window.scrollY);
-            return scrollY === before;
-          },
-          { intervals: [300] }
-        )
-        .toBe(true);
+      // Back in from below: at the last post. Going back in scrolls the page too, so wait before
+      // each press: one while the page still scrolls only brings the selected post into view
       for (let n = length; n >= 1; n--) {
+        await scrollingStopped(page);
         await feed.pressKey('ArrowUp');
         await expect.poll(ringed(thread)).toEqual([n]);
       }

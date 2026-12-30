@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        bluesky-navigator
 // @description Adds Vim-like navigation, read/unread post-tracking, and other features to Bluesky
-// @version     1.0.96+734.f4268381
+// @version     1.0.97+735.57fb0811
 // @author      https://bsky.app/profile/tonyc.org
 // @namespace   https://tonyc.org/
 // @match       https://bsky.app/*
@@ -62465,6 +62465,11 @@ main[role="main"] [data-testid="loadLatestBtn"] {
 
   .bsky-nav-bar-panel :is(#infoIndicator, #infoIndicatorText) {
     display: contents;
+  }
+
+  /* Last, to be what goes to a second line where the font is too wide for one */
+  .bsky-nav-bar-panel .bsky-nav-bar-dates {
+    order: 1;
   }
 
   .bsky-nav-bar-row {

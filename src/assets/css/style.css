@@ -7797,6 +7797,11 @@ main[role="main"] [data-testid="loadLatestBtn"] {
     display: contents;
   }
 
+  /* Last, to be what goes to a second line where the font is too wide for one */
+  .bsky-nav-bar-panel .bsky-nav-bar-dates {
+    order: 1;
+  }
+
   .bsky-nav-bar-row {
     min-height: 44px;
   }

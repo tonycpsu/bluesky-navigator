@@ -340,20 +340,22 @@ test.describe('touches on the panel', () => {
       const cdp = await page.context().newCDPSession(page);
       const drag = async (el: Locator, dy: number) => {
         const { x, y, width, height } = await box(el);
-        await cdp.send('Input.synthesizeScrollGesture', {
-          x: x + width / 2,
-          y: y + height / 2,
-          yDistance: dy,
-          gestureSourceType: 'touch',
-          speed: 4000,
-        });
+        // Move by move: on Linux `synthesizeScrollGesture` lifts the finger without moving it
+        const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', by?: number) =>
+          cdp.send('Input.dispatchTouchEvent', {
+            type,
+            touchPoints: by === undefined ? [] : [{ x: x + width / 2, y: y + height / 2 + by }],
+          });
+        await send('touchStart', 0);
+        for (let step = 1; step <= 10; step++) await send('touchMove', (dy * step) / 10);
+        await send('touchEnd');
       };
-      for (let i = 0; i < 4; i++) await drag(listOf(page), -300);
-      const atEnd = await listOf(page).evaluate(
-        (el) => el.scrollHeight - el.clientHeight - el.scrollTop
-      );
-      expect(atEnd).toBeLessThan(2);
-      await drag(title, -300);
+      for (let i = 0; i < 4; i++) await drag(listOf(page), -200);
+      const leftToScroll = () =>
+        listOf(page).evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop);
+      await expect.poll(leftToScroll).toBeLessThan(2);
+      await drag(listOf(page), -200);
+      await drag(title, -200);
       expect(await scrollY(page)).toBe(before);
       expect(await selectedNumber(new FeedPage(page))()).toBe(1);
     });

@@ -6,6 +6,27 @@
 // Helper to create data URL from SVG string
 const svgToDataUrl = (svg) => `data:image/svg+xml,${encodeURIComponent(svg.trim())}`;
 
+// The watch bell, as markup in the color of the text around it
+const BELL_PATH = 'M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9Z';
+const CLAPPER_PATH = 'M10.3 21a1.94 1.94 0 0 0 3.4 0';
+
+export const OUTLINE_BELL_SVG =
+  '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" ' +
+  'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ' +
+  `focusable="false"><path d="${BELL_PATH}"></path><path d="${CLAPPER_PATH}"></path></svg>`;
+export const FILLED_BELL_SVG =
+  '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" ' +
+  'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ' +
+  `focusable="false"><path d="${BELL_PATH}" fill="currentColor"></path>` +
+  `<path d="${CLAPPER_PATH}"></path></svg>`;
+/** Crossed out: replies that are turned off, not just not watched. */
+export const OFF_BELL_SVG =
+  '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" ' +
+  'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ' +
+  'focusable="false"><path d="M8.7 3A6 6 0 0 1 18 8c0 2.1.27 3.75.65 5.03"></path>' +
+  '<path d="M17 17H3s3-2 3-9c0-.6.09-1.17.25-1.7"></path>' +
+  `<path d="${CLAPPER_PATH}"></path><path d="M2.5 2.5l19 19"></path></svg>`;
+
 export const icons = {
   // Feed controls (FeedItemHandler)
   circleUp: svgToDataUrl(`<svg width="800px" height="800px" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg"><path d="M10 0c5.514 0 10 4.486 10 10s-4.486 10-10 10S0 15.514 0 10 4.486 0 10 0zm1 8.414l1.293 1.293a1 1 0 101.414-1.414l-3-3a.998.998 0 00-1.414 0l-3 3a1 1 0 001.414 1.414L9 8.414V14a1 1 0 102 0V8.414z" fill="#5C5F62"/></svg>`),

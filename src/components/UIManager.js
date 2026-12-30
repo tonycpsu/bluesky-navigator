@@ -105,6 +105,7 @@ class UIManager {
         <div class="bsky-nav-bar-summary">
           <div class="bsky-nav-bar-row">
             <div class="bsky-nav-bar-news"><span class="bsky-nav-bar-page-name"></span></div>
+            <div class="bsky-nav-bar-tasks" role="group" aria-label="New by thread and topic" hidden></div>
             <div class="bsky-nav-bar-info"></div>
             <div class="bsky-nav-bar-controls">
               <div id="globalPreferencesIndicator" class="toolbar-icon" title="Settings"><img class="indicator-image preferences-icon-overlay" src="${icons.preferencesOutline}"/></div>
@@ -117,6 +118,7 @@ class UIManager {
     this.barSections = {
       row: find('.bsky-nav-bar-row'),
       news: find('.bsky-nav-bar-news'),
+      tasks: find('.bsky-nav-bar-tasks'),
       info: find('.bsky-nav-bar-info'),
       controls: find('.bsky-nav-bar-controls'),
     };
@@ -230,9 +232,10 @@ class UIManager {
   }
 
   /**
-   * The parts of the status bar: `row` is its one line, with `news` at the left, `info` for the
-   * page's counts and `controls` at the right. The feed map goes before `row`.
-   * @returns {{row: Element, news: Element, info: Element, controls: Element}}
+   * The parts of the status bar: `row` is its one line, with `news` at the left, `tasks` for
+   * the taskbar's buttons, `info` for the page's counts and `controls` at the right. The feed map
+   * goes before `row`.
+   * @returns {{row: Element, news: Element, tasks: Element, info: Element, controls: Element}}
    */
   getBarSections() {
     return this.barSections;

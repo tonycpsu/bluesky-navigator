@@ -8,6 +8,8 @@ import {
 } from '../../src/watch/WatchService.js';
 import { createWatch, liveWatches } from '../../src/watch/watchRecords.js';
 import { WatchStore } from '../../src/watch/WatchStore.js';
+import { learnPost, learnThread } from '../../src/watch/replyPaths.js';
+import { collectReplies } from '../../src/watch/replyTree.js';
 
 const NOW_MS = Date.parse('2026-11-27T12:00:00.000Z');
 const DID = 'did:plc:alice';
@@ -1222,4 +1224,301 @@ test("a reply saved by another tab's check during a hold shows, and survives the
   // The other tab still lists r1 until it reads storage again, and doesn't bring it back
   other.service.notePostRead('r2', true);
   assert.deepEqual(unseenKeys(make().load().a), ['r2']);
+});
+
+// Bells on replies. The thread: p1 > a > b > c, and p1 > z. Each test has names of its own, as the
+// tab remembers where replies are.
+let threads = 0;
+function branchSetup({ unseen = ['a', 'b', 'c', 'z'], records = {}, learn = true, ...rest } = {}) {
+  const n = threads++;
+  const id = (name) => `${name}${n}`;
+  const uri = (name) => `at://${DID}/app.bsky.feed.post/${id(name)}`;
+  const parents = { a: 'p', b: 'a', c: 'b', z: 'p' };
+  const post = (name) => ({
+    uri: uri(name),
+    author: { did: DID, handle: 'alice.test' },
+    record: {
+      text: name,
+      ...(parents[name] && {
+        reply: { parent: { uri: uri(parents[name]) }, root: { uri: uri('p') } },
+      }),
+    },
+    indexedAt: new Date(NOW_MS - 1000).toISOString(),
+  });
+  const node = (name, ...replies) => ({ post: post(name), replies });
+  const thread = node('p', node('a', node('b', node('c'))), node('z'));
+  if (learn) learnThread(thread);
+  const replies = collectReplies(thread);
+  const entries = replies.filter((r) => unseen.some((name) => r.rkey === id(name)));
+  const root = { ...baselined(id('p')), known: replies.map((r) => r.uri), unseen: entries };
+  const initial = { [id('p')]: root };
+  for (const [name, record] of Object.entries(records)) {
+    initial[id(name)] = { ...baselined(id(name)), ...record };
+  }
+  const t = setup({ initial, ...rest });
+  const listed = () =>
+    (t.service.getWatch(id('p'))?.unseen ?? []).map((r) => r.rkey.replace(String(n), '')).sort();
+  return { ...t, id, uri, thread, replies, listed };
+}
+
+test('branchFor: a reply below a watched post is on, others are not covered', () => {
+  const t = branchSetup();
+  assert.deepEqual(t.service.branchFor(t.uri('c')), { watchId: t.id('p'), on: true });
+  assert.equal(t.service.branchFor(t.uri('p')), null);
+  assert.equal(t.service.branchFor(`at://${DID}/app.bsky.feed.post/elsewhere`), null);
+  assert.equal(t.service.branchFor(undefined), null);
+});
+
+test('branchFor knows listed replies whose thread the tab has not loaded', () => {
+  const t = branchSetup({ learn: false });
+  assert.deepEqual(t.service.branchFor(t.uri('c')), { watchId: t.id('p'), on: true });
+  t.service.setBranch(t.uri('a'), false);
+  assert.equal(t.service.branchFor(t.uri('c')).on, false);
+});
+
+test('setBranch hides the replies below at any depth, and turned on they are back', () => {
+  const t = branchSetup();
+  assert.equal(t.service.setBranch(t.uri('a'), false).hidden, 2);
+  assert.deepEqual(t.listed(), ['a', 'z']);
+  assert.equal(t.service.unseenTotal(), 2);
+  assert.equal(t.service.isListedPost(t.id('c')), false);
+  assert.equal(t.service.newReplyBatches()[t.id('p')].replies.length, 2);
+  for (const name of ['a', 'b', 'c']) assert.equal(t.service.branchFor(t.uri(name)).on, false);
+  assert.equal(t.service.branchFor(t.uri('z')).on, true);
+  // Kept in storage
+  assert.equal(t.store.load()[t.id('p')].unseen.length, 4);
+  assert.equal(t.service.setBranch(t.uri('a'), true).hidden, 0);
+  assert.deepEqual(t.listed(), ['a', 'b', 'c', 'z']);
+});
+
+test('a branch can be on inside one that is off', () => {
+  const t = branchSetup();
+  t.service.setBranch(t.uri('a'), false);
+  t.service.setBranch(t.uri('b'), true);
+  assert.deepEqual(t.listed(), ['a', 'c', 'z']);
+  assert.equal(t.service.branchFor(t.uri('a')).on, false);
+  assert.equal(t.service.branchFor(t.uri('c')).on, true);
+});
+
+test('replies found below one that is off are neither listed nor toasted, also not later', () => {
+  const t = branchSetup({ unseen: [] });
+  t.service.setBranch(t.uri('a'), false);
+  const late = (name, path) => ({ ...reply(1), rkey: t.id(name), uri: t.uri(name), path });
+  const found = [late('below', [t.id('a')]), late('beside', [t.id('z')])];
+  t.service.handleResult(t.id('p'), { status: 'ok', replies: [...t.replies, ...found] });
+  t.service.handleRoundDone();
+  assert.deepEqual(t.listed(), ['beside']);
+  assert.deepEqual(
+    t.toasts.flat().map((toast) => toast.replyUris),
+    [[t.uri('beside')]]
+  );
+  t.service.setBranch(t.uri('a'), true);
+  assert.deepEqual(t.listed(), ['beside']);
+});
+
+test('a branch turned off before the round ends leaves its replies out of the toasts', () => {
+  const t = branchSetup({ unseen: [] });
+  const found = { ...reply(1), rkey: t.id('d'), uri: t.uri('d'), path: [t.id('a')] };
+  t.service.handleResult(t.id('p'), { status: 'ok', replies: [...t.replies, found] });
+  t.service.setBranch(t.uri('a'), false);
+  t.service.handleRoundDone();
+  assert.deepEqual(t.toasts, []);
+});
+
+test('turning a reply off ends its own watch, and on again is only the setting', () => {
+  const t = branchSetup({ records: { a: {} } });
+  assert.equal(t.service.branchFor(t.uri('a')).on, true);
+  t.service.setBranch(t.uri('a'), false);
+  assert.equal(t.service.isWatched(t.id('a')), false);
+  t.service.setBranch(t.uri('a'), true);
+  assert.equal(t.service.isWatched(t.id('a')), false);
+  assert.equal(t.service.branchFor(t.uri('a')).on, true);
+});
+
+test('a reply that is off but has a watch of its own shows as on, as that one reports', () => {
+  const t = branchSetup();
+  t.service.setBranch(t.uri('a'), false);
+  t.service.watch(info(t.id('a')));
+  assert.equal(t.service.branchFor(t.uri('a')).on, true);
+  t.service.setBranch(t.uri('a'), false);
+  assert.equal(t.service.isWatched(t.id('a')), false);
+  assert.equal(t.service.branchFor(t.uri('a')).on, false);
+});
+
+test('below two watches the nearest decides, and off is off in both', () => {
+  const t = branchSetup({ records: { a: {} } });
+  assert.equal(t.service.branchFor(t.uri('b')).watchId, t.id('a'));
+  t.service.setBranch(t.uri('b'), false);
+  const stored = t.store.load();
+  assert.equal(stored[t.id('a')].branches[t.id('b')].on, false);
+  assert.equal(stored[t.id('p')].branches[t.id('b')].on, false);
+  assert.deepEqual(t.listed(), ['a', 'b', 'z']);
+});
+
+test('each watch follows its own settings', () => {
+  const branches = (rkey) => ({ [rkey]: { on: false, at: new Date(NOW_MS - 5000).toISOString() } });
+  const t = branchSetup({ records: { a: {} } });
+  const map = t.store.load();
+  t.store.save({
+    ...map,
+    [t.id('p')]: { ...map[t.id('p')], branches: branches(t.id('b')) },
+  });
+  t.service.dismiss(new Map());
+  assert.deepEqual(t.listed(), ['a', 'b', 'z']);
+  assert.equal(t.service.branchFor(t.uri('b')).on, true);
+});
+
+test('a watch that reports no replies, or whose post is gone, covers none', () => {
+  const t = branchSetup();
+  t.service.setKind(info(t.id('p')), 'quotes', true);
+  t.service.setKind(info(t.id('p')), 'replies', false);
+  assert.equal(t.service.branchFor(t.uri('a')), null);
+  const gone = branchSetup();
+  gone.service.handleResult(gone.id('p'), { status: 'notFound' });
+  assert.equal(gone.service.branchFor(gone.uri('a')), null);
+});
+
+test('setBranch on a reply that is not covered, or with watching off, changes nothing', () => {
+  const t = branchSetup();
+  assert.deepEqual(t.service.setBranch(t.uri('p'), false), { ok: false, hidden: 0 });
+  assert.equal(t.store.saves, 0);
+  const disabled = branchSetup({ enabled: false });
+  assert.equal(disabled.service.branchFor(disabled.uri('a')), null);
+  assert.equal(disabled.service.setBranch(disabled.uri('a'), false).ok, false);
+});
+
+test('setBranch hides entries stored without a path at once, where the thread is known', () => {
+  const t = branchSetup();
+  const map = t.store.load();
+  const record = map[t.id('p')];
+  const bare = record.unseen.map((entry) => {
+    const copy = { ...entry };
+    delete copy.path;
+    return copy;
+  });
+  const fresh = setup({ initial: { ...map, [t.id('p')]: { ...record, unseen: bare } } });
+  assert.equal(fresh.service.setBranch(t.uri('a'), false).hidden, 2);
+  assert.equal(fresh.service.unseenTotal(), 2);
+});
+
+test('mark seen, reading and "Mark all" leave what is hidden', () => {
+  const t = branchSetup();
+  t.service.setBranch(t.uri('a'), false);
+  t.service.markSeen(t.id('p'));
+  assert.deepEqual(t.listed(), []);
+  const { saves } = t.store;
+  t.service.markSeen(t.id('p'));
+  assert.equal(t.store.saves, saves);
+  t.service.setBranch(t.uri('a'), true);
+  assert.deepEqual(t.listed(), ['b', 'c']);
+  t.service.setBranch(t.uri('b'), false);
+  t.service.holdDismissal(new Map([[t.id('p'), new Set(['*'])]])).commit();
+  t.service.setBranch(t.uri('b'), true);
+  assert.deepEqual(t.listed(), ['c']);
+});
+
+test('off in another tab: a check here with the older copy leaves it off', () => {
+  const t = branchSetup({ unseen: [] });
+  const other = new WatchService();
+  other.init({ store: t.store, api: {}, enabled: true, createPoller: makePollerFactory() });
+  other.setBranch(t.uri('a'), false);
+  const found = { ...reply(1), rkey: t.id('d'), uri: t.uri('d'), path: [t.id('a')] };
+  t.service.handleResult(t.id('p'), { status: 'ok', replies: [...t.replies, found] });
+  assert.deepEqual(t.listed(), []);
+  assert.equal(t.service.branchFor(t.uri('a')).on, false);
+});
+
+/** A copy of the stored record without the paths on its entries, as older versions store them. */
+function withoutPaths(record) {
+  const unseen = record.unseen.map((entry) => {
+    const copy = { ...entry };
+    delete copy.path;
+    return copy;
+  });
+  return { ...record, unseen };
+}
+
+test('an entry stored without a path is hidden as soon as the tab knows where it is', () => {
+  const t = branchSetup();
+  t.service.setBranch(t.uri('a'), false);
+  const map = t.store.load();
+  const bare = setup({ initial: { [t.id('p')]: withoutPaths(map[t.id('p')]) } });
+  assert.equal(bare.service.unseenTotal(), 2);
+  bare.service.markSeen(t.id('p'));
+  assert.equal(bare.store.load()[t.id('p')].unseen.length, 2);
+  // Learned after the first look
+  const late = branchSetup({ learn: false });
+  late.service.setBranch(late.uri('a'), false);
+  const lateMap = late.store.load();
+  const other = setup({ initial: { [late.id('p')]: withoutPaths(lateMap[late.id('p')]) } });
+  assert.equal(other.service.unseenTotal(), 4);
+  learnThread(late.thread);
+  assert.equal(other.service.unseenTotal(), 2);
+});
+
+test('a path with a gap hides, but is never stored', () => {
+  const t = branchSetup({ learn: false });
+  const [, , c] = ['a', 'b', 'c'].map((name) => t.replies.find((r) => r.rkey === t.id(name)));
+  const map = t.store.load();
+  const record = withoutPaths(map[t.id('p')]);
+  const bare = setup({ initial: { [t.id('p')]: record } });
+  // Only what c's own record says: below b, in p's thread
+  learnPost({
+    uri: c.uri,
+    record: { reply: { parent: { uri: t.uri('b') }, root: { uri: t.uri('p') } } },
+  });
+  bare.service.setBranch(t.uri('b'), false);
+  const stored = bare.store.load()[t.id('p')].unseen.find((r) => r.rkey === c.rkey);
+  assert.equal(stored.path, undefined);
+  assert.equal(bare.service.isListedPost(c.rkey), false);
+});
+
+test('undoing off leaves no setting of its own, so the one above still decides', () => {
+  const t = branchSetup();
+  const { undo } = t.service.setBranch(t.uri('b'), false);
+  undo();
+  assert.deepEqual(t.listed(), ['a', 'b', 'c', 'z']);
+  t.service.setBranch(t.uri('a'), false);
+  assert.deepEqual(t.listed(), ['a', 'z']);
+  assert.equal(t.service.branchFor(t.uri('b')).on, false);
+});
+
+test('undo gives back an earlier setting, and a watch of its own with what was unread', () => {
+  const t = branchSetup();
+  t.service.setBranch(t.uri('a'), false);
+  t.service.watch(info(t.id('a')));
+  const b = t.replies.find((r) => r.rkey === t.id('b'));
+  const map = t.store.load();
+  const own = { ...map[t.id('a')], baselined: true, known: [b.uri], unseen: [{ ...b, path: [] }] };
+  t.store.save({ ...map, [t.id('a')]: own });
+  const { undo } = t.service.setBranch(t.uri('a'), false);
+  assert.equal(t.service.isWatched(t.id('a')), false);
+  assert.equal(undo(), true);
+  assert.equal(t.service.isWatched(t.id('a')), true);
+  assert.equal(t.service.getWatch(t.id('a')).unseen.length, 1);
+  assert.equal(t.store.load()[t.id('p')].branches[t.id('a')].on, false);
+});
+
+test('unwatch can be undone, also against what another tab has stored', () => {
+  const t = branchSetup();
+  t.service.setBranch(t.uri('a'), false);
+  const undo = t.service.unwatch(t.id('p'));
+  assert.equal(t.store.load()[t.id('p')].unseen.length, 0);
+  const other = new WatchService();
+  other.init({ store: t.store, api: {}, enabled: true, createPoller: makePollerFactory() });
+  assert.equal(other.isWatched(t.id('p')), false);
+  assert.equal(undo(), true);
+  assert.deepEqual(t.listed(), ['a', 'z']);
+  other.dismiss(new Map());
+  assert.equal(other.isWatched(t.id('p')), true);
+  assert.equal(t.store.load()[t.id('p')].unseen.length, 4);
+  assert.equal(t.service.unwatch('nothing'), null);
+});
+
+test('undoing a stop leaves a watch started meanwhile alone', () => {
+  const t = branchSetup();
+  const undo = t.service.unwatch(t.id('p'));
+  t.service.watch(info(t.id('p')));
+  assert.equal(undo(), true);
+  assert.deepEqual(t.listed(), []);
 });

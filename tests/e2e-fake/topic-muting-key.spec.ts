@@ -201,7 +201,7 @@ const rowOf = (page: Page, section: 'muted' | 'trending', id: string) =>
 /** Open the Watched tab from Home, once the trends are read. */
 async function openPanel(page: Page) {
   await expect.poll(() => selected(page)).not.toBeNull();
-  await new FeedPage(page).pressKey('W');
+  await new FeedPage(page).pressKey('Alt+w');
   await expect(rowOf(page, 'trending', 'bakeoff')).toBeVisible();
 }
 const muteInPanel = (page: Page, id: string) =>

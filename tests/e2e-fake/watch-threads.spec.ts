@@ -1,5 +1,5 @@
 /**
- * Watched threads against the fake Bluesky: the bell in a post's action row, w and W, the
+ * Watched threads against the fake Bluesky: the bell in a post's action row, w and Alt+w, the
  * script's stored watches (GM value `bluesky_navigator_watches`), the Watched tab on the
  * Notifications page, and new replies found by the script's own poller.
  *
@@ -117,13 +117,17 @@ test.describe('the bell', () => {
     await expect.poll(watchedIds(fake)).toEqual([]);
   });
 
-  test('the shortcuts overlay lists w, Alt+w and W', async ({ page }) => {
+  test('the shortcuts overlay lists w, W and Alt+w', async ({ page }) => {
     const shortcuts = new ShortcutsPage(page);
     await shortcuts.open();
     await shortcuts.waitForVisible();
     const overlay = page.locator('.shortcut-overlay');
-    await expect(overlay.getByText('Watch/unwatch thread for new replies')).toBeVisible();
-    await expect(overlay.getByText('Watch menu: choose replies, reposts, quotes')).toBeVisible();
+    await expect(
+      overlay.getByText('Watch/unwatch thread for new replies and quotes')
+    ).toBeVisible();
+    await expect(
+      overlay.getByText('Watch menu: choose replies, their depth, reposts, quotes')
+    ).toBeVisible();
     await expect(overlay.getByText('Watched threads', { exact: true })).toBeVisible();
   });
 
@@ -164,6 +168,34 @@ test.describe('new replies', () => {
     await expect(navBadge.first()).toBeVisible();
   });
 
+  test.describe('with toasts for watched threads and topics off', () => {
+    test.use({ settings: { watchToasts: false } });
+
+    test('it is counted and listed, without a toast', async ({ page, fake }) => {
+      const feed = await ready(page);
+      const item = feed.feedItems.first();
+      await page.evaluate(() => {
+        const seen = ((window as unknown as { toasts: number }).toasts = 0);
+        new MutationObserver((changes) => {
+          for (const node of changes.flatMap((change) => [...change.addedNodes])) {
+            if (
+              node instanceof HTMLElement &&
+              node.matches('.bsky-nav-toast[data-toast-kind="watch"]')
+            )
+              (window as unknown as { toasts: number }).toasts += 1;
+          }
+        }).observe(document.body, { childList: true, subtree: true });
+        return seen;
+      });
+      await feed.pressKey('w');
+      await expect(item.locator(BELL)).toHaveAttribute('aria-pressed', 'true');
+      await replyAndPoll(page, fake, fake.refs.feed[0], REPLY);
+      await expect(item.locator('.bsky-nav-watch-count:not([hidden])')).toHaveText('1');
+      await expect(page.locator('.bsky-nav-bar-toggle')).toContainText('1 new');
+      expect(await page.evaluate(() => (window as unknown as { toasts: number }).toasts)).toBe(0);
+    });
+  });
+
   test('x dismisses the toast', async ({ page, fake }) => {
     const feed = await ready(page);
     await feed.pressKey('w');
@@ -183,7 +215,7 @@ test.describe('new replies', () => {
     await replyAndPoll(page, fake, fake.refs.feed[0], REPLY);
     await expect(page.locator('.bsky-nav-toast[data-toast-kind="watch"]')).toBeVisible();
 
-    await feed.pressKey('W');
+    await feed.pressKey('Alt+w');
     const panel = page.locator(WATCHED_PANEL);
     await expect(panel).toBeVisible();
     const entry = panel.locator(`[data-post-id="${rkey(fake.refs.feed[0])}"]`);
@@ -258,15 +290,15 @@ const WATCHED_PANEL = `${NOTIF_SCREEN} .bsky-nav-watched-panel`;
 const BLUESKY_LIST = `${NOTIF_SCREEN} [data-testid="notificationsPagerView"]`;
 const ACTIVE_ATTR = 'data-bsky-nav-watched-active';
 const EMPTY_MESSAGE =
-  'No watched threads. Press w on a post, or click its bell, to watch it for new replies.';
+  'No watched threads. Press w on a post, or click its bell, to watch it for new replies and quotes.';
 
 // Under the fake, bsky.app's Notifications page settles without its own tab bar (All,
 // Mentions), so the script shows the Watched panel without a tab to sit beside. The tests that
 // switch between bsky.app's tabs and the Watched tab stay in tests/e2e/watch-threads.spec.ts.
 test.describe('the Watched tab', () => {
-  test('W opens it, over the empty state', async ({ page }) => {
+  test('Alt+w opens it, over the empty state', async ({ page }) => {
     const feed = await ready(page);
-    await feed.pressKey('W');
+    await feed.pressKey('Alt+w');
     await expect(page).toHaveURL(/\/notifications#watched$/);
     const panel = page.locator(WATCHED_PANEL);
     await expect(panel).toBeVisible();
@@ -485,7 +517,7 @@ test.describe('the Watched tab after reading a new reply', () => {
     }
     await expect(count).toHaveText('1');
 
-    await feed.pressKey('W');
+    await feed.pressKey('Alt+w');
     const entry = page.locator(`${WATCHED_PANEL} [data-post-id="${first}"]`);
     const rows = entry.locator('.bsky-nav-watched-reply');
     await expect(rows.locator('.bsky-nav-watched-reply-text')).toHaveText([

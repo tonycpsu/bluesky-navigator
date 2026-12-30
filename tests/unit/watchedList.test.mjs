@@ -49,7 +49,7 @@ function record(postId, overrides = {}) {
 test('empty-state copy is the spec text', () => {
   assert.equal(
     WATCHED_EMPTY_MESSAGE,
-    'No watched threads. Press w on a post, or click its bell, to watch it for new replies.'
+    'No watched threads. Press w on a post, or click its bell, to watch it for new replies and quotes.'
   );
 });
 
@@ -78,6 +78,7 @@ test('buildWatchedEntries keeps the given order and builds the view model', () =
   assert.deepEqual(entries[0], {
     postId: 'a',
     kinds: { replies: true, reposts: false, quotes: false },
+    depth: null,
     href: '/profile/owner.test/post/a',
     author: '@owner.test',
     snippet: 'post a',
@@ -240,6 +241,26 @@ test('panel: a Replies / Reposts / Quotes checkbox per entry, checked by its kin
   assert.equal(box('reposts')?.[1], ' checked');
   assert.equal(box('quotes')?.[1], ' checked');
   assert.match(html, /<legend class="bsky-nav-watched-kinds-legend">Watch for<\/legend>/);
+});
+
+test('panel: how deep each watch goes, with "All levels" only until one is chosen', () => {
+  const depthOf = (more) => {
+    const entries = buildWatchedEntries([record('a', more)], NOW_MS);
+    const html = watchedPanelHtml({ entries, hasApi: true });
+    const [, attrs, options] = /<select data-watched-depth([^>]*)>(.*?)<\/select>/s.exec(html);
+    const texts = [...options.matchAll(/<option value="(\d?)"( selected)?>([^<]*)</g)];
+    return { attrs, options: texts.map(([, value, on, text]) => [value, text, Boolean(on)]) };
+  };
+  const levels = (chosen) => [
+    ['1', 'Direct replies', chosen === 1],
+    ['2', '2 levels', chosen === 2],
+    ['3', '3 levels', chosen === 3],
+  ];
+  assert.deepEqual(depthOf({}), { attrs: '', options: [['', 'All levels', true], ...levels()] });
+  const set = { depth: 2, depthAt: new Date(NOW_MS).toISOString() };
+  assert.deepEqual(depthOf(set), { attrs: '', options: levels(2) });
+  const kinds = { replies: false, reposts: true, quotes: false };
+  assert.equal(depthOf({ ...set, kinds }).attrs, ' disabled');
 });
 
 test('read replies and quotes stay listed, marked as read, and are not counted', () => {

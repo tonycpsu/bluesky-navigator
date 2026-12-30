@@ -11,6 +11,12 @@ import {
   buildWatchToast,
   planRoundToasts,
   watchButtonLabel,
+  depthLabel,
+  newsOfKinds,
+  INVALID_HANDLE,
+  replyBellLabel,
+  branchOffMessage,
+  watchStoppedMessage,
   navBadgeContent,
 } from '../../src/watch/watchCopy.js';
 
@@ -171,6 +177,21 @@ test('caps toasts at 5 with a summary', () => {
   assert.equal(summary.time, '25m');
 });
 
+test('what a watch is for, and how deep', () => {
+  assert.equal(newsOfKinds({ replies: true }), 'new replies');
+  assert.equal(newsOfKinds({ replies: true, quotes: true }), 'new replies and quotes');
+  const all = { replies: true, reposts: true, quotes: true };
+  assert.equal(newsOfKinds(all), 'new replies, reposts and quotes');
+  const { label } = watchButtonLabel({ watched: false, unseen: 0, hasApi: true, kinds: all });
+  assert.equal(label, 'Watch for new replies, reposts and quotes');
+  assert.deepEqual([1, 2, 3, null].map(depthLabel), [
+    'Direct replies',
+    '2 levels',
+    '3 levels',
+    'All levels',
+  ]);
+});
+
 test('watchButtonLabel covers watched, unseen and missing login', () => {
   assert.deepEqual(watchButtonLabel({ watched: false, unseen: 0, hasApi: true }), {
     label: 'Watch for new replies',
@@ -226,4 +247,36 @@ test('relativeTime is empty for an invalid timestamp', () => {
   assert.equal(relativeTime('not a date', NOW_MS), '');
   assert.equal(relativeTime(undefined, NOW_MS), '');
   assert.equal(relativeTime(null, NOW_MS), '');
+});
+
+test("a covered reply's bell says what it is and what a click does", () => {
+  assert.equal(
+    replyBellLabel({ on: true, unseen: 0 }),
+    'Watching replies to this. Click to turn them off'
+  );
+  assert.equal(
+    replyBellLabel({ on: false, unseen: 0 }),
+    'Replies to this are off. Click to turn them on'
+  );
+  assert.equal(
+    replyBellLabel({ on: true, unseen: 2 }),
+    'Watching replies to this. Click to turn them off · 2 new replies'
+  );
+  const breakdown = { replies: 0, reposts: 1, quotes: 0 };
+  assert.equal(
+    replyBellLabel({ on: true, unseen: 1, breakdown }),
+    'Watching replies to this. Click to turn them off · 1 new repost'
+  );
+});
+
+test('branchOffMessage names the author, unless the handle is unusable', () => {
+  assert.equal(branchOffMessage('bob.test'), 'Turned off replies to @bob.test');
+  for (const handle of [null, '', INVALID_HANDLE]) {
+    assert.equal(branchOffMessage(handle), 'Turned off replies to this post');
+  }
+});
+
+test('watchStoppedMessage names the author, unless the handle is unusable', () => {
+  assert.equal(watchStoppedMessage('bob.test'), "Stopped watching @bob.test's thread");
+  assert.equal(watchStoppedMessage(null), 'Stopped watching the thread');
 });

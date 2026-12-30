@@ -40,10 +40,12 @@ test.describe('toolbar', () => {
 });
 
 test.describe('status bar', () => {
-  test('is visible with the post counts in it', async ({ page }) => {
+  test('is visible, with the post counts in the toolbar', async ({ page }) => {
     const feed = new FeedPage(page);
     await expect(feed.statusbar).toBeVisible();
-    await expect(feed.statusbar.locator('#itemCountStats')).toContainText(`1/${POSTS}`);
+    await expect(page.locator('#bsky-navigator-toolbar #itemCountStats')).toContainText(
+      `1/${POSTS}`
+    );
   });
 
   test('clicking the preferences icon opens the config modal', async ({ page }) => {

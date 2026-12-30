@@ -1,6 +1,14 @@
 // Pure helpers for watch records: checking for new replies, marking seen, tombstones,
 // merging copies from other tabs and devices, and enforcing the caps.
+//
+// To a watch a reply is new, skipped, listed or dismissed, in this order, and a merge takes the
+// latest of these that any copy has: so merges give the same in every order. Listed: in `known` and
+// `unseen`. Dismissed, or never news: only in `known`, or as old as `knownBefore`. Skipped: found
+// while its branch was off or it was too deep, only in the optional `skipped: {uri, indexedAt}[]`. That isn't `known`,
+// as another device may list the reply, having heard before this one that it is reported again.
 
+import { mergeBranches, renewBranches } from './branches.js';
+import { isReported, mergeDepth, renewDepth, reportedSince } from './reach.js';
 import { atUriForWatch, findNewReplies } from './replyTree.js';
 import {
   ENGAGEMENT_KINDS,
@@ -20,6 +28,8 @@ export const MAX_WATCHES = 50;
 export const MAX_KNOWN_REPLIES = 2000;
 /** Most replies a watch keeps in `unseen`. */
 export const MAX_UNSEEN_REPLIES = 200;
+/** Most replies a watch keeps in `skipped` after a check; the oldest are known for good then. */
+export const MAX_SKIPPED_REPLIES = 500;
 /** A watch with no new replies for this long expires. */
 export const WATCH_EXPIRY_MS = 30 * 24 * 60 * 60 * 1000;
 /** How long a tombstone is kept so removals propagate before it is deleted. */
@@ -32,10 +42,35 @@ function laterOf(a, b) {
   return timeOf(b) > timeOf(a) ? b : a;
 }
 
-/** Whether a reply counts as known to a record (by URI or by `knownBefore`). */
-function knows(record, reply) {
-  if ((record.known || []).includes(reply.uri)) return true;
-  return Boolean(record.knownBefore && reply.indexedAt <= record.knownBefore);
+/** The test whether a record knows a reply, by its URI or by `knownBefore`. Not one it skipped. */
+function knowsIn(record) {
+  const known = new Set(record.known || []);
+  const skipped = new Set((record.skipped || []).map((r) => r.uri));
+  return (reply) => {
+    if (known.has(reply.uri)) return true;
+    if (skipped.has(reply.uri)) return false;
+    return Boolean(record.knownBefore && reply.indexedAt <= record.knownBefore);
+  };
+}
+
+/** A record with these skipped replies; without the field if there are none. */
+function withSkipped(record, skipped) {
+  if (skipped.length > 0) return { ...record, skipped };
+  if (!record.skipped) return record;
+  const next = { ...record };
+  delete next.skipped;
+  return next;
+}
+
+/** A record that knows for good those of its skipped replies that pass the test. */
+function settleSkipped(record, test = () => true) {
+  const settled = (record.skipped || []).filter(test);
+  if (settled.length === 0) return record;
+  const known = [...new Set([...(record.known || []), ...settled.map((r) => r.uri)])];
+  return withSkipped(
+    { ...record, known },
+    record.skipped.filter((r) => !settled.includes(r))
+  );
 }
 
 /** Whether two URI lists hold the same members (each list is duplicate-free). */
@@ -47,6 +82,48 @@ function sameMembers(a, b) {
 
 function byIndexedAt(a, b) {
   return a.indexedAt < b.indexedAt ? -1 : a.indexedAt > b.indexedAt ? 1 : 0;
+}
+
+/** Whether an unseen reply of a record doesn't show. */
+const isHiddenIn = (record) => (entry) => !isReported(record, entry);
+
+/** A path as a string that orders those of one length. */
+const pathKey = (path) => path.join('/');
+
+/**
+ * The path to keep of two copies of a reply. One without is from an older version, and of two that
+ * differ the shorter may have a gap; the rest only makes merges give the same in either order.
+ */
+function betterPath(a, b) {
+  if (!a || !b) return a ?? b;
+  if (a.length !== b.length) return a.length > b.length ? a : b;
+  return pathKey(a) <= pathKey(b) ? a : b;
+}
+
+/**
+ * Whom a reply answers, of two copies of it: a handle rather than a DID. Which of two handles only
+ * matters in that merges give the same in either order.
+ */
+function betterTo(a, b) {
+  if (!a || !b) return a || b;
+  const isDid = (to) => to.startsWith('did:');
+  if (isDid(a) !== isDid(b)) return isDid(a) ? b : a;
+  return a <= b ? a : b;
+}
+
+/** The level to keep of two copies of a reply. They only differ if one is wrong; the lower shows. */
+function betterLevel(a, b) {
+  return a && b ? Math.min(a, b) : a || b;
+}
+
+/** Merge two copies of an unseen reply. */
+function mergeEntry(a, b) {
+  const merged = mergeMarks(a, b);
+  const path = betterPath(a.path, b.path);
+  const to = betterTo(a.to, b.to);
+  const level = betterLevel(a.level, b.level);
+  if (path === merged.path && to === merged.to && level === merged.level) return merged;
+  return { ...merged, ...(path && { path }), ...(to && { to }), ...(level && { level }) };
 }
 
 function tombstone(record, removedAt, watchedAt = record.watchedAt) {
@@ -79,7 +156,7 @@ function stableJson(value) {
   return `{${keys.map((k) => `${JSON.stringify(k)}:${stableJson(value[k])}`).join(',')}}`;
 }
 
-/** Stable JSON for a record, with `known` and `unseen` (its own and its sub-records') compared as sets. */
+/** Stable JSON for a record, with `known`, `skipped` and `unseen` (its own and its sub-records') compared as sets. */
 function comparable(record) {
   if (!record || typeof record !== 'object') return stableJson(record);
   const byKey = (x, y) => {
@@ -91,6 +168,7 @@ function comparable(record) {
     ...r,
     known: r.known ? [...new Set(r.known)].sort() : r.known,
     unseen: r.unseen ? [...r.unseen].sort(byKey) : r.unseen,
+    skipped: r.skipped ? [...r.skipped].sort(byKey) : r.skipped,
   });
   const result = asSets(record);
   for (const kind of ENGAGEMENT_KINDS) {
@@ -105,9 +183,10 @@ function comparable(record) {
  * @param {string} nowIso
  * @param {{replies: boolean, reposts: boolean, quotes: boolean}} [kinds] what it reports;
  *   left out, the record follows the global settings
+ * @param {number} [depth] how many levels of replies it reports; left out, every one
  * @returns {object} WatchRecord
  */
-export function createWatch(info, nowIso, kinds) {
+export function createWatch(info, nowIso, kinds, depth) {
   const record = {
     postId: info.postId,
     url: info.url,
@@ -129,6 +208,7 @@ export function createWatch(info, nowIso, kinds) {
     record.kinds = normalizeKinds(kinds);
     record.kindsUpdatedAt = nowIso;
   }
+  if (depth) Object.assign(record, { depth, depthAt: nowIso });
   return record;
 }
 
@@ -144,7 +224,7 @@ export function createWatch(info, nowIso, kinds) {
 function dropOffKinds(record) {
   const kinds = storedKinds(record);
   if (!kinds) return record;
-  let next = record;
+  let next = kinds.replies ? record : settleSkipped(record);
   if (!kinds.replies && (record.unseen || []).length > 0) next = { ...next, unseen: [] };
   if (!kinds.replies && next.seenBatch !== undefined) {
     next = { ...next };
@@ -204,7 +284,9 @@ export function canAddWatch(map) {
 }
 
 /**
- * Apply the replies found by a check to a watch.
+ * Apply the replies found by a check to a watch. New ones in a branch that is off, or too deep, are
+ * skipped, not reported, also once that has changed. One that came after the change is reported
+ * then: a device that hadn't heard of it has skipped it.
  * @param {object} record WatchRecord (live)
  * @param {object[]} replies ReplyInfo[] currently in the thread
  * @param {{nowIso: string, selfDid?: string, report?: boolean,
@@ -217,6 +299,7 @@ export function applyCheck(record, replies, options) {
   const { nowIso, selfDid, report = true, readTimeOf = () => undefined } = options;
   let known;
   let unseen = record.unseen || [];
+  let skipped = record.baselined ? record.skipped || [] : [];
   let lastActivityAt = record.lastActivityAt;
   let newReplies = [];
   let changed = false;
@@ -226,13 +309,56 @@ export function applyCheck(record, replies, options) {
     changed = true;
   } else {
     const found = findNewReplies(replies, record, selfDid);
-    const added = [...found.newReplies, ...found.ownNew].map((r) => r.uri);
-    if (report) newReplies = found.newReplies.map((r) => withRead(r, readTimeOf(r.rkey)));
+    const isSkipped = new Set(skipped.map((r) => r.uri));
+    const isMuted = (r) => {
+      if (!isReported(record, r)) return true;
+      if (!isSkipped.has(r.uri)) return false;
+      const sinceMs = reportedSince(record, r);
+      return sinceMs === null || timeOf(r.indexedAt) <= sinceMs;
+    };
+    const muted = report ? found.newReplies.filter(isMuted) : [];
+    const fresh = found.newReplies.filter((r) => !muted.includes(r));
+    if (report) newReplies = fresh.map((r) => withRead(r, readTimeOf(r.rkey)));
+    const added = [...fresh, ...found.ownNew].map((r) => r.uri);
     known = [...(record.known || []), ...added];
-    if (added.length > 0) changed = true;
+    skipped = [
+      ...skipped.filter((r) => !added.includes(r.uri)),
+      ...muted
+        .filter((r) => !isSkipped.has(r.uri))
+        .map(({ uri, indexedAt }) => ({ uri, indexedAt })),
+    ];
+    if (added.length > 0 || skipped.length > isSkipped.size) changed = true;
+    const excess = skipped.length - MAX_SKIPPED_REPLIES;
+    if (excess > 0) {
+      skipped.sort(byIndexedAt);
+      known = [...known, ...skipped.slice(0, excess).map((r) => r.uri)];
+      skipped = skipped.slice(excess);
+    }
     if (newReplies.length > 0) {
-      unseen = capUnseen([...unseen, ...newReplies], MAX_UNSEEN_REPLIES);
+      unseen = capUnseen([...unseen, ...newReplies], MAX_UNSEEN_REPLIES, isHiddenIn(record));
       lastActivityAt = nowIso;
+    }
+    // Missing on what an older version stored; the thread itself is right about other paths, and
+    // about a handle for a DID. Not about a changed handle or another level: a merge could take the
+    // old one again, at every check.
+    const byUri = new Map(replies.map((r) => [r.uri, r]));
+    const placed = unseen.map((entry) => {
+      const { path, to, level } = byUri.get(entry.uri) ?? {};
+      const isWrong = path && (!entry.path || pathKey(entry.path) !== pathKey(path));
+      const isDid = (name) => name.startsWith('did:');
+      const lacksTo = to && (!entry.to || (isDid(entry.to) && !isDid(to)));
+      const lacksLevel = level && !entry.level;
+      if (!isWrong && !lacksTo && !lacksLevel) return entry;
+      return {
+        ...entry,
+        ...(isWrong && { path }),
+        ...(lacksTo && { to }),
+        ...(lacksLevel && { level }),
+      };
+    });
+    if (placed.some((entry, i) => entry !== unseen[i])) {
+      unseen = placed;
+      changed = true;
     }
   }
 
@@ -254,15 +380,18 @@ export function applyCheck(record, replies, options) {
   }
 
   return {
-    record: {
-      ...record,
-      baselined: true,
-      known,
-      knownBefore,
-      unseen,
-      lastActivityAt,
-      updatedAt: changed ? nowIso : record.updatedAt,
-    },
+    record: withSkipped(
+      {
+        ...record,
+        baselined: true,
+        known,
+        knownBefore,
+        unseen,
+        lastActivityAt,
+        updatedAt: changed ? nowIso : record.updatedAt,
+      },
+      skipped
+    ),
     newReplies,
   };
 }
@@ -278,14 +407,17 @@ export function markUnavailable(record, nowIso) {
 }
 
 /**
- * Mark every unseen reply, repost and quote of a watch as seen, removing them. A `seenBatch`
- * stored by an older version is left to expire.
+ * Mark every unseen reply, repost and quote of a watch as seen, removing them, but for replies that
+ * don't show, as their branch is off or they are too deep. A `seenBatch` stored by an older version is left to
+ * expire.
  * @param {object} record WatchRecord
  * @param {string} nowIso
+ * @param {(entry: object) => object} [placeIn] as for `withoutUnreported`
  * @returns {object} WatchRecord
  */
-export function markWatchSeen(record, nowIso) {
-  const next = { ...record, unseen: [], updatedAt: nowIso };
+export function markWatchSeen(record, nowIso, placeIn = (entry) => entry) {
+  const unseen = (record.unseen || []).filter((entry) => !isReported(record, placeIn(entry)));
+  const next = { ...record, unseen, updatedAt: nowIso };
   for (const kind of ENGAGEMENT_KINDS) {
     if (record[kind]) next[kind] = { ...record[kind], unseen: [] };
   }
@@ -316,7 +448,8 @@ export function entryKeys(record) {
 
 /**
  * Remove some of a watch's unseen replies, quotes and reposts. They stay known, so a merge with a
- * copy that still lists them doesn't bring them back.
+ * copy that still lists them doesn't bring them back. A reply this watch skipped is known then too:
+ * it was removed from another watch.
  * @param {object} record WatchRecord
  * @param {Set<string>} keys `reply:<uri>`, `quote:<uri>` and `repost:<did>`, or `ALL_ENTRIES`
  * @param {string} nowIso
@@ -335,8 +468,9 @@ export function dismissEntries(record, keys, nowIso) {
     const left = remaining(kind, record[kind]?.unseen);
     if (left) changes[kind] = { ...record[kind], unseen: left };
   }
-  if (Object.keys(changes).length === 0) return record;
-  return { ...record, ...changes, updatedAt: nowIso };
+  const settled = settleSkipped(record, (r) => keys.has(ENTRY_KEYS.replies(r)));
+  if (settled === record && Object.keys(changes).length === 0) return record;
+  return { ...settled, ...changes, updatedAt: nowIso };
 }
 
 /**
@@ -357,7 +491,25 @@ export function markRepostsSeen(record, nowIso) {
  * @returns {object} tombstone WatchRecord
  */
 export function removeWatch(record, nowIso) {
-  return tombstone(record, nowIso);
+  // Not before the watch began, which another device can have dated later: it would win merges
+  return tombstone(record, laterOf(record.watchedAt, nowIso));
+}
+
+/**
+ * Take the stop of a watch back: the watch as it was, beginning after the stop, as a tombstone wins
+ * every merge with a watch that began before it.
+ * @param {object} record WatchRecord, as it was when it was stopped
+ * @param {object|undefined} stopped its tombstone, if there still is one
+ * @param {string} nowIso
+ * @returns {object} WatchRecord
+ */
+export function restoreWatch(record, stopped, nowIso) {
+  const beganMs = Math.max(timeOf(nowIso), timeOf(stopped?.removedAt) + 1);
+  const watchedAt = new Date(beganMs).toISOString();
+  const next = { ...record, ...renewDepth(record, watchedAt), watchedAt, updatedAt: watchedAt };
+  delete next.branches;
+  const branches = renewBranches(record.branches, watchedAt);
+  return branches ? { ...next, branches } : next;
 }
 
 /**
@@ -389,14 +541,23 @@ export function mergeWatch(a, b) {
 
   const byUri = new Map();
   for (const r of [...(a.unseen || []), ...(b.unseen || [])]) {
-    byUri.set(r.uri, byUri.has(r.uri) ? mergeMarks(byUri.get(r.uri), r) : r);
+    byUri.set(r.uri, byUri.has(r.uri) ? mergeEntry(byUri.get(r.uri), r) : r);
   }
+  const branches = mergeBranches(copies, epoch);
+  const depth = mergeDepth(copies, epoch);
+  const tests = copies.map((copy) => {
+    const uris = new Set((copy.unseen || []).map((r) => r.uri));
+    return { knows: knowsIn(copy), lists: (r) => uris.has(r.uri) };
+  });
+  // A copy that knows a reply without listing it has dismissed it
   const listed = [...byUri.values()]
-    .filter(
-      (r) => !copies.some((c) => knows(c, r) && !(c.unseen || []).some((u) => u.uri === r.uri))
-    )
+    .filter((r) => !tests.some(({ knows, lists }) => knows(r) && !lists(r)))
     .sort(byIndexedAt);
-  const unseen = capUnseen(listed, MAX_UNSEEN_REPLIES);
+  const allSkipped = copies.flatMap((copy) => copy.skipped || []);
+  const skipped = [...new Map(allSkipped.map((r) => [r.uri, r])).values()].filter(
+    (r) => !tests.some(({ knows, lists }) => knows(r) || lists(r))
+  );
+  const unseen = capUnseen(listed, MAX_UNSEEN_REPLIES, isHiddenIn({ branches, ...depth }));
 
   const engagement = {};
   for (const kind of ENGAGEMENT_KINDS) {
@@ -431,6 +592,9 @@ export function mergeWatch(a, b) {
     known,
     unseen,
     unavailable: Boolean(a.unavailable || b.unavailable),
+    ...(branches && { branches }),
+    ...depth,
+    ...(skipped.length > 0 && { skipped }),
     ...engagement,
   });
 }

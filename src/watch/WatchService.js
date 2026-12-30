@@ -1,6 +1,18 @@
 // The app-wide watch service: ties the store, poller, record logic and toast planning
 // together. It never touches `window` or `document`; main.js passes in the browser glue.
 
+import { isBranchOn, ownSetting, setBranch } from './branches.js';
+import {
+  DEFAULT_DEPTH,
+  coversRepliesTo,
+  depthOf,
+  isDepth,
+  isReported,
+  replyLevelOf,
+  setDepth,
+  withoutUnreported,
+} from './reach.js';
+import { pathBelow, pathOf, pathsVersion } from './replyPaths.js';
 import { atUriForWatch } from './replyTree.js';
 import {
   ALL_ENTRIES,
@@ -11,6 +23,7 @@ import {
   markUnavailable,
   markWatchSeen,
   removeWatch,
+  restoreWatch,
   canAddWatch,
   isLive,
   liveWatches,
@@ -105,6 +118,19 @@ function mapMarked(record, fn) {
   };
 }
 
+/** The place of each of a record's entries, from this tab's memory for what isn't stored of it. */
+const placeIn = (record) => (entry) => {
+  if (entry.path && entry.level) return entry;
+  const known = pathBelow(entry.uri, record.postId);
+  return { path: entry.path ?? known?.path, level: entry.level ?? known?.level };
+};
+
+/** The level of the replies to one a record lists, or the most it can be; undefined if unknown. */
+function replyLevelOfEntry(record, { path, level, authorDid }) {
+  const most = level ?? (path && path.length + 1);
+  return most && replyLevelOf(most, Boolean(authorDid) && authorDid === record.authorDid);
+}
+
 /** A record without the entries of a resolved selection (see `WatchService._resolve`). */
 function withoutSelected(record, { posts, reposts }, nowIso) {
   const others = reposts.get(record.postId) ?? new Set();
@@ -136,6 +162,8 @@ export class WatchService {
     this.holds = [];
     // What `_shown` last worked out, and from what
     this.shown = null;
+    // The replies the watches list, by rkey, and the map that is from (see `_listedPlaces`)
+    this.listedPlaces = null;
     this.stopVisibility = null;
   }
 
@@ -192,7 +220,8 @@ export class WatchService {
     if (this.enabled) this._ensurePoller()?.start();
   }
 
-  // Queries. Those that give or count entries leave out the ones held for Undo (`_shown`).
+  // Queries. Those that give or count entries leave out the ones held for Undo and those that are
+  // too deep or in branches that are off (`_shown`).
 
   isEnabled() {
     return this.enabled;
@@ -271,7 +300,79 @@ export class WatchService {
     return isLive(record) ? resolveKinds(record, this.follow) : defaultKinds(this.follow);
   }
 
+  /**
+   * How many levels of replies a post's watch reports; for a post that isn't watched, a new watch.
+   * @param {string} postId
+   * @returns {number|null} null: every level
+   */
+  getDepth(postId) {
+    const record = this.map[postId];
+    return isLive(record) ? (depthOf(record)?.depth ?? null) : DEFAULT_DEPTH;
+  }
+
+  /**
+   * Whether new replies to a reply are reported, for one that a watch covers: a post above it is
+   * watched, and replies to it are within that watch's depth. The nearest such watch decides, as each
+   * has its own settings.
+   * @param {string|undefined} uri the reply's; its post id alone will do
+   * @returns {{watchId: string, on: boolean}|null} null when no watch covers it, as far as this
+   *   tab knows
+   */
+  branchFor(uri) {
+    const [nearest] = this._watchesAbove(uri);
+    if (!nearest) return null;
+    const rkey = uri.split('/').pop();
+    const { record, path } = nearest;
+    // A watch of its own reports them too, whatever the setting
+    const on = this._reportsReplies(this.map[rkey]) || isBranchOn(record, path, rkey);
+    return { watchId: record.postId, on };
+  }
+
   // Actions
+
+  /**
+   * Turn the replies below a covered reply (see `branchFor`) on or off, in every watch that covers
+   * it, or another one would still report them. Off also ends a watch of its own. The unread ones
+   * now listed are hidden, and are back once it is on again.
+   * @param {string} uri
+   * @param {boolean} on
+   * @returns {{ok: boolean, hidden: number, undo?: () => boolean}} `ok: false`: no watch covers it;
+   *   `hidden`: how many unread replies no longer show; `undo` gives back the settings from before,
+   *   and the watch of its own that this ended
+   */
+  setBranch(uri, on) {
+    if (this.enabled) this._refresh();
+    const above = this._watchesAbove(uri);
+    if (above.length === 0) return { ok: false, hidden: 0 };
+    const rkey = uri.split('/').pop();
+    const nowIso = this._nowIso();
+    const before = this._unreadReplies();
+    const next = { ...this.map };
+    for (const { record } of above) {
+      next[record.postId] = setBranch(this._withPlaces(record), rkey, on, nowIso);
+    }
+    const own = !on && isLive(this.map[rkey]) ? this.map[rkey] : null;
+    if (own) next[rkey] = removeWatch(own, nowIso);
+    this.map = next;
+    this._commit();
+    const after = this._unreadReplies();
+    const settings = above.map(({ record }) => [record.postId, ownSetting(record, rkey)]);
+    return {
+      ok: true,
+      hidden: [...before].filter((id) => !after.has(id)).length,
+      undo: () => {
+        this._refresh();
+        const restored = { ...this.map };
+        for (const [id, setting] of settings) {
+          const record = restored[id];
+          if (isLive(record)) restored[id] = setBranch(record, rkey, setting, this._nowIso());
+        }
+        this.map = restored;
+        this._commit();
+        return !own || this._restore(own);
+      },
+    };
+  }
 
   /**
    * Start watching a post and take its baseline right away.
@@ -294,7 +395,8 @@ export class WatchService {
       [info.postId]: createWatch(
         info,
         new Date(watchedMs).toISOString(),
-        kinds ?? this.defaultKinds()
+        kinds ?? this.defaultKinds(),
+        DEFAULT_DEPTH
       ),
     };
     this._commit();
@@ -304,13 +406,18 @@ export class WatchService {
     return { ok: true };
   }
 
-  /** Stop watching a post (leaves a tombstone so the removal syncs). */
+  /**
+   * Stop watching a post (leaves a tombstone so the removal syncs).
+   * @returns {(() => boolean)|null} brings the watch back as it was; false if there are too many
+   *   others by then. null if the post wasn't watched
+   */
   unwatch(postId) {
     this._refresh();
     const record = this.map[postId];
-    if (!isLive(record)) return;
+    if (!isLive(record)) return null;
     this.map = { ...this.map, [postId]: removeWatch(record, this._nowIso()) };
     this._commit();
+    return () => this._restore(record);
   }
 
   /**
@@ -372,6 +479,26 @@ export class WatchService {
   }
 
   /**
+   * Change how deep a post's watch goes. Listed replies that are too deep now are hidden, and are
+   * back once they no longer are.
+   * @param {string} postId
+   * @param {number} depth
+   * @returns {boolean} false if the post isn't watched or there is no such depth
+   */
+  setDepth(postId, depth) {
+    this._refresh();
+    const record = this.map[postId];
+    if (!isLive(record) || !isDepth(depth)) return false;
+    if (depthOf(record)?.depth === depth) return true;
+    const next = setDepth(this._withPlaces(record), depth, this._nowIso());
+    this.map = { ...this.map, [postId]: next };
+    this._commit();
+    // Those an older version stored without a level show until a check has told it
+    if (next.unseen.some((entry) => !entry.level)) this._checkNow(postId);
+    return true;
+  }
+
+  /**
    * Mark every unseen reply, repost and quote of a watch as seen, removing them
    * (markWatchSeen). With nothing unread the record is left alone.
    */
@@ -379,8 +506,13 @@ export class WatchService {
     // A stale copy may show nothing unseen while storage has replies another tab found
     this._refresh();
     const record = this.map[postId];
-    if (!isLive(record) || breakdownTotal(unseenBreakdown(record)) === 0) return;
-    this.map = { ...this.map, [postId]: markWatchSeen(record, this._nowIso()) };
+    if (
+      !isLive(record) ||
+      breakdownTotal(unseenBreakdown(withoutUnreported(record, placeIn(record)))) === 0
+    ) {
+      return;
+    }
+    this.map = { ...this.map, [postId]: markWatchSeen(record, this._nowIso(), placeIn(record)) };
     this._commit();
   }
 
@@ -589,7 +721,8 @@ export class WatchService {
 
   /**
    * A round result without what was read or seen since its check: entries now read, held for
-   * Undo, or no longer listed. Ones the cap never let into the record are kept unless since read.
+   * Undo, in a branch turned off, too deep, or no longer listed. Ones the cap never let into the
+   * record are kept unless since read.
    * @param {object} result
    * @returns {object}
    */
@@ -599,6 +732,7 @@ export class WatchService {
       const entry = current.get(itemKey(item));
       if (entry) return isUnread(entry);
       if (result.listed.has(itemKey(item))) return false;
+      if (!isReported(this.map[result.record.postId], item)) return false;
       return isUnread(withRead(item, this.readTimeOf(item.rkey)));
     };
     const next = { ...result };
@@ -648,23 +782,25 @@ export class WatchService {
   // Internals
 
   /**
-   * The watch map as the page may see it: without the entries held for Undo. Never save it or
-   * merge it, or they would be lost for good.
+   * The watch map as the page may see it: without the entries held for Undo and the replies that
+   * are too deep or in branches that are off. Never save it or merge it, or they would be lost for good.
    * @returns {object} WatchMap
    */
   _shown() {
-    if (this.holds.length === 0) return this.map;
     const { map, holds } = this;
+    // It can tell where entries stored without their place are
+    const version = pathsVersion();
     // The feed asks once per post
-    if (this.shown?.map !== map || this.shown.holds !== holds) {
+    const { shown } = this;
+    if (shown?.map !== map || shown.holds !== holds || shown.version !== version) {
       const result = { ...map };
       for (const record of liveWatches(map)) {
         result[record.postId] = holds.reduce(
           (left, hold) => withoutSelected(left, hold, record.updatedAt),
-          record
+          withoutUnreported(record, placeIn(record))
         );
       }
-      this.shown = { map, holds, result };
+      this.shown = { map, holds, version, result };
     }
     return this.shown.result;
   }
@@ -708,6 +844,94 @@ export class WatchService {
     this.map = { ...this.map, ...Object.fromEntries(changed) };
     this._commit();
     return true;
+  }
+
+  /**
+   * Bring a stopped watch back as it was, unless it was started again meanwhile.
+   * @param {object} record as it was
+   * @returns {boolean} false if as many as possible are watched
+   */
+  _restore(record) {
+    this._refresh();
+    const { postId } = record;
+    if (this.isWatched(postId)) return true;
+    if (!canAddWatch(this.map)) return false;
+    const restored = restoreWatch(record, this.map[postId], this._nowIso());
+    this.map = { ...this.map, [postId]: restored };
+    // Some may have been read meanwhile
+    this._copyReadTimes();
+    this._commit();
+    return true;
+  }
+
+  /** Whether a watch is live, still checked and reports replies. */
+  _reportsReplies(record) {
+    if (!isLive(record) || record.unavailable) return false;
+    return resolveKinds(record, this.follow).replies;
+  }
+
+  /**
+   * The watches that report the replies to a reply, as a post above it is watched and they are
+   * within the depth, nearest first; none while disabled. Where the reply is comes from the threads
+   * this tab has loaded, and from the watches that list it.
+   * @param {string|undefined} uri
+   * @returns {{record: object, path: string[]}[]} `path`: the replies between the two
+   */
+  _watchesAbove(uri) {
+    if (!this.enabled || !uri) return [];
+    const listed = this._listedPlaces().get(uri.split('/').pop());
+    const ids = new Set([...(listed?.keys() ?? []), ...pathOf(uri).map(({ rkey }) => rkey)]);
+    return [...ids]
+      .map((id) => this.map[id])
+      .filter((record) => this._reportsReplies(record))
+      .map((record) => {
+        const places = [listed?.get(record.postId), pathBelow(uri, record.postId)].filter(Boolean);
+        const paths = places.map(({ path }) => path).sort((a, b) => b.length - a.length);
+        // Each is right or too high
+        const levels = places.map(({ replyLevel }) => replyLevel).filter(Boolean);
+        return { record, path: paths[0], replyLevel: levels.sort((a, b) => a - b)[0] };
+      })
+      .filter(({ record, replyLevel }) => coversRepliesTo(record, replyLevel))
+      .sort((a, b) => a.path.length - b.path.length);
+  }
+
+  /**
+   * Where each listed reply is in the watches that list it.
+   * @returns {Map<string, Map<string, {path: string[], replyLevel?: number}>>} by the reply's rkey,
+   *   then by the watched post's
+   */
+  _listedPlaces() {
+    const { map } = this;
+    // Every bell on the page asks
+    if (this.listedPlaces?.map !== map) {
+      const byRkey = new Map();
+      for (const record of liveWatches(map)) {
+        for (const entry of record.unseen ?? []) {
+          if (!byRkey.has(entry.rkey)) byRkey.set(entry.rkey, new Map());
+          const place = { path: entry.path ?? [], replyLevel: replyLevelOfEntry(record, entry) };
+          byRkey.get(entry.rkey).set(record.postId, place);
+        }
+      }
+      this.listedPlaces = { map, byRkey };
+    }
+    return this.listedPlaces.byRkey;
+  }
+
+  /** A record with what this tab knows of the places that older versions stored without. */
+  _withPlaces(record) {
+    const unseen = (record.unseen || []).map((entry) => {
+      if (entry.path && entry.level) return entry;
+      const below = pathBelow(entry.uri, record.postId);
+      if (!below?.isComplete) return entry;
+      return { ...entry, path: entry.path ?? below.path, level: entry.level ?? below.level };
+    });
+    return { ...record, unseen };
+  }
+
+  /** The unread replies that show, each once however many watches list it. */
+  _unreadReplies() {
+    const listed = liveWatches(this._shown()).flatMap((record) => record.unseen || []);
+    return new Set(listed.filter(isUnread).map((entry) => entry.rkey));
   }
 
   /** The reply and quote entries for a post in live watches; none while disabled. */

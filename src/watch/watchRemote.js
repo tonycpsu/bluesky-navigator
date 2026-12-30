@@ -1,6 +1,8 @@
 // SurrealQL for the remote `watch` table: one record per watched post, keyed like `seen`.
 
 import { isValidPostId } from '../StateManager.js';
+import { cleanBranches } from './branches.js';
+import { depthOf, isLevel } from './reach.js';
 import { recordQueries } from './recordQueries.js';
 import { WATCH_TOMBSTONE_TTL_MS } from './watchRecords.js';
 import { normalizeSeenBatch } from './seenBatch.js';
@@ -26,7 +28,7 @@ const TIMESTAMP_FIELDS = [
 
 /**
  * An unseen reply or quote with its times normalized, and without a read mark that isn't a
- * valid time.
+ * valid time, a path that isn't a list of ids, a `to` that is no name or a `level` that is none.
  */
 function cleanEntry(entry) {
   if (!entry || typeof entry !== 'object') return entry;
@@ -42,6 +44,11 @@ function cleanEntry(entry) {
       delete clean[mark];
     }
   }
+  if ('path' in clean && !(Array.isArray(clean.path) && clean.path.every(isValidPostId))) {
+    delete clean.path;
+  }
+  if ('to' in clean && !(typeof clean.to === 'string' && clean.to)) delete clean.to;
+  if ('level' in clean && !isLevel(clean.level)) delete clean.level;
   return clean;
 }
 
@@ -71,7 +78,7 @@ export const buildWatchCleanupQuery = queries.buildCleanup;
  * Turn remote rows into a WatchMap. Drops the record `id`, skips rows without a valid
  * postId, fills missing `known`/`unseen` arrays (the record's own and those of its optional
  * `reposts`/`quotes` sub-records), drops invalid read marks, cleans up the optional
- * `seenBatch` (dropped when it has no valid `at` or no usable replies) and normalizes
+ * `depth`, `branches`, `skipped` and `seenBatch` (dropped when it has no valid `at` or no usable replies) and normalizes
  * timestamps (so an unchanged record compares equal to the local copy).
  * @param {object[]} rows
  * @returns {object} WatchMap
@@ -109,6 +116,21 @@ export function parseWatchRows(rows) {
       delete parsed.kinds;
       delete parsed.kindsUpdatedAt;
     }
+    // How deep it goes (optional; older versions never write it)
+    const limit = depthOf(record);
+    delete parsed.depth;
+    delete parsed.depthAt;
+    if (limit) Object.assign(parsed, { depth: limit.depth, depthAt: limit.at });
+    // The branches turned off or on (optional; older versions never write them)
+    const branches = cleanBranches(record.branches);
+    if (branches) parsed.branches = branches;
+    else delete parsed.branches;
+    // Replies found while their branch was off or they were too deep (optional, as those)
+    const skipped = (Array.isArray(record.skipped) ? record.skipped : [])
+      .filter((r) => typeof r?.uri === 'string' && !isNaN(Date.parse(r.indexedAt)))
+      .map(({ uri, indexedAt }) => ({ uri, indexedAt: normalizeTime(indexedAt) }));
+    if (skipped.length > 0) parsed.skipped = skipped;
+    else delete parsed.skipped;
     // The replies last marked seen (optional; older versions never write it)
     const seenBatch = normalizeSeenBatch(record.seenBatch);
     if (seenBatch) parsed.seenBatch = seenBatch;

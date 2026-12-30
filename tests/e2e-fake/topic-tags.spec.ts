@@ -990,7 +990,7 @@ test.describe('the setting', () => {
 
 test.describe('the Watched tab', () => {
   const openPanel = async (page: Page) => {
-    await new FeedPage(page).pressKey('W');
+    await new FeedPage(page).pressKey('Alt+w');
     await expect(page).toHaveURL(/\/notifications#watched$/);
     await expect(bellOf(page, 'bridge')).toBeVisible();
   };

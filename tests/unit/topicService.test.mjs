@@ -2123,6 +2123,27 @@ test('muting a watched topic leaves a tombstone; undo restores the watch and rem
   assert.equal(storedOf(tab), before);
 });
 
+test('a stopped topic comes back as it was, once, and not over a later mute or watch', async () => {
+  const { tab, record } = watchingTab();
+  const undo = tab.service.unwatch('a');
+  assert.equal(tab.service.isWatched('a'), false);
+  assert.equal(tab.service.unwatch('a'), undefined);
+  await tab.timers.advance(5 * SEC);
+  assert.equal(undo(), true);
+  const restored = tab.store.load().a;
+  assert.deepEqual(restored.posts, record.posts);
+  assert.deepEqual(restored.known, record.known);
+  // A second time there is nothing to do
+  const before = storedOf(tab);
+  assert.equal(undo(), true);
+  assert.equal(storedOf(tab), before);
+
+  const again = tab.service.unwatch('a');
+  tab.service.mute(trend('a'));
+  assert.equal(again(), false);
+  assert.deepEqual([tab.service.isWatched('a'), tab.service.isMuted('a')], [false, true]);
+});
+
 test('undo without a former watch only removes the mute', () => {
   const tab = makeTab();
   tab.service.mute(trend('a')).undo();
@@ -2621,11 +2642,11 @@ async function withAnnounced(options = {}) {
   return tab;
 }
 
-test('topics taken for toasts are announced, with their name, link and time', async () => {
+test('topics taken for toasts are announced, with what the bar shows of them', async () => {
   const tab = await withAnnounced();
   assert.deepEqual(authors(tab), ['Bridge closed', '1 new trending topic']);
   const [m, y] = tab.service.getAnnounced();
-  assert.deepEqual(Object.keys(m).sort(), ['at', 'link', 'name', 'topicId']);
+  assert.deepEqual(Object.keys(m).sort(), ['at', 'category', 'link', 'name', 'topicId']);
   assert.deepEqual([m.topicId, m.name, m.link], ['m', 'Bridge closed', '/topic/m']);
   assert.equal(y.topicId, 'y');
   assert.ok(Date.parse(m.at) > T0 + 55 * MIN && Date.parse(m.at) <= tab.timers.now());
@@ -2669,6 +2690,21 @@ test('announced topics since watched or muted are left out', async () => {
   assert.deepEqual(announcedIds(tab), ['y']);
   tab.service.mute(trend('y'));
   assert.deepEqual(announcedIds(tab), []);
+});
+
+test('one watched is kept if asked for, but not once it is muted or dismissed', async () => {
+  const tab = await withAnnounced();
+  const kept = (...ids) => tab.service.getAnnounced(new Set(ids)).map((t) => t.topicId);
+  tab.service.watch(trend('m'));
+  assert.deepEqual(kept(), ['y']);
+  assert.deepEqual(kept('m'), ['m', 'y']);
+  const { undo } = tab.service.mute(trend('m'));
+  assert.deepEqual(kept('m'), ['y']);
+  undo();
+  assert.deepEqual(kept('m'), ['m', 'y']);
+  tab.service.dismissAnnounced(new Set(['m', 'gone']));
+  assert.deepEqual(kept('m'), ['y']);
+  assert.deepEqual(storedAnnounced(tab), ['y']);
 });
 
 test('no topic is announced while their alerts, or topics, are off', async () => {

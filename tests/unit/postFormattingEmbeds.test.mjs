@@ -103,11 +103,13 @@ test('extractImages drops non-http URLs and odd sizes', () => {
 test('extractVideo gives the poster, alt text and size', () => {
   assert.deepEqual(extractVideo(videoView), {
     thumbnail: videoView.thumbnail,
+    playlist: videoView.playlist ?? null,
     alt: 'A clip',
     width: 1280,
     height: 720,
   });
   assert.equal(extractVideo({ ...videoView, thumbnail: 'javascript:x' }).thumbnail, null);
+  assert.equal(extractVideo({ ...videoView, playlist: 'javascript:x' }).playlist, null);
   assert.equal(extractVideo(imagesView(1)), null);
 });
 

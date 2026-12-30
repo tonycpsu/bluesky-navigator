@@ -333,13 +333,17 @@ export class TopicService {
   /**
    * The new trending topics announced in the last 24 hours, by any tab, that the reader hasn't
    * looked at, dismissed, watched or muted since. None while alerts for new topics are off.
-   * @returns {{topicId: string, name: string, link: string, at: string}[]} oldest first
+   * @param {Set<string>} [keptIds] topics to give also if they are watched
+   * @returns {object[]} as from `currentAnnounced`
    */
-  getAnnounced() {
+  getAnnounced(keptIds = new Set()) {
     if (!this.enabled || !this.alertsOn) return [];
     this._refresh();
     const held = this.holds.flatMap(({ announced }) => announced ?? []);
-    return withoutEntries(this._storedAnnounced(this._watchedOrMutedIds()), held);
+    const excluded = [...this._watchedOrMutedIds()].filter(
+      (id) => !keptIds.has(id) || this.isMuted(id)
+    );
+    return withoutEntries(this._storedAnnounced(new Set(excluded)), held);
   }
 
   /**
@@ -402,14 +406,27 @@ export class TopicService {
     return { ok: true };
   }
 
-  /** Stop watching a topic (leaves a tombstone so the removal syncs). */
+  /**
+   * Stop watching a topic (leaves a tombstone so the removal syncs).
+   * @returns {(() => boolean)|undefined} brings the watch back with its posts, and tells whether the
+   *   topic is watched then: not if it was muted meanwhile or there is no room. Undefined if it
+   *   wasn't watched
+   */
   unwatch(topicId) {
     this._refresh();
     const record = this._topic(topicId);
-    if (!isLiveTopic(record)) return;
+    if (!isLiveTopic(record)) return undefined;
     // Not before the watch began, or the merge would keep the watch
     const removedMs = Math.max(this.now(), Date.parse(record.watchedAt));
     this._setTopic(removeTopicWatch(record, new Date(removedMs).toISOString()));
+    return () => {
+      this._refresh();
+      if (this.isWatched(topicId)) return true;
+      if (this.isMuted(topicId) || !canAddTopic(this.map)) return false;
+      this._restoreTopic(record, removedMs);
+      this._changed();
+      return true;
+    };
   }
 
   /**
@@ -520,9 +537,18 @@ export class TopicService {
     if (wasSeen || wasDropped) this._changed();
   }
 
-  /** Drop the announced topics. */
-  dismissAnnounced() {
-    if (this._dropAnnounced(this._storedAnnounced())) this._changed();
+  /**
+   * Drop the announced topics.
+   * @param {Set<string>} [topicIds] only these
+   */
+  dismissAnnounced(topicIds = null) {
+    const entries = this._storedAnnounced().filter((t) => !topicIds || topicIds.has(t.topicId));
+    if (this._dropAnnounced(entries)) this._changed();
+  }
+
+  /** Drop the announced topics that are watched or muted: ending that later is no news of them. */
+  settleAnnounced() {
+    this.dismissAnnounced(new Set(this._watchedOrMutedIds()));
   }
 
   /**
@@ -1101,18 +1127,22 @@ export class TopicService {
     // One that a sync brought after the topic was muted. Read first: it goes with the mute.
     const ended = watched ?? this.endedWatches.get(topicId);
     this._saveMute(removeMute(mute, this._nowIso()));
-    if (ended) {
-      const lastMs = Math.max(timeOf(this._topic(topicId)?.removedAt), timeOf(mute.mutedAt));
-      const restored = {
-        ...ended,
-        // Just after the removal, or the merge would drop the record with its posts
-        watchedAt: new Date(lastMs + 1).toISOString(),
-        updatedAt: this._nowIso(),
-      };
-      this._saveTopics(mergeTopicMaps(this.map, { [topicId]: restored }));
-    }
+    if (ended) this._restoreTopic(ended, timeOf(mute.mutedAt));
     this._changed();
     return true;
+  }
+
+  /** Watch a topic again as it was. `endedMs` is when that ended, if the record doesn't know. */
+  _restoreTopic(ended, endedMs) {
+    const { topicId } = ended;
+    const lastMs = Math.max(timeOf(this._topic(topicId)?.removedAt), endedMs);
+    const restored = {
+      ...ended,
+      // Just after the removal, or the merge would drop the record with its posts
+      watchedAt: new Date(lastMs + 1).toISOString(),
+      updatedAt: this._nowIso(),
+    };
+    this._saveTopics(mergeTopicMaps(this.map, { [topicId]: restored }));
   }
 
   _setTopic(record) {

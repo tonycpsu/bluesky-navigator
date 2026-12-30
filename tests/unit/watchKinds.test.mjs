@@ -431,3 +431,35 @@ test('service: with replies off, new replies are not reported (nor reported late
     ['r3']
   );
 });
+
+test('service: quotes on by the setting take a silent baseline, also in a watch without kinds', async () => {
+  const { service, toasts, tick } = makeService({ follow: ALL_OFF });
+  service.watch(INFO);
+  await flush();
+  // From a version whose watches had no kinds of their own, and follow the settings
+  const { kinds, kindsUpdatedAt, ...older } = service.map.p1;
+  assert.ok(kinds && kindsUpdatedAt);
+  service.map = { p1: older };
+  service.store.save = (map) => map;
+  service.store.load = () => ({});
+  service.handleResult('p1', { status: 'ok', replies: [] });
+  service.applyConfig({ enabled: true, follow: { reposts: false, quotes: true } });
+  const quoteBy = (name, n) => ({
+    uri: `at://did:plc:${name}/app.bsky.feed.post/q${n}`,
+    author: { did: `did:plc:${name}`, handle: `${name}.test` },
+    record: { text: 'a quote' },
+    indexedAt: minutes(n),
+  });
+  const quotes = (...listed) => ({ count: listed.length, listed });
+  tick();
+  service.handleResult('p1', { status: 'ok', replies: [], quotes: quotes(quoteBy('bob', 1)) });
+  service.handleRoundDone();
+  assert.deepEqual(service.unseenBreakdownFor('p1'), { replies: 0, reposts: 0, quotes: 0 });
+  assert.deepEqual(toasts, []);
+  tick();
+  const both = quotes(quoteBy('ann', 2), quoteBy('bob', 1));
+  service.handleResult('p1', { status: 'ok', replies: [], quotes: both });
+  service.handleRoundDone();
+  assert.deepEqual(service.unseenBreakdownFor('p1'), { replies: 0, reposts: 0, quotes: 1 });
+  assert.equal(toasts.length, 1);
+});

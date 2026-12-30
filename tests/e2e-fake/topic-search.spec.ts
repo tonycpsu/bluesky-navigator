@@ -97,7 +97,7 @@ const listed = (page: Page) => () =>
 
 /** Open the Watched tab from Home. */
 async function openPanel(page: Page) {
-  await new FeedPage(page).pressKey('W');
+  await new FeedPage(page).pressKey('Alt+w');
   await expect(page).toHaveURL(/\/notifications#watched$/);
   await expect(panelOf(page)).toBeVisible();
 }

@@ -126,3 +126,27 @@ test('atUriForWatch prefers uri, then builds from DID, else null', () => {
   );
   assert.equal(atUriForWatch({ uri: null, authorDid: null, postId: '1' }), null);
 });
+
+test('collectReplies gives each reply the replies above it, from the top', () => {
+  const t = node('at://r/p/root', 'r', T0, [
+    node('at://a/p/1', 'a', T1, [node('at://b/p/2', 'b', T2, [node('at://c/p/3', 'c', T3)])]),
+  ]);
+  assert.deepEqual(
+    collectReplies(t).map((r) => r.path),
+    [[], ['1'], ['1', '2']]
+  );
+});
+
+test("collectReplies says whose post a reply answers, but not for the watched post's", () => {
+  const reply = (id, handle, replies = []) => {
+    const made = node(`at://${id}/p/${id}`, id, T1, replies);
+    return { ...made, post: { ...made.post, author: { did: `did:plc:${id}`, handle } } };
+  };
+  const t = node('at://r/p/root', 'r', T0, [
+    reply('a', 'a.test', [reply('b', 'handle.invalid', [reply('c', 'c.test')])]),
+  ]);
+  const found = Object.fromEntries(collectReplies(t).map((r) => [r.rkey, r]));
+  assert.equal('to' in found.a, false);
+  assert.equal(found.b.to, 'a.test');
+  assert.equal(found.c.to, 'did:plc:b');
+});

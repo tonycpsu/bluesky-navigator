@@ -131,6 +131,7 @@
   <span class="sidecar-count-label sidecar-count-label-likes">{{likeCount}}</span>
   </button>
 
+  {{{bell}}}
   </div>
 </script>
 
@@ -162,7 +163,7 @@
 </script>
 
 <script id="sidecar-embed-video-template" type="text/x-handlebars-template">
-<a class="sidecar-embed-video" href="{{postUrl}}" aria-label="{{#if alt}}Video: {{alt}}{{else}}Video{{/if}}. Opens the post to play it"{{#if alt}} title="{{alt}}"{{/if}}>
+<a class="sidecar-embed-video" href="{{postUrl}}"{{#if playlist}} data-playlist="{{playlist}}"{{/if}} aria-label="{{#if alt}}Video: {{alt}}{{else}}Video{{/if}}. Opens the post to play it"{{#if alt}} title="{{alt}}"{{/if}}>
 {{#if thumbnail}}<img alt="{{alt}}" src="{{thumbnail}}" loading="lazy"{{#if width}} width="{{width}}" height="{{height}}"{{/if}}>{{else}}<span class="sidecar-embed-video-blank"></span>{{/if}}
 <span class="sidecar-embed-video-play" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M8 5.14v13.72a1 1 0 0 0 1.5.86l11-6.86a1 1 0 0 0 0-1.72l-11-6.86A1 1 0 0 0 8 5.14Z"/></svg></span>
 <span class="sidecar-embed-image-border" aria-hidden="true"></span>

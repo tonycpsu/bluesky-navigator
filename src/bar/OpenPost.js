@@ -1,11 +1,20 @@
 // The post open below a row of the notification bar's panel: the start of it that the row has,
 // then the whole post as the replies sidecar shows it, or why it can't be shown.
 
+import { refreshWatchButtons } from '../watch/watchButton.js';
 import { openPostHtml } from './barHtml.js';
 import { parse } from './BarPanel.js';
 
 export const GONE_NOTE = 'This post is no longer available';
 export const FAILED_NOTE = "Couldn't load this post";
+
+/** Fill an element with a post as `renderPostHtml` gives it. */
+export function showRenderedPost(el, html) {
+  el.innerHTML = html;
+  // The page can have a copy of the same post, with the same ids
+  el.querySelectorAll('[id]').forEach((withId) => withId.removeAttribute('id'));
+  refreshWatchButtons(el);
+}
 
 export class OpenPost {
   /**
@@ -14,6 +23,8 @@ export class OpenPost {
    */
   constructor({ id, row }, onResized) {
     this.id = id;
+    /** Settled once the post shows, or why it can't be. */
+    this.loaded = null;
     this.el = parse(openPostHtml(row));
     this.body = this.el.querySelector('.bsky-nav-bar-post-body');
     this.link = this.el.querySelector('.bsky-nav-bar-post-open');
@@ -23,9 +34,7 @@ export class OpenPost {
 
   /** @param {string} html the whole post */
   showPost(html) {
-    this.body.innerHTML = html;
-    // The page can have a copy of the same post, with the same ids
-    this.body.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'));
+    showRenderedPost(this.body, html);
   }
 
   showGone() {

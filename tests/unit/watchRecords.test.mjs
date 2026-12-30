@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   MAX_WATCHES,
   MAX_KNOWN_REPLIES,
+  MAX_SKIPPED_REPLIES,
   MAX_UNSEEN_REPLIES,
   WATCH_EXPIRY_MS,
   WATCH_TOMBSTONE_TTL_MS,
@@ -16,6 +17,8 @@ import {
   markRepostsSeen,
   markWatchSeen,
   removeWatch,
+  restoreWatch,
+  setWatchKinds,
   mergeWatch,
   mergeWatchMaps,
   changedIds,
@@ -24,6 +27,8 @@ import {
   unseenCountFor,
   sortForList,
 } from '../../src/watch/watchRecords.js';
+import { setBranch } from '../../src/watch/branches.js';
+import { isReported, setDepth } from '../../src/watch/reach.js';
 import { unseenBreakdown } from '../../src/watch/engagement.js';
 
 const NOW = '2026-11-27T12:00:00.000Z';
@@ -386,8 +391,8 @@ test('changedIds treats known and unseen as sets', () => {
 test('pruneWatches expires watches idle for 30 days and drops old tombstones', () => {
   const idle = live('idle', { lastActivityAt: before(31) });
   const active = live('active', { lastActivityAt: before(29) });
-  const oldTomb = removeWatch(live('oldTomb'), before(31));
-  const newTomb = removeWatch(live('newTomb'), before(29));
+  const oldTomb = removeWatch(live('oldTomb', { watchedAt: before(40) }), before(31));
+  const newTomb = removeWatch(live('newTomb', { watchedAt: before(40) }), before(29));
   const pruned = pruneWatches(mapOf([idle, active, oldTomb, newTomb]), NOW_MS);
   assert.deepEqual(Object.keys(pruned).sort(), ['active', 'idle', 'newTomb']);
   assert.equal(pruned.idle.removedAt, NOW);
@@ -694,4 +699,432 @@ test('dismissEntries returns the same record when nothing matches', () => {
   assert.equal(dismissEntries(record, new Set(), NOW), record);
   const bare = live('p');
   assert.equal(dismissEntries(bare, new Set(['*']), NOW), bare);
+});
+
+const OFF = { on: false, at: NOW };
+const ON = { on: true, at: NOW };
+const at = (path, r) => ({ ...r, path });
+
+test('applyCheck only notes new replies below one that is off', () => {
+  const record = {
+    ...createWatch(info, before(1)),
+    baselined: true,
+    branches: { r1: OFF, r3: ON },
+  };
+  const replies = [
+    at([], reply(1, before(0.9))),
+    at(['r1'], reply(2, before(0.8))),
+    at(['r1', 'r2', 'r3'], reply(4, before(0.7))),
+    at([], reply(5, before(0.6))),
+  ];
+  const checked = applyCheck(record, replies, { nowIso: NOW, selfDid: 'did:me' });
+  assert.deepEqual(
+    checked.newReplies.map((r) => r.rkey),
+    ['r1', 'r4', 'r5']
+  );
+  assert.deepEqual(
+    checked.record.unseen.map((r) => r.rkey),
+    ['r1', 'r4', 'r5']
+  );
+  assert.equal(checked.record.known.length, 3);
+  assert.deepEqual(checked.record.skipped, [{ uri: replies[1].uri, indexedAt: before(0.8) }]);
+  // Turning it on again reports none of them
+  const later = { ...checked.record, branches: {} };
+  assert.deepEqual(applyCheck(later, replies, { nowIso: NOW }).newReplies, []);
+});
+
+test('applyCheck gives entries stored without a path theirs, once', () => {
+  const stored = reply(2, before(0.8));
+  const record = {
+    ...createWatch(info, before(1)),
+    baselined: true,
+    known: [stored.uri],
+    unseen: [{ ...stored, readAt: before(0.5) }],
+  };
+  const { record: next, newReplies } = applyCheck(record, [at(['r1'], stored)], { nowIso: NOW });
+  assert.deepEqual(next.unseen, [{ ...stored, readAt: before(0.5), path: ['r1'] }]);
+  assert.equal(next.updatedAt, NOW);
+  assert.deepEqual(newReplies, []);
+  const again = applyCheck(next, [at(['r1'], stored)], { nowIso: iso(NOW_MS + DAY) });
+  assert.equal(again.record.updatedAt, NOW);
+});
+
+test('the limit drops replies that are hidden before ones that show', () => {
+  const entries = Array.from({ length: MAX_UNSEEN_REPLIES }, (_, i) =>
+    at(i < 10 ? [] : ['off'], reply(i, iso(NOW_MS - DAY + i)))
+  );
+  const record = {
+    ...createWatch(info, before(2)),
+    baselined: true,
+    known: entries.map((r) => r.uri),
+    unseen: entries,
+    branches: { off: OFF },
+  };
+  const fresh = [at([], reply(900, NOW)), at([], reply(901, NOW))];
+  const { record: next } = applyCheck(record, fresh, { nowIso: NOW });
+  const kept = next.unseen.map((r) => r.rkey);
+  assert.equal(kept.length, MAX_UNSEEN_REPLIES);
+  assert.ok(['r0', 'r9', 'r900', 'r901'].every((rkey) => kept.includes(rkey)));
+  assert.ok(!kept.includes('r10') && !kept.includes('r11'));
+});
+
+test('markWatchSeen leaves what is hidden, for when it is turned on again', () => {
+  const record = {
+    ...createWatch(info, before(1)),
+    unseen: [at([], reply(1, NOW)), at(['r1'], reply(2, NOW))],
+    branches: { r1: OFF },
+  };
+  assert.deepEqual(
+    markWatchSeen(record, NOW).unseen.map((r) => r.rkey),
+    ['r2']
+  );
+});
+
+test('mergeWatch keeps branches and paths of the copy that has them, in either order', () => {
+  const plain = reply(2, before(0.5));
+  const base = { ...createWatch(info, before(1)), baselined: true, known: [plain.uri] };
+  const withFields = { ...base, unseen: [at(['r1'], plain)], branches: { r1: OFF } };
+  // Written later by a version without the fields
+  const older = { ...base, unseen: [{ ...plain, readAt: NOW }], updatedAt: NOW };
+  for (const merged of [mergeWatch(withFields, older), mergeWatch(older, withFields)]) {
+    assert.deepEqual(merged.branches, { r1: OFF });
+    assert.deepEqual(merged.unseen, [{ ...plain, readAt: NOW, path: ['r1'] }]);
+  }
+});
+
+test('mergeWatch: a branch turned off stays off when an older copy has found a reply below', () => {
+  const found = at(['r1'], reply(2, NOW));
+  const base = { ...createWatch(info, before(1)), baselined: true };
+  const turnedOff = { ...base, branches: { r1: OFF }, updatedAt: NOW };
+  const checked = applyCheck(base, [found], { nowIso: iso(NOW_MS + 1000) }).record;
+  for (const merged of [mergeWatch(turnedOff, checked), mergeWatch(checked, turnedOff)]) {
+    assert.deepEqual(merged.branches, { r1: OFF });
+  }
+});
+
+test('a stopped watch has no branches, nor has the one that follows', () => {
+  const record = { ...createWatch(info, before(2)), branches: { r1: OFF } };
+  const stopped = removeWatch(record, before(1));
+  assert.equal('branches' in stopped, false);
+  assert.equal('branches' in mergeWatch(record, stopped), false);
+  const renewed = createWatch(info, NOW);
+  assert.equal(mergeWatch(mergeWatch(record, stopped), renewed).branches, undefined);
+});
+
+/** Merge both ways: the result must not depend on the order. */
+function mergeBoth(a, b) {
+  const merged = mergeWatch(a, b);
+  assert.deepEqual(changedIds({ x: merged }, { x: mergeWatch(b, a) }), new Set());
+  return merged;
+}
+
+test('mergeWatch: a live copy from before a stop brings none of its branches to the new watch', () => {
+  const old = { ...createWatch(info, before(3)), branches: { r1: { on: false, at: before(2) } } };
+  const renewed = { ...createWatch(info, before(1)), branches: { r2: OFF } };
+  assert.deepEqual(mergeBoth(old, renewed).branches, { r2: OFF });
+  assert.equal(mergeBoth(old, createWatch(info, before(1))).branches, undefined);
+});
+
+/** The rkeys a record lists, and those it has skipped. */
+const listedIn = (record) => (record.unseen || []).map((r) => r.rkey).sort();
+const skippedIn = (record) => (record.skipped || []).map((r) => r.uri.split('/').pop()).sort();
+const checkOf = (record, replies, nowIso = NOW) =>
+  applyCheck(record, replies, { nowIso, selfDid: 'did:me' });
+
+/** A watch of two days, checked, with r1 on or off since a time. */
+const branched = (on, since, more = {}) => ({
+  ...createWatch(info, before(2)),
+  baselined: true,
+  branches: { r1: { on, at: since } },
+  ...more,
+});
+
+test('a reply skipped by a device that had not heard of "on" is reported by the one that had', () => {
+  const x = at(['r1'], reply(2, before(0.5)));
+  const deviceOn = branched(true, before(1));
+  const deviceOff = checkOf(branched(false, before(1.5)), [x]).record;
+  assert.deepEqual([skippedIn(deviceOff), deviceOff.known], [['r2'], []]);
+  // It syncs first: not reported yet, and not taken for dismissed
+  const row = mergeBoth(deviceOn, deviceOff);
+  assert.deepEqual([listedIn(row), skippedIn(row)], [[], ['r2']]);
+  const checked = checkOf(row, [x]);
+  assert.deepEqual(listedIn({ unseen: checked.newReplies }), ['r2']);
+  assert.deepEqual([listedIn(checked.record), skippedIn(checked.record)], [['r2'], []]);
+  assert.deepEqual(checked.record.known, [x.uri]);
+  // It has checked first, and then the row or the other device comes
+  const listing = checkOf(deviceOn, [x]).record;
+  for (const other of [row, deviceOff]) {
+    const merged = mergeBoth(listing, other);
+    assert.deepEqual([listedIn(merged), skippedIn(merged)], [['r2'], []]);
+  }
+  // Dismissed there it stays gone
+  const dismissed = dismissEntries(listing, new Set([`reply:${x.uri}`]), NOW);
+  for (const other of [row, deviceOff, listing]) {
+    const merged = mergeBoth(dismissed, other);
+    assert.deepEqual([listedIn(merged), skippedIn(merged)], [[], []]);
+    assert.deepEqual(checkOf(merged, [x]).newReplies, []);
+  }
+});
+
+test('nothing from the time a branch was off is reported once it is on', () => {
+  const fromThen = Array.from({ length: 700 }, (_, i) =>
+    at(['r1'], reply(i + 10, iso(NOW_MS - DAY + i * 1000)))
+  );
+  let record = branched(false, before(1.5));
+  for (const count of [300, 700, 700]) record = checkOf(record, fromThen.slice(0, count)).record;
+  // Over the limit the oldest are known for good
+  assert.equal(record.skipped.length, MAX_SKIPPED_REPLIES);
+  assert.equal(record.known.length, fromThen.length - MAX_SKIPPED_REPLIES);
+  const { updatedAt } = record;
+  assert.equal(checkOf(record, fromThen, iso(NOW_MS + DAY)).record.updatedAt, updatedAt);
+  for (const branches of [
+    { r1: ON },
+    { r1: { on: null, at: NOW } },
+    // Lost, as at the limit of settings
+    {},
+  ]) {
+    const late = at(['r1'], reply(5, iso(NOW_MS + 1000)));
+    const checked = checkOf({ ...record, branches }, [...fromThen, late]);
+    assert.deepEqual(listedIn({ unseen: checked.newReplies }), ['r5']);
+    assert.equal(mergeBoth(checked.record, record).unseen.length, 1);
+  }
+});
+
+test('skipped replies: collapsing, dismissing and turning replies off keep them quiet', () => {
+  const x = at(['r1'], reply(2, before(0.5)));
+  const known = Array.from({ length: MAX_KNOWN_REPLIES + 1 }, (_, i) => `gone${i}`);
+  const collapsed = checkOf(branched(false, before(1), { known }), [
+    x,
+    at([], reply(3, NOW)),
+  ]).record;
+  assert.equal(collapsed.knownBefore, NOW);
+  assert.deepEqual(skippedIn(collapsed), ['r2']);
+  // Known by date in a copy that never skipped it: it is known for good
+  const byDate = branched(true, before(1), { knownBefore: NOW });
+  assert.deepEqual(skippedIn(mergeBoth(collapsed, byDate)), []);
+  assert.deepEqual(listedIn(checkOf(mergeBoth(collapsed, byDate), [x]).record), []);
+
+  // Removed from another watch that lists it
+  const off = checkOf(branched(false, before(1)), [x]).record;
+  const dismissed = dismissEntries(off, new Set([`reply:${x.uri}`]), NOW);
+  assert.deepEqual([skippedIn(dismissed), dismissed.known], [[], [x.uri]]);
+
+  const quotesOnly = setWatchKinds(off, { replies: false, reposts: false, quotes: true }, NOW);
+  assert.deepEqual([skippedIn(quotesOnly), quotesOnly.known], [[], [x.uri]]);
+  assert.equal('skipped' in checkOf(branched(true, before(1)), [x]).record, false);
+});
+
+/** Random numbers that are the same in every run. */
+function seeded(seed) {
+  let state = seed;
+  return () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state / 2 ** 32;
+  };
+}
+
+test('merges of three copies that went their own ways are the same in any order and grouping', () => {
+  const random = seeded(20261230);
+  const pick = (list) => list[Math.floor(random() * list.length)];
+  const HOUR = DAY / 24;
+  const paths = [[], ['r1'], ['r1', 'r2'], ['r3']];
+  let skipped = 0;
+  let depths = 0;
+  for (let round = 0; round < 400; round++) {
+    const thread = Array.from({ length: 6 }, (_, i) =>
+      at(paths[i % 4], {
+        ...reply(i + 1, iso(NOW_MS - DAY + i * 3 * HOUR)),
+        level: paths[i % 4].length + 1,
+      })
+    );
+    // Some watches are from before there were depths
+    const base = {
+      ...createWatch(info, before(2), undefined, pick([undefined, 1, 1, 2])),
+      baselined: true,
+    };
+    // The first is an older version's, and the others met the author under different names
+    const names = [undefined, 'b.test', round % 2 ? 'a.test' : 'did:plc:a'];
+    const copies = names.map((to) => {
+      const found = thread.map((r) => {
+        if (to) return r.path.length > 0 ? { ...r, to } : r;
+        const bare = { ...r };
+        delete bare.level;
+        return bare;
+      });
+      let record = base;
+      for (let step = 0; step < 5; step++) {
+        const nowMs = NOW_MS - DAY + (step * 4 + random() * 4) * HOUR;
+        const nowIso = iso(nowMs);
+        const listed = (record.unseen || []).map((r) => `reply:${r.uri}`);
+        const act = pick(['check', 'check', 'set', 'set', 'depth', 'depth', 'dismiss', 'seen']);
+        if (act === 'check') {
+          record = checkOf(
+            record,
+            found.filter((r) => r.indexedAt <= nowIso),
+            nowIso
+          ).record;
+        } else if (act === 'set') {
+          record = setBranch(record, pick(['r1', 'r2', 'r3']), pick([true, false, null]), nowIso);
+        } else if (act === 'depth' && to) {
+          record = setDepth(record, pick([1, 2, 3]), nowIso);
+        } else if (act === 'dismiss' && listed.length > 0) {
+          record = dismissEntries(record, new Set([pick(listed)]), nowIso);
+        } else if (act === 'seen') {
+          record = markWatchSeen(record, nowIso);
+        }
+      }
+      return record;
+    });
+    // At times the older version has written the record without what it doesn't know
+    if (round % 3 === 0) {
+      for (const field of ['depth', 'depthAt', 'branches', 'skipped']) delete copies[0][field];
+    }
+    const [a, b, c] = copies;
+    const results = [
+      [a, b, c],
+      [a, c, b],
+      [b, c, a],
+    ].flatMap(([x, y, z]) => [
+      mergeWatch(mergeWatch(x, y), z),
+      mergeWatch(z, mergeWatch(x, y)),
+      mergeWatch(z, mergeWatch(y, x)),
+    ]);
+    for (const result of results) {
+      assert.deepEqual(changedIds({ x: results[0] }, { x: result }), new Set(), `round ${round}`);
+    }
+    // What each copy knows of a reply; the most any of them knows holds
+    const levelIn = (record, { uri }) => {
+      if (record.known.includes(uri)) return record.unseen.some((r) => r.uri === uri) ? 2 : 3;
+      return (record.skipped || []).some((r) => r.uri === uri) ? 1 : 0;
+    };
+    for (const r of thread) {
+      assert.equal(levelIn(results[0], r), Math.max(...copies.map((copy) => levelIn(copy, r))));
+    }
+    skipped += (results[0].skipped || []).length;
+    const last = copies
+      .filter((copy) => copy.depth)
+      .sort((x, y) => (x.depthAt < y.depthAt ? 1 : -1))[0];
+    assert.deepEqual([results[0].depth, results[0].depthAt], [last?.depth, last?.depthAt]);
+    if (last && last.depthAt !== base.depthAt) depths += 1;
+    // The next check reports only what came since it is reported, and then all is settled
+    const nextIso = iso(NOW_MS + HOUR);
+    const { record: next, newReplies } = checkOf(results[0], thread, nextIso);
+    const wasSkipped = new Set((results[0].skipped || []).map((r) => r.uri));
+    for (const r of newReplies) {
+      assert.ok(isReported(results[0], r));
+      if (wasSkipped.has(r.uri) && r.level > 1 && last) assert.ok(r.indexedAt > last.depthAt);
+    }
+    assert.equal(checkOf(next, thread, iso(NOW_MS + 2 * HOUR)).record.updatedAt, next.updatedAt);
+    for (const copy of [...copies, ...results]) {
+      assert.deepEqual(changedIds({ x: next }, { x: mergeBoth(next, copy) }), new Set());
+    }
+  }
+  assert.ok(depths > 100, 'and about depths');
+  assert.ok(skipped > 50, 'the test is about skipped ones too');
+});
+
+test('mergeWatch: of differing paths the longer wins, else always the same', () => {
+  const base = { ...createWatch(info, before(2)), baselined: true };
+  const lists = (path) => ({ ...base, unseen: [{ ...reply(2, NOW), ...(path && { path }) }] });
+  const pathOfMerge = (a, b) => mergeBoth(lists(a), lists(b)).unseen[0].path;
+  assert.deepEqual(pathOfMerge(['a'], ['b', 'a']), ['b', 'a']);
+  assert.deepEqual(pathOfMerge(['a', 'c'], ['b', 'c']), ['a', 'c']);
+  assert.deepEqual(pathOfMerge([], ['b']), ['b']);
+  assert.deepEqual(pathOfMerge(undefined, []), []);
+});
+
+test('mergeWatch: an entry without a path joins a record whose branch above it is off', () => {
+  const plain = reply(2, before(0.5));
+  const base = { ...createWatch(info, before(2)), baselined: true };
+  const older = { ...base, known: [plain.uri], unseen: [plain] };
+  const merged = mergeBoth({ ...base, branches: { r1: OFF } }, older);
+  assert.deepEqual(merged.branches, { r1: OFF });
+  assert.deepEqual(merged.unseen, [plain]);
+  // The next check gives it its path, which hides it
+  const { record } = applyCheck(merged, [at(['r1'], plain)], { nowIso: NOW });
+  assert.deepEqual(record.unseen[0].path, ['r1']);
+});
+
+test('applyCheck gives entries stored without it whom they answer, once', () => {
+  const stored = at(['r1'], reply(2, before(0.8)));
+  const record = {
+    ...createWatch(info, before(1)),
+    baselined: true,
+    known: [stored.uri],
+    unseen: [stored],
+  };
+  const check = (from, to) => applyCheck(from, [{ ...stored, to }], { nowIso: NOW }).record;
+  const next = check(record, 'erin.test');
+  assert.deepEqual(next.unseen, [{ ...stored, to: 'erin.test' }]);
+  assert.equal(next.updatedAt, NOW);
+  // A new handle doesn't change it: a merge could take the old one again, at every check
+  const again = check({ ...next, updatedAt: before(0.5) }, 'renamed.test');
+  assert.deepEqual(again.unseen, next.unseen);
+  assert.equal(again.updatedAt, before(0.5));
+});
+
+test('mergeWatch: a copy without whom a reply answers never wins, and a handle wins over a DID', () => {
+  const base = { ...createWatch(info, before(2)), baselined: true };
+  const lists = (to, path) => ({
+    ...base,
+    unseen: [{ ...reply(2, NOW), ...(path && { path }), ...(to && { to }) }],
+  });
+  const toOf = (a, b) => mergeBoth(a, b).unseen[0].to;
+  assert.equal(toOf(lists('b.test', ['x']), lists(undefined, ['y', 'x'])), 'b.test');
+  assert.equal(toOf(lists('b.test'), lists('a.test')), 'a.test');
+  assert.equal(toOf(lists('z.test'), lists('did:plc:a')), 'z.test');
+  assert.equal('to' in mergeBoth(lists(), lists()).unseen[0], false);
+});
+
+test('applyCheck corrects a path that differs', () => {
+  const stored = at(['gap'], reply(2, before(0.5)));
+  const record = {
+    ...createWatch(info, before(1)),
+    baselined: true,
+    known: [stored.uri],
+    unseen: [stored],
+  };
+  const found = [at(['r1', 'gap'], stored)];
+  const { record: next } = applyCheck(record, found, { nowIso: NOW });
+  assert.deepEqual(next.unseen[0].path, ['r1', 'gap']);
+  assert.equal(next.updatedAt, NOW);
+});
+
+test('restoreWatch wins over the tombstone, with its branches and unread items', () => {
+  const branches = {
+    r1: { on: false, at: before(1) },
+    r3: { on: null, at: before(1) },
+    ahead: { on: true, at: iso(NOW_MS + DAY) },
+  };
+  const record = {
+    ...createWatch(info, before(2)),
+    baselined: true,
+    known: ['x'],
+    unseen: [at([], reply(1, NOW))],
+    branches,
+  };
+  const stopped = removeWatch(record, NOW);
+  // In the same millisecond
+  const restored = restoreWatch(record, stopped, NOW);
+  for (const merged of [
+    mergeBoth(stopped, restored),
+    mergeWatch(mergeWatch(record, restored), stopped),
+    mergeWatch(mergeWatch(record, stopped), restored),
+  ]) {
+    assert.equal(merged.removedAt, null);
+    assert.deepEqual(merged.unseen, record.unseen);
+    assert.deepEqual(merged.branches, {
+      r1: { on: false, at: merged.watchedAt },
+      r3: { on: null, at: merged.watchedAt },
+      ahead: branches.ahead,
+    });
+  }
+});
+
+test('a stop wins over a watch that a device with its clock ahead began', () => {
+  const ahead = new Date(Date.parse(NOW) + 5 * 60 * 1000).toISOString();
+  const live = createWatch(info, ahead);
+  const stopped = removeWatch(live, NOW);
+  assert.equal(isLive(mergeWatch(live, stopped)), false);
+  assert.equal(isLive(mergeWatch(stopped, live)), false);
 });

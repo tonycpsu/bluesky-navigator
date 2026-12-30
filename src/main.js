@@ -475,7 +475,7 @@ function startNavigator() {
         keywords: parseFilterList(config.get('topicKeywords')),
         categories: parseFilterList(config.get('topicCategories')),
       },
-      toastsOn: config.get('toastNotifications'),
+      toastsOn: config.get('toastNotifications') && config.get('watchToasts'),
       searchOn: config.get('topicSearch'),
       repliesOn: config.get('topicReplies'),
     };
@@ -1342,6 +1342,8 @@ function startNavigator() {
       readTimeOf: (postId) => state.seen?.[postId],
       // Clicking a watch toast opens the thread, which clears no replies or quotes
       showToasts: (toasts) => {
+        // As stored: another tab may have changed it
+        if (!storedConfig().get('watchToasts')) return;
         for (const t of toasts) {
           showToast({
             ...t,
@@ -1499,7 +1501,14 @@ function startNavigator() {
         },
         canShow: (post) => Boolean(api) || !isLoggedInOnly(post),
         markPostsRead: (changes) => markPostsRead(state.stateManager, changes),
-        renderOptions: () => ({ actionsDisabledReason: actionsDisabledReason(api) }),
+        renderOptions: () => ({
+          timestampFormat: config.get(
+            state.mobileView ? 'postTimestampFormatMobile' : 'postTimestampFormat'
+          ),
+          actionsDisabledReason: actionsDisabledReason(api),
+        }),
+        getNewsStyle: () => config.get('barNews'),
+        getButtonStyle: () => config.get('barButtonStyle'),
       });
     });
 
@@ -1893,7 +1902,8 @@ function startNavigator() {
         return false;
       }
       // Ignore focus events on our UI elements - don't switch context
-      if ($(target).closest('#bsky-navigator-toolbar, .bsky-nav-rules-dropdown').length) {
+      const ownUi = '#bsky-navigator-toolbar, .bsky-nav-rules-dropdown, .bsky-nav-watch-menu';
+      if ($(target).closest(ownUi).length) {
         return;
       }
       // Focus inside a bsky.app dialog (the composer's padding or toolbar, after a click there)

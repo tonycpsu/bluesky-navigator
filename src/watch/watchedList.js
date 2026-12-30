@@ -4,16 +4,18 @@
 import { escapeHtml } from '../utils.js';
 import {
   activitySummary,
+  depthLabel,
   profileUrl,
   relativeTime,
   replyUrl,
   NEEDS_LOGIN_MESSAGE,
 } from './watchCopy.js';
+import { MAX_DEPTH, depthOf } from './reach.js';
 import { isReadHidden, isUnread } from './readMarks.js';
 import { KIND_LABELS, WATCH_KINDS, resolveKinds } from './watchKinds.js';
 
 export const WATCHED_EMPTY_MESSAGE =
-  'No watched threads. Press w on a post, or click its bell, to watch it for new replies.';
+  'No watched threads. Press w on a post, or click its bell, to watch it for new replies and quotes.';
 
 const SAFE_PATH_BASE = 'https://bsky.app';
 // eslint-disable-next-line no-control-regex
@@ -50,6 +52,7 @@ export function buildWatchedEntries(watches, nowMs, follow) {
   return watches.map((record) => ({
     postId: record.postId,
     kinds: resolveKinds(record, follow),
+    depth: depthOf(record)?.depth ?? null,
     href: safeAppPath(record.url),
     author: record.authorHandle ? `@${record.authorHandle}` : record.authorDid || '',
     snippet: record.snippet || '',
@@ -117,7 +120,21 @@ function replyHtml(reply, kind = 'reply') {
       </li>`;
 }
 
-/** The entry's Replies / Reposts / Quotes checkboxes: what the watch reports. */
+/** The choice of how deep an entry's replies go. "All levels" is only there until one is chosen. */
+function depthHtml({ depth = null }, isOff) {
+  const depths = Array.from({ length: MAX_DEPTH }, (_, i) => i + 1);
+  const options = (depth === null ? [null, ...depths] : depths).map((value) => {
+    const selected = value === depth ? ' selected' : '';
+    return `<option value="${value ?? ''}"${selected}>${escapeHtml(depthLabel(value))}</option>`;
+  });
+  return `
+      <label class="bsky-nav-watched-depth">
+        Depth
+        <select data-watched-depth${isOff ? ' disabled' : ''}>${options.join('')}</select>
+      </label>`;
+}
+
+/** The entry's Replies / Reposts / Quotes checkboxes and its depth: what the watch reports. */
 function kindsHtml(entry) {
   const kinds = entry.kinds || { replies: true, reposts: false, quotes: false };
   const boxes = WATCH_KINDS.map(
@@ -129,7 +146,7 @@ function kindsHtml(entry) {
   ).join('');
   return `
     <fieldset class="bsky-nav-watched-kinds">
-      <legend class="bsky-nav-watched-kinds-legend">Watch for</legend>${boxes}
+      <legend class="bsky-nav-watched-kinds-legend">Watch for</legend>${boxes}${depthHtml(entry, !kinds.replies)}
     </fieldset>`;
 }
 

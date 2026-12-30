@@ -87,6 +87,16 @@ export class Handler {
       } else if (event.code === 'KeyB') {
         event.preventDefault();
         document.dispatchEvent(new window.CustomEvent(TOGGLE_LEFT_SIDEBAR_EVENT));
+      } else if (
+        // With AltGr the W is a letter
+        event.code === 'KeyW' &&
+        !event.shiftKey &&
+        !event.ctrlKey &&
+        // The Watched tab is there when it has threads or topics to show
+        (this.config.get('watchThreads') || this.config.get('trendingTopics'))
+      ) {
+        event.preventDefault();
+        document.dispatchEvent(new window.CustomEvent(OPEN_WATCHED_TAB_EVENT));
       } else if (event.code === 'Enter' && $('.config-modal').is(':visible')) {
         event.preventDefault();
         // Enter to save is handled by the modal's Save button
@@ -98,14 +108,6 @@ export class Handler {
       } else if (event.key === '?') {
         event.preventDefault();
         this.shortcutOverlay.toggle(this.name);
-      } else if (
-        event.key === 'W' &&
-        !event.ctrlKey &&
-        // The Watched tab is there when it has threads or topics to show
-        (this.config.get('watchThreads') || this.config.get('trendingTopics'))
-      ) {
-        event.preventDefault();
-        document.dispatchEvent(new window.CustomEvent(OPEN_WATCHED_TAB_EVENT));
       } else if (event.key === 'b' && !event.ctrlKey) {
         event.preventDefault();
         // Held down, it would open and close the panel in turns

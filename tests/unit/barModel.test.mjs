@@ -1,6 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { arrange, buildGroups, rowId, shownKeys, summarize } from '../../src/bar/barModel.js';
+import {
+  arrange,
+  buildGroups,
+  extendOrder,
+  fitCount,
+  rowId,
+  shownKeys,
+  summarize,
+  taskGroups,
+} from '../../src/bar/barModel.js';
 import { TRENDING_DID } from '../../src/topics/topicTrends.js';
 
 const NOW_MS = Date.parse('2026-12-29T12:00:00.000Z');
@@ -73,7 +82,7 @@ const announced = (count) =>
 const readRow = (topicId, id) =>
   `topic:${topicId} post:at://did:plc:carol/app.bsky.feed.post/${id}`;
 
-test('a thread lists its replies, quote and repost in one group, newest first', () => {
+test('a thread lists its replies, then its quotes and reposts, newest first', () => {
   const [group, ...rest] = build({
     watches: [
       watch('p1', {
@@ -87,6 +96,7 @@ test('a thread lists its replies, quote and repost in one group, newest first', 
   assert.equal(group.key, 'thread:p1');
   assert.equal(group.kind, 'thread');
   assert.equal(group.title, 'Thread by @alice.test');
+  assert.equal(group.by, '@alice.test');
   assert.equal(group.snippet, 'post p1');
   assert.equal(group.href, '/profile/alice.test/post/p1');
   assert.equal(group.unread, 4);
@@ -94,13 +104,13 @@ test('a thread lists its replies, quote and repost in one group, newest first', 
   assert.deepEqual(
     group.rows.map((r) => [r.kind, r.key]),
     [
-      ['repost', 'repost:did:plc:dan'],
       ['reply', 'reply:at://did:plc:bob/app.bsky.feed.post/r2'],
-      ['quote', 'quote:at://did:plc:bob/app.bsky.feed.post/q1'],
       ['reply', 'reply:at://did:plc:bob/app.bsky.feed.post/r1'],
+      ['repost', 'repost:did:plc:dan'],
+      ['quote', 'quote:at://did:plc:bob/app.bsky.feed.post/q1'],
     ]
   );
-  const { atMs, ...row } = group.rows[1];
+  const { atMs, ...row } = group.rows[0];
   assert.equal(atMs, NOW_MS - 5 * MIN);
   assert.deepEqual(row, {
     key: 'reply:at://did:plc:bob/app.bsky.feed.post/r2',
@@ -113,8 +123,11 @@ test('a thread lists its replies, quote and repost in one group, newest first', 
     snippet: 'text r2',
     time: '5m',
     isRead: false,
+    above: null,
+    to: '',
+    depth: 0,
   });
-  const reposted = group.rows[0];
+  const reposted = group.rows[2];
   assert.equal(reposted.uri, '');
   assert.equal(reposted.rkey, '');
   assert.equal(reposted.href, '/profile/dan.test');
@@ -211,20 +224,69 @@ test('postOptions lets unconfirmed topic posts through', () => {
   assert.deepEqual(rowUris(group), ['a']);
 });
 
-test('announced topics make one line with no rows', () => {
+test('announced topics make one group with a row each, newest first', () => {
   const [one] = build({ announced: announced(1) });
   assert.equal(one.title, '1 new trending topic');
-  const [group] = build({ announced: announced(3) });
-  assert.deepEqual(group, {
+  const [oldest, ...others] = announced(3).reverse();
+  const [group] = build({
+    announced: [{ ...oldest, description: 'About it', category: 'other' }, ...others],
+  });
+  const { rows, ...rest } = group;
+  assert.deepEqual(rest, {
     key: 'trending',
     kind: 'trending',
     title: '3 new trending topics',
-    snippet: '',
+    snippet: 'Trend 0 · Trend 1 · Trend 2',
     href: '/notifications#watched',
     unread: 3,
     newestMs: NOW_MS - MIN,
-    rows: [],
   });
+  assert.deepEqual(
+    rows.map((r) => [r.key, r.kind, r.name, r.snippet, r.time, r.uri, r.isRead]),
+    [
+      ['trend:t0', 'trend', 'Trend 0', '', '1m', '', false],
+      ['trend:t1', 'trend', 'Trend 1', '', '2m', '', false],
+      ['trend:t2', 'trend', 'Trend 2', 'About it', '3m', '', false],
+    ]
+  );
+  assert.equal(rows[2].trend.topicId, 't2');
+});
+
+test("a trend's row has its category without a description, and leads only to Bluesky", () => {
+  const rowOf = (extra) => build({ announced: [{ ...announced(1)[0], ...extra }] })[0].rows[0];
+  assert.equal(rowOf({ category: 'politics' }).snippet, 'politics');
+  assert.equal(rowOf({ description: 5, category: {} }).snippet, '');
+  assert.equal(rowOf({ link: '/topic/a' }).href, '/topic/a');
+  const feed = `/profile/${TRENDING_DID}/feed/t0`;
+  for (const link of ['', 'https://evil.test/', '//evil.test', 'javascript:alert(1)']) {
+    assert.equal(rowOf({ link }).href, feed);
+  }
+  assert.equal(rowOf({ topicId: 'a b', link: '' }).href, '#');
+  assert.equal(rowOf({ name: ' ' }).name, 't0');
+});
+
+test('a watched trend is no longer new, and the group counts and names the others', () => {
+  const input = { announced: announced(2), topics: [topic('t0', [])] };
+  const [group] = build(input);
+  assert.deepEqual(
+    group.rows.map((r) => r.isRead),
+    [true, false]
+  );
+  assert.equal(group.title, '1 new trending topic');
+  assert.equal(group.snippet, 'Trend 1');
+  assert.equal(group.unread, 1);
+  const [all] = build({ ...input, topics: [topic('t0', []), topic('t1', [])] });
+  assert.equal(all.title, 'Trending topics');
+  assert.deepEqual(summarize([all]), { count: 0, newest: null });
+});
+
+test('a trend is never the newest item, which is a post', () => {
+  const groups = build({
+    watches: [watch('p1', { unseen: [reply('r1', 30)] })],
+    announced: announced(1),
+  });
+  assert.equal(summarize(groups).newest.rkey, 'r1');
+  assert.equal(summarize(build({ announced: announced(1) })).newest, null);
 });
 
 test('a post read in the bar is kept only in the topics it was listed in', () => {
@@ -356,6 +418,7 @@ test('shownKeys lists group keys and their rows in order', () => {
     'thread:p1',
     'thread:p1 repost:did:plc:dan',
     'trending',
+    'trending trend:t0',
   ]);
 });
 
@@ -374,4 +437,170 @@ test('stored URLs that are not app paths become #', () => {
   });
   assert.equal(thread.href, '#');
   assert.equal(topicGroup.href, '#');
+});
+
+test('a topic also has its name alone', () => {
+  const [group] = build({ topics: [topic('fed', [post('a', 2)])] });
+  assert.equal(group.title, 'Topic: Name fed');
+  assert.equal(group.name, 'Name fed');
+});
+
+test('taskGroups gives the groups with unread items, the one with the newest first', () => {
+  const groups = threads({
+    a: [['a1', 20]],
+    b: [['b1', 10]],
+    read: [['r1', 1, { readAt: ago(0) }]],
+  });
+  assert.deepEqual(keys(taskGroups(groups, [])), ['thread:b', 'thread:a']);
+  const partlyRead = threads({
+    a: [
+      ['a1', 1, { readAt: ago(0) }],
+      ['a2', 30],
+    ],
+    b: [['b1', 10]],
+  });
+  assert.deepEqual(keys(taskGroups(partlyRead, [])), ['thread:b', 'thread:a']);
+});
+
+test('taskGroups puts new groups first and leaves the others in their order', () => {
+  const groups = threads({ a: [['a1', 20]], b: [['b1', 1]], c: [['c1', 5]], d: [['d1', 3]] });
+  const before = ['thread:a', 'thread:gone', 'thread:b'];
+  assert.deepEqual(keys(taskGroups(groups, before)), [
+    'thread:d',
+    'thread:c',
+    'thread:a',
+    'thread:b',
+  ]);
+});
+
+test('fitCount leaves room for the button for the rest, if there is a rest', () => {
+  const cases = [
+    [3, 296, 3],
+    [3, 295, 2],
+    [5, 340, 3],
+    [5, 339, 2],
+    [1, 95, 0],
+    [2, 20, 0],
+    [0, 500, 0],
+  ];
+  for (const [total, width, expected] of cases) {
+    assert.equal(fitCount(total, width), expected, `${total} in ${width}px`);
+  }
+});
+
+/** A reply at a path, by the author of the post it answers if that isn't the watched one. */
+const at = (rkey, minsAgo, path, extra = {}) =>
+  reply(rkey, minsAgo, { path, ...(path.length > 0 && { to: `${path.at(-1)}.test` }), ...extra });
+const thread = (unseen, more = {}) => build({ watches: [watch('p1', { unseen, ...more })] });
+/** Each row as its rkey after a dot for each level it is in, with who it says it answers. */
+const tree = ([group]) =>
+  group.rows.map(({ rkey, depth = 0, to }) => `${'.'.repeat(depth)}${rkey}${to && ` to ${to}`}`);
+
+test('replies are below the ones they answer, oldest first, in the conversation newest last', () => {
+  const groups = thread([
+    at('dan', 9, []),
+    at('bob', 12, []),
+    at('carol', 8, ['bob']),
+    at('later', 3, ['bob']),
+    at('bob2', 2, ['bob', 'carol']),
+  ]);
+  assert.deepEqual(tree(groups), ['bob', '.carol', '..bob2', '.later', 'dan']);
+  assert.equal(groups[0].newestMs, NOW_MS - 2 * MIN);
+});
+
+test('a reply to a post that is not listed says whose that is, one level below the line', () => {
+  const groups = thread([
+    at('fay', 5, ['erin']),
+    at('gus', 4, ['erin', 'fay']),
+    at('bob', 12, []),
+    at('deep', 8, ['bob', 'x', 'y']),
+    // From an older version: nothing is known of the post it answers
+    at('unnamed', 20, ['z'], { to: undefined }),
+    reply('unplaced', 30),
+    at('did', 40, ['z'], { to: 'did:plc:zed' }),
+  ]);
+  assert.deepEqual(tree(groups), [
+    '.fay to @erin.test',
+    '..gus',
+    'bob',
+    '..deep to @y.test',
+    'unnamed',
+    'unplaced',
+    '.did to did:plc:zed',
+  ]);
+});
+
+test('replies whose stored paths make a circle are all listed', () => {
+  const groups = thread([at('a', 1, ['b']), at('b', 2, ['a']), at('c', 3, ['c'])]);
+  assert.equal(groups[0].rows.length, 3);
+});
+
+/** What the open panel shows once it has shown these, one after the other. */
+function shownAfter(...steps) {
+  let order = null;
+  let groups;
+  for (const step of steps) {
+    groups = arrange(thread(step), order);
+    order = extendOrder(order ?? [], shownKeys(groups));
+  }
+  return tree(groups);
+}
+
+test('while the panel is open conversations keep their places, and new replies go to theirs', () => {
+  const bob = at('bob', 12, []);
+  const dan = at('dan', 9, []);
+  const carol = at('carol', 8, ['bob']);
+  const before = [bob, dan, carol];
+  assert.deepEqual(shownAfter(before), ['bob', '.carol', 'dan']);
+  assert.deepEqual(
+    shownAfter(before, [
+      ...before,
+      at('late', 1, ['dan']),
+      at('first', 0, []),
+      at('between', 10, ['bob']),
+      at('last', 0, ['bob']),
+    ]),
+    ['bob', '.between', '.carol', '.last', 'dan', '.late', 'first']
+  );
+});
+
+test('what is below a removed reply stays where it is, also below new ones', () => {
+  const bob = at('bob', 12, []);
+  const x = at('x', 11, ['bob']);
+  const x1 = at('x1', 10, ['bob', 'x']);
+  const x2 = at('x2', 5, ['bob', 'x']);
+  const y = at('y', 7, ['bob']);
+  const dan = at('dan', 6, []);
+  const all = [bob, x, x1, x2, y, dan];
+  assert.deepEqual(shownAfter(all), ['bob', '.x', '..x1', '..x2', '.y', 'dan']);
+  assert.deepEqual(shownAfter(all, [bob, x1, x2, y, dan]), [
+    'bob',
+    '..x1 to @x.test',
+    '..x2 to @x.test',
+    '.y',
+    'dan',
+  ]);
+  // Back again, as by Undo
+  assert.deepEqual(shownAfter(all, [bob, x1, x2, y, dan], all), shownAfter(all));
+  // One that came while the panel was open keeps the place of its conversation
+  const late = at('late', 1, ['bob']);
+  const old = at('old', 20, []);
+  assert.deepEqual(shownAfter([bob, old], [bob, old, late], [old, late]), [
+    '.late to @bob.test',
+    'old',
+  ]);
+});
+
+test('extendOrder puts new keys after what they follow, past what is gone', () => {
+  assert.deepEqual(extendOrder([], ['a', 'b']), ['a', 'b']);
+  assert.deepEqual(extendOrder(['a', 'gone', 'b'], ['a', 'new', 'b', 'end']), [
+    'a',
+    'gone',
+    'new',
+    'b',
+    'end',
+  ]);
+  assert.deepEqual(extendOrder(['a'], ['first', 'a']), ['first', 'a']);
+  // What is shown in another order now has its places in that one
+  assert.deepEqual(extendOrder(['a', 'b', 'gone', 'c'], ['a', 'c', 'b']), ['a', 'c', 'b', 'gone']);
 });

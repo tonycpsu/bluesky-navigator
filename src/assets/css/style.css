@@ -1359,6 +1359,8 @@ div:has(> .proactive-unroll-root) > :not(.proactive-unroll-root, .unrolled-repli
 
 .sidecar-post-counts {
     display: flex;
+    /* In the narrowest sidecars the four don't fit on one line */
+    flex-wrap: wrap;
     width: 100%;
     max-width: var(--bsky-nav-actions-max);
 }
@@ -1384,7 +1386,7 @@ div:has(> .proactive-unroll-root) > :not(.proactive-unroll-root, .unrolled-repli
     flex: 1;
     align-items: center;
     gap: 2px;
-    min-width: 0;
+    min-width: max-content;
 }
 
 .sidecar-count-group > .sidecar-count {
@@ -7439,6 +7441,221 @@ main[role="main"] [data-testid="loadLatestBtn"] {
   white-space: nowrap;
 }
 
+/* A button for each thread or topic with news (src/bar/TaskButtons.js), if the barNews setting says
+   so. The barButtonStyle setting gives their look, below; the sizes are the same in all of them, as
+   barModel.js counts how many fit. */
+.bsky-nav-bar-tasks {
+  /* The current one, and text that can be read on it */
+  --bsky-nav-task-tint: color-mix(in srgb, var(--bsky-nav-primary) 15%, var(--bsky-nav-bg));
+  --bsky-nav-task-on-tint: color-mix(in srgb, var(--bsky-nav-link) 70%, var(--bsky-nav-text));
+  display: flex;
+  flex: 1 1 0;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+/* With less the current one would stand out less than the others there */
+html:is([data-bsky-nav-theme="dim"], [data-bsky-nav-theme="dark"]) .bsky-nav-bar-tasks {
+  --bsky-nav-task-tint: color-mix(in srgb, var(--bsky-nav-primary) 35%, var(--bsky-nav-bg));
+}
+
+.bsky-nav-bar-tasks[hidden] {
+  display: none;
+}
+
+/* The buttons have the room then, not the count */
+.bsky-nav-bar-row:has(> .bsky-nav-bar-tasks:not([hidden])) :is(.bsky-nav-bar-news, .bsky-nav-bar-toggle) {
+  flex: none;
+}
+
+.bsky-nav-bar-row:has(> .bsky-nav-bar-tasks:not([hidden])) .bsky-nav-bar-newest {
+  display: none;
+}
+
+.bsky-nav-bar-task {
+  box-sizing: border-box;
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: 4px;
+  min-width: 96px;
+  max-width: 180px;
+  height: 26px;
+  margin: 0;
+  padding: 0 7px;
+  border: 0;
+  background-color: transparent;
+  color: var(--bsky-nav-text);
+  font: inherit;
+  font-size: var(--bsky-nav-font-sm);
+  line-height: 1.2;
+  text-align: left;
+  cursor: pointer;
+}
+
+.bsky-nav-bar-task[aria-current] {
+  font-weight: 600;
+}
+
+.bsky-nav-bar-task:focus-visible {
+  outline: var(--bsky-nav-ring-width) solid var(--bsky-nav-accent);
+  outline-offset: -2px;
+}
+
+.bsky-nav-bar-task-icon {
+  display: flex;
+  flex: none;
+  color: var(--bsky-nav-text-medium);
+}
+
+.bsky-nav-bar-task-icon svg {
+  width: 12px;
+  height: 12px;
+}
+
+.bsky-nav-bar-task-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bsky-nav-bar-task-count {
+  flex: none;
+  font-weight: 600;
+}
+
+.bsky-nav-bar-task-count:empty {
+  display: none;
+}
+
+.bsky-nav-bar-more-tasks {
+  flex: none;
+  width: 40px;
+  min-width: 0;
+  padding-inline: 0;
+  text-align: center;
+}
+
+/* Soft pills: as Bluesky's chosen feed in its sidebar, with the bells' count */
+.bsky-nav-bar-tasks[data-button-style="Soft pills"] .bsky-nav-bar-task {
+  border-radius: var(--bsky-nav-radius-full);
+  background-color: var(--bsky-nav-bg-muted);
+}
+
+:is(.bsky-nav-bar-tasks[data-button-style="Soft pills"], .bsky-nav-bar-tasks[data-button-style="Outlined chips"]) .bsky-nav-bar-task:not(.bsky-nav-bar-more-tasks) {
+  padding: 0 5px 0 10px;
+}
+
+.bsky-nav-bar-tasks[data-button-style="Soft pills"] .bsky-nav-bar-task:hover {
+  background-color: var(--bsky-nav-bg-strong);
+}
+
+.bsky-nav-bar-tasks[data-button-style="Soft pills"] .bsky-nav-bar-task[aria-current] {
+  background-color: var(--bsky-nav-task-tint);
+}
+
+:is(.bsky-nav-bar-tasks[data-button-style="Soft pills"], .bsky-nav-bar-tasks[data-button-style="Outlined chips"]) .bsky-nav-bar-task[aria-current],
+:is(.bsky-nav-bar-tasks[data-button-style="Soft pills"], .bsky-nav-bar-tasks[data-button-style="Outlined chips"]) .bsky-nav-bar-task[aria-current] .bsky-nav-bar-task-icon {
+  color: var(--bsky-nav-task-on-tint);
+}
+
+.bsky-nav-bar-tasks[data-button-style="Soft pills"] .bsky-nav-bar-task-count {
+  box-sizing: border-box;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: var(--bsky-nav-radius-full);
+  background-color: var(--bsky-nav-primary);
+  color: var(--bsky-nav-on-accent);
+  font-size: 11px;
+  line-height: 16px;
+  text-align: center;
+}
+
+/* Underlined tabs: as Bluesky's feed tabs, but all with a line */
+.bsky-nav-bar-tasks[data-button-style="Underlined tabs"] .bsky-nav-bar-task {
+  border-block: 3px solid transparent;
+  /* Also while the list is closed, when none is current */
+  border-bottom-color: var(--bsky-nav-border-strong);
+  color: var(--bsky-nav-text-medium);
+  font-weight: 600;
+}
+
+.bsky-nav-bar-tasks[data-button-style="Underlined tabs"] .bsky-nav-bar-task:hover {
+  background-color: var(--bsky-nav-bg-subtle);
+}
+
+.bsky-nav-bar-tasks[data-button-style="Underlined tabs"] .bsky-nav-bar-task[aria-current] {
+  border-bottom-color: var(--bsky-nav-primary);
+  color: var(--bsky-nav-text);
+}
+
+.bsky-nav-bar-tasks[data-button-style="Underlined tabs"] .bsky-nav-bar-task-count {
+  color: var(--bsky-nav-link);
+}
+
+/* Outlined chips */
+.bsky-nav-bar-tasks[data-button-style="Outlined chips"] .bsky-nav-bar-task {
+  border: 1px solid var(--bsky-nav-border-strong);
+  border-radius: var(--bsky-nav-radius-full);
+}
+
+.bsky-nav-bar-tasks[data-button-style="Outlined chips"] .bsky-nav-bar-task:hover {
+  background-color: var(--bsky-nav-bg-subtle);
+}
+
+.bsky-nav-bar-tasks[data-button-style="Outlined chips"] .bsky-nav-bar-task[aria-current] {
+  border-color: var(--bsky-nav-primary);
+  background-color: var(--bsky-nav-task-tint);
+}
+
+.bsky-nav-bar-tasks[data-button-style="Outlined chips"] .bsky-nav-bar-task-count {
+  padding-right: 3px;
+  color: var(--bsky-nav-link);
+}
+
+.bsky-nav-bar-tasks[data-button-style="Outlined chips"] .bsky-nav-bar-task[aria-current] .bsky-nav-bar-task-count {
+  color: inherit;
+}
+
+/* Windows 95: raised, and pressed in while current */
+.bsky-nav-bar-tasks[data-button-style="Windows 95"] {
+  --bsky-nav-task-light: var(--bsky-nav-bg);
+  --bsky-nav-task-shade: var(--bsky-nav-text-low);
+}
+
+/* There the background is the darkest color */
+html:is([data-bsky-nav-theme="dim"], [data-bsky-nav-theme="dark"]) .bsky-nav-bar-tasks[data-button-style="Windows 95"] {
+  --bsky-nav-task-light: var(--bsky-nav-text-low);
+  --bsky-nav-task-shade: var(--bsky-nav-bg);
+}
+
+.bsky-nav-bar-tasks[data-button-style="Windows 95"] .bsky-nav-bar-task {
+  border: 1px solid var(--bsky-nav-border-strong);
+  border-radius: 2px;
+  background-color: var(--bsky-nav-bg-strong);
+  box-shadow:
+    inset 1px 1px 0 var(--bsky-nav-task-light),
+    inset -1px -1px 0 var(--bsky-nav-task-shade);
+}
+
+.bsky-nav-bar-tasks[data-button-style="Windows 95"] .bsky-nav-bar-task:hover {
+  background-color: var(--bsky-nav-border-strong);
+}
+
+.bsky-nav-bar-tasks[data-button-style="Windows 95"] .bsky-nav-bar-task:is(:active, [aria-current]) {
+  /* What is on it moves along */
+  padding-top: 2px;
+  background-color: var(--bsky-nav-bg-subtle);
+  box-shadow:
+    inset 1px 1px 0 var(--bsky-nav-task-shade),
+    inset 2px 2px 1px var(--bsky-nav-shadow-color),
+    inset -1px -1px 0 var(--bsky-nav-task-light);
+}
+
 .bsky-nav-bar-panel {
   box-sizing: border-box;
   position: absolute;
@@ -7482,6 +7699,7 @@ main[role="main"] [data-testid="loadLatestBtn"] {
 
 .bsky-nav-bar-list {
   min-height: 0;
+  box-sizing: border-box;
   margin: 0;
   padding: 0;
   overflow-y: auto;
@@ -7502,8 +7720,52 @@ main[role="main"] [data-testid="loadLatestBtn"] {
 .bsky-nav-bar-item {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 0 4px;
   padding-right: 8px;
+}
+
+/* A reply is a step further in than the one it answers, down to the last level there is room for */
+.bsky-nav-bar-item {
+  --bsky-nav-bar-level: 1;
+  --bsky-nav-bar-max-level: 4;
+  --bsky-nav-bar-step: 20px;
+  flex-wrap: wrap;
+  padding-left: calc((min(var(--bsky-nav-bar-level), var(--bsky-nav-bar-max-level)) - 1) * var(--bsky-nav-bar-step));
+}
+
+.bsky-nav-bar-level-2 {
+  --bsky-nav-bar-level: 2;
+}
+
+.bsky-nav-bar-level-3 {
+  --bsky-nav-bar-level: 3;
+}
+
+.bsky-nav-bar-level-4 {
+  --bsky-nav-bar-level: 4;
+}
+
+.bsky-nav-bar-level-5 {
+  --bsky-nav-bar-level: 5;
+}
+
+/* Who wrote the post a reply answers, where that isn't listed: in its place, a step further out than
+   the reply unless both are at the last level */
+.bsky-nav-bar-to {
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  width: 100%;
+  margin-left: calc((min(var(--bsky-nav-bar-level) - 1, var(--bsky-nav-bar-max-level)) - min(var(--bsky-nav-bar-level), var(--bsky-nav-bar-max-level))) * var(--bsky-nav-bar-step));
+  padding: 4px 8px 0 12px;
+  overflow: hidden;
+  color: var(--bsky-nav-text-medium);
+  font-size: var(--bsky-nav-font-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bsky-nav-bar-to:empty {
+  display: none;
 }
 
 .bsky-nav-bar-group {
@@ -7538,21 +7800,54 @@ main[role="main"] [data-testid="loadLatestBtn"] {
 }
 
 .bsky-nav-bar-item .bsky-nav-bar-main {
+  width: auto;
   padding-block: 5px;
 }
 
-/* A topic opens and closes; the other headings are links */
-.bsky-nav-bar-main[aria-expanded]::before {
-  content: '';
+/* The arrow of what has something below it is in the room left of the text, which stays where it is
+   without one. A topic's whole heading is its button, the other headings and the rows are links with
+   a button of their own for it. */
+.bsky-nav-bar-group .bsky-nav-bar-main {
+  padding-left: 16px;
+}
+
+button.bsky-nav-bar-main {
+  position: relative;
+}
+
+.bsky-nav-bar-fold {
+  position: relative;
+  z-index: 1;
   flex: none;
-  align-self: center;
+  align-self: stretch;
+  width: 24px;
+  min-height: 24px;
+  /* Takes no room, with the gap after it */
+  margin: 0 -28px 0 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.bsky-nav-bar-fold::before,
+button.bsky-nav-bar-main::before {
+  content: '';
+  position: absolute;
+  top: calc(50% - 4px);
+  left: 3px;
   border: 4px solid transparent;
   border-left: 6px solid var(--bsky-nav-text-medium);
   border-right: 0;
 }
 
-.bsky-nav-bar-main[aria-expanded="true"]::before {
+.bsky-nav-bar-fold[aria-expanded="true"]::before,
+button.bsky-nav-bar-main[aria-expanded="true"]::before {
   transform: rotate(90deg);
+}
+
+.bsky-nav-bar-fold:hover::before {
+  border-left-color: var(--bsky-nav-text);
 }
 
 /* The dot of a row: filled in while it is unread */
@@ -7583,7 +7878,9 @@ main[role="main"] [data-testid="loadLatestBtn"] {
 
 .bsky-nav-bar-main:focus-visible,
 .bsky-nav-bar-clear:focus-visible,
-.bsky-nav-bar-remove:focus-visible {
+.bsky-nav-bar-remove:focus-visible,
+.bsky-nav-bar-watch:focus-visible,
+.bsky-nav-bar-mute:focus-visible {
   outline: var(--bsky-nav-ring-width) solid var(--bsky-nav-accent);
   outline-offset: -2px;
   border-radius: var(--bsky-nav-radius-sm);
@@ -7597,11 +7894,17 @@ main[role="main"] [data-testid="loadLatestBtn"] {
   text-overflow: ellipsis;
 }
 
-.bsky-nav-bar-group-count {
+.bsky-nav-bar-group-count,
+.bsky-nav-bar-below {
   flex: none;
   color: var(--bsky-nav-accent);
   font-size: var(--bsky-nav-font-xs);
   font-weight: 600;
+}
+
+.bsky-nav-bar-group-count:empty,
+.bsky-nav-bar-below:empty {
+  display: none;
 }
 
 .bsky-nav-bar-group-snippet,
@@ -7670,8 +7973,72 @@ main[role="main"] [data-testid="loadLatestBtn"] {
   text-align: center;
 }
 
+/* A trending topic's row: the name has the room it needs, and the description what is left */
+.bsky-nav-bar-trend .bsky-nav-bar-name {
+  flex: 0 1 auto;
+  max-width: none;
+}
+
+.bsky-nav-bar-title-icon svg {
+  margin-right: 5px;
+  vertical-align: -1px;
+}
+
+.bsky-nav-bar-watch,
+.bsky-nav-bar-mute {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--bsky-nav-text-medium);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.bsky-nav-bar-watch svg {
+  width: 16px;
+  height: 16px;
+}
+
+.bsky-nav-bar-watch[aria-pressed="true"] {
+  color: var(--bsky-nav-accent);
+}
+
+.bsky-nav-bar-watch[aria-pressed="true"] .bsky-nav-watched-topic-bell-body {
+  fill: currentColor;
+}
+
+/* The heading says how many are new */
+.bsky-nav-bar-group .bsky-nav-watch-count {
+  display: none;
+}
+
+/* The bell of a reply's row, the size of the × beside it */
+.bsky-nav-watch-btn.bsky-nav-bar-bell {
+  flex: none;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 4px;
+}
+
+.bsky-nav-bar-bell .bsky-nav-watch-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
 .bsky-nav-bar-clear:hover,
-.bsky-nav-bar-remove:hover {
+.bsky-nav-bar-remove:hover,
+.bsky-nav-bar-watch:hover,
+.bsky-nav-bar-mute:hover {
   background-color: var(--bsky-nav-bg-strong);
   color: var(--bsky-nav-text);
 }
@@ -7680,26 +8047,19 @@ main[role="main"] [data-testid="loadLatestBtn"] {
   padding: 6px 12px 10px;
 }
 
-/* The post open below its row (OpenPost.js), whose text starts where the row's does. The row has
-   the author and the time already */
-.bsky-nav-bar-item[data-bar-open] {
-  flex-wrap: wrap;
-}
-
-.bsky-nav-bar-item[data-bar-open] > .bsky-nav-bar-main {
-  width: auto;
-}
-
 /* The whole text is below, but this stays part of the row's name for screen readers */
 .bsky-nav-bar-item[data-bar-open] .bsky-nav-bar-snippet {
   opacity: 0;
 }
 
+/* The post open below its row (OpenPost.js), whose text starts where the row's does. The row has
+   the author and the time already */
 .bsky-nav-bar-post {
   box-sizing: border-box;
   position: relative;
   flex: 0 0 100%;
   min-width: 0;
+  margin-top: 4px;
   padding: 0 0 6px 28px;
 }
 
@@ -7766,10 +8126,61 @@ main[role="main"] [data-testid="loadLatestBtn"] {
   outline-offset: -2px;
 }
 
-/* The date range is the counts' tooltip in the bar's row; the panel has room for it */
-.bsky-nav-bar-row .bsky-nav-bar-dates,
+/* The post of the row the mouse is on, right above it (src/bar/HoverPost.js) */
+.bsky-nav-bar-hover-post {
+  box-sizing: border-box;
+  position: fixed;
+  z-index: var(--z-tooltip);
+  width: 460px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--bsky-nav-border);
+  border-radius: var(--bsky-nav-radius-md);
+  background-color: var(--bsky-nav-surface);
+  box-shadow: var(--bsky-nav-shadow-md);
+  color: var(--bsky-nav-text);
+  font-family: var(--bsky-nav-font-family);
+}
+
+.bsky-nav-bar-hover-post[hidden] {
+  display: none;
+}
+
+.bsky-nav-bar-hover-post .sidecar-post {
+  border: 0;
+}
+
+.bsky-nav-bar-hover-post .sidecar-post-content {
+  white-space: pre-line;
+}
+
+.bsky-nav-video {
+  display: block;
+  width: 100%;
+  max-height: var(--bsky-nav-embed-media-max, 60vh);
+  margin-top: 8px;
+  border-radius: var(--bsky-nav-radius-md);
+  background-color: #000;
+}
+
+.bsky-nav-bar-hover-note {
+  margin: 0;
+  padding: 10px 12px;
+  color: var(--bsky-nav-text-medium);
+  font-size: var(--bsky-nav-font-sm);
+}
+
+/* The date range is the counts' tooltip; the panel has room for it */
+:is(.bsky-nav-bar-row, .toolbar-row) .bsky-nav-bar-dates,
 .bsky-nav-bar-info:empty {
   display: none;
+}
+
+/* The post counts in the feed's toolbar */
+.toolbar-row > #infoIndicator {
+  flex: none;
+  font-size: var(--bsky-nav-font-sm);
+  white-space: nowrap;
 }
 
 /* On narrow screens the panel can take more of the window, and has the page's counts below its
@@ -7817,6 +8228,10 @@ main[role="main"] [data-testid="loadLatestBtn"] {
     min-height: 40px;
   }
 
+  .bsky-nav-bar-task {
+    height: 40px;
+  }
+
   .bsky-nav-bar-toggle {
     min-width: 40px;
     align-items: center;
@@ -7835,9 +8250,36 @@ main[role="main"] [data-testid="loadLatestBtn"] {
     width: 40px;
   }
 
+  .bsky-nav-bar-watch,
+  .bsky-nav-bar-mute {
+    width: 40px;
+    height: 40px;
+  }
+
+  /* What says how much is hidden needs its room, or none is left for the text */
+  .bsky-nav-bar-item .bsky-nav-bar-main[aria-expanded="false"] :is(.bsky-nav-bar-handle, .bsky-nav-bar-time) {
+    display: none;
+  }
+
+  .bsky-nav-bar-fold {
+    width: 28px;
+    min-height: 40px;
+    margin-right: -32px;
+  }
+
+  .bsky-nav-watch-btn.bsky-nav-bar-bell,
+  .bsky-nav-bar-post .bsky-nav-watch-btn {
+    min-width: 40px;
+    height: 40px;
+  }
+
   .bsky-nav-bar-item,
   .bsky-nav-bar-group {
     padding-right: 4px;
+  }
+
+  .bsky-nav-bar-item {
+    --bsky-nav-bar-max-level: 2;
   }
 
   .bsky-nav-bar-row .toolbar-icon {
@@ -8050,6 +8492,20 @@ main[role="main"] [data-testid="loadLatestBtn"] {
   color: var(--bsky-nav-accent);
 }
 
+.bsky-nav-watch-btn[hidden] {
+  display: none;
+}
+
+/* The last action in the footer of a post the script draws; the others share the rest */
+.bsky-nav-watch-btn.sidecar-count-watch {
+  flex: none;
+  padding: var(--bsky-nav-action-pad);
+}
+
+.bsky-nav-watch-btn.sidecar-count-watch:not(.bsky-nav-watch-btn-watched) {
+  color: var(--bsky-nav-icon);
+}
+
 .bsky-nav-watch-icon,
 .bsky-nav-watch-icon svg {
   display: block;
@@ -8111,6 +8567,51 @@ main[role="main"] [data-testid="loadLatestBtn"] {
 .bsky-nav-watch-menu [role='menuitemcheckbox']:hover,
 .bsky-nav-watch-menu .bsky-nav-menu-item-selected {
   background: var(--bsky-nav-bg-muted);
+}
+
+/* How deep the replies go, below Replies and in line with its label */
+.bsky-nav-watch-menu-depth {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 12px;
+  align-items: baseline;
+  padding: 8px 16px 6px 44px;
+}
+
+.bsky-nav-watch-menu-depth-value {
+  /* As wide as the longest, or the menu would change its width */
+  min-width: 6.5em;
+  color: var(--bsky-nav-text-medium);
+  font-size: var(--bsky-nav-font-sm);
+  text-align: right;
+}
+
+.bsky-nav-watch-menu-depth input {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: 24px;
+  margin: 0;
+  accent-color: var(--bsky-nav-accent);
+  cursor: pointer;
+  outline: none;
+}
+
+.bsky-nav-watch-menu-depth:has(input:focus-visible) {
+  box-shadow: inset 0 0 0 var(--bsky-nav-ring-width, 2px) var(--bsky-nav-accent);
+}
+
+.bsky-nav-watch-menu-depth-off {
+  opacity: 0.5;
+}
+
+.bsky-nav-watch-menu-depth-off input {
+  cursor: default;
+}
+
+@media (max-width: 800px), (pointer: coarse) {
+  .bsky-nav-watch-menu-depth input {
+    height: 40px;
+  }
 }
 
 .bsky-nav-watch-menu [role='menuitemcheckbox']:focus-visible {
@@ -8409,7 +8910,7 @@ html[data-bsky-nav-theme="dark"] {
   overflow-wrap: anywhere;
 }
 
-/* What a watched post reports (Replies / Reposts / Quotes), as checkboxes */
+/* What a watched post reports (Replies / Reposts / Quotes), as checkboxes, and how deep */
 .bsky-nav-watched-kinds {
   display: flex;
   flex-wrap: wrap;
@@ -8443,6 +8944,32 @@ html[data-bsky-nav-theme="dark"] {
 }
 
 .bsky-nav-watched-kind-toggle input:focus-visible {
+  outline: var(--bsky-nav-ring-width) solid var(--bsky-nav-accent);
+  outline-offset: 1px;
+}
+
+.bsky-nav-watched-depth {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.bsky-nav-watched-depth select {
+  padding: 2px 4px;
+  border: 1px solid var(--bsky-nav-border-strong);
+  border-radius: 4px;
+  background: var(--bsky-nav-surface);
+  color: var(--bsky-nav-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.bsky-nav-watched-depth select:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.bsky-nav-watched-depth select:focus-visible {
   outline: var(--bsky-nav-ring-width) solid var(--bsky-nav-accent);
   outline-offset: 1px;
 }

@@ -185,3 +185,37 @@ test('parseWatchRows normalizes read marks and drops invalid ones', () => {
   assert.deepEqual(parsed.unseen, [cleaned, entry]);
   assert.deepEqual(parsed.quotes.unseen, [cleaned, entry]);
 });
+
+test('parseWatchRows keeps valid branches and paths, and drops the rest', () => {
+  const off = { on: false, at: '2026-11-27T12:00:00Z' };
+  const unseen = [
+    { uri: 'at://a/p/1', path: ['x', 'y'], to: 'b.test' },
+    { uri: 'at://a/p/2', path: [], to: 5 },
+    { uri: 'at://a/p/3', path: 'x', to: '' },
+    { uri: 'at://a/p/4', path: ['x', 5] },
+  ];
+  const map = parseWatchRows([
+    record('p1', { branches: { a: off, b: { on: 1, at: NOW } }, unseen }),
+    record('p2', { branches: [] }),
+  ]);
+  assert.deepEqual(map.p1.branches, { a: { on: false, at: NOW } });
+  assert.deepEqual(
+    map.p1.unseen.map((entry) => entry.path),
+    [['x', 'y'], [], undefined, undefined]
+  );
+  assert.equal(map.p1.unseen[0].to, 'b.test');
+  assert.ok(map.p1.unseen.slice(1).every((entry) => !('to' in entry)));
+  assert.equal('branches' in map.p2, false);
+});
+
+test('parseWatchRows keeps valid skipped replies only', () => {
+  const good = { uri: 'at://a/app.bsky.feed.post/1', indexedAt: '2026-11-27T12:00:00Z' };
+  const map = parseWatchRows([
+    record('p1', { skipped: [good, { uri: good.uri }, { indexedAt: NOW }, null, 'x'] }),
+    record('p2', { skipped: 'x' }),
+    record('p3', { skipped: [] }),
+  ]);
+  assert.deepEqual(map.p1.skipped, [{ uri: good.uri, indexedAt: NOW }]);
+  assert.equal('skipped' in map.p2, false);
+  assert.equal('skipped' in map.p3, false);
+});

@@ -1,5 +1,8 @@
 // Pure helpers for diffing a post's reply tree against what a watch already knows.
 
+import { replyLevelOf } from './reach.js';
+import { profileSegment } from './watchCopy.js';
+
 /** How many levels of replies to request when fetching a thread. */
 export const THREAD_DEPTH = 50;
 
@@ -52,17 +55,29 @@ export function postInfo(post) {
 /**
  * Collect every reply below the root of a thread, at any depth.
  * @param {object} thread
- * @returns {object[]} ReplyInfo[], deduplicated by URI, oldest first
+ * @returns {object[]} ReplyInfo[], deduplicated by URI, oldest first, each with its `path`: the
+ *   rkeys of the replies above it, from the top, without the root, and its `level` (see reach.js).
+ *   One that answers another reply also has `to`: the handle of that one's author, or the DID without
+ *   a handle
  */
 export function collectReplies(thread) {
   const found = new Map();
-  const stack = [...(thread?.replies || [])];
+  const authorDid = thread?.post?.author?.did;
+  const stack = (thread?.replies || []).map((node) => ({ node, path: [], to: '', level: 1 }));
   while (stack.length > 0) {
-    const node = stack.pop();
+    const { node, path, to, level } = stack.pop();
     const post = node?.post;
     if (!post) continue;
-    if (!found.has(post.uri)) found.set(post.uri, postInfo(post));
-    if (node.replies) stack.push(...node.replies);
+    if (!found.has(post.uri)) {
+      found.set(post.uri, { ...postInfo(post), path, level, ...(to && { to }) });
+    }
+    const below = [...path, post.uri.split('/').pop()];
+    const author = profileSegment(post.author?.handle, post.author?.did);
+    const isByAuthor = Boolean(authorDid) && post.author?.did === authorDid;
+    const replyLevel = replyLevelOf(level, isByAuthor);
+    for (const reply of node.replies || []) {
+      stack.push({ node: reply, path: below, to: author, level: replyLevel });
+    }
   }
   return [...found.values()].sort((a, b) =>
     a.indexedAt < b.indexedAt ? -1 : a.indexedAt > b.indexedAt ? 1 : 0
@@ -70,19 +85,22 @@ export function collectReplies(thread) {
 }
 
 /**
- * Split replies into those a watch has not seen yet.
+ * Split replies into those a watch has not seen yet, the ones it skipped (see watchRecords.js)
+ * included.
  * @param {object[]} replies ReplyInfo[]
- * @param {{known?: string[], knownBefore?: string|null}} record
+ * @param {{known?: string[], knownBefore?: string|null, skipped?: {uri: string}[]}} record
  * @param {string} selfDid
  * @returns {{newReplies: object[], ownNew: object[]}}
  */
 export function findNewReplies(replies, record, selfDid) {
   const known = new Set(record.known || []);
+  const skipped = new Set((record.skipped || []).map((reply) => reply.uri));
   const newReplies = [];
   const ownNew = [];
   for (const reply of replies) {
     if (known.has(reply.uri)) continue;
-    if (record.knownBefore && reply.indexedAt <= record.knownBefore) continue;
+    const isDated = record.knownBefore && reply.indexedAt <= record.knownBefore;
+    if (isDated && !skipped.has(reply.uri)) continue;
     (reply.authorDid === selfDid ? ownNew : newReplies).push(reply);
   }
   return { newReplies, ownNew };

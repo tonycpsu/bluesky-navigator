@@ -19,7 +19,6 @@ function clearedMessage(groups) {
  * @param {object} options.watchService
  * @param {object} options.topicService
  * @param {object} options.pendingClears PendingClears
- * @param {string[]} options.announcedIds the topics the trending line is about
  * @param {(uris: Set<string>) => string[]} options.forgetRead takes topic posts out of those read in
  *   the bar, in every topic, and gives their rows
  * @param {(readRows: string[]) => void} options.onUndone called once they are back, with those rows
@@ -28,20 +27,21 @@ function clearedMessage(groups) {
  */
 export function clearGroups(
   groups,
-  { watchService, topicService, pendingClears, announcedIds, forgetRead, onUndone }
+  { watchService, topicService, pendingClears, forgetRead, onUndone }
 ) {
   const ofKind = (kind) => groups.filter((group) => group.kind === kind);
   const select = (kind, nameOf) =>
     new Map(ofKind(kind).map((group) => [groupId(group), new Set(group.rows.map(nameOf))]));
   const threads = select('thread', (row) => row.key);
   const topics = select('topic', (row) => row.uri);
+  const trends = new Set(
+    ofKind('trending').flatMap(({ rows }) => rows.map(({ trend }) => trend.topicId))
+  );
   const wasRead = forgetRead(new Set([...topics.values()].flatMap((uris) => [...uris])));
   const holds = [];
   if (threads.size > 0) holds.push(watchService.holdDismissal(threads));
   if (topics.size > 0) holds.push(topicService.holdSeen(topics));
-  if (ofKind('trending').length > 0) {
-    holds.push(topicService.holdAnnounced(new Set(announcedIds)));
-  }
+  if (trends.size > 0) holds.push(topicService.holdAnnounced(trends));
   const entry = pendingClears.add(Object.assign({}, ...holds.map((hold) => hold.pending)), SHOW_MS);
   let isLeaving = false;
   const toast = showMuteToast({

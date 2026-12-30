@@ -3,21 +3,54 @@
 // page and above the row, whose height alone counts as the bar's (BAR_ROW_SELECTOR).
 
 import { guardButtonKeys, ignoreHeldKey } from '../buttonKeys.js';
+import { showMessageToast } from '../markdownLinks/backupPost.js';
 import { renderPostHtml } from '../renderPost.js';
-import { isRepostMenuOpenFrom, onPostAction } from '../sidecarActions.js';
+import {
+  actionOn,
+  isRepostMenuOpenFrom,
+  onPostAction,
+  openSidecarRepostMenu,
+  toggleSidecarAction,
+} from '../sidecarActions.js';
+import { showMuteToast } from '../topics/muteToast.js';
+import { muteTopic } from '../topics/muteTopic.js';
+import { LIMIT_MESSAGE, TOPICS_OFF_MESSAGE } from '../topics/topicsPanel.js';
 import { TOPICS_CHANGED_EVENT } from '../topics/TopicService.js';
 import { announceToScreenReader, isModalOpen, isUserTyping } from '../utils.js';
 import { REAL_TIMERS } from '../watch/pollerTools.js';
+import { learnPost } from '../watch/replyPaths.js';
+import {
+  WATCH_BUTTON_CLASS,
+  installWatchButtonClicks,
+  onBellPress,
+  noteLimit,
+  openBellMenu,
+  pressBell,
+  refreshWatchButtons,
+} from '../watch/watchButton.js';
+import { watchStoppedMessage } from '../watch/watchCopy.js';
+import { watchMenuAnchor } from '../watch/watchMenu.js';
 import { OPEN_WATCHED_TAB_EVENT, WATCH_CHANGED_EVENT } from '../watch/WatchService.js';
-import { ROWS_PER_PAGE, barItems, summaryHtml, toggleLabel } from './barHtml.js';
-import { arrange, buildGroups, groupId, rowId, shownKeys, summarize } from './barModel.js';
+import { ROWS_PER_PAGE, barItems, rowBellInfo, summaryHtml, toggleLabel } from './barHtml.js';
+import {
+  arrange,
+  buildGroups,
+  extendOrder,
+  groupId,
+  rowId,
+  shownKeys,
+  summarize,
+  visibleRows,
+} from './barModel.js';
 import { BarPanel, PANEL_ID } from './BarPanel.js';
 import { clearGroups } from './clearing.js';
+import { HoverPost } from './HoverPost.js';
 import { createNewsAnnouncer } from './newsAnnouncer.js';
 import { OpenPost } from './OpenPost.js';
 import { PostLoader } from './PostLoader.js';
+import { TASK_SELECTOR, TaskButtons } from './TaskButtons.js';
 
-/** Dispatched on `document` to open the panel, or to close it. */
+/** Dispatched on `document` to go to the panel, which opens if needed, or to close it from there. */
 export const TOGGLE_BAR_EVENT = 'bsky-nav-toggle-bar';
 
 const TOGGLE_CLASS = 'bsky-nav-bar-toggle';
@@ -30,6 +63,9 @@ const NARROW = '(max-width: 800px)';
 const isTextField = (el) => Boolean(el?.matches('input, textarea') || el?.isContentEditable);
 const hasModifier = (event) => event.ctrlKey || event.metaKey || event.shiftKey || event.altKey;
 
+/** Whether an item of the panel is the heading of a watched thread. */
+const isThreadHeading = (item) => item?.group.kind === 'thread' && item.id === item.group.key;
+
 export class NotificationBar {
   constructor() {
     this.watchService = null;
@@ -40,19 +76,25 @@ export class NotificationBar {
     this.markPostsRead = null;
     this.canShow = null;
     this.renderOptions = null;
+    this.getNewsStyle = null;
+    this.getButtonStyle = null;
     this.loader = null;
     this.isOpen = false;
-    // While the panel is open: the topics expanded, how many rows groups list, the keys of all it
-    // has listed, in order (Undo puts things back in their places), and the rows (rowId) of the
-    // topic posts read in it
+    // While the panel is open: the topics expanded, the threads and replies collapsed, how many rows
+    // groups list, the keys of all it has listed, in order (Undo puts things back in their places),
+    // and the rows (rowId) of the topic posts read in it
     this.expanded = new Set();
+    this.collapsed = new Set();
     this.shown = new Map();
     this.order = null;
     this.readTopicRows = new Set();
+    // Also while it is open: the ids of the trending topics watched from their rows, which stay
+    this.watchedTrends = new Set();
     // The OpenPost below the row the reader is on, or null
     this.reading = null;
+    // The HoverPost: the post of the row the mouse is on
+    this.hoverPost = null;
     this.groups = [];
-    this.announcedIds = [];
     // The last "Mark all" (see clearGroups)
     this.clearing = null;
     this.returnFocus = null;
@@ -62,6 +104,12 @@ export class NotificationBar {
     this.button = null;
     this.summary = '';
     this.newsShown = false;
+    // The TaskButtons beside it, which show nothing unless the settings say so
+    this.tasks = null;
+    // The keys of `_groupKeys`, with those gone since the panel opened still in their places
+    this.groupOrder = [];
+    // Whether the press on the bar under way is a finger's
+    this.isTouch = false;
     this.noteCount = createNewsAnnouncer({ announce: announceToScreenReader, timers: REAL_TIMERS });
     this.panel = new BarPanel({
       onCurrent: (item, how) => this._onCurrent(item, how),
@@ -83,6 +131,8 @@ export class NotificationBar {
    * @param {(changes: Map<string, boolean>) => void} options.markPostsRead as in readPosts.js
    * @param {(post: object) => boolean} options.canShow whether a loaded post may be shown
    * @param {() => object} options.renderOptions for `renderPostHtml`
+   * @param {() => 'Summary'|'Buttons'} options.getNewsStyle how the row shows what is new
+   * @param {() => string} options.getButtonStyle how those buttons look, as in the settings
    */
   init({
     watchService,
@@ -94,6 +144,8 @@ export class NotificationBar {
     markPostsRead,
     canShow,
     renderOptions,
+    getNewsStyle,
+    getButtonStyle,
   }) {
     this.watchService = watchService;
     this.topicService = topicService;
@@ -103,26 +155,58 @@ export class NotificationBar {
     this.markPostsRead = markPostsRead;
     this.canShow = canShow;
     this.renderOptions = renderOptions;
-    this.loader = new PostLoader({ getPosts });
+    this.getNewsStyle = getNewsStyle;
+    this.getButtonStyle = getButtonStyle;
+    this.loader = new PostLoader({
+      getPosts: async (uris) => {
+        const posts = await getPosts(uris);
+        // For their bells: a quote or a topic's post can be a reply in a watched thread
+        posts.forEach(learnPost);
+        return posts;
+      },
+    });
     onPostAction((change) => this.loader.noteAction(change));
 
     this.button = document.createElement('button');
     this.button.type = 'button';
     this.button.className = TOGGLE_CLASS;
     this.button.setAttribute('aria-controls', PANEL_ID);
-    guardButtonKeys(`.${TOGGLE_CLASS}`, { once: true });
-    uiManager.setToggle(this.button);
-    const { news, info, controls } = uiManager.getBarSections();
-    // The focus stays where it was, so that closing can give it back
-    news.addEventListener('mousedown', (event) => event.preventDefault());
-    let isTouch = false;
-    news.addEventListener('pointerdown', (event) => (isTouch = event.pointerType === 'touch'));
-    news.addEventListener('click', () => {
-      this.toggle({ isTouch });
-      isTouch = false;
+    // On a page without a handler nothing else does
+    installWatchButtonClicks();
+    onBellPress((button) => {
+      const item = this.panel.el.contains(button) ? this.panel.itemOf(button) : null;
+      // Not that of the post open below a row
+      if (!isThreadHeading(item)) return false;
+      this._stopWatching(item);
+      return true;
     });
+    guardButtonKeys(`.${TOGGLE_CLASS}, ${TASK_SELECTOR}`, { once: true });
+    uiManager.setToggle(this.button);
+    const { news, tasks, info, controls } = uiManager.getBarSections();
+    this.tasks = new TaskButtons(tasks, {
+      onPress: (key) => this._goToGroup(key),
+      onMore: (key) => this._showGroup(key),
+      onFocusLost: () => this.button.focus({ preventScroll: true }),
+    });
+    news.addEventListener('click', () => this.toggle({ isTouch: this.isTouch }));
+    for (const section of [news, tasks]) {
+      // The focus stays where it was, so that closing can give it back
+      section.addEventListener('mousedown', (event) => event.preventDefault());
+      section.addEventListener('pointerdown', (event) => {
+        this.isTouch = event.pointerType === 'touch';
+      });
+      // Comes last: a click without a pointer, by a key, may be next
+      section.addEventListener('click', () => (this.isTouch = false));
+    }
     news.closest('.bsky-nav-bar-summary').before(this.panel.el);
     this.panel.el.addEventListener('mousedown', (event) => this._onMousedown(event));
+    this.hoverPost = new HoverPost({
+      panel: this.panel.el,
+      itemOf: (target) => this.panel.itemOf(target),
+      load: (uri) => this._postHtml(uri),
+      isOpen: (item) => item.id === this.reading?.id,
+      focusPanel: () => this.panel.focus(undefined, { reveal: false, isWaiting: true }),
+    });
     const narrow = window.matchMedia(NARROW);
     const placeInfo = () => (narrow.matches ? this.panel.el.append(info) : controls.before(info));
     narrow.addEventListener('change', placeInfo);
@@ -133,7 +217,11 @@ export class NotificationBar {
     // Ahead of the handlers' document-level capture listener and bsky.app's own
     window.addEventListener('keydown', (event) => this._onKeydown(event), true);
     window.addEventListener('pagehide', () => this._save());
-    document.addEventListener(TOGGLE_BAR_EVENT, () => this.toggle());
+    document.addEventListener(TOGGLE_BAR_EVENT, () => {
+      if (this.isOpen && !this.panel.hasFocus()) this._enter();
+      else this.toggle();
+    });
+    // The topics' event also comes when settings are saved, such as how the row shows what is new
     for (const type of [WATCH_CHANGED_EVENT, TOPICS_CHANGED_EVENT]) {
       document.addEventListener(type, () => this._scheduleRender());
     }
@@ -142,7 +230,7 @@ export class NotificationBar {
   }
 
   /**
-   * Open the panel, with every topic collapsed.
+   * Open the panel, with every topic collapsed and all else expanded.
    * @param {object} [options]
    * @param {boolean} [options.focus] give its first heading the keyboard focus
    */
@@ -171,15 +259,22 @@ export class NotificationBar {
     this.returnFocus = null;
     if (hadFocus) document.activeElement.blur();
     this.expanded.clear();
+    this.collapsed.clear();
     this.shown.clear();
     this.readTopicRows.clear();
+    this.watchedTrends.clear();
+    this.topicService.settleAnnounced();
     this.order = null;
+    this.groupOrder = [];
     this.reading = null;
+    this.hoverPost.hide();
     this.panel.hide();
     this._render();
-    if (hadFocus && restoreFocus && returnFocus?.isConnected && returnFocus !== document.body) {
-      returnFocus.focus({ preventScroll: true });
-    }
+    if (!hadFocus || !restoreFocus || !returnFocus || returnFocus === document.body) return;
+    // A taskbar button goes once what it is for has been read
+    const isGoneTask = !returnFocus.isConnected && returnFocus.matches(TASK_SELECTOR);
+    const target = isGoneTask ? this.button : returnFocus;
+    if (target.isConnected) target.focus({ preventScroll: true });
   }
 
   /**
@@ -194,6 +289,37 @@ export class NotificationBar {
 
   // Internals
 
+  /** Go back to the open panel, to where the reader was in it; that reads nothing more. */
+  _enter() {
+    this.returnFocus = document.activeElement;
+    this.panel.focus(this.panel.currentId ?? this.panel.items[0]?.id, { isWaiting: true });
+  }
+
+  /** The key of the group the reader is in, or null. */
+  _currentKey() {
+    return this.panel.current()?.group.key ?? null;
+  }
+
+  /**
+   * A press on a group's taskbar button. The one of the group the reader is in closes the panel, but
+   * the trending one leads to the trending list from there too.
+   */
+  _goToGroup(key) {
+    if (key === 'trending') this._openTrending();
+    else if (key === this._currentKey()) this.toggle({ isTouch: this.isTouch });
+    else this._showGroup(key);
+  }
+
+  /** Go to a group's heading in the panel, with its rows listed; that reads nothing. */
+  _showGroup(key) {
+    this._setFold(key, true);
+    if (this.isOpen) this._render({ refit: true });
+    else this.open({ focus: false });
+    // It can have been cleared in another tab
+    const isListed = this.panel.items.some((item) => item.id === key);
+    this.panel.focus(isListed ? key : this.panel.items[0]?.id, { atTop: true });
+  }
+
   /**
    * The reader has come to another item: a post opens below its row and is read. Not if they were
    * put there as the row before was removed: that would read one post after the other.
@@ -203,6 +329,7 @@ export class NotificationBar {
     this.reading = null;
     // A repost has no post of its own
     if (item.row?.uri && !isWaiting) this._read(item);
+    this.hoverPost.update();
     // The row just left is dimmed now
     this._scheduleRender();
   }
@@ -215,7 +342,7 @@ export class NotificationBar {
     });
     this.reading = reading;
     this.panel.open(item.id, reading.el);
-    this._load(reading, row);
+    reading.loaded = this._load(reading, row);
     if (row.isRead) return;
     if (group.kind === 'topic') {
       // Listed until the panel closes, although it is seen from now on, and so in every topic that
@@ -235,19 +362,24 @@ export class NotificationBar {
     const { items } = this.panel;
     const at = items.findIndex((item) => item.id === reading.id);
     const nextUris = items.slice(at + 1).flatMap((item) => item.row?.uri || []);
-    let post;
-    let html = null;
+    const html = await this._postHtml(uri, nextUris);
+    if (this.reading !== reading) return;
+    if (html) reading.showPost(html);
+    else if (html === null) reading.showGone();
+    else reading.showFailed();
+    this.panel.contentChanged(reading.id);
+  }
+
+  /** The HTML of a post: null if the post is gone, undefined if it can't be loaded or shown. */
+  async _postHtml(uri, nextUris) {
     try {
-      post = await this.loader.load(uri, nextUris);
-      if (post && this.canShow(post)) html = renderPostHtml(post, this.renderOptions());
+      const post = await this.loader.load(uri, nextUris);
+      if (post === null) return null;
+      if (this.canShow(post)) return renderPostHtml(post, this.renderOptions());
     } catch (error) {
       console.warn('Loading a post for the notification bar failed:', error);
     }
-    if (this.reading !== reading) return;
-    if (html) reading.showPost(html);
-    else if (post === null) reading.showGone();
-    else reading.showFailed();
-    this.panel.contentChanged(reading.id);
+    return undefined;
   }
 
   _wasOpen() {
@@ -271,8 +403,7 @@ export class NotificationBar {
   _readGroups() {
     const { watchService, topicService } = this;
     const hasTopics = topicService.isEnabled();
-    const announced = hasTopics ? topicService.getAnnounced() : [];
-    this.announcedIds = announced.map((topic) => topic.topicId);
+    const announced = hasTopics ? topicService.getAnnounced(this.watchedTrends) : [];
     const groups = buildGroups({
       watches: watchService.isEnabled() ? watchService.getWatches() : [],
       topics: hasTopics ? topicService.getTopics() : [],
@@ -283,8 +414,89 @@ export class NotificationBar {
     });
     if (!this.isOpen) return groups;
     const arranged = arrange(groups, this.order);
-    this.order = [...new Set([...(this.order ?? []), ...shownKeys(arranged)])];
+    if (this.order) this._makeRoom(arranged);
+    this.order = extendOrder(this.order ?? [], shownKeys(arranged));
     return arranged;
+  }
+
+  /** Whether the rows of a thread or topic (its key), or below a reply (its id), are listed. */
+  _setFold(id, isExpanded) {
+    // Only topics start collapsed. An id starts with the key of its group
+    const isTopic = id.startsWith('topic:');
+    const changed = isTopic ? this.expanded : this.collapsed;
+    if (isExpanded === isTopic) changed.add(id);
+    else changed.delete(id);
+  }
+
+  /**
+   * Expand or collapse what is below an item. The reader stays where they are, unless that is hidden
+   * now or they weren't in the panel yet.
+   */
+  _fold(item, isExpanded) {
+    const { panel } = this;
+    this._setFold(item.id, isExpanded);
+    if (isExpanded) this._listBelow(item);
+    panel.currentId ??= item.id;
+    this._render({ fold: { id: item.id, isExpanded } });
+    if (!panel.hasFocus()) panel.focus(undefined, { reveal: false, isWaiting: true });
+  }
+
+  /** The same for the row the reader is on, which may have been scrolled out of view. */
+  _foldByKey(item, isExpanded) {
+    this.panel.focus(item.id, { isWaiting: true });
+    this._fold(item, isExpanded);
+    if (item.id !== item.group.key) return;
+    // A whole thread would leave a lot of blank room, and there is no pointer to stay under
+    this._render({ refit: true });
+    this.panel.focus(item.id, { isWaiting: true });
+  }
+
+  /** List what is below an item, or the first of it, also past the rows listed at first. */
+  _listBelow({ id, group, below }) {
+    if (!below) return;
+    const rows = visibleRows(group, this);
+    const at = rows.findIndex(({ row }) => rowId(group, row) === id);
+    const needed = at + 1 + Math.min(below.count, ROWS_PER_PAGE);
+    if (needed > (this.shown.get(group.key) ?? ROWS_PER_PAGE)) this.shown.set(group.key, needed);
+  }
+
+  /** `→`: expand what the reader is on, or go to the first row below it. */
+  _goIn() {
+    const { panel } = this;
+    const item = panel.current();
+    if (item?.isExpanded === undefined) return;
+    if (!item.isExpanded) {
+      this._foldByKey(item, true);
+      return;
+    }
+    const next = () => panel.items[panel.items.indexOf(panel.current()) + 1];
+    if (!next()?.row) {
+      this._listBelow(item);
+      this._render();
+    }
+    panel.focus(next()?.id);
+  }
+
+  /** `←`: collapse what the reader is on, or go to the row above it, or else to the heading. */
+  _goOut() {
+    const item = this.panel.current();
+    if (!item) return;
+    const { group, row, isExpanded } = item;
+    if (isExpanded) this._foldByKey(item, false);
+    else if (item.id !== group.key) {
+      this.panel.focus(row?.above ? rowId(group, { key: row.above }) : group.key);
+    }
+  }
+
+  /** Go on listing the rows listed now, also where others have come in or moved up between them. */
+  _makeRoom(groups) {
+    const listed = new Set(this.panel.items.map((item) => item.id));
+    for (const group of groups) {
+      const count = this.shown.get(group.key) ?? ROWS_PER_PAGE;
+      const rows = visibleRows(group, this);
+      const needed = rows.findLastIndex(({ row }) => listed.has(rowId(group, row))) + 1;
+      if (needed > count) this.shown.set(group.key, needed);
+    }
   }
 
   /** Several changes in a row, as when a check of the threads ends, are drawn once. */
@@ -298,24 +510,67 @@ export class NotificationBar {
     this.renderFrame = null;
     this.groups = this._readGroups();
     this._renderSummary();
-    if (!this.isOpen) return;
-    const { expanded, shown } = this;
+    if (this.isOpen) this._renderPanel(options);
+    // After the panel, which can make another item the current one
+    if (this._isTaskbar()) {
+      this.tasks.setStyle(this.getButtonStyle());
+      this.tasks.draw(this.groups, this._currentKey());
+    } else this.tasks.clear();
+    this.groupOrder = extendOrder(this.groupOrder, this._groupKeys());
+  }
+
+  /** The groups the arrow keys with Shift go through: those with a button, or all that are listed. */
+  _groupKeys() {
+    const groups = this._isTaskbar() ? this.tasks.groups : this.groups;
+    return groups.map((group) => group.key);
+  }
+
+  /**
+   * Go to the heading of the next group, or of the one before (`by` -1). The first and last are the
+   * ends.
+   */
+  _moveGroup(by) {
+    const keys = new Set(this._groupKeys());
+    const current = this._currentKey();
+    // A thread without a button, as all of it is read, still has the place it had among them. One
+    // that never had a button has its place in the list.
+    const order = this.groupOrder.includes(current)
+      ? this.groupOrder
+      : this.groups.map((group) => group.key);
+    const at = order.indexOf(current);
+    const ahead = by > 0 ? order.slice(at + 1) : order.slice(0, Math.max(at, 0)).reverse();
+    const next = ahead.find((key) => keys.has(key));
+    if (next !== undefined) this._showGroup(next);
+  }
+
+  _isTaskbar() {
+    return this.getNewsStyle() === 'Buttons';
+  }
+
+  _renderPanel(options) {
+    const { expanded, collapsed, shown } = this;
     const readingId = this.reading?.id;
-    const isReaderHere = isRepostMenuOpenFrom(this.panel.el);
-    const items = barItems(this.groups, { expanded, shown, readingId });
+    const isReaderHere =
+      isRepostMenuOpenFrom(this.panel.el) ||
+      this.panel.el.contains(watchMenuAnchor()) ||
+      this.hoverPost.isHeld();
+    const items = barItems(this.groups, { expanded, collapsed, shown, readingId });
     this.panel.draw(items, { isReaderHere, ...options });
+    refreshWatchButtons(this.panel.el);
     // Its row went while the reader was elsewhere on the page
     if (this.reading && !this.reading.el.isConnected) this.reading = null;
+    this.hoverPost.update();
   }
 
   _renderSummary() {
     const { groups, isOpen, button } = this;
     const { count, newest } = summarize(groups);
-    const html = summaryHtml({ count, newest, groups, isOpen });
+    const news = { count, newest, groups, isOpen, isTaskbar: this._isTaskbar() };
+    const html = summaryHtml(news);
     if (this.summary !== html) button.innerHTML = html;
     this.summary = html;
     button.setAttribute('aria-expanded', String(isOpen));
-    button.setAttribute('aria-label', toggleLabel({ count, newest, groups, isOpen }));
+    button.setAttribute('aria-label', toggleLabel(news));
     // A press on the page's name opens the panel too
     const hasNews = count > 0;
     if (hasNews !== this.newsShown) this.uiManager.showPageName(!hasNews);
@@ -325,11 +580,21 @@ export class NotificationBar {
 
   _onKeydown(event) {
     // A menu opened from the panel, a dialog or a text field has the focus itself
-    if (!this.isOpen || !this.panel.hasFocus() || isUserTyping() || isModalOpen()) return;
+    if (!this.isOpen || isUserTyping() || isModalOpen()) return;
+    // A bell's menu has them, whose own listener comes after this one
+    if (watchMenuAnchor()) return;
+    if (this.hoverPost.isPlaying() && this._onVideoKey(event)) return;
+    if (!this.panel.hasFocus() && !this.hoverPost.hasFocus()) return;
     // Not a shortcut of the feed's: left to the browser
     if (event.ctrlKey || event.metaKey) return;
     event.stopImmediatePropagation();
-    if (event.altKey) return;
+    if (event.altKey) {
+      // The code, not the key, since macOS Option+w types "∑"
+      if (event.code !== 'KeyW' || event.shiftKey || event.repeat) return;
+      event.preventDefault();
+      this._openWatchedTab();
+      return;
+    }
     const { panel } = this;
     const isPress = !event.repeat;
     const actions = {
@@ -337,6 +602,8 @@ export class NotificationBar {
       ArrowDown: () => panel.move(1),
       k: () => panel.move(-1),
       ArrowUp: () => panel.move(-1),
+      ArrowRight: () => (event.shiftKey ? this._moveGroup(1) : isPress && this._goIn()),
+      ArrowLeft: () => (event.shiftKey ? this._moveGroup(-1) : isPress && this._goOut()),
       Home: () => panel.focus(panel.items[0]?.id),
       End: () => panel.focus(panel.items.at(-1)?.id),
       PageDown: () => panel.page(1),
@@ -347,6 +614,12 @@ export class NotificationBar {
         else if (isPress) document.activeElement.click();
       },
       x: () => isPress && this._remove(panel.itemOf(document.activeElement)),
+      l: () => isPress && this._pressAction('like'),
+      p: () => isPress && this._pressAction('repost', { menu: true }),
+      P: () => isPress && this._pressAction('repost'),
+      w: () => isPress && this._pressBell(),
+      W: () => isPress && this._openBellMenu(),
+      M: () => isPress && this._muteTrend(panel.itemOf(document.activeElement)),
       b: () => isPress && this.close(),
       Escape: () => this.close(),
       // Firefox searches in the page with these
@@ -355,9 +628,180 @@ export class NotificationBar {
     };
     if (!Object.hasOwn(actions, event.key)) return;
     event.preventDefault();
+    this.hoverPost.hide();
     // Still held, a key that closes the panel would go on to act on the page
     if (['Enter', 'Escape'].includes(event.key)) ignoreHeldKey(event.key);
     actions[event.key]();
+  }
+
+  /**
+   * Like or repost the post the reader is on, as the feed's keys do; pressed while the post loads,
+   * once it is there. A row that has the focus only as the one before was removed is read first.
+   * @param {'like'|'repost'} action
+   * @param {{menu?: boolean}} [options] menu: open the repost menu
+   */
+  async _pressAction(action, { menu = false } = {}) {
+    if (!this.reading && this.panel.itemOf(document.activeElement)?.row?.uri) this.panel.focus();
+    const { reading } = this;
+    await reading?.loaded;
+    if (!reading || this.reading !== reading) return;
+    const button = reading.el.querySelector(`button.sidecar-action[data-action="${action}"]`);
+    if (!button) return;
+    if (menu) {
+      // It would take the focus from where the reader has gone meanwhile
+      if (!this.panel.hasFocus()) return;
+      button.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      openSidecarRepostMenu(button, { returnFocus: document.activeElement });
+    } else if (action === 'repost' && actionOn(button)) {
+      // As in the feed, the key only reposts; the menu undoes it
+      announceToScreenReader('Already reposted');
+    } else {
+      toggleSidecarAction(button);
+    }
+  }
+
+  /** The row the reader is on, what its post's bell carries, and the bell if the row has one. */
+  _bellOfRow() {
+    const { activeElement } = document;
+    const item = this.panel.itemOf(activeElement);
+    if (!item?.row?.uri) return { item, info: null, button: null };
+    const el = activeElement.closest('[data-bar-key]');
+    return {
+      item,
+      info: rowBellInfo(item.row),
+      button: el.querySelector(`.${WATCH_BUTTON_CLASS}`),
+    };
+  }
+
+  /**
+   * `w`: what the bell of the row's post does, without reading it; on a thread's or topic's heading
+   * it stops watching that, as the bell there does. A trending topic's row has a bell of its own.
+   */
+  _pressBell() {
+    const { item, info, button } = this._bellOfRow();
+    this._toggleTrend(item);
+    if (info) pressBell(info, button);
+    if (item?.id === item?.group.key) this._stopWatching(item);
+  }
+
+  /** Stop watching the thread or topic of a heading, which can be undone. */
+  _stopWatching({ group }) {
+    const id = groupId(group);
+    const name = group.name ?? group.title;
+    let undo;
+    let message;
+    // What waits for the Undo of "Mark all" is saved while the watch is there to save it in
+    this._save();
+    if (group.kind === 'thread') {
+      message = watchStoppedMessage(this.watchService.getWatch(id)?.authorHandle);
+      undo = this.watchService.unwatch(id);
+    } else if (group.kind === 'topic') {
+      message = `Stopped watching ${name}`;
+      undo = this.topicService.unwatch(id);
+      // Announced today, it would be back at once as a new trending topic
+      this.topicService.dismissAnnounced(new Set([id]));
+    }
+    if (!undo) return;
+    // From a row of it the reader goes on to what follows the heading
+    if (this._currentKey() === group.key) this.panel.currentId = group.key;
+    this._render({ byReader: true, refit: true });
+    showMuteToast({
+      message,
+      onUndo: () => {
+        if (!undo()) {
+          if (group.kind === 'thread') noteLimit(null);
+          else showMessageToast(document, `Couldn't watch ${name} again`);
+        }
+        this._render({ refit: true });
+      },
+    });
+  }
+
+  /** Watch the trending topic of a row, or stop that. The row stays until the panel closes. */
+  _toggleTrend(item) {
+    const trend = item?.row?.trend;
+    if (!trend) return;
+    const { topicService, watchedTrends } = this;
+    const { topicId } = trend;
+    const { name } = item.row;
+    if (topicService.isWatched(topicId)) {
+      watchedTrends.delete(topicId);
+      topicService.unwatch(topicId);
+      announceToScreenReader(`Stopped watching ${name}`);
+    } else {
+      const result = topicService.watch({ ...trend, name });
+      if (!result.ok) {
+        const message = result.reason === 'limit' ? LIMIT_MESSAGE : TOPICS_OFF_MESSAGE;
+        showMessageToast(document, message);
+        return;
+      }
+      watchedTrends.add(topicId);
+      announceToScreenReader(`Watching ${name}`);
+    }
+    // Posts of the topic can come or go with it
+    this.panel.anchorId = item.id;
+    this._render();
+  }
+
+  /** Mute the trending topic of a row, which goes until Undo. */
+  _muteTrend(item) {
+    const trend = item?.row?.trend;
+    if (!trend) return;
+    const result = muteTopic(
+      { ...trend, name: item.row.name },
+      {
+        onUndone: () => this._render({ refit: true }),
+        onFocusLost: () => {
+          if (this.isOpen) this.panel.focus(undefined, { isWaiting: true });
+        },
+      }
+    );
+    if (!result.ok) {
+      showMessageToast(document, result.message);
+      return;
+    }
+    this.panel.currentId = item.id;
+    this._render({ byReader: true });
+  }
+
+  /** `W`: the watch menu of the row's post, on a thread's heading that of the thread. */
+  _openBellMenu() {
+    const { item, info, button } = this._bellOfRow();
+    const watch = isThreadHeading(item) ? this.watchService.getWatch(groupId(item.group)) : null;
+    const headingBell =
+      watch &&
+      document.activeElement.closest('[data-bar-key]').querySelector(`.${WATCH_BUTTON_CLASS}`);
+    const bell = button ?? headingBell;
+    openBellMenu(info ?? watch, bell, bell ?? document.activeElement, {
+      // With less depth all that is listed below a heading can go, and the heading with it
+      onFocusLost: () => {
+        if (this.isOpen) this.panel.focus(undefined, { isWaiting: true });
+      },
+    });
+  }
+
+  /**
+   * The keys for a video playing in the post under the mouse, wherever the focus is: Escape ends it
+   * and leaves the panel open, and Space pauses it. On the full screen it has all the others too.
+   * @returns {boolean} whether the key was one of those
+   */
+  _onVideoKey(event) {
+    // With the focus on the player Enter presses its controls, and the arrows seek
+    const isPlayers =
+      this.hoverPost.isFullscreen() ||
+      (this.hoverPost.hasFocus() && ['Enter', 'ArrowLeft', 'ArrowRight'].includes(event.key));
+    const isOurs = ['Escape', ' '].includes(event.key) && !hasModifier(event);
+    if (!isOurs && !isPlayers) return false;
+    event.stopImmediatePropagation();
+    if (!isOurs) return true;
+    event.preventDefault();
+    if (event.key === 'Escape') {
+      ignoreHeldKey('Escape');
+      this.hoverPost.hide();
+    } else if (!event.repeat) {
+      this.hoverPost.togglePlay();
+    }
+    return true;
   }
 
   /**
@@ -370,15 +814,36 @@ export class NotificationBar {
   }
 
   _onClick(event) {
+    if (this.hoverPost.el.contains(event.target)) {
+      this._onHoverPostClick(event);
+      return;
+    }
     if (!this.panel.el.contains(event.target)) return;
+    if (event.target.closest(`.${WATCH_BUTTON_CLASS}`)) {
+      // watchButton.js does what it says. The rows that go or come by that don't move this one
+      const pressed = this.panel.itemOf(event.target);
+      this.panel.anchorId = pressed?.row ? pressed.id : null;
+      return;
+    }
     const action = event.target.closest('[data-bar-action]')?.getAttribute('data-bar-action');
     const item = this.panel.itemOf(event.target);
     if (action === 'clear-all') this._clear(this.groups);
     else if (action === 'clear' || action === 'remove') this._remove(item);
-    else if (action === 'toggle') this._toggleTopic(item.group);
+    else if (action === 'fold') this._fold(item, !item.isExpanded);
+    else if (action === 'toggle') this._toggleTopic(item);
     else if (action === 'more') this._showMore(item.group);
+    else if (action === 'watch') this._toggleTrend(item);
+    else if (action === 'unwatch') this._stopWatching(item);
+    else if (action === 'mute') this._muteTrend(item);
     else if (event.target.closest('a')) this._onLink(event, item);
     else if (item?.row) this._goTo(item, event.target);
+  }
+
+  /** The post under the mouse shows its media itself; its links leave the panel. */
+  _onHoverPostClick(event) {
+    if (!event.target.closest('a')) return;
+    if (!hasModifier(event) && this.hoverPost.openMedia(event.target)) event.preventDefault();
+    else this._follow(event, this.hoverPost.item);
   }
 
   /** A press on a row reads its post, as moving to it does; other links are followed. */
@@ -417,6 +882,8 @@ export class NotificationBar {
     if (group.kind === 'topic') {
       this._forgetRead(new Set([row.uri]));
       this.topicService.markListed(id, [row.uri]);
+    } else if (row.trend) {
+      this.topicService.dismissAnnounced(new Set([row.trend.topicId]));
     } else {
       this.watchService.dismiss(new Map([[id, new Set([row.key])]]));
     }
@@ -426,12 +893,11 @@ export class NotificationBar {
 
   _clear(groups) {
     if (groups.length === 0) return;
-    const { watchService, topicService, pendingClears, announcedIds, readTopicRows } = this;
+    const { watchService, topicService, pendingClears, readTopicRows } = this;
     this.clearing = clearGroups(groups, {
       watchService,
       topicService,
       pendingClears,
-      announcedIds,
       forgetRead: (uris) => this._forgetRead(uris),
       onUndone: (readRows) => {
         // Posts read in the panel are listed only until it closes, which it may have since
@@ -457,10 +923,10 @@ export class NotificationBar {
     this.clearing = null;
   }
 
-  _toggleTopic({ key }) {
-    if (!this.expanded.delete(key)) this.expanded.add(key);
-    this.panel.currentId = key;
-    this._render({ byReader: true, refit: true });
+  /** A press on a topic's heading, which goes there too. */
+  _toggleTopic(item) {
+    this._fold(item, !item.isExpanded);
+    this.panel.focus(item.id);
   }
 
   _showMore({ key }) {
@@ -472,22 +938,33 @@ export class NotificationBar {
     this.panel.focus(rows[count]?.id, { isWaiting: true });
   }
 
+  /** Leave the panel for the list of trending topics. */
+  _openTrending() {
+    this._openWatchedTab({ section: 'trending' });
+  }
+
+  /** Leave the panel for the Watched tab, which is there when it has threads or topics to show. */
+  _openWatchedTab(detail) {
+    if (!this.watchService.isEnabled() && !this.topicService.isEnabled()) return;
+    this._save();
+    this.close({ restoreFocus: false });
+    document.dispatchEvent(new window.CustomEvent(OPEN_WATCHED_TAB_EVENT, { detail }));
+  }
+
   /** A link that opens here, not in a new tab, leaves the panel; other clicks are the browser's. */
-  _follow(event, { group }) {
+  _follow(event, { group, row }) {
     const link = event.target.closest('a');
     if (hasModifier(event) || link.target === '_blank') return;
-    if (group.kind === 'trending') {
+    if (group.kind === 'trending' && !row) {
       event.preventDefault();
-      this._save();
-      this.close({ restoreFocus: false });
-      const detail = { section: 'trending' };
-      document.dispatchEvent(new window.CustomEvent(OPEN_WATCHED_TAB_EVENT, { detail }));
+      this._openTrending();
       return;
     }
     if (link.getAttribute('href') === '#') {
       event.preventDefault();
       return;
     }
+    if (row?.trend) this.topicService.dismissAnnounced(new Set([row.trend.topicId]));
     // The link's own default opens the page, after this: a link taken away now would open nothing
     this._save();
     setTimeout(() => this.close({ restoreFocus: false }), 0);

@@ -189,13 +189,15 @@ test.describe('the row', () => {
     await expect(rowsOf(page).locator('.bsky-nav-bar-post')).toHaveCount(0);
   });
 
-  test('gets them back in a wider window', async ({ page }) => {
+  test('the counts go to the toolbar in a wider window, and back', async ({ page }) => {
     await expect(counts(page)).toHaveCount(1);
     await expect(counts(page)).toBeHidden();
     await page.setViewportSize({ width: 1000, height: 844 });
-    await expect(counts(page)).toBeVisible();
-    await expect(page.locator(`${BAR} .bsky-nav-bar-dates`)).toBeHidden();
-    await expect(page.locator(`${BAR} .bsky-nav-bar-row #itemCountStats`)).toHaveCount(1);
+    await expect(page.locator('#bsky-navigator-toolbar #itemCountStats')).toBeVisible();
+    await expect(page.locator('.bsky-nav-bar-dates')).toBeHidden();
+    await expect(counts(page)).toHaveCount(0);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(counts(page)).toHaveCount(1);
   });
 });
 

@@ -9,9 +9,10 @@ export const PANEL_ID = 'bsky-nav-bar-panel';
 /** The panel's height, 0 while it is closed: messages at the bottom of the page go above it. */
 const HEIGHT_VAR = '--bsky-nav-bar-panel-height';
 const SLOT = 'data-bar-slot';
+const FOCUSABLE = 'a, button:not([data-bar-action="fold"])';
 /** On the item whose post is open below it. */
 const OPEN_ATTR = 'data-bar-open';
-const SLOT_ATTRS = ['href', 'aria-expanded', 'aria-label'];
+const SLOT_ATTRS = ['href', 'title', 'aria-expanded', 'aria-pressed', 'aria-label', 'hidden'];
 
 /** The first element of some markup. */
 export function parse(html) {
@@ -21,14 +22,15 @@ export function parse(html) {
 }
 
 /** Give an item the texts and states of its new markup, keeping its elements. */
-function update(el, fresh) {
+export function update(el, fresh) {
   el.className = fresh.className;
   for (const from of fresh.querySelectorAll(`[${SLOT}]`)) {
     const to = el.querySelector(`[${SLOT}="${from.getAttribute(SLOT)}"]`);
     if (!to) continue;
     for (const name of SLOT_ATTRS) {
       const value = from.getAttribute(name);
-      if (value !== null && to.getAttribute(name) !== value) to.setAttribute(name, value);
+      if (value === null) to.removeAttribute(name);
+      else if (to.getAttribute(name) !== value) to.setAttribute(name, value);
     }
     const isText = from.childElementCount === 0;
     if (isText && to.textContent !== from.textContent) to.textContent = from.textContent;
@@ -54,6 +56,10 @@ export class BarPanel {
     this.toldId = null;
     /** The id of the item that waits with the focus for the reader to go to it, or null. */
     this.waitingId = null;
+    /** The id of the item the next `draw` leaves in its place, if not the current one. */
+    this.anchorId = null;
+    /** By how much `_holdScroll` has lowered the list since it was last fitted. */
+    this.loweredPx = 0;
     /** Whether the last pointer that came was a finger: its tap leaves `:hover` behind. */
     this.isTouched = false;
 
@@ -94,6 +100,11 @@ export class BarPanel {
     return this.el.contains(document.activeElement);
   }
 
+  /** The item the keys act on, or undefined. */
+  current() {
+    return this.items.find((item) => item.id === this.currentId);
+  }
+
   /** The item an element is in, or undefined. */
   itemOf(target) {
     const id = target.closest?.('[data-bar-key]')?.getAttribute('data-bar-key');
@@ -123,23 +134,50 @@ export class BarPanel {
    *   closes up around what was removed, and the current item gets the focus, waiting
    * @param {boolean} [options.isReaderHere] counts the reader as in the panel, although the focus is
    *   in a menu opened from it
+   * @param {{id: string, isExpanded: boolean}} [options.fold] the item the reader has expanded or
+   *   collapsed. It stays where it is, also if it isn't the current one, and is current if that is
+   *   hidden now. For what was expanded the list gets higher, as far as it can
    */
-  draw(items, { refit = false, byReader = false, isReaderHere = false } = {}) {
+  draw(items, { refit = false, byReader = false, isReaderHere = false, fold = null } = {}) {
+    if (fold) this.anchorId = fold.id;
     const wasHidden = this.el.hidden;
     this.el.hidden = false;
     const focused = this.hasFocus() ? document.activeElement : null;
     const isHeld =
-      isReaderHere || Boolean(focused) || (this.el.matches(':hover') && !this.isTouched);
+      isReaderHere ||
+      Boolean(focused) ||
+      this.anchorId !== null ||
+      (this.el.matches(':hover') && !this.isTouched);
     const before = this.items;
+    const isRemoval = byReader && !refit && this.nodes.has(this.currentId);
+    const goneTop = isRemoval ? this._rowTop(this.currentId) : null;
     const anchors = byReader ? [] : this._anchors();
+    this.anchorId = null;
     this.items = items;
     this._sync();
     this.top.hidden = items.length === 0;
     this.list.hidden = items.length === 0;
     this.empty.hidden = items.length > 0;
-    if (refit || wasHidden || before.length === 0 || !isHeld) this._fit();
-    this._holdScroll(anchors);
-    if (!this.nodes.has(this.currentId)) this.currentId = this._nearest(before)?.id ?? null;
+    const isFitted = refit || wasHidden || before.length === 0 || !isHeld;
+    const isGrowing = Boolean(fold?.isExpanded) && !isFitted;
+    if (isFitted) this._fit();
+    else if (isGrowing) {
+      // What opens takes the room left below first
+      this.list.style.paddingBottom = '';
+      this._fit({ grow: true });
+    }
+    this._holdScroll(anchors, { isExact: !isFitted, isFixed: isGrowing });
+    if (!this.nodes.has(this.currentId)) {
+      const placeIn = (id) => before.findIndex((item) => item.id === id);
+      const goneAt = placeIn(this.currentId);
+      this.currentId = this.nodes.has(fold?.id) ? fold.id : (this._nearest(before)?.id ?? null);
+      // The next one takes its place, also if only one of the two has a line above it, for the next
+      // press of × to meet the ×. One that was hidden below it wasn't listed before.
+      const nextAt = placeIn(this.currentId);
+      if (goneTop !== null && (nextAt < 0 || nextAt > goneAt)) {
+        this._holdScroll([{ id: this.currentId, top: goneTop }], { isExact: true, grows: true });
+      }
+    }
     if (!this.nodes.has(this.toldId)) this.toldId = null;
     if (!this.nodes.has(this.waitingId)) this.waitingId = null;
     this._setTabStop();
@@ -153,9 +191,10 @@ export class BarPanel {
    * @param {string|null} [id] the current item if left out
    * @param {object} [options]
    * @param {boolean} [options.reveal] false: leave the list where it is scrolled to
+   * @param {boolean} [options.atTop] scroll it to the top of the list, to show what follows it
    * @param {boolean} [options.isWaiting] the reader didn't go there (see `onCurrent`)
    */
-  focus(id = this.currentId, { reveal = true, isWaiting = false } = {}) {
+  focus(id = this.currentId, { reveal = true, atTop = false, isWaiting = false } = {}) {
     const el = this.nodes.get(id)?.el;
     const item = this.items.find((other) => other.id === id);
     // An open one stays open
@@ -164,7 +203,8 @@ export class BarPanel {
     (el?.querySelector('[data-bar-focus]') ?? this.el).focus({ preventScroll: true });
     // Having the focus already, it wouldn't be told of
     if (item) this._tell(item);
-    if (el && reveal) this._reveal(el);
+    if (el && atTop) this.list.scrollTop += this._topOf(el);
+    else if (el && reveal) this._reveal(el);
   }
 
   /**
@@ -197,6 +237,11 @@ export class BarPanel {
     const isInView = top >= view.top - 1 && top < view.bottom;
     this._fit({ grow: true });
     if (isInView) this._reveal(el);
+  }
+
+  /** How far below the top of the list's view an item is. */
+  _topOf(el) {
+    return el.getBoundingClientRect().top - this.list.getBoundingClientRect().top;
   }
 
   /** Scroll the list to show an item, or as much of it as fits from its top. */
@@ -259,12 +304,12 @@ export class BarPanel {
     this.onCurrent(item, { isWaiting });
   }
 
-  /** Tab reaches the controls of one item: the current one, or the first. */
+  /** Tab reaches the controls of one item: the current one, or the first. Its arrow has keys. */
   _setTabStop() {
     const stop = this.currentId ?? this.items[0]?.id;
     for (const [id, { el }] of this.nodes) {
       const tabIndex = id === stop ? 0 : -1;
-      for (const control of el.querySelectorAll('a, button')) {
+      for (const control of el.querySelectorAll(FOCUSABLE)) {
         if (control.tabIndex !== tabIndex) control.tabIndex = tabIndex;
       }
     }
@@ -278,6 +323,8 @@ export class BarPanel {
       el.remove();
       this.nodes.delete(id);
     }
+    // Moving an element would take its focus, so the others are moved around it
+    const focused = document.activeElement.closest?.('[data-bar-key]');
     let next = this.list.firstElementChild;
     for (const { id, html } of this.items) {
       let node = this.nodes.get(id);
@@ -287,6 +334,11 @@ export class BarPanel {
       } else if (node.html !== html) {
         update(node.el, parse(html));
         node.html = html;
+      }
+      while (node.el === focused && node.el !== next) {
+        const other = next;
+        next = next.nextElementSibling;
+        this.list.append(other);
       }
       if (node.el === next) next = next.nextElementSibling;
       else this.list.insertBefore(node.el, next);
@@ -298,25 +350,68 @@ export class BarPanel {
     const { list } = this;
     const before = grow ? list.getBoundingClientRect().height : 0;
     list.style.height = '';
+    if (!grow) {
+      list.style.paddingBottom = '';
+      this.loweredPx = 0;
+    }
     if (this.items.length === 0) return;
-    list.style.height = `${Math.max(before, list.getBoundingClientRect().height)}px`;
+    const height = Math.max(before, list.getBoundingClientRect().height);
+    list.style.height = `${height}px`;
+    if (grow) this.loweredPx = Math.max(0, this.loweredPx - (height - before));
   }
 
-  /** The items in view and where they are, best to hold on to first: the current one. */
+  /** Where an item's row, heading or button is on the screen: a line above a row can come and go. */
+  _rowTop(id) {
+    return this.nodes.get(id).el.querySelector('[data-bar-focus]').getBoundingClientRect().top;
+  }
+
+  /** The items in view and where they are, best to hold on to first: `anchorId`, the current one. */
   _anchors() {
     const view = this.list.getBoundingClientRect();
+    const rank = ({ id }) => (id === this.anchorId ? 2 : Number(id === this.currentId));
     return [...this.nodes]
       .map(([id, { el }]) => ({ id, rect: el.getBoundingClientRect() }))
       .filter(({ rect }) => rect.bottom > view.top && rect.top < view.bottom)
-      .map(({ id, rect }) => ({ id, top: rect.top }))
-      .sort((a, b) => (b.id === this.currentId) - (a.id === this.currentId));
+      .map(({ id }) => ({ id, top: this._rowTop(id) }))
+      .sort((a, b) => rank(b) - rank(a));
   }
 
-  _holdScroll(anchors) {
+  /**
+   * Leave the first of these that is left where it was on the screen, by scrolling. With `isExact`
+   * also where the list can't be scrolled so far. The panel stands on the bar: as rows above go, the
+   * list gets lower, so that its top comes down, and higher again as they come back; with `grows` it
+   * also gets higher for a line that has come above the row. With `isFixed` it does neither. If too
+   * little follows, there is room below.
+   */
+  _holdScroll(anchors, { isExact, grows = false, isFixed = false }) {
+    const { list } = this;
     const anchor = anchors.find(({ id }) => this.nodes.has(id));
     if (!anchor) return;
-    const moved = this.nodes.get(anchor.id).el.getBoundingClientRect().top - anchor.top;
-    if (Math.abs(moved) >= 1) this.list.scrollTop += moved;
+    list.style.paddingBottom = '';
+    const moved = this._rowTop(anchor.id) - anchor.top;
+    if (Math.abs(moved) < 1) return;
+    let target = list.scrollTop + moved;
+    if (isExact) {
+      const room = grows ? Math.max(moved, 0) : this.loweredPx;
+      const byPx = isFixed ? 0 : target < 0 ? target : Math.min(target, room);
+      if (byPx !== 0) target -= this._changeHeight(byPx);
+      // Not `scrollHeight`, which is no less than the list's own height
+      const end = list.lastElementChild.getBoundingClientRect().bottom + list.scrollTop;
+      const below = target + list.getBoundingClientRect().bottom - end;
+      if (target >= 1 && below >= 1) list.style.paddingBottom = `${below}px`;
+    }
+    list.scrollTop = target;
+  }
+
+  /** Make the list higher, or lower if negative; gives by how much it could. */
+  _changeHeight(byPx) {
+    const { list } = this;
+    const before = list.getBoundingClientRect().height;
+    list.style.height = `${before + byPx}px`;
+    const { height } = list.getBoundingClientRect();
+    list.style.height = `${height}px`;
+    this.loweredPx = Math.max(0, this.loweredPx + before - height);
+    return height - before;
   }
 
   /**

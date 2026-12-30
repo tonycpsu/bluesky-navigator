@@ -194,13 +194,31 @@ is on by default. Checking watched threads for new replies needs an App Password
 settings). A watch can also report who reposts the post and new quote posts of it, with the
 same toast, bell count, badge and Watched tab (e.g. "3 new replies, 2 reposts, 1 quote"). Choose
 per post what to watch (Replies, Reposts, Quotes) from the watch menu: right-click or long-press
-the bell, or press `Alt+w` (Option+w on macOS) on the focused post. Opening the menu on a post
-you don't watch yet starts watching it, and unchecking all three stops. The Watched tab has the
-same checkboxes on each watched post. `w` and a plain click on the bell still just toggle the
-watch: new watches report replies, plus reposts and quotes when **Watch reposts by default** /
-**Watch quotes by default** are on (both off by default). Reposts and quotes cost an extra request
-only when the post's repost or quote count has grown, and the first check after turning one on
-only notes what is already there.
+the bell, or press `W` on the focused post. Opening the menu on a post you don't watch yet starts
+watching it, and unchecking all three stops. The Watched tab (`Alt+w`, Option+w on macOS) has the
+same choices on each watched post. `w` and a plain click on the bell still just toggle the watch:
+new watches report direct replies, plus quotes while **Watch quotes by default** is on (the default)
+and reposts with **Watch reposts by default** (off by default). Reposts and quotes cost an extra
+request only when the post's repost or quote count has grown, and the first check after turning one
+on only notes what is already there.
+
+**Depth**, the slider below Replies, sets how many levels of replies a watch reports: direct replies
+to the post, 2 levels or 3. Posts with which the author continues the thread count as the post
+itself, so replies to those are direct replies too. Making it less hides the listed replies that are
+too deep, and making it more brings them back, but replies that came while they were too deep are
+not reported later. Posts watched before there was a depth report every level ("All levels") until
+you move the slider.
+
+Where a watch goes deep enough to report the replies to a reply, that reply's bell turns the news
+from its own branch off and on: in the replies sidecar, unrolled threads, the full-screen post view,
+the status bar's list and on Bluesky's thread page. Click it when a side argument gets too long: the
+bell is crossed out, new replies below that reply, at any depth, are no longer reported, and the
+unread ones leave every count and list. A message offers **Undo** for 10 seconds. A reply further
+down can be turned on again by its own bell. Turned on later, the replies that were listed are back,
+but not those found meanwhile. `w` does the same on the focused reply, and `W` still gives it a watch
+of its own, which turning it off ends. All other replies have the ordinary bell, which watches that
+reply: those a watch doesn't go deep enough for, which with direct replies only is nearly every one,
+those in threads you don't watch, and those in a feed whose thread the script hasn't loaded.
 
 A new reply or quote post stops counting as new once you read it: move off it with `j` / `k` or `]`
 / `[` (on a thread page this works even with **Save post state** off), or mark it with `.`, which
@@ -232,17 +250,40 @@ all of its replies on every device.
 The bar at the bottom of every page says how many items are new in the threads and topics you watch,
 and shows the newest one. A topic counts as one item, however many posts it has. Click that text, or
 press `b`, to open the list above the bar; do the same again, or press `Esc`, to close it. Opening
-it marks nothing read, and the page behind stays where it is.
+it marks nothing read, and the page behind stays where it is. After a click elsewhere on the page,
+`b` goes back to the open list.
 
-- **Threads** list their new replies, quotes and reposts, 10 at first, with a button for more.
+- **Threads** (🧵) list their new replies, then quotes and reposts, 10 at first, with a button for
+  more. A reply is indented below the one it answers, and the conversation with the newest reply comes
+  first. If the post it answers isn't in the list, a line above says who wrote that: **↳ to @erin**.
+  The small arrow before a reply or a thread hides what is below it. The row then says what that is:
+  **3 replies, 2 new**. Hiding marks nothing read, and all of it shows again once the list is closed
+  and opened.
 - **Topics** open and close with a click or `Enter`. Their new posts show up here once their digest
   is due (see [below](#watching-trending-topics)), not as each one is found.
-- **New trending topics** share one line, if **Alert on new trending topics** is on. It opens the
-  trending list.
+- **New trending topics** have a row each under one heading, if **Alert on new trending topics** is
+  on; together they count as one item. On a row the bell, or `w`, watches the topic; 🚫, or `M`,
+  mutes it, with **Undo**; and `×`, or `x`, only takes the row away. `Enter` or a click opens the
+  topic's page. The heading opens the trending list.
+
+To see each thread and topic without opening the list, set **Status bar news** (Settings >
+Notifications) to **Buttons**. The bar then has a button for each one with something new, with its
+count. A click opens the list there, and a click on the pressed button closes it. New buttons come in
+at the left. What doesn't fit is behind **+2** (or however many there are). **Button style**
+chooses their look: soft pills, underlined tabs, outlined chips or Windows 95.
 
 Click a row, or move to it with `j` / `k` or the arrow keys, to read the whole post right there,
 with its media and its reply, repost and like buttons. **Open**, or `Enter`, goes to the post's own
-page. While you are in the list, the feed's shortcuts are off.
+page. `←` hides what is below a reply, thread or topic, and `→` shows it. With nothing to hide `←`
+goes to the reply above, or the heading, and with nothing to show `→` goes to the first row below.
+`Shift+→` and `Shift+←` go to the next and previous thread or topic, without marking anything read. `l` likes it, `p` opens its repost menu and `P` reposts it, as in a feed. While you are in the list, the feed's shortcuts are off.
+
+Rest the mouse on a row to see its whole post above it, without marking it read. Move onto the post
+to use its links and buttons, open its images, or play its video there.
+
+The bell on a reply's row, or `w`, turns the replies to it off and on (see
+[above](#timestamp-ages-and-watched-threads)): the rows indented below it go, and the row itself
+stays. On the heading of a thread or topic `w` stops watching it, with **Undo** for 10 seconds.
 
 `×` or `x` removes a row without marking its post read in your feeds. The next row is selected
 then, but not opened or marked read: press `x` again to remove that one too, or `j` or click it to
@@ -255,22 +296,27 @@ What else clears an item depends on what it is:
 - A **topic post** is no longer new once you have read it here or the Watched tab has shown it.
   Reading it in a feed doesn't count. It stays, dimmed, until you close the list.
 - A **repost** clears when you open the watched post's page.
-- The **trending line** clears when you open the trending list, or after 24 hours.
+- A **new trending topic** clears when you watch, mute or open it, when you open the trending list,
+  or after 24 hours. One you watch stays, dimmed, until you close the list.
 
 A post deleted in the meantime says so when you come to it, and clears.
+
+The bell on the heading of a thread or topic does the same as `w` there. A right-click or long press
+on a thread's opens its watch menu, as `W` does.
 
 **Mark all** clears a thread or topic, or everything with the one at the top. It shows a message
 with **Undo** for 10 seconds, longer while you point at it. Closing the tab before that doesn't lose
 it: the script finishes the job in another Bluesky tab, or the next time you open one.
 
-With **Toast notifications** off, new replies and topics still collect here. The gear at the right
+With **Toast notifications** off, or only **Toasts for watched threads and topics** below it, new
+replies and topics still collect here. The gear at the right
 end of the bar opens the script's settings, on every page. On a phone the bar is above Bluesky's
 tabs, and the post counts, the dates of the posts loaded and the muted-topics button are at the
 bottom of the list.
 
 ### Watching trending topics
 
-The Watched tab on Notifications (`W`) also lists Bluesky's 25 trending topics under **Trending
+The Watched tab on Notifications (`Alt+w`) also lists Bluesky's 25 trending topics under **Trending
 now**. Click a topic's bell to watch it: it moves into **Topics you're watching** as well, and stays
 there until you stop watching it (click the bell again), even after it drops off the trending list.
 Expand a watched topic to read its new posts, newest first, and click one to open its thread; the
@@ -334,7 +380,7 @@ what muting still needs. No App Password is needed.
 
 Mute a trending topic to see less of it on your Home feeds: press `M` on the selected post, choose
 **Mute topic** in a badge's menu (or `#`), or click **Mute** beside the topic in the Watched tab
-(`W`). `M` needs **Show topic badges on posts**; if the post is in several topics, the menu opens to
+(`Alt+w`). `M` needs **Show topic badges on posts**; if the post is in several topics, the menu opens to
 choose one. On profiles `M` still mutes the account. The other two ways work with badges off.
 
 A post is in a topic for the same reasons it would get a badge: Bluesky lists it, it replies in a
@@ -481,8 +527,9 @@ post, or profile).
  | P            | repost immediately (or the focused sidecar reply)  |
  | s            | save/unsave post                                   |
  | S            | open share menu                                    |
- | w            | watch/unwatch thread for new replies               |
- | Alt+w        | watch menu: replies, reposts, quotes (Option+w)    |
+ | w            | watch/unwatch thread for new replies and quotes;   |
+ |              | on a reply in a watched thread, its branch off/on  |
+ | W            | watch menu: replies, their depth, reposts, quotes  |
  | #            | topic menu: trending topics the post is in         |
  | M            | mute the post's trending topic (Home feeds)        |
  | ] / [        | next / previous new reply of a watched thread      |
@@ -538,11 +585,11 @@ post, or profile).
  | Alt+f        | open feeds page                                    |
  | Alt+l        | open lists page                                    |
  | Alt+p        | open profile page                                  |
- | W            | open the Watched tab (watched threads and topics)  |
+ | Alt+w        | open the Watched tab, threads and topics (Option+w)|
  | Alt+,        | open settings page                                 |
  | Alt+.        | open Bluesky Navigator config panel                |
  | x            | dismiss oldest toast notification                  |
- | b            | open/close what's new in the status bar            |
+ | b            | go to what's new in the status bar, or close it    |
  | ?            | show keyboard shortcuts help                       |
  | Esc          | close overlay/modal                                |
 
@@ -554,8 +601,17 @@ These work while the list is open and has the keyboard focus.
  | -------------|----------------------------------------------------|
  | j or ↓       | next row (opens the post and marks it read)        |
  | k or ↑       | previous row (opens the post and marks it read)    |
+ | →            | expand, or go to the first row below               |
+ | ←            | collapse, or go to the reply above or the heading  |
+ | Shift+→ / ←  | next / previous thread or topic                    |
  | Enter        | open the thread or post, or expand a topic         |
  | x            | remove the row, or clear a whole thread or topic   |
+ | w            | replies to the row's reply off/on; on a thread's   |
+ |              | or topic's heading, stop watching it; on a new     |
+ |              | trending topic, watch it or stop                   |
+ | M            | mute the new trending topic                        |
+ | W            | watch menu of the row's post, or of the thread     |
+ | Alt+w        | open the Watched tab (Option+w)                    |
  | b or Esc     | close the list                                     |
 
 Dynamic Post Filtering
@@ -736,7 +792,8 @@ on Bluesky. Requires the AT Protocol agent to be configured.
 - Test mode to verify toasts are working
 
 **Configuration:**
-Enable in Settings → Notifications. Test mode shows your most recent
+Enable in Settings → Notifications. **Toasts for watched threads and topics** turns off only
+those, and leaves likes, follows and the rest. Test mode shows your most recent
 notification on page load to verify the feature is working.
 
 

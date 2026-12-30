@@ -1,38 +1,50 @@
-// The watch bell injected into Bluesky's post action rows, and its click handling.
-// ItemHandler decides which posts get a bell; this module owns the DOM.
+// The watch bells: the ones put into Bluesky's post action rows and those in the markup of
+// replyBell.js, their state and their presses. On a reply that a watch above covers, the bell turns
+// the news from its own branch off and on; on any other post it starts and stops a watch.
+// ItemHandler decides which of Bluesky's posts get a bell.
 
+import { FILLED_BELL_SVG, OFF_BELL_SVG, OUTLINE_BELL_SVG } from '../icons.js';
 import { guardButtonKeys } from '../buttonKeys.js';
-import { watchService } from './WatchService.js';
-import { watchButtonLabel } from './watchCopy.js';
-import { closeWatchMenu, watchMenuAnchor } from './watchMenu.js';
+import { showMuteToast } from '../topics/muteToast.js';
+import { announceToScreenReader } from '../utils.js';
+import {
+  COUNT_CLASS,
+  ICON_CLASS,
+  INFO_ATTRS,
+  OWN_ATTR,
+  WATCH_BUTTON_CLASS,
+  bellHtml,
+} from './replyBell.js';
+import { onLearned } from './replyPaths.js';
+import { WATCH_CHANGED_EVENT, watchService } from './WatchService.js';
+import {
+  WATCH_LIMIT_MESSAGE,
+  branchOffMessage,
+  newsOfKinds,
+  replyBellLabel,
+  watchButtonLabel,
+} from './watchCopy.js';
+import { closeWatchMenu, openWatchMenu, watchMenuAnchor } from './watchMenu.js';
 
-export const WATCH_BUTTON_CLASS = 'bsky-nav-watch-btn';
+export { WATCH_BUTTON_CLASS };
 const WRAP_CLASS = 'bsky-nav-watch-wrap';
-const COUNT_CLASS = 'bsky-nav-watch-count';
-const ICON_CLASS = 'bsky-nav-watch-icon';
 const WATCHED_CLASS = 'bsky-nav-watch-btn-watched';
+const ICONS = {
+  watched: FILLED_BELL_SVG,
+  on: FILLED_BELL_SVG,
+  off: OFF_BELL_SVG,
+  none: OUTLINE_BELL_SVG,
+};
 const NOTICE_MS = 4000;
 /** How long a press on a bell has to last to open its watch menu instead of toggling. */
 export const LONG_PRESS_MS = 500;
-const MENU_HINT = 'Right-click or long-press to choose replies, reposts, quotes';
-
-const BELL_PATH = 'M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9Z';
-const CLAPPER_PATH = 'M10.3 21a1.94 1.94 0 0 0 3.4 0';
-
-const OUTLINE_BELL_SVG =
-  '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" ' +
-  'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ' +
-  `focusable="false"><path d="${BELL_PATH}"></path><path d="${CLAPPER_PATH}"></path></svg>`;
-const FILLED_BELL_SVG =
-  '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" ' +
-  'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ' +
-  `focusable="false"><path d="${BELL_PATH}" fill="currentColor"></path>` +
-  `<path d="${CLAPPER_PATH}"></path></svg>`;
+const MENU_HINT = 'Right-click, long-press or W to choose replies, their depth, reposts, quotes';
+/** For a reply without a watch of its own, which opening the menu starts. */
+const OWN_WATCH_HINT = 'Right-click, long-press or W to watch it for replies, reposts, quotes';
 
 const notices = new WeakMap();
 let clicksInstalled = false;
-let currentOnToggle = null;
-let currentOnMenu = null;
+let isRefreshDue = false;
 // The pending long press ({button, timer}), and the bell whose long press opened its menu (its
 // click that follows is not a toggle)
 let longPress = null;
@@ -44,49 +56,32 @@ let longPressed = null;
  * @returns {object} WatchInfo
  */
 export function watchInfoFromButton(button) {
-  const ds = button.dataset;
-  return {
-    postId: ds.postId,
-    url: ds.postUrl,
-    authorDid: ds.authorDid || null,
-    authorHandle: ds.authorHandle || null,
-    snippet: ds.snippet || '',
-  };
+  const read = ([field, attr]) => [field, button.getAttribute(attr) || null];
+  const info = Object.fromEntries(Object.entries(INFO_ATTRS).map(read));
+  return { ...info, snippet: info.snippet ?? '' };
 }
 
 function setInfo(button, info) {
-  button.dataset.postId = info.postId;
-  button.dataset.postUrl = info.url;
-  button.dataset.authorDid = info.authorDid || '';
-  button.dataset.authorHandle = info.authorHandle || '';
-  button.dataset.snippet = info.snippet || '';
+  for (const [field, attr] of Object.entries(INFO_ATTRS)) {
+    button.setAttribute(attr, info[field] || '');
+  }
 }
 
-function createButton() {
-  const wrap = document.createElement('div');
-  wrap.className = WRAP_CLASS;
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = WATCH_BUTTON_CLASS;
-  button.setAttribute('aria-pressed', 'false');
-  // Right-click or long press opens the per-post watch menu (src/watch/watchMenu.js)
-  button.setAttribute('aria-haspopup', 'menu');
-  button.setAttribute('aria-expanded', 'false');
-  const icon = document.createElement('span');
-  icon.className = ICON_CLASS;
-  icon.innerHTML = OUTLINE_BELL_SVG;
-  const count = document.createElement('span');
-  count.className = COUNT_CLASS;
-  count.hidden = true;
-  button.append(icon, count);
-  wrap.append(button);
-  return { wrap, button };
+/**
+ * What the bell of a post shows and does. `watched`: the post has a watch, and no other covers it;
+ * `on` / `off`: a watch above it reports the replies to it, or doesn't; `none`: a press watches it.
+ * @param {{postId: string, uri?: string|null}} info WatchInfo
+ * @returns {'watched'|'on'|'off'|'none'}
+ */
+export function bellState({ postId, uri }) {
+  const branch = watchService.branchFor(uri || postId);
+  if (branch) return branch.on ? 'on' : 'off';
+  return watchService.isWatched(postId) ? 'watched' : 'none';
 }
 
 /**
  * Put a bell in an item's Bluesky action row, after the last built-in button, or reuse
- * the one already there. Items without an action row (unrolled sub-posts, sidecar
- * replies) get none.
+ * the one already there. Items without an action row get none.
  * @param {HTMLElement} itemEl
  * @param {object} info WatchInfo
  * @returns {HTMLElement | null} the bell button
@@ -97,9 +92,11 @@ export function ensureWatchButton(itemEl, info) {
   if (!group) return null;
   let button = bellInGroup(group);
   if (!button) {
-    const created = createButton();
-    group.append(created.wrap);
-    button = created.button;
+    const wrap = document.createElement('div');
+    wrap.className = WRAP_CLASS;
+    wrap.innerHTML = bellHtml(info);
+    group.append(wrap);
+    button = wrap.firstElementChild;
   }
   setInfo(button, info);
   return button;
@@ -126,28 +123,33 @@ export function findWatchButton(itemEl) {
 }
 
 function refreshOne(button) {
-  const postId = button.dataset.postId;
+  button.hidden = !watchService.isEnabled();
+  if (button.hidden) return;
+  const info = watchInfoFromButton(button);
+  const { postId } = info;
   const watched = watchService.isWatched(postId);
+  const state = watched && button.hasAttribute(OWN_ATTR) ? 'watched' : bellState(info);
   const unseen = watched ? watchService.unseenCountFor(postId) : 0;
   const breakdown = watched ? watchService.unseenBreakdownFor(postId) : undefined;
-  const { title } = watchButtonLabel({
-    watched,
-    unseen,
-    hasApi: watchService.hasApi(),
-    breakdown,
-  });
-  // The screen reader label leaves out the login hint, which the tooltip carries
-  const spoken = watchButtonLabel({ watched, unseen, hasApi: true, breakdown }).title;
+  const kinds = watchService.defaultKinds();
+  const isCovered = state === 'on' || state === 'off';
+  const labelFor = (hasApi) =>
+    isCovered
+      ? replyBellLabel({ on: state === 'on', unseen, breakdown })
+      : watchButtonLabel({ watched, unseen, hasApi, breakdown, kinds }).title;
 
-  if (button.classList.contains(WATCHED_CLASS) !== watched) {
-    button.classList.toggle(WATCHED_CLASS, watched);
+  if (button.dataset.state !== state) {
+    button.dataset.state = state;
+    button.classList.toggle(WATCHED_CLASS, state === 'watched' || state === 'on');
     const icon = button.querySelector(`.${ICON_CLASS}`);
-    if (icon) icon.innerHTML = watched ? FILLED_BELL_SVG : OUTLINE_BELL_SVG;
+    if (icon) icon.innerHTML = ICONS[state];
   }
-  button.setAttribute('aria-pressed', String(watched));
-  button.setAttribute('aria-label', spoken);
+  button.setAttribute('aria-pressed', String(state === 'watched' || state === 'on'));
+  // The screen reader label leaves out the login hint, which the tooltip carries
+  button.setAttribute('aria-label', labelFor(true));
   // The tooltip also says how to reach the watch menu (the bell has aria-haspopup for that)
-  button.title = notices.get(button)?.message ?? `${title}\n${MENU_HINT}`;
+  const hint = isCovered && !watched ? OWN_WATCH_HINT : MENU_HINT;
+  button.title = notices.get(button)?.message ?? `${labelFor(watchService.hasApi())}\n${hint}`;
 
   const count = button.querySelector(`.${COUNT_CLASS}`);
   if (count) {
@@ -172,8 +174,19 @@ export function refreshWatchButtons(root = document) {
   for (const button of bellsIn(root)) refreshOne(button);
 }
 
+/** Refresh every bell on the page, once for all that was learned in one go. */
+function refreshSoon() {
+  if (isRefreshDue) return;
+  isRefreshDue = true;
+  window.queueMicrotask(() => {
+    isRefreshDue = false;
+    refreshWatchButtons();
+  });
+}
+
 /**
- * Remove every bell under `root` (used when watching is turned off).
+ * Remove the bells in Bluesky's action rows under `root` (used when watching is turned off; those
+ * of the script's own posts are hidden then).
  * @param {ParentNode} [root=document]
  */
 export function removeWatchButtons(root = document) {
@@ -202,9 +215,93 @@ function cancelLongPress() {
   longPress = null;
 }
 
+/**
+ * Say that no more posts can be watched.
+ * @param {HTMLElement|null} [button] the bell to say it on, too
+ */
+export function noteLimit(button) {
+  announceToScreenReader(WATCH_LIMIT_MESSAGE);
+  if (button) showWatchButtonNotice(button, WATCH_LIMIT_MESSAGE);
+}
+
+/** Start or stop a post's own watch. */
+function toggleWatch(info, button) {
+  const { ok, watched, reason } = watchService.toggle(info);
+  if (ok) {
+    const news = newsOfKinds(watchService.getKinds(info.postId));
+    announceToScreenReader(watched ? `Watching thread for ${news}` : 'Stopped watching thread');
+  } else if (reason === 'limit') {
+    noteLimit(button);
+  }
+  return ok;
+}
+
+/** Turn the replies to a covered reply on or off; off can be undone. */
+function toggleBranch({ postId, uri, authorHandle }, on) {
+  const id = uri || postId;
+  const { ok, undo } = watchService.setBranch(id, on);
+  if (ok && on) {
+    const name = authorHandle ? `@${authorHandle}` : 'this post';
+    announceToScreenReader(`Turned on replies to ${name}`);
+  } else if (ok) {
+    showMuteToast({
+      message: branchOffMessage(authorHandle),
+      onUndo: () => {
+        if (!undo()) noteLimit(null);
+      },
+    });
+  }
+  return ok;
+}
+
+/** Does what a press on some bells means elsewhere, and tells whether it did. */
+let takePress = () => false;
+
+/**
+ * Have the presses on some bells done by the part of the script they are in.
+ * @param {(button: HTMLElement) => boolean} listener whether it was one of those
+ */
+export function onBellPress(listener) {
+  takePress = listener;
+}
+
+/**
+ * Do what a post's bell does, also for one whose bell isn't on the page, then say what happened.
+ * @param {object|null} info WatchInfo
+ * @param {HTMLElement|null} [button] the bell, if there is one
+ * @returns {boolean} whether something changed
+ */
+export function pressBell(info, button = null) {
+  if (!info?.postId || !watchService.isEnabled()) return false;
+  if (button && takePress(button)) return true;
+  const state = bellState(info);
+  if (state === 'on' || state === 'off') return toggleBranch(info, state === 'off');
+  return toggleWatch(info, button);
+}
+
+/**
+ * Open the watch menu of a post (watching it first, with the default kinds, if it isn't watched),
+ * then say what happened.
+ * @param {object|null} info WatchInfo
+ * @param {HTMLElement|null} button the post's bell, if it has one
+ * @param {Element|null} anchor what the menu is placed against
+ * @param {{onFocusLost?: () => void}} [options] called as the menu closes if what had the focus
+ *   before is gone
+ */
+export function openBellMenu(info, button, anchor, { onFocusLost } = {}) {
+  if (!info?.postId || !anchor) return;
+  const onResult = ({ ok, watched, reason }) => {
+    if (ok && !watched) announceToScreenReader('Stopped watching thread');
+    else if (reason === 'limit') noteLimit(button);
+  };
+  const returnFocus = document.activeElement;
+  const result = openWatchMenu({ info, anchor, returnFocus, onFocusLost, onResult });
+  if (!result.ok) onResult(result);
+}
+
 function openMenu(button) {
-  if (!currentOnMenu || watchMenuAnchor() === button) return;
-  currentOnMenu(watchInfoFromButton(button), button);
+  if (watchMenuAnchor() === button) return;
+  openBellMenu(watchInfoFromButton(button), button, button);
 }
 
 function onBellEvent(event) {
@@ -238,7 +335,7 @@ function onBellEvent(event) {
       closeWatchMenu();
       return;
     }
-    currentOnToggle?.(watchInfoFromButton(button), button);
+    pressBell(watchInfoFromButton(button), button);
   }
 }
 
@@ -247,17 +344,15 @@ function bellFromTarget(target) {
 }
 
 /**
- * Listen for bell presses in the capture phase, once per page. Later calls only replace
- * the callbacks (each handler passes its own when it activates). A click toggles the watch;
- * a right-click or a long press (LONG_PRESS_MS) opens the watch menu.
- * @param {(info: object, button: HTMLElement) => void} onToggle
- * @param {(info: object, button: HTMLElement) => void} [onMenu]
+ * Handle presses on every bell, and keep the bells up to date, from now on. A click does what the
+ * bell says; a right-click or a long press (LONG_PRESS_MS) opens the watch menu.
  */
-export function installWatchButtonClicks(onToggle, onMenu) {
-  currentOnToggle = onToggle;
-  currentOnMenu = onMenu ?? null;
+export function installWatchButtonClicks() {
   if (clicksInstalled) return;
   clicksInstalled = true;
+  document.addEventListener(WATCH_CHANGED_EVENT, () => refreshWatchButtons());
+  // Loading a thread tells which of its replies a watch covers
+  onLearned(refreshSoon);
   for (const type of ['pointerdown', 'mousedown', 'click', 'contextmenu']) {
     document.addEventListener(type, onBellEvent, true);
   }

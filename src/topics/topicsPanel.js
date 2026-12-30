@@ -45,7 +45,8 @@ const VIA_LABELS = { quote: 'Quote', link: 'Shared link', reply: 'Reply' };
 const TOPIC_FEEDS_PATH = `/profile/${TRENDING_DID}/feed/`;
 const LIMIT_NOTICE_ID = 'bsky-nav-topic-limit';
 
-const BELL_SVG =
+/** Filled in style.css, by `aria-pressed` of the button it is in. */
+export const BELL_SVG =
   '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" ' +
   'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ' +
   'focusable="false"><path class="bsky-nav-watched-topic-bell-body" ' +

@@ -67,3 +67,19 @@ export function guardButtonKeys(selector, { once = false } = {}) {
     true
   );
 }
+
+/**
+ * Keep the keys on the selects matching a selector from the shortcut handlers: letters, digits and
+ * arrows choose an option there. Call it once per selector.
+ * @param {string} selector
+ */
+export function keepKeysOn(selector) {
+  window.addEventListener(
+    'keydown',
+    (event) => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.target?.closest?.(selector)) event.stopPropagation();
+    },
+    true
+  );
+}

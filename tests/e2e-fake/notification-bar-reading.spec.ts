@@ -4,7 +4,8 @@
  * buttons are those of the script's other posts (sidecar-compose.spec.ts and
  * sidecar-native-sync.spec.ts have the rest of what they do).
  *
- * The rows themselves are in notification-bar.spec.ts.
+ * The rows themselves are in notification-bar.spec.ts, and posts shown for the mouse on a row in
+ * notification-bar-hover.spec.ts.
  */
 
 import type { Locator, Page } from '@playwright/test';
@@ -323,6 +324,60 @@ test.describe('a reply', () => {
     expect(asked).toHaveLength(1);
   });
 
+  test('l pressed while it loads likes it, and does nothing on a heading', async ({
+    page,
+    fake,
+  }) => {
+    const likes = () => refs.replies.map((uri) => fake.world.posts.get(uri)!.likeCount as number);
+    const before = likes();
+    const feedLikes = fake.world.posts.get(refs.feed[0])!.likeCount;
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    await page.route(GET_POSTS, async (route) => {
+      await held;
+      await route.fallback();
+    });
+    await openPanel(page);
+    await press(page, 'l');
+    await press(page, 'j');
+    await press(page, 'l');
+    answer();
+    await expect.poll(likes).toEqual(before.map((count, i) => count + (i === 0 ? 1 : 0)));
+    expect(fake.world.posts.get(refs.feed[0])!.likeCount).toBe(feedLikes);
+  });
+
+  test('l likes the row that is next after x, and p waits for no one who has left', async ({
+    page,
+    fake,
+  }) => {
+    await openPanel(page);
+    await press(page, 'j');
+    await expect(postIn(page)).toBeVisible();
+    await press(page, 'x');
+    await expect(mainOf(row(page, 'Second:'))).toBeFocused();
+    await expect(reading(page)).toHaveCount(0);
+    const second = () => fake.world.posts.get(refs.replies[1])!.likeCount as number;
+    const before = second();
+    await press(page, 'l');
+    await expect.poll(second).toBe(before + 1);
+    await expect(row(page, 'Second:').locator('.sidecar-post')).toBeVisible();
+
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    await page.route(GET_POSTS, async (route) => {
+      await held;
+      await route.fallback();
+    });
+    await mainOf(row(page, 'Sixth:')).click();
+    await press(page, 'p');
+    await page.locator('#bsky-navigator-search').focus();
+    answer();
+    await expect(row(page, 'Sixth:').locator('.sidecar-post')).toBeVisible();
+    await drawn(page);
+    await expect(repostMenu(page)).toHaveCount(0);
+    await expect(page.locator('#bsky-navigator-search')).toBeFocused();
+  });
+
   test('left before it has loaded, it is not drawn, but remembered', async ({ page }) => {
     const asked = postRequests(page);
     let answer = () => {};
@@ -390,7 +445,7 @@ test.describe('a reply', () => {
     await press(page, 'Tab');
     await expect(mainOf(row(page, 'Second:'))).toBeFocused();
     const names: (string | null)[] = [];
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 8; i++) {
       await press(page, 'Tab');
       names.push(
         await page.evaluate(() => {
@@ -400,11 +455,13 @@ test.describe('a reply', () => {
       );
     }
     expect(names.map((name) => name!.replace(/ \(.*/, ''))).toEqual([
+      'Watching replies to this. Click to turn them off',
       'Remove: Tobias Wren',
       '@orla.test',
       'Reply',
       'Repost or quote post',
       'Like',
+      'Watching replies to this. Click to turn them off',
       'Open: Tobias Wren',
     ]);
   });
@@ -447,7 +504,7 @@ test.describe('nothing is read', () => {
     const asked = postRequests(page);
     await openPanel(page);
     await expect(rowsOf(page)).toHaveCount(2);
-    await press(page, 'j');
+    await press(page, 'End');
     await expect(mainOf(row(page, 'Reposted'))).toBeFocused();
     await expect(summary(page)).toHaveText('2 new');
     await page.clock.fastForward(61 * 1000);
@@ -456,7 +513,7 @@ test.describe('nothing is read', () => {
     expect((await storedReplies(fake)).read).toEqual([]);
 
     // Read one, and reload: it doesn't open by itself
-    await press(page, 'j');
+    await press(page, 'k');
     await expect(postIn(page)).toBeVisible();
     asked.length = 0;
     await page.reload();
@@ -682,6 +739,36 @@ for (const place of ['Home', 'Notifications'] as const) {
       await expect(likeButton(page)).toHaveAccessibleName(`Like (${likeCount} likes)`);
     });
 
+    test('l likes and unlikes, p opens the repost menu, and P reposts once', async ({
+      page,
+      fake,
+    }) => {
+      const post = () => fake.world.posts.get(refs.replies[5])!;
+      const { likeCount, repostCount } = post();
+      const main = mainOf(row(page, 'Sixth:'));
+      await press(page, 'l');
+      await expect.poll(() => post().likeCount).toBe(likeCount + 1);
+      await expect(likeButton(page)).not.toHaveClass(/pending/);
+      await press(page, 'l');
+      await expect.poll(() => post().likeCount).toBe(likeCount);
+      await expect(main).toBeFocused();
+
+      await press(page, 'p');
+      await expect(repostMenu(page).getByRole('menuitem').first()).toBeFocused();
+      await press(page, 'Escape');
+      await expect(main).toBeFocused();
+      await press(page, 'Shift+P');
+      await expect.poll(() => post().repostCount).toBe(repostCount + 1);
+      const repost = reading(page).locator('button[data-action="repost"]');
+      await expect(repost).not.toHaveClass(/pending/);
+      await press(page, 'Shift+P');
+      await page.clock.runFor(1000);
+      expect(post().repostCount).toBe(repostCount + 1);
+      await expect(main).toBeFocused();
+      await press(page, 'k');
+      await expect(mainOf(row(page, 'Tall:'))).toBeFocused();
+    });
+
     test('Repost opens its menu, whose keys stay in it', async ({ page, fake }) => {
       const post = () => fake.world.posts.get(refs.replies[5])!;
       const { repostCount } = post();
@@ -757,7 +844,7 @@ test.describe('a topic post', () => {
     await expect(rowsOf(page)).toHaveCount(1);
     await expect(row(page, 'Bridge 2.')).toBeVisible();
     await press(page, 'Escape');
-    await press(page, 'Shift+W');
+    await press(page, 'Alt+w');
     await expect(
       page.locator('[data-testid="notificationsScreen"] .bsky-nav-watched-panel')
     ).toContainText('1 new');

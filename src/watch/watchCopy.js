@@ -264,14 +264,41 @@ export function planRoundToasts(results, nowMs) {
 }
 
 /**
+ * How many levels of replies a watch reports.
+ * @param {number|null} depth null: every level
+ * @returns {string}
+ */
+export function depthLabel(depth) {
+  if (depth === null) return 'All levels';
+  return depth === 1 ? 'Direct replies' : `${depth} levels`;
+}
+
+/**
+ * What a watch of these kinds is for, e.g. "new replies and quotes".
+ * @param {{replies?: boolean, reposts?: boolean, quotes?: boolean}} kinds
+ * @returns {string}
+ */
+export function newsOfKinds(kinds) {
+  const names = ['replies', 'reposts', 'quotes'].filter((kind) => kinds[kind]);
+  const last = names.pop();
+  return `new ${names.length > 0 ? `${names.join(', ')} and ${last}` : last}`;
+}
+
+/**
  * Label and tooltip for the watch button.
  * @param {{watched: boolean, unseen: number, hasApi: boolean,
- *   breakdown?: {replies: number, reposts: number, quotes: number}}} state `breakdown` splits
- *   `unseen` into replies, reposts and quotes
+ *   breakdown?: {replies: number, reposts: number, quotes: number}, kinds?: object}} state
+ *   `breakdown` splits `unseen` into replies, reposts and quotes; `kinds`: what a new watch reports
  * @returns {{label: string, title: string}}
  */
-export function watchButtonLabel({ watched, unseen, hasApi, breakdown }) {
-  const label = watched ? 'Stop watching' : 'Watch for new replies';
+export function watchButtonLabel({
+  watched,
+  unseen,
+  hasApi,
+  breakdown,
+  kinds = { replies: true },
+}) {
+  const label = watched ? 'Stop watching' : `Watch for ${newsOfKinds(kinds)}`;
   let title = label;
   if (breakdown && (breakdown.reposts > 0 || breakdown.quotes > 0)) {
     title += ` · ${activitySummary(breakdown)}`;
@@ -280,6 +307,38 @@ export function watchButtonLabel({ watched, unseen, hasApi, breakdown }) {
   }
   if (!hasApi) title += ` (${NEEDS_LOGIN_MESSAGE})`;
   return { label, title };
+}
+
+/**
+ * Label of the bell of a reply that a watch above covers. The counts are of its own watch.
+ * @param {{on: boolean, unseen: number,
+ *   breakdown?: {replies: number, reposts: number, quotes: number}}} state
+ * @returns {string}
+ */
+export function replyBellLabel({ on, unseen, breakdown }) {
+  if (!on) return 'Replies to this are off. Click to turn them on';
+  const news = unseen > 0 ? ` · ${activitySummary(breakdown ?? { replies: unseen })}` : '';
+  return `Watching replies to this. Click to turn them off${news}`;
+}
+
+/**
+ * What the message with Undo says after a reply's branch was turned off.
+ * @param {string|null|undefined} handle its author's
+ * @returns {string}
+ */
+export function branchOffMessage(handle) {
+  const isUsable = handle && handle !== INVALID_HANDLE;
+  return isUsable ? `Turned off replies to @${handle}` : 'Turned off replies to this post';
+}
+
+/**
+ * What the message with Undo says after a thread's watch was stopped in What's new.
+ * @param {string|null|undefined} handle its author's
+ * @returns {string}
+ */
+export function watchStoppedMessage(handle) {
+  const isUsable = handle && handle !== INVALID_HANDLE;
+  return isUsable ? `Stopped watching @${handle}'s thread` : 'Stopped watching the thread';
 }
 
 /**

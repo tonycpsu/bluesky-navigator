@@ -21,6 +21,7 @@ const entry = (topicId, atMs = T0) => ({
   topicId,
   name: `Topic ${topicId}`,
   link: `/topic/${topicId}`,
+  description: 'About it',
   at: iso(atMs),
 });
 
@@ -63,6 +64,14 @@ test('stored values of another shape are left out', () => {
     assert.deepEqual(currentAnnounced(stored, T0), []);
   }
   assert.deepEqual(currentAnnounced({ version: version + 1, topics: [good] }, T0), []);
+});
+
+test('descriptions and categories are cut to 200 characters, and left out if there are none', () => {
+  const long = trend('a', { description: '🌍'.repeat(300), category: 'x'.repeat(300) });
+  const [first] = addAnnounced(null, [long], T0).topics;
+  assert.deepEqual([first.description, first.category], ['🌍'.repeat(200), 'x'.repeat(200)]);
+  const [bare] = addAnnounced(null, [trend('b', { description: '', category: null })], T0).topics;
+  assert.deepEqual(Object.keys(bare).sort(), ['at', 'link', 'name', 'topicId']);
 });
 
 test('withoutEntries keeps a topic announced again since', () => {

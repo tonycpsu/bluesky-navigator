@@ -1,12 +1,15 @@
 // The behavior shared by the script's popup menus that open against a post or a button in it (the
 // watch menu and the topic menu): where the menu goes, its keys, its focus and what closes it.
-// Arrows or j/k move, Enter or Space use the focused item, Escape or Tab close it, and while it is
-// open it takes every key before the script's shortcuts and bsky.app see them. A key that closes it
+// Arrows or j/k move, Enter or Space use the focused item, left, right, h and l move a slider, Escape
+// or Tab close it, and while it is open it takes every key before the script's shortcuts and bsky.app see them. A key that closes it
 // is kept from them until it is let go.
 
 import { ignoreHeldKey, listenForHeldKey } from './buttonKeys.js';
 
 const SELECTED_CLASS = 'bsky-nav-menu-item-selected';
+
+/** What takes the focus for an item: the slider in it, or the item itself. */
+const focusOf = (item) => item.querySelector('input') ?? item;
 
 /** Place the menu below its anchor (above it when there is no room), inside the viewport. */
 function positionMenu(el, anchor) {
@@ -26,7 +29,9 @@ function positionMenu(el, anchor) {
 }
 
 /**
- * Show a popup menu. An item that is a link is followed when used, and closes the menu.
+ * Show a popup menu. An item that is a link is followed when used, and closes the menu. One that holds
+ * a slider (`input type="range"`) can't be used; its `input` events tell of changes. The keys pass it
+ * while the slider is disabled.
  * @param {object} options
  * @param {HTMLElement} options.el the menu, not in the page yet
  * @param {string} options.menuId the id of its `role="menu"` element
@@ -34,6 +39,7 @@ function positionMenu(el, anchor) {
  * @param {number} [options.index] the item to start on
  * @param {Element} options.anchor what the menu is placed against
  * @param {Element|null} [options.returnFocus] where Escape hands the keyboard back to
+ * @param {() => void} [options.onFocusLost] called instead if that is gone by then
  * @param {boolean} [options.closeOnAnchorPress] whether a press on the anchor closes the menu
  *   at once, instead of being left to the anchor
  * @param {(item: HTMLElement) => void} options.onUse called when an item that isn't a link is used
@@ -48,6 +54,7 @@ export function openPopupMenu({
   index = 0,
   anchor,
   returnFocus = null,
+  onFocusLost = () => {},
   closeOnAnchorPress = false,
   onUse,
   onClose,
@@ -70,17 +77,29 @@ export function openPopupMenu({
     anchor.removeAttribute('aria-controls');
     if (anchor.getAttribute('aria-haspopup')) anchor.setAttribute('aria-expanded', 'false');
     el.remove();
-    if (focus && returnFocus && returnFocus !== document.body && returnFocus.isConnected) {
-      returnFocus.focus({ preventScroll: true });
-    }
+    if (!focus || !returnFocus || returnFocus === document.body) return;
+    if (returnFocus.isConnected) returnFocus.focus({ preventScroll: true });
+    else onFocusLost();
   };
 
-  /** Move the keyboard focus to item `next` (wrapping). */
-  const focusItem = (next) => {
-    current = ((next % items.length) + items.length) % items.length;
+  /** Move the keyboard focus to item `next` (wrapping), or on by `step` from one that is disabled. */
+  const focusItem = (next, step = 1) => {
+    const wrap = (i) => ((i % items.length) + items.length) % items.length;
+    current = wrap(next);
+    while (focusOf(items[current]).disabled) current = wrap(current + step);
     items.forEach((item, i) => item.classList.toggle(SELECTED_CLASS, i === current));
-    items[current].focus({ preventScroll: true });
+    focusOf(items[current]).focus({ preventScroll: true });
     if (el.scrollHeight > el.clientHeight) items[current].scrollIntoView({ block: 'nearest' });
+  };
+
+  /** Move the current item's slider, if it has one. */
+  const slide = (step) => {
+    const slider = focusOf(items[current]);
+    if (slider.type !== 'range' || slider.disabled) return;
+    const before = slider.value;
+    if (step > 0) slider.stepUp();
+    else slider.stepDown();
+    if (slider.value !== before) slider.dispatchEvent(new window.Event('input', { bubbles: true }));
   };
 
   const onKeydown = (event) => {
@@ -98,7 +117,17 @@ export function openPopupMenu({
       case 'ArrowUp':
       case 'k':
         handled();
-        focusItem(current - 1);
+        focusItem(current - 1, -1);
+        break;
+      case 'ArrowRight':
+      case 'l':
+        handled();
+        slide(1);
+        break;
+      case 'ArrowLeft':
+      case 'h':
+        handled();
+        slide(-1);
         break;
       case 'Home':
         handled();
@@ -106,7 +135,7 @@ export function openPopupMenu({
         break;
       case 'End':
         handled();
-        focusItem(items.length - 1);
+        focusItem(items.length - 1, -1);
         break;
       case 'Enter':
       case ' ':
@@ -172,19 +201,32 @@ export function openPopupMenu({
       return;
     }
     event.preventDefault();
-    if (!item || !isOpen) return;
+    if (!item || !isOpen || focusOf(item).disabled) return;
     focusItem(items.indexOf(item));
-    onUse(item);
+    if (focusOf(item) === item) onUse(item);
   });
   // Keep presses inside the menu from reaching the post under it
-  for (const type of ['pointerdown', 'mousedown']) {
+  for (const type of ['pointerdown', 'mousedown', 'input', 'change']) {
     el.addEventListener(type, (event) => event.stopPropagation());
   }
-  // The pointer moves the selection as the keys do
-  el.addEventListener('pointermove', (event) => {
-    const hovered = items.indexOf(itemOf(event.target));
-    if (hovered >= 0 && isOpen && hovered !== current) focusItem(hovered);
+  // A press on what isn't in use, such as a disabled slider, would take the focus from the menu
+  el.addEventListener('mousedown', (event) => {
+    const item = itemOf(event.target);
+    if (!item || focusOf(item).disabled) event.preventDefault();
   });
+
+  /** Make the item an event is on the current one. */
+  const goTo = ({ target }) => {
+    const item = itemOf(target);
+    if (!item || !isOpen || item === items[current] || focusOf(item).disabled) return;
+    focusItem(items.indexOf(item));
+  };
+  // The pointer moves the selection as the keys do, but not while it drags the slider
+  el.addEventListener('pointermove', (event) => {
+    if (event.buttons === 0) goTo(event);
+  });
+  // A tap on the slider
+  el.addEventListener('focusin', goTo);
 
   positionMenu(el, anchor);
   focusItem(index);

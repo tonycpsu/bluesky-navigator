@@ -82,6 +82,14 @@ async function watchAndGetNewReplies(page: Page, fake: Fake) {
   return { feed, uri, newUris };
 }
 
+/** Watch the selected post with replies to its replies, which a new watch leaves out. */
+async function watchThreeLevels(feed: FeedPage) {
+  await feed.pressKey('W');
+  for (const key of ['ArrowDown', 'ArrowRight', 'ArrowRight', 'Escape']) {
+    await feed.page.keyboard.press(key);
+  }
+}
+
 /** The new replies stored for a post that have a read mark, by post id. */
 async function storedReads(fake: Fake, uri: string): Promise<string[]> {
   const { unseen } = await storedWatch(fake, uri);
@@ -117,7 +125,7 @@ async function reloadHome(page: Page) {
 
 /** Open the watched post's thread from the Watched tab. */
 async function openFromWatchedTab(page: Page, feed: FeedPage, uri: string) {
-  await feed.pressKey('W');
+  await feed.pressKey('Alt+w');
   const entry = page.locator(WATCHED_PANEL).locator(`[data-post-id="${rkey(uri)}"]`);
   await expect(entry.locator('.bsky-nav-watched-reply')).toHaveCount(3);
   await entry.locator('.bsky-nav-watched-entry-link').click();
@@ -164,7 +172,7 @@ test('opening the thread from the Watched tab marks all three new replies; ] / [
   fake,
 }) => {
   const { feed, uri } = await watchAndGetNewReplies(page, fake);
-  await feed.pressKey('W');
+  await feed.pressKey('Alt+w');
   const entry = page.locator(WATCHED_PANEL).locator(`[data-post-id="${rkey(uri)}"]`);
   await expect(entry.locator('.bsky-nav-watched-reply')).toHaveCount(3);
   await entry.locator('.bsky-nav-watched-entry-link').click();
@@ -240,7 +248,7 @@ test.describe('with the replies sidecar', () => {
 
   test("the sidecar's copies of the new replies are marked too", async ({ page, fake }) => {
     const { feed, uri } = await watchAndGetNewReplies(page, fake);
-    await feed.pressKey('W');
+    await feed.pressKey('Alt+w');
     const entry = page.locator(WATCHED_PANEL).locator(`[data-post-id="${rkey(uri)}"]`);
     await entry.locator('.bsky-nav-watched-entry-link').click();
     await expect(page).toHaveURL(new RegExp(`/post/${rkey(uri)}$`));
@@ -282,7 +290,7 @@ test("a reply's own link in the Watched tab opens that reply, marked new and foc
   fake,
 }) => {
   const { feed, uri } = await watchAndGetNewReplies(page, fake);
-  await feed.pressKey('W');
+  await feed.pressKey('Alt+w');
   const entry = page.locator(WATCHED_PANEL).locator(`[data-post-id="${rkey(uri)}"]`);
   await entry.locator('.bsky-nav-watched-reply-link').filter({ hasText: NEW_TEXTS[1] }).click();
 
@@ -485,7 +493,7 @@ test('A on the thread page reads every new reply at once', async ({ page, fake }
 
 test('Mark seen clears the thread', async ({ page, fake }) => {
   const { feed, uri } = await watchAndGetNewReplies(page, fake);
-  await feed.pressKey('W');
+  await feed.pressKey('Alt+w');
   const entry = page.locator(WATCHED_PANEL).locator(`[data-post-id="${rkey(uri)}"]`);
   await expect(entry.locator('.bsky-nav-watched-reply')).toHaveCount(3);
   await entry.locator('[data-watched-action="mark-seen"]').click();
@@ -700,7 +708,7 @@ test.describe('new replies the thread page leaves out', () => {
     const feed = new FeedPage(page);
     await expect.poll(selectedNumber(feed)).toBe(1);
     const uri = fake.refs.feed[0];
-    await feed.pressKey('w');
+    await watchThreeLevels(feed);
     await expect.poll(async () => Boolean((await storedWatch(fake, uri))?.baselined)).toBe(true);
     const author = fake.world.posts.get(uri)!.authorDid;
     const other = [...fake.world.follows].find((did) => did !== author)!;
@@ -803,7 +811,7 @@ for (const style of ['Fixed', 'Inline']) {
       // The first old reply comes first on the page
       fake.world.posts.get(a)!.likeCount = 3000;
       fake.world.posts.get(b)!.likeCount = 2000;
-      await feed.pressKey('w');
+      await watchThreeLevels(feed);
       await expect.poll(async () => Boolean((await storedWatch(fake, uri))?.baselined)).toBe(true);
       const author = fake.world.posts.get(uri)!.authorDid;
       const other = [...fake.world.follows].find((did) => did !== author)!;

@@ -1,8 +1,9 @@
 /**
  * Choosing per post what a watch reports (Replies / Reposts / Quotes) against the fake Bluesky:
- * the watch menu (right-click or long press on the bell, or Alt+w on the focused post) and the
+ * the watch menu (right-click or long press on the bell, or W on the focused post) and the
  * checkboxes in the Watched tab. A new watch takes its defaults from "Watch reposts by default"
- * (`watchReposts`) and "Watch quotes by default" (`watchQuotes`), both off here.
+ * (`watchReposts`, off) and "Watch quotes by default" (`watchQuotes`, on). How deep the replies go is
+ * in watch-depth.spec.ts.
  *
  * As in watch-reposts-quotes.spec.ts, activity is written into the fake's world, then the
  * page's clock jumps past the poller's next round.
@@ -78,15 +79,15 @@ test('right-click on the bell opens the menu, starting a watch with the defaults
   await expect(page.locator(MENU)).toBeVisible();
   await expect(item(page, 'Replies')).toHaveAttribute('aria-checked', 'true');
   await expect(item(page, 'Reposts')).toHaveAttribute('aria-checked', 'false');
-  await expect(item(page, 'Quotes')).toHaveAttribute('aria-checked', 'false');
+  await expect(item(page, 'Quotes')).toHaveAttribute('aria-checked', 'true');
   await expect(bell).toHaveAttribute('aria-pressed', 'true');
   await expect(bell).toHaveAttribute('aria-expanded', 'true');
   const record = await storedWatch(fake, fake.refs.feed[0]);
-  expect(record.kinds).toEqual({ replies: true, reposts: false, quotes: false });
+  expect(record.kinds).toEqual({ replies: true, reposts: false, quotes: true });
 
   // A click toggles a kind; the menu stays open
   await item(page, 'Quotes').click();
-  await expect(item(page, 'Quotes')).toHaveAttribute('aria-checked', 'true');
+  await expect(item(page, 'Quotes')).toHaveAttribute('aria-checked', 'false');
   await expect(page.locator(MENU)).toBeVisible();
 
   await page.keyboard.press('Escape');
@@ -133,13 +134,13 @@ test('a long press on the bell opens the menu without toggling the watch', async
   await expect(bell).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('Alt+w turns reposts on for one post: a new repost is reported for it only', async ({
+test('W turns reposts on for one post: a new repost is reported for it only', async ({
   page,
   fake,
 }) => {
   const feed = await firstSelected(page);
   const [first, second] = fake.refs.feed;
-  // The second post is watched with the defaults (replies only)
+  // The second post is watched with the defaults (no reposts)
   await feed.feedItems.nth(1).locator(BELL).click();
   await expect(feed.feedItems.nth(1).locator(BELL)).toHaveAttribute('aria-pressed', 'true');
   // The pointer over the second post can select it; move it off and select the first again
@@ -147,10 +148,11 @@ test('Alt+w turns reposts on for one post: a new repost is reported for it only'
   await feed.pressKey('Home');
   await expect.poll(selectedNumber(feed)).toBe(1);
 
-  // The keyboard: Alt+w, then down to Reposts and Space
-  await feed.pressKey('Alt+w');
+  // The keyboard: W, then down over the depth to Reposts and Space
+  await feed.pressKey('W');
   await expect(page.locator(MENU)).toBeVisible();
   await expect(item(page, 'Replies')).toBeFocused();
+  await page.keyboard.press('j');
   await page.keyboard.press('j');
   await expect(item(page, 'Reposts')).toBeFocused();
   await page.keyboard.press(' ');
@@ -180,8 +182,7 @@ test('Alt+w turns reposts on for one post: a new repost is reported for it only'
 test('unchecking Replies suppresses reply alerts for that post', async ({ page, fake }) => {
   const feed = await firstSelected(page);
   const uri = fake.refs.feed[0];
-  await feed.pressKey('Alt+w');
-  // Reposts on first: turning the only kind off would stop watching
+  await feed.pressKey('W');
   await item(page, 'Reposts').click();
   await item(page, 'Replies').click();
   await expect(item(page, 'Replies')).toHaveAttribute('aria-checked', 'false');
@@ -190,7 +191,7 @@ test('unchecking Replies suppresses reply alerts for that post', async ({ page, 
   expect((await storedWatch(fake, uri)).kinds).toEqual({
     replies: false,
     reposts: true,
-    quotes: false,
+    quotes: true,
   });
 
   const other = otherAccount(fake, uri);
@@ -220,8 +221,10 @@ test('unchecking Replies suppresses reply alerts for that post', async ({ page, 
 test('unchecking the last kind in the menu stops watching', async ({ page }) => {
   const feed = await firstSelected(page);
   const bell = feed.feedItems.first().locator(BELL);
-  await feed.pressKey('Alt+w');
+  await feed.pressKey('W');
   await expect(bell).toHaveAttribute('aria-pressed', 'true');
+  await item(page, 'Quotes').click();
+  await page.keyboard.press('Home');
   await page.keyboard.press('Enter');
   await expect(item(page, 'Replies')).toHaveAttribute('aria-checked', 'false');
   await expect(bell).toHaveAttribute('aria-pressed', 'false');
@@ -239,13 +242,14 @@ test('the Watched tab shows and changes what each watch reports', async ({ page,
   await feed.pressKey('w');
   await expect(feed.feedItems.first().locator(BELL)).toHaveAttribute('aria-pressed', 'true');
 
-  await feed.pressKey('W');
+  await feed.pressKey('Alt+w');
   const entry = page.locator(WATCHED_PANEL).locator(`[data-post-id="${rkey(uri)}"]`);
   const box = (label: string) => entry.getByRole('checkbox', { name: label });
   await expect(box('Replies')).toBeChecked();
   await expect(box('Reposts')).not.toBeChecked();
-  await expect(box('Quotes')).not.toBeChecked();
+  await expect(box('Quotes')).toBeChecked();
 
+  await box('Quotes').uncheck();
   await box('Reposts').check();
   await expect(box('Reposts')).toBeChecked();
   await expect(box('Reposts')).toBeFocused();

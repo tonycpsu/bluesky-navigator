@@ -133,7 +133,8 @@ test.describe('unrolling a thread whose first post is hidden', () => {
       item.locator('button[data-testid="postBookmarkBtn"]'),
       item.locator('button[data-testid="postShareBtn"]'),
       item.locator('button[data-testid="postDropdownBtn"]'),
-      item.locator('.bsky-nav-watch-btn'),
+      // Bluesky's row has one; each unrolled post has its own
+      item.locator('.bsky-nav-watch-wrap .bsky-nav-watch-btn'),
     ]) {
       await expect(control).toBeVisible();
       expect((await box(control)).y).toBeGreaterThanOrEqual(lastPost.y + lastPost.height);

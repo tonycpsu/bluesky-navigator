@@ -8,6 +8,7 @@ import { showMessageToast } from '../markdownLinks/backupPost.js';
 import { watchService, WATCH_CHANGED_EVENT } from '../watch/WatchService.js';
 import { adjacentStop, sidecarStops, threadKeys } from '../watch/newReplyTour.js';
 import { THREAD_DEPTH, atUriForWatch } from '../watch/replyTree.js';
+import { isPathComplete } from '../watch/replyPaths.js';
 import { batchesForPage, newReplyKeys, postPathOfUri, rkeyOfUri } from '../watch/seenBatch.js';
 
 const THREAD_SCREEN_SELECTOR = 'div[data-testid="postThreadScreen"]';
@@ -103,6 +104,8 @@ export class PostItemHandler extends ItemHandler {
     this.visitElsewhereKeys = new Set();
     this.newReplyThreads = new Map();
     this.newReplyJump = null;
+    // Whether this visit has asked where the page's replies are in their thread
+    this.repliesLookedUp = false;
     // The time element of each thread page's main post -> {text, post} (see mainPostHeader)
     this.mainPosts = new WeakMap();
     window.addEventListener('popstate', () => {
@@ -113,6 +116,7 @@ export class PostItemHandler extends ItemHandler {
     document.addEventListener(WATCH_CHANGED_EVENT, () => {
       if (!this.isActive() || !this.items) return;
       this.markNewReplies();
+      this.lookUpReplies();
       // Once the current code is done: reading a post sends this event in the middle of moving
       // off it, when the selection must not go elsewhere
       window.queueMicrotask(() => {
@@ -221,6 +225,30 @@ export class PostItemHandler extends ItemHandler {
     }
     this.markNewReplies();
     this.focusFirstNewReply();
+    this.lookUpReplies();
+  }
+
+  /**
+   * Learn which of the page's replies a watch covers, for their bells: loads the thread, once per
+   * visit, only while something is watched and unless what the page shows is known already.
+   */
+  async lookUpReplies() {
+    if (this.repliesLookedUp || !this.api || !watchService.isEnabled()) return;
+    const urlPostId = this.postIdFromUrl();
+    const shown = this.shownItemIndexes();
+    if (!shown.has(urlPostId) || watchService.getWatches().length === 0) return;
+    // The thread's first post is one of them always
+    const unknown = [...shown.keys()].filter((postId) => !isPathComplete(postId));
+    if (unknown.length < 2) return;
+    this.repliesLookedUp = true;
+    try {
+      const info = this.watchInfoForItem(this.items[shown.get(urlPostId)]);
+      const uri = info?.uri ?? (await this.api.getAtprotoUri(window.location.href));
+      if (uri) await this.api.getThread(uri, { depth: THREAD_DEPTH });
+    } catch (error) {
+      // Its replies' bells watch them on their own then
+      console.warn('[bsky-nav] Failed to load the thread for its bells:', error);
+    }
   }
 
   applyItemStyle(element, selected) {
@@ -250,6 +278,7 @@ export class PostItemHandler extends ItemHandler {
     this.visitElsewhereKeys = new Set();
     this.newReplyThreads = new Map();
     this.newReplyJump = null;
+    this.repliesLookedUp = false;
     this.newReplyFocus = null;
     clearTimeout(this.newRepliesElsewhereTimeout);
     this.newRepliesElsewhereTimeout = null;
@@ -350,7 +379,7 @@ export class PostItemHandler extends ItemHandler {
     if (!scope?.querySelectorAll) return;
     scope.querySelectorAll('.sidecar-post[data-uri]').forEach((post) => {
       // Its row in the notification bar says whether it is read
-      if (post.closest('.bsky-nav-bar-panel')) return;
+      if (post.closest('.bsky-nav-bar-panel, .bsky-nav-bar-hover-post')) return;
       const isNew = this.isNewReply(rkeyOfUri(post.getAttribute('data-uri')));
       const anchor = isNew ? post.querySelector('.sidecar-post-timestamp') : null;
       setNewReplyMark(post, isNew, anchor);

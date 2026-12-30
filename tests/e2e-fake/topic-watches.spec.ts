@@ -110,7 +110,7 @@ async function ready(page: Page, trendId: string | null = TRENDS[0].id) {
 
 /** Open the Watched tab from Home. */
 async function openPanel(page: Page) {
-  await new FeedPage(page).pressKey('W');
+  await new FeedPage(page).pressKey('Alt+w');
   await expect(page).toHaveURL(/\/notifications#watched$/);
   await expect(panelOf(page)).toBeVisible();
 }
@@ -730,7 +730,7 @@ test.describe('settings and logins', () => {
   test.describe('with Watch threads off', () => {
     test.use({ settings: { watchThreads: false } });
 
-    test('W opens the tab, with topics only', async ({ page }) => {
+    test('Alt+w opens the tab, with topics only', async ({ page }) => {
       await ready(page);
       await openPanel(page);
       await expect(trendRow(page, 'bridge')).toBeVisible();

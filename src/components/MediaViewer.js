@@ -6,6 +6,7 @@
 
 /* global Image */
 
+import { ignoreHeldKey } from '../buttonKeys.js';
 import { announceToScreenReader } from '../utils.js';
 
 const SWIPE_MIN_PX = 50;
@@ -267,7 +268,10 @@ export class MediaViewer {
         break;
       case 'Escape':
       case 'm':
-        if (!event.repeat) this.hide();
+        if (event.repeat) break;
+        // Still held, it would go on to close what is behind the viewer
+        ignoreHeldKey(event.key);
+        this.hide();
         break;
       case 'Tab':
         this.moveFocus(event.shiftKey ? -1 : 1);

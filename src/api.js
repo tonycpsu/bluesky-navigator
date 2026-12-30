@@ -1,4 +1,5 @@
 import { AtpAgent } from '@atproto/api';
+import { learnThread } from './watch/replyPaths.js';
 
 /** Sends a request on to Bluesky's own appview, whatever the account's server would use. */
 const BLUESKY_APPVIEW_HEADERS = { 'atproto-proxy': 'did:web:api.bsky.app#bsky_appview' };
@@ -237,6 +238,8 @@ export class BlueskyAPI {
       if (parentHeight !== undefined) params.parentHeight = parentHeight;
       const res = await this.agent.getPostThread(params);
       const { thread } = res.data;
+      // For the bells on replies
+      learnThread(thread);
       return thread;
     } catch (error) {
       this.handleApiError(error);

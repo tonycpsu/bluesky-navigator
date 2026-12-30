@@ -16,7 +16,8 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const BAR = '#bsky-navigator-global-statusbar';
 const ROW = `${BAR} .bsky-nav-bar-row`;
 const GEAR = `${BAR} #globalPreferencesIndicator`;
-const COUNTS = `${BAR} #itemCountStats`;
+const TOOLBAR = '#bsky-navigator-toolbar';
+const COUNTS = `${TOOLBAR} #itemCountStats`;
 const NAME = `${BAR} .bsky-nav-bar-page-name`;
 const LOAD = `${BAR} #bottomLoadIndicator`;
 const MAP = '#feed-map-position-indicator';
@@ -331,12 +332,37 @@ test.describe('in line with the center column', () => {
 });
 
 test.describe('on Home', () => {
-  test('the counts have the date range as their title', async ({ page }) => {
+  test('the counts are in the toolbar, with the date range as their title', async ({ page }) => {
     await expect(page.locator(COUNTS)).toHaveText(/^\s*1\/12 \(\s*\d+ new\)\s*$/);
-    await expect(page.locator(`${BAR} #infoIndicator`)).toHaveAttribute(
+    await expect(page.locator(`${TOOLBAR} #infoIndicator`)).toHaveAttribute(
       'title',
       /^2026-\d\d-\d\d \d\d:\d\d[ap]m - 2026-\d\d-\d\d \d\d:\d\d[ap]m$/
     );
+  });
+
+  test('the counts fit in the toolbar, and come with it to Saved and a profile', async ({
+    page,
+  }) => {
+    const inPlace = async () => {
+      await expect(page.locator(COUNTS)).toBeVisible();
+      await expect(page.locator('#itemCountStats')).toHaveCount(1);
+      const parts = page.locator(`${TOOLBAR} .toolbar-row > *`).filter({ visible: true });
+      const boxes = await Promise.all((await parts.all()).map(box));
+      for (const [i, { x }] of boxes.entries()) {
+        if (i > 0) expect(x).toBeGreaterThanOrEqual(boxes[i - 1].x + boxes[i - 1].width - 0.5);
+      }
+      const last = boxes.at(-1)!;
+      const row = await box(page.locator(`${TOOLBAR} .toolbar-row`));
+      expect(last.x + last.width).toBeLessThanOrEqual(row.x + row.width + 0.5);
+    };
+    await inPlace();
+    await follow(page, '/saved');
+    await inPlace();
+    await follow(page, '/profile/demo.test');
+    await inPlace();
+    await follow(page, '/');
+    await inPlace();
+    await expect(page.locator(COUNTS)).toContainText(`/${POSTS}`);
   });
 
   test('the feed map moves to the toolbar and back', async ({ page }) => {
@@ -413,9 +439,11 @@ test.describe('what the bar covers', () => {
         const shown = screens.find((el) => el.offsetParent)!;
         return parseFloat(getComputedStyle(shown).paddingBottom);
       });
-    await expect.poll(free).toBeCloseTo((await box(page.locator(BAR))).height, 0);
+    // Both can still change, as the feed map comes in or goes
+    const missing = async () => (await box(page.locator(BAR))).height - (await free());
+    await expect.poll(missing).toBeCloseTo(0, 0);
     await follow(page, '/notifications');
-    await expect.poll(free).toBeCloseTo((await box(page.locator(BAR))).height, 0);
+    await expect.poll(missing).toBeCloseTo(0, 0);
   });
 
   test.describe('at the end of the page', () => {

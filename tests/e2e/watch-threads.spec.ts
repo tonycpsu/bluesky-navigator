@@ -20,9 +20,9 @@ const BLUESKY_LIST = `${NOTIF_SCREEN} [data-testid="notificationsPagerView"]`;
 const SELECTED_LABEL = /, selected$/;
 const ACTIVE_ATTR = 'data-bsky-nav-watched-active';
 
-/** Press W from the feed and wait for the Watched tab to open. */
+/** Press Alt+w from the feed and wait for the Watched tab to open. */
 async function openWatchedTab(page: Page, feedPage: FeedPage): Promise<void> {
-  await feedPage.pressKey('W');
+  await feedPage.pressKey('Alt+w');
   await expect(page).toHaveURL(/\/notifications#watched$/, { timeout: 10000 });
   await expect(page.locator(WATCHED_TAB)).toHaveAttribute('aria-selected', 'true');
 }

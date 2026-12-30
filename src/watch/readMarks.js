@@ -103,16 +103,22 @@ export function isReadExpired(entry, nowMs) {
 }
 
 /**
- * Cap a list of unseen entries, oldest first: read entries are dropped before unread ones, the
- * oldest first within each, and the rest keep their order.
+ * Cap a list of unseen entries, oldest first: read entries are dropped before unread ones, and of
+ * those the hidden ones first. The oldest go first within each, and the rest keep their order.
  * @param {object[]} entries
  * @param {number} max
+ * @param {(entry: object) => boolean} [isHidden]
  * @returns {object[]} the same array if it is within the cap
  */
-export function capUnseen(entries, max) {
+export function capUnseen(entries, max, isHidden = () => false) {
   const excess = entries.length - max;
   if (excess <= 0) return entries;
-  const readFirst = [...entries.filter((e) => !isUnread(e)), ...entries.filter(isUnread)];
+  const unread = entries.filter(isUnread);
+  const readFirst = [
+    ...entries.filter((e) => !isUnread(e)),
+    ...unread.filter(isHidden),
+    ...unread.filter((e) => !isHidden(e)),
+  ];
   const dropped = new Set(readFirst.slice(0, excess));
   return entries.filter((e) => !dropped.has(e));
 }

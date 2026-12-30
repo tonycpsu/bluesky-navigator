@@ -210,6 +210,9 @@ export class FeedItemHandler extends ItemHandler {
     this._awaitedLogin = false;
     this._ownLinkObserver = null;
     this.endFreshFeed = this.endFreshFeed.bind(this);
+    this.placeCounts = this.placeCounts.bind(this);
+    // Bluesky's layout without room at the sides, as in style.css
+    this.narrow = window.matchMedia('(max-width: 800px)');
     this.toggleMutedPosts = this.toggleMutedPosts.bind(this);
     if (name === 'feed') {
       // Also while another page shows: Home follows once it is back
@@ -590,7 +593,7 @@ export class FeedItemHandler extends ItemHandler {
       attachFeedMapToHandler(this, createFeedMapElements(feedMapConfig, { isToolbar: true }));
     }
 
-    // Single toolbar row: [load] [sort] [show all/new] [width] [filters]
+    // Single toolbar row: [load] [sort] [show all/new] [width] [post counts] [filters]
     this.toolbarRow = $(`<div class="toolbar-row"/>`);
     $(this.toolbarDiv).append(this.toolbarRow);
 
@@ -644,6 +647,7 @@ export class FeedItemHandler extends ItemHandler {
     // Search wrapper with saved searches (filters)
     this.searchWrapper = $(`<div class="search-wrapper"></div>`);
     $(this.toolbarRow).append(this.searchWrapper);
+    this.placeCounts();
 
     // Saved searches dropdown
     this.savedSearchesBtn = $(`
@@ -981,8 +985,8 @@ export class FeedItemHandler extends ItemHandler {
   }
 
   /**
-   * Fill the status bar for this page: the post counts, the muted posts' button and, where it is set
-   * to show there, the feed map. The page's UI adapter calls this after activate(), and again when
+   * Fill the status bar for this page: the muted posts' button, on narrow screens the post counts and,
+   * where it is set to show there, the feed map. On wide ones the counts are in the toolbar. The page's UI adapter calls this after activate(), and again when
    * the URL changes within the page.
    * @param {{row: Element, info: Element, controls: Element}} sections - UIManager.getBarSections()
    */
@@ -1001,7 +1005,8 @@ export class FeedItemHandler extends ItemHandler {
     }
 
     this.infoIndicator = $(`<div id="infoIndicator"><div id="infoIndicatorText"></div></div>`);
-    $(sections.info).append(this.infoIndicator);
+    this.placeCounts();
+    this.narrow.addEventListener('change', this.placeCounts);
     this.showMutedCount();
 
     // The toolbar's button loads posts at the top of the feed, this one, right below it, at its
@@ -1015,9 +1020,22 @@ export class FeedItemHandler extends ItemHandler {
     this.updateInfoIndicator();
   }
 
+  /**
+   * Put the post counts into the toolbar. It has no room for them on narrow screens, and a page can
+   * be without one for a while: they are in the status bar then.
+   */
+  placeCounts() {
+    if (!this.infoIndicator) return;
+    const hasToolbar = this.toolbarRow?.[0].isConnected && this.searchWrapper;
+    if (hasToolbar && !this.narrow.matches) $(this.searchWrapper).before(this.infoIndicator);
+    else $(this.barSections.info).prepend(this.infoIndicator);
+  }
+
   /** Take everything this page added out of the status bar. */
   clearStatusBar() {
     if (!this.barSections) return;
+    this.narrow.removeEventListener('change', this.placeCounts);
+    this.infoIndicator?.remove();
     $(this.barSections.row).siblings('.feed-map-wrapper').remove();
     $(this.barSections.info).empty();
     this.bottomLoadIndicator?.remove();
@@ -2847,7 +2865,10 @@ export class FeedItemHandler extends ItemHandler {
     const own = this.ownAccounts();
     const watches = this.config.get('watchThreads') ? watchService.getWatches() : [];
     const watched = new Set(
-      watches.flatMap((watch) => [watch.postId, ...(watch.known ?? []).map(rkeyOfUri)])
+      watches.flatMap((watch) => {
+        const skipped = (watch.skipped ?? []).map((reply) => reply.uri);
+        return [watch.postId, ...[...(watch.known ?? []), ...skipped].map(rkeyOfUri)];
+      })
     );
     return (post) => {
       if (own.has(post.actor.toLowerCase())) return true;

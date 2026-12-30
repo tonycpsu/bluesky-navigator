@@ -2,7 +2,7 @@
 // lists watched threads and their unseen replies, then watched and muted topics and the trending
 // list. All DOM work lives here; the markup comes from watchedList.js and topics/topicsPanel.js.
 
-import { guardButtonKeys } from '../buttonKeys.js';
+import { guardButtonKeys, keepKeysOn } from '../buttonKeys.js';
 import { waitForElement } from '../utils.js';
 import { mutedCount } from '../topics/muteCounts.js';
 import { muteTopic, unmuteTopic } from '../topics/muteTopic.js';
@@ -83,6 +83,7 @@ const CONTROL_ATTRS = [
   'data-post-id',
   'data-watched-action',
   'data-watched-kind',
+  'data-watched-depth',
   'href',
 ];
 const ROW_ATTRS = ['data-topic-section', 'data-topic-id', 'data-topic-post'];
@@ -102,6 +103,8 @@ const PANEL_CLASS = 'bsky-nav-watched-panel';
 const MUTE_BUTTONS = ['mute', 'unmute']
   .map((action) => `.${PANEL_CLASS} [data-topic-action="${action}"]`)
   .join();
+
+const DEPTH_SELECTOR = `.${PANEL_CLASS} [data-watched-depth]`;
 
 let muteKeysGuarded = false;
 
@@ -673,7 +676,7 @@ export class WatchedTab {
   _restoreControlFocus(target, focused) {
     const key = target?.controlKey ?? focused;
     if (!key || (!target && this.panelEl.contains(document.activeElement))) return;
-    const controls = [...this.panelEl.querySelectorAll('a[href], button, input')];
+    const controls = [...this.panelEl.querySelectorAll('a[href], button, input, select')];
     const inPost = (control) =>
       control.closest('[data-topic-post]')?.getAttribute('data-topic-post') === target.postUri &&
       control.closest('[data-topic-id]').getAttribute('data-topic-id') === target.topicId;
@@ -896,7 +899,9 @@ export class WatchedTab {
     if (!muteKeysGuarded) {
       muteKeysGuarded = true;
       guardButtonKeys(MUTE_BUTTONS, { once: true });
+      keepKeysOn(DEPTH_SELECTOR);
     }
+    panel.addEventListener('change', (event) => this._onDepthChange(event));
     // Middle-click opens a link in a new tab; that counts as opening a topic's post too
     panel.addEventListener('auxclick', (event) => {
       if (event.button === 1) this._onPanelClick(event);
@@ -934,6 +939,13 @@ export class WatchedTab {
     }
     // Links navigate normally. Opening a thread clears nothing: each new reply or quote clears
     // once it is read.
+  }
+
+  /** Another depth was chosen for a watch. */
+  _onDepthChange({ target }) {
+    if (!target.matches(DEPTH_SELECTOR)) return;
+    const entry = target.closest('[data-post-id]');
+    this.service.setDepth(entry.getAttribute('data-post-id'), Number(target.value));
   }
 
   _onTopicClick(event) {

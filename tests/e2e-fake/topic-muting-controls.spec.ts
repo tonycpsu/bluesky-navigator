@@ -118,7 +118,7 @@ async function ready(page: Page, trendId = 'bridge') {
 /** Open the Watched tab from Home. */
 async function openPanel(page: Page, trendId?: string) {
   await ready(page, trendId);
-  await new FeedPage(page).pressKey('W');
+  await new FeedPage(page).pressKey('Alt+w');
   await expect(page).toHaveURL(/\/notifications#watched$/);
   await expect(panelOf(page)).toBeVisible();
 }
@@ -430,7 +430,7 @@ test.describe('the Watched tab', () => {
 
     test('nothing of it shows, and the mute is kept', async ({ page }) => {
       await expect.poll(selectedNumber(new FeedPage(page))).toBe(1);
-      await new FeedPage(page).pressKey('W');
+      await new FeedPage(page).pressKey('Alt+w');
       await expect(panelOf(page)).toBeVisible();
       await expect(panelOf(page)).toContainText('No watched threads.');
       await expect(panelOf(page)).not.toContainText(/mute/i);

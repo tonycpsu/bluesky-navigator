@@ -307,7 +307,7 @@ test.describe('replies found by the poller', () => {
     await press(page, 'b');
     await expect(snippets(page)).toHaveText(['Five.', 'Four.', 'Three.', 'Two.', 'One.']);
     await expect(summary(page)).toHaveText('5 new');
-    await expect(headings(page)).toHaveText([/^Thread by @/]);
+    await expect(headings(page)).toHaveText([/^🧵 Thread by @/]);
     await expect(heading(page, 'Thread by')).toContainText('5 new replies');
     await press(page, 'b');
     await expect(panelOf(page)).toBeHidden();
@@ -444,7 +444,9 @@ test.describe('opening and closing', () => {
       expect(await page.evaluate((id) => !!document.activeElement!.closest(id), PANEL)).toBe(false);
       await press(page, 'j');
       await expect.poll(selected).toBe(2);
-      // The page has the focus, and b closes the panel all the same
+      // The page has the focus: b goes to the panel first, then closes it
+      await press(page, 'b');
+      await expect(mainOf(heading(page, 'Thread by'))).toBeFocused();
       await press(page, 'b');
       await expect(panelOf(page)).toBeHidden();
       await reload();
@@ -463,6 +465,8 @@ test.describe('opening and closing', () => {
     await expect(page.locator(`${BAR} .bsky-nav-bar-page-name`)).toHaveCount(0);
     await expect(page).toHaveURL(/\/notifications$/);
     await expect(rowsOf(page)).toHaveCount(5);
+    await press(page, 'b');
+    await expect(mainOf(row(page, 'First 1'))).toBeFocused();
     await press(page, 'b');
     await expect(panelOf(page)).toBeHidden();
     await press(page, 'b');
@@ -842,6 +846,8 @@ test.describe('keys', () => {
     await openPanel(page);
     await press(page, 'j');
     await press(page, 'Tab');
+    await expect(row(page, 'First 1').locator(':scope > .bsky-nav-watch-btn')).toBeFocused();
+    await press(page, 'Tab');
     const remove = row(page, 'First 1').getByRole('button', { name: /^Remove/ });
     await expect(remove).toBeFocused();
     // j goes on from the row the button is in
@@ -890,6 +896,8 @@ test.describe('keys', () => {
     await page.locator(ITEM).first().locator('.bsky-nav-watch-btn').click({ button: 'right' });
     const items = page.locator('.bsky-nav-watch-menu [role="menuitemcheckbox"]');
     await expect(items.nth(0)).toBeFocused();
+    // Over the depth
+    await press(page, 'j');
     await press(page, 'j');
     await expect(items.nth(1)).toBeFocused();
     const checked = await items.nth(1).getAttribute('aria-checked');
@@ -935,7 +943,7 @@ test.describe('keys', () => {
     await ready(page);
     await press(page, 'Shift+?');
     const overlay = page.locator('.shortcut-overlay');
-    await expect(overlay).toContainText("Open/close what's new in the status bar");
+    await expect(overlay).toContainText("Go to what's new in the status bar, or close it");
     await expect(overlay).toContainText('Remove row, or mark all of a group');
     await press(page, 'b');
     await expect(panelOf(page)).toBeHidden();
@@ -1202,6 +1210,26 @@ test.describe('"Mark all"', () => {
     await expect.poll(() => topOf(plain)).toBeCloseTo(alone, 0);
   });
 
+  test('b goes back to the open panel from the page, to the same row, and closes it from there', async ({
+    page,
+  }) => {
+    await openPanel(page);
+    await press(page, 'j');
+    await press(page, 'j');
+    const second = mainOf(row(page, 'Second 2,').or(row(page, 'First 2,')).first());
+    await expect(second).toBeFocused();
+    const before = await storedNews(page, refs.feed[0]);
+    const post = page.locator(ITEM).nth(1);
+    await post.click({ position: { x: 5, y: 60 } });
+    await expect(second).not.toBeFocused();
+    await expect(panelOf(page)).toBeVisible();
+    await press(page, 'b');
+    await expect(second).toBeFocused();
+    expect(await storedNews(page, refs.feed[0])).toEqual(before);
+    await press(page, 'b');
+    await expect(panelOf(page)).toBeHidden();
+  });
+
   test('Undo works after the panel has closed, and all is in order when it opens', async ({
     page,
   }) => {
@@ -1372,7 +1400,12 @@ test.describe('"Mark all"', () => {
       fake,
     }) => {
       await openPanel(page);
-      const order = [/^Thread by/, /^Thread by/, 'Topic: Kerch Bridge attack', /^2 new trending/];
+      const order = [
+        /^🧵 Thread by/,
+        /^🧵 Thread by/,
+        'Topic: Kerch Bridge attack',
+        /^2 new trending/,
+      ];
       await expect(headings(page)).toHaveText(order);
       await expect(summary(page)).toHaveText('9 new');
       await markAll(panelOf(page).locator('.bsky-nav-bar-top')).click();
@@ -1564,7 +1597,7 @@ test.describe('topics', () => {
     page,
   }) => {
     await openPanel(page);
-    await press(page, 'End');
+    await mainOf(heading(page, '2 new trending topics')).focus();
     const onPage = await keysOnPage(page);
     for (let i = 0; i < 4; i++) await page.keyboard.down('Enter');
     await expect(page).toHaveURL(/\/notifications#watched$/);
@@ -1576,8 +1609,8 @@ test.describe('topics', () => {
 
   test('the trending line opens the trending list and closes the panel', async ({ page }) => {
     await openPanel(page);
-    await press(page, 'End');
-    await expect(mainOf(heading(page, '2 new trending topics'))).toBeFocused();
+    await mainOf(heading(page, '2 new trending topics')).focus();
+    await expect(row(page, 'Comet')).toBeVisible();
     await press(page, 'Enter');
     await expect(page).toHaveURL(/\/notifications#watched$/);
     await expect(page.locator(`${WATCHED_PANEL} [data-topic-section="trending"]`)).toBeInViewport();
@@ -1587,7 +1620,7 @@ test.describe('topics', () => {
   });
 
   for (const [name, off, left] of [
-    ['topics', { trendingTopics: false }, [/^Thread by/]],
+    ['topics', { trendingTopics: false }, [/^🧵 Thread by/]],
     ['watched threads', { watchThreads: false }, ['Topic: Kerch Bridge attack', /^2 new trending/]],
   ] as const) {
     test.describe(`with ${name} turned off`, () => {

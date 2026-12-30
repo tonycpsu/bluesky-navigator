@@ -1,7 +1,6 @@
 /**
- * New reposts and quotes of watched posts against the fake Bluesky: the "Also report new
- * reposts" (`watchReposts`) and "Also report new quotes" (`watchQuotes`) settings, both off by
- * default. The poller lists reposters (app.bsky.feed.getRepostedBy) or quotes
+ * New reposts and quotes of watched posts against the fake Bluesky: the "Watch reposts by default"
+ * (`watchReposts`, off by default) and "Watch quotes by default" (`watchQuotes`, on) settings. The poller lists reposters (app.bsky.feed.getRepostedBy) or quotes
  * (app.bsky.feed.getQuotes) only when the post's count from getPostThread grew, after a silent
  * baseline when the post is watched.
  *
@@ -103,7 +102,7 @@ test.describe('with both settings on', () => {
     await expect(item.locator('.bsky-nav-watch-count:not([hidden])')).toHaveText('1');
     await expect(item.locator(BELL)).toHaveAttribute('aria-label', /1 new repost/);
 
-    await feed.pressKey('W');
+    await feed.pressKey('Alt+w');
     const entry = page.locator(WATCHED_PANEL).locator(`[data-post-id="${rkey(uri)}"]`);
     await expect(entry.locator('.bsky-nav-watched-reposts')).toContainText(reposter.displayName);
     await expect(entry.locator('.bsky-nav-watched-summary')).toHaveText('1 new repost');
@@ -137,7 +136,7 @@ test.describe('with both settings on', () => {
       '1'
     );
 
-    await feed.pressKey('W');
+    await feed.pressKey('Alt+w');
     const entry = page.locator(WATCHED_PANEL).locator(`[data-post-id="${rkey(uri)}"]`);
     await expect(entry.locator('.bsky-nav-watched-quotes .bsky-nav-watched-reply-text')).toHaveText(
       QUOTE
@@ -171,7 +170,7 @@ test.describe('with both settings on', () => {
       });
       await poll(page);
       await expect.poll(unseen(fake, uri)).toEqual({ reposts: 1, quotes: 1, readQuotes: 0 });
-      await feed.pressKey('W');
+      await feed.pressKey('Alt+w');
       const entry = page.locator(WATCHED_PANEL).locator(`[data-post-id="${rkey(uri)}"]`);
       return { uri, quote, entry };
     }
@@ -252,7 +251,9 @@ test.describe('with both settings on', () => {
   });
 });
 
-test.describe('with the settings off (the default)', () => {
+test.describe('with the settings off', () => {
+  test.use({ settings: { watchReposts: false, watchQuotes: false } });
+
   test('reposts and quotes are not reported or requested; replies still are', async ({
     page,
     fake,

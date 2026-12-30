@@ -1,13 +1,19 @@
-// Markup of the notification bar: the summary in its row and the items of its panel. No DOM
-// access; all text is escaped here. The items of one kind always have the same elements, so that
-// BarPanel.js can bring a shown one up to date by its slots (`data-bar-slot`).
+// Markup of the notification bar: the summary and taskbar buttons in its row and the items of its
+// panel. No DOM access; all text is escaped here. The items of one kind always have the same
+// elements, so that BarPanel.js can bring a shown one up to date by its slots (`data-bar-slot`).
 
+import { FILLED_BELL_SVG } from '../icons.js';
+import { BELL_SVG } from '../topics/topicsPanel.js';
 import { escapeHtml } from '../utils.js';
+import { bellHtml } from '../watch/replyBell.js';
 import { activitySummary } from '../watch/watchCopy.js';
-import { rowId } from './barModel.js';
+import { isGroupExpanded, rowId, visibleRows } from './barModel.js';
 
 /** How many rows a group lists at first, and how many "Show more" adds. */
 export const ROWS_PER_PAGE = 10;
+
+/** The last level that is indented; as deep as style.css goes. */
+const MAX_LEVEL = 4;
 
 const KIND_LABELS = { quote: 'Quoted', repost: 'Reposted' };
 
@@ -26,34 +32,149 @@ function newsText({ kind, unread, rows }) {
   });
 }
 
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+/** What is hidden, given as its parts, e.g. "3 replies, 2 new". */
+const hiddenText = (parts, unread) =>
+  [...parts, ...(unread > 0 ? [`${unread} new`] : [])].join(', ');
+
+/** What the heading of a collapsed group says: with all of it new, no more than otherwise. */
+function collapsedText(group) {
+  const { kind, rows, unread } = group;
+  if (kind === 'trending' || unread === rows.length) return newsText(group);
+  if (kind === 'topic') return hiddenText([plural(rows.length, 'post', 'posts')], unread);
+  const parts = [
+    ['reply', 'reply', 'replies'],
+    ['repost', 'repost', 'reposts'],
+    ['quote', 'quote', 'quotes'],
+  ].flatMap(([rowKind, one, many]) => {
+    const count = rows.filter((row) => row.kind === rowKind).length;
+    return count > 0 ? [plural(count, one, many)] : [];
+  });
+  return hiddenText(parts, unread);
+}
+
+/** The state of what can be collapsed; nothing if there is nothing below it. */
+const expandedAttr = (isExpanded) =>
+  isExpanded === undefined ? '' : ` aria-expanded="${isExpanded}"`;
+
+/**
+ * The arrow of a row or heading, for the mouse and for touch: keys have the row itself, which says
+ * the same. It is there but hidden with nothing below.
+ */
+const arrowHtml = (label, isExpanded) =>
+  '<button type="button" class="bsky-nav-bar-fold" data-bar-slot="fold" data-bar-action="fold"' +
+  ` tabindex="-1" aria-label="${escapeHtml(label)}"${expandedAttr(isExpanded)}` +
+  `${isExpanded === undefined ? ' hidden' : ''}></button>`;
+
+/** A thread's title is short to the eye and in words for screen readers. */
+function titleHtml({ kind, title, by }) {
+  if (kind === 'trending') {
+    const icon = `<span class="bsky-nav-bar-title-icon" aria-hidden="true">${TRENDING_SVG}</span>`;
+    return `<span class="bsky-nav-bar-title">${icon}<span data-bar-slot="title">${escapeHtml(title)}</span></span>`;
+  }
+  if (kind !== 'thread') return span('title', title);
+  return (
+    '<span class="bsky-nav-bar-title"><span aria-hidden="true">🧵 </span>' +
+    `<span class="sr-only">Thread by </span><span data-bar-slot="title">${escapeHtml(by)}</span></span>`
+  );
+}
+
 function headingHtml(group, isExpanded) {
-  const { key, kind, title, snippet, href } = group;
-  const text = `${span('title', title)}${span('group-count', newsText(group))}${span('group-snippet', snippet)}`;
-  const main = 'class="bsky-nav-bar-main" data-bar-slot="main" data-bar-focus tabindex="-1"';
+  const { key, kind, title, name, snippet, href, bell } = group;
+  const watched = {
+    // Without a slot, as those of the rows
+    thread: () => bellHtml(bell ?? { postId: '' }, 'bsky-nav-bar-bell', { isOwn: true }),
+    topic: () =>
+      `<button type="button" class="bsky-nav-bar-watch" data-bar-slot="watch" data-bar-action="unwatch" tabindex="-1" title="Stop watching" aria-pressed="true" aria-label="${escapeHtml(`Watch ${name || title}`)}">${BELL_SVG}</button>`,
+  };
+  const count = isExpanded === false ? collapsedText(group) : newsText(group);
+  // The rows name the topics themselves
+  const names = kind === 'trending' && isExpanded ? '' : snippet;
+  const text = `${titleHtml(group)}${span('group-count', count)}${span('group-snippet', names)}`;
+  const main = `class="bsky-nav-bar-main" data-bar-slot="main" data-bar-focus tabindex="-1"${expandedAttr(isExpanded)}`;
   const link = `<a ${main} href="${escapeHtml(href)}">${text}</a>`;
-  const toggle = `<button type="button" ${main} data-bar-action="toggle" aria-expanded="${isExpanded}">${text}</button>`;
+  const toggle = `<button type="button" ${main} data-bar-action="toggle">${text}</button>`;
   return `
     <li class="bsky-nav-bar-group" data-bar-key="${escapeHtml(key)}">
+      ${kind === 'topic' ? '' : arrowHtml(`What is new: ${title}`, isExpanded)}
       <h3 class="bsky-nav-bar-heading">${kind === 'topic' ? toggle : link}</h3>
+      ${watched[kind]?.() ?? ''}
       <button type="button" class="bsky-nav-bar-clear" data-bar-slot="clear" data-bar-action="clear" tabindex="-1" aria-label="Mark all: ${escapeHtml(title)}">Mark all</button>
     </li>`;
 }
 
-function rowHtml(group, row, isReading) {
-  const { kind, href, name, handle, snippet, time } = row;
+/**
+ * What the bell of a row's post carries.
+ * @param {object} row Row, with a post of its own
+ * @returns {object} WatchInfo
+ */
+export function rowBellInfo({ uri, rkey, href, handle, snippet }) {
+  return {
+    postId: rkey,
+    url: href,
+    uri,
+    authorDid: uri.split('/')[2] || null,
+    authorHandle: handle.replace(/^@/, '') || null,
+    snippet,
+  };
+}
+
+/** What screen readers hear before a row. */
+function rowNote(isRead, to) {
+  if (!to) return isRead ? 'Read' : '';
+  return isRead ? `Read, answer to ${to}` : `Answer to ${to}`;
+}
+
+/** A trending topic's row, with a bell and Mute of its own: those of posts are for threads. */
+function trendHtml(group, { row }) {
+  const { href, name, snippet, time, isRead: isWatched } = row;
+  const button = (slot, action, attrs, content) =>
+    `<button type="button" class="bsky-nav-bar-${slot}" data-bar-slot="${slot}" data-bar-action="${action}" tabindex="-1" ${attrs}>${content}</button>`;
+  const label = (text) => `aria-label="${escapeHtml(text)}"`;
+  // `aria-pressed` says whether it is watched, so the label stays the same
+  const watch = `title="${isWatched ? 'Stop watching' : 'Watch for new posts'}" aria-pressed="${isWatched}" ${label(`Watch ${name}`)}`;
+  return `
+    <li class="bsky-nav-bar-item bsky-nav-bar-trend${isWatched ? ' bsky-nav-bar-read' : ''}" data-bar-key="${escapeHtml(rowId(group, row))}">
+      <a class="bsky-nav-bar-main" data-bar-slot="main" data-bar-focus tabindex="-1" href="${escapeHtml(href)}">
+        ${span('name', name)}
+        ${span('snippet', snippet)}
+        ${span('time', time)}
+      </a>
+      ${button('watch', 'watch', watch, BELL_SVG)}
+      ${button('mute', 'mute', `title="Mute topic" ${label(`Mute topic: ${name}`)}`, '<span aria-hidden="true">🚫</span>')}
+      ${button('remove', 'remove', `title="Ignore" ${label(`Ignore: ${name}`)}`, '×')}
+    </li>`;
+}
+
+function rowHtml(group, visible, isReading) {
+  if (visible.row.kind === 'trend') return trendHtml(group, visible);
+  const { row, isExpanded, below } = visible;
+  const { kind, href, name, handle, snippet, time, to = '', depth = 0 } = row;
+  // One more than the last, for the line about `to`: there it is no further out than the row
+  const level = Math.min(depth, MAX_LEVEL) + 1;
   // Reading a post marks it read at once, which shows only when the reader has left it
   const isRead = row.isRead && !isReading;
   const kindLabel = KIND_LABELS[kind];
+  // Without a slot: it is brought up to date with the page's other bells
+  const bell = kind === 'reply' ? bellHtml(rowBellInfo(row), 'bsky-nav-bar-bell') : '';
+  const arrow = kind === 'reply' ? arrowHtml(`Replies to ${name}`, isExpanded) : '';
+  const hidden =
+    isExpanded === false ? hiddenText([plural(below.count, 'reply', 'replies')], below.unread) : '';
   return `
-    <li class="bsky-nav-bar-item${isRead ? ' bsky-nav-bar-read' : ''}" data-bar-key="${escapeHtml(rowId(group, row))}">
-      <a class="bsky-nav-bar-main" data-bar-slot="main" data-bar-focus tabindex="-1" href="${escapeHtml(href)}">
-        <span class="sr-only" data-bar-slot="read">${isRead ? 'Read' : ''}</span>
+    <li class="bsky-nav-bar-item bsky-nav-bar-level-${level}${isRead ? ' bsky-nav-bar-read' : ''}" data-bar-key="${escapeHtml(rowId(group, row))}">
+      <span class="bsky-nav-bar-to" aria-hidden="true" data-bar-slot="to">${to && `↳ to ${escapeHtml(to)}`}</span>
+      ${arrow}
+      <a class="bsky-nav-bar-main" data-bar-slot="main" data-bar-focus tabindex="-1"${expandedAttr(isExpanded)} href="${escapeHtml(href)}">
+        <span class="sr-only" data-bar-slot="read">${escapeHtml(rowNote(isRead, to))}</span>
         ${span('name', name)}
         ${span('handle', handle)}
         ${kindLabel ? `<span class="bsky-nav-watched-kind">${kindLabel}</span>` : ''}
         ${span('snippet', snippet)}
+        ${kind === 'reply' ? span('below', hidden) : ''}
         ${span('time', time)}
       </a>
+      ${bell}
       <button type="button" class="bsky-nav-bar-remove" data-bar-slot="remove" data-bar-action="remove" tabindex="-1" title="Remove" aria-label="Remove: ${escapeHtml(name)}">×</button>
     </li>`;
 }
@@ -67,25 +188,26 @@ function moreHtml(id, count) {
 
 /**
  * The panel's items in order: each group's heading, the rows shown of it, and a button for the
- * rest.
+ * rest. What is hidden below a collapsed row or heading isn't among them.
  * @param {object[]} groups Group[], arranged
- * @param {object} view
- * @param {Set<string>} view.expanded keys of the topics whose posts are listed
+ * @param {import('./barModel.js').Folds & object} view
  * @param {Map<string, number>} view.shown how many rows a group lists, where not `ROWS_PER_PAGE`
  * @param {string} [view.readingId] the id of the row whose post is open below it
- * @returns {{id: string, group: object, row?: object, html: string}[]} `id` is the item's
- *   `data-bar-key`; only a row's item has `row`
+ * @returns {{id: string, group: object, row?: object, isExpanded?: boolean, below?: object,
+ *   html: string}[]} `id` is the item's `data-bar-key`; only a row's item has `row` and `below`, and
+ *   only what has something below it `isExpanded` (see `visibleRows`)
  */
-export function barItems(groups, { expanded, shown, readingId }) {
+export function barItems(groups, { expanded, collapsed, shown, readingId }) {
+  const folds = { expanded, collapsed };
   return groups.flatMap((group) => {
-    const isExpanded = expanded.has(group.key);
-    const listed = group.kind === 'topic' && !isExpanded ? [] : group.rows;
+    const isExpanded = isGroupExpanded(group, folds);
+    const listed = visibleRows(group, folds);
     const rows = listed.slice(0, shown.get(group.key) ?? ROWS_PER_PAGE);
     const items = [
-      { id: group.key, group, html: headingHtml(group, isExpanded) },
-      ...rows.map((row) => {
-        const id = rowId(group, row);
-        return { id, group, row, html: rowHtml(group, row, id === readingId) };
+      { id: group.key, group, isExpanded, html: headingHtml(group, isExpanded) },
+      ...rows.map((visible) => {
+        const id = rowId(group, visible.row);
+        return { id, group, ...visible, html: rowHtml(group, visible, id === readingId) };
       }),
     ];
     const rest = listed.length - rows.length;
@@ -123,9 +245,15 @@ export const PANEL_HTML = `
   <ul class="bsky-nav-bar-list"></ul>
   <p class="bsky-nav-bar-empty">Nothing new</p>`;
 
+/** "2 new trending topics: One · Another" */
+const titleAndNames = ({ title, snippet }) => [title, snippet].filter(Boolean).join(': ');
+
 /** The newest item in one line; without a post, that is the trending line. */
 function newestText(newest, groups) {
-  if (!newest) return groups.find((group) => group.kind === 'trending')?.title ?? '';
+  if (!newest) {
+    const trending = groups.find((group) => group.kind === 'trending');
+    return trending ? titleAndNames(trending) : '';
+  }
   const who = newest.handle || newest.name;
   if (newest.kind === 'repost') return `${who} reposted`;
   return newest.snippet ? `${who}: “${newest.snippet}”` : who;
@@ -136,9 +264,9 @@ function newestText(newest, groups) {
  * @param {object} summary as for `summaryHtml`
  * @returns {string} not escaped
  */
-export function toggleLabel({ count, newest, groups, isOpen }) {
+export function toggleLabel({ count, newest, groups, isOpen, isTaskbar }) {
   if (count === 0) return "What's new, nothing new";
-  const news = isOpen ? '' : newestText(newest, groups);
+  const news = isOpen || isTaskbar ? '' : newestText(newest, groups);
   return ["What's new", `${count} new`, news].filter(Boolean).join(', ');
 }
 
@@ -150,10 +278,57 @@ export function toggleLabel({ count, newest, groups, isOpen }) {
  * @param {object|null} summary.newest Row
  * @param {object[]} summary.groups Group[]
  * @param {boolean} summary.isOpen
+ * @param {boolean} [summary.isTaskbar] the buttons beside it say what is new, so the newest item is
+ *   left out
  * @returns {string}
  */
-export function summaryHtml({ count, newest, groups, isOpen }) {
+export function summaryHtml({ count, newest, groups, isOpen, isTaskbar }) {
   if (count === 0) return '';
-  const news = isOpen ? '' : newestText(newest, groups);
+  const news = isOpen || isTaskbar ? '' : newestText(newest, groups);
   return `<span class="bsky-nav-bar-count">${count} new</span> <span class="bsky-nav-bar-newest">${escapeHtml(news)}</span>`;
+}
+
+const TRENDING_SVG =
+  '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8M15 7h6v6"/></svg>';
+const TASK_ICONS = { thread: FILLED_BELL_SVG, topic: '#', trending: TRENDING_SVG };
+
+/**
+ * A group's button in the taskbar. The trending one has the names of the topics.
+ * @param {object} group Group with unread items
+ * @param {object} options
+ * @param {boolean} options.isCurrent whether the reader is in it in the open panel
+ * @returns {string}
+ */
+export function taskHtml(group, { isCurrent }) {
+  const { key, kind, title, name, by, snippet, unread } = group;
+  const isTrending = kind === 'trending';
+  const fullTitle = isTrending ? titleAndNames(group) : title;
+  const shownTitle = kind === 'thread' ? `🧵 ${by}` : fullTitle;
+  const [label, tooltip] = [fullTitle, shownTitle].map((text) =>
+    escapeHtml([text, newsText(group)].filter(Boolean).join(': '))
+  );
+  const icon = TASK_ICONS[kind];
+  // Of a link the little room there is goes to what tells it apart
+  const text = (name || snippet || shownTitle).replace(/^https?:\/\/(www\.)?(?=\S)/i, '');
+  return (
+    `<button type="button" class="bsky-nav-bar-task" data-bar-task="${escapeHtml(key)}"` +
+    ` title="${tooltip}" aria-label="${label}"${isCurrent ? ' aria-current="true"' : ''}>` +
+    `<span class="bsky-nav-bar-task-icon" aria-hidden="true">${icon}</span>` +
+    span('task-text', text) +
+    span('task-count', String(unread)) +
+    '</button>'
+  );
+}
+
+/**
+ * The button for the groups the taskbar has no room for.
+ * @param {number} count
+ * @returns {string}
+ */
+export function moreTasksHtml(count) {
+  const label = `${count} more with news`;
+  return (
+    '<button type="button" class="bsky-nav-bar-task bsky-nav-bar-more-tasks"' +
+    ` title="${label}" aria-label="${label}">${span('task-text', `+${count}`)}</button>`
+  );
 }

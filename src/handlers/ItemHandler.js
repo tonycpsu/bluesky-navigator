@@ -73,7 +73,7 @@ import {
 } from '../blockCounts.js';
 import { followedAccounts } from '../followedAccounts.js';
 import { profileFollowerCounts } from '../profileFollowerCounts.js';
-import { WATCH_LIMIT_MESSAGE } from '../watch/watchCopy.js';
+import { atUriForWatch } from '../watch/replyTree.js';
 import {
   periodToMs,
   refreshTimestampAges,
@@ -86,12 +86,13 @@ import {
   ensureWatchButton,
   findWatchButton,
   installWatchButtonClicks,
+  openBellMenu,
+  pressBell,
   refreshWatchButtons,
   removeWatchButtons,
-  showWatchButtonNotice,
   watchInfoFromButton,
 } from '../watch/watchButton.js';
-import { closeWatchMenu, openWatchMenu } from '../watch/watchMenu.js';
+import { closeWatchMenu } from '../watch/watchMenu.js';
 import { TAGS_CHANGED_EVENT, tagService } from '../topics/TagService.js';
 import {
   TOPIC_SLOT_SELECTOR,
@@ -427,10 +428,7 @@ export class ItemHandler extends Handler {
     document.addEventListener('touchcancel', this.onTouchEnd, { passive: true });
     document.addEventListener('scroll', this.onTouchScroll, { passive: true });
 
-    installWatchButtonClicks(
-      (info, button) => this.toggleWatch(info, button),
-      (info, button) => this.openWatchMenu(info, button, button)
-    );
+    installWatchButtonClicks();
     this.onWatchChanged = () => {
       // The "Watch threads" setting may have just changed: drop every bell, or give the
       // loaded items theirs now instead of one by one as they are restyled. Hidden (read)
@@ -442,7 +440,6 @@ export class ItemHandler extends Handler {
       $('.item')
         .filter((_, el) => !$(el).parents('.item').length)
         .each((_, el) => this.applyWatchButton(el));
-      refreshWatchButtons();
     };
     document.addEventListener(WATCH_CHANGED_EVENT, this.onWatchChanged);
     this.onPostsRead = (event) => this.restyleRead(event.detail.postIds);
@@ -1893,7 +1890,7 @@ export class ItemHandler extends Handler {
 
     // Update the panel content
     contentContainer.html(sidecarContent);
-    this.refreshRenderedTimestampAges(contentContainer);
+    this.finishRendered(contentContainer);
 
     // Initialize event handlers for sidecar posts and collapsible sections
     this.bindSidecarHandlers(contentContainer);
@@ -2131,7 +2128,7 @@ export class ItemHandler extends Handler {
         );
         reply.append($(this.bodyTemplate(this.formatPostData(p))));
         reply.append($(this.footerTemplate(this.formatPostData(p))));
-        this.refreshRenderedTimestampAges(reply);
+        this.finishRendered(reply);
         div.append(reply);
       });
       this._markUnrollContainer(item, parent);
@@ -2443,7 +2440,7 @@ export class ItemHandler extends Handler {
       if (isStale()) return false;
       const contentContainer = $('#fixed-sidecar-panel .fixed-sidecar-panel-content');
       contentContainer.html(html);
-      this.refreshRenderedTimestampAges(contentContainer);
+      this.finishRendered(contentContainer);
       this.bindSidecarHandlers(contentContainer);
       return true;
     }
@@ -2466,7 +2463,7 @@ export class ItemHandler extends Handler {
     const sidecar = $(html);
     if (display) sidecar.css('display', display);
     container.append(sidecar);
-    this.refreshRenderedTimestampAges(sidecar);
+    this.finishRendered(sidecar);
     this.bindSidecarHandlers(container);
     return true;
   }
@@ -2660,6 +2657,7 @@ export class ItemHandler extends Handler {
     }
     // Wrap in modal-specific container to isolate from feed sidecar selectors
     this.postViewModal.updateSidecar(`<div class="post-view-modal-sidecar-content">${html}</div>`);
+    refreshWatchButtons(this.postViewModal.modalEl);
     return true;
   }
 
@@ -2770,7 +2768,7 @@ export class ItemHandler extends Handler {
     });
     const sidecarEl = $(sidecarContent);
     container.append(sidecarEl);
-    this.refreshRenderedTimestampAges(sidecarEl);
+    this.finishRendered(sidecarEl);
 
     // Check if sidecar has actual content (replies or parent context)
     const hasSidecarContent = container.find('.sidecar-post').length > 0;
@@ -2851,13 +2849,6 @@ export class ItemHandler extends Handler {
       // in one). Match the code, not the key, since macOS Option+c types "ç".
       if (event.code === 'KeyC') {
         this.captureThreadScreenshot(this.selectedItem[0], { clean: event.shiftKey });
-        return event.key;
-      }
-      // Alt+w: the focused post's watch menu (Replies / Reposts / Quotes). The code, not the
-      // key, since macOS Option+w types "∑".
-      if (event.code === 'KeyW' && !event.shiftKey) {
-        if (!this.config.get('watchThreads')) return false;
-        this.openWatchMenuForSelection();
         return event.key;
       }
       return this.handleRuleShortcut(event);
@@ -3025,6 +3016,11 @@ export class ItemHandler extends Handler {
       case 'w':
         if (!this.config.get('watchThreads')) return false;
         this.toggleWatchForSelection();
+        break;
+
+      case 'W':
+        if (!this.config.get('watchThreads')) return false;
+        this.openWatchMenuForSelection();
         break;
 
       case '#':
@@ -8658,10 +8654,12 @@ export class ItemHandler extends Handler {
     // missing DID is resolved later; a wrong one would point the watch at another post.
     const reposted = $item.find('a[aria-label^="Reposted by"]').length > 0;
     const text = $item.find('div[data-testid="postText"], .sidecar-post-content').first().text();
+    const authorDid = authorIsDid ? author : reposted ? null : this.didFromItem($item);
     return {
       postId,
       url: `/profile/${author}/post/${postId}`,
-      authorDid: authorIsDid ? author : reposted ? null : this.didFromItem($item),
+      uri: atUriForWatch({ authorDid, postId }),
+      authorDid,
       authorHandle: this.getAuthorHandle($item) || (authorIsDid ? null : author),
       snippet: Array.from($.trim(text)).slice(0, 100).join(''),
     };
@@ -8705,83 +8703,35 @@ export class ItemHandler extends Handler {
     if (button) refreshWatchButtons(button);
   }
 
-  /**
-   * Watch or stop watching a post, then say what happened.
-   * @param {object} info WatchInfo
-   * @param {HTMLElement|null} button the bell that was used, if any
-   */
-  toggleWatch(info, button) {
-    if (!info || !info.postId) return;
-    const result = watchService.toggle(info);
-    if (!result.ok) {
-      if (result.reason === 'limit') {
-        announceToScreenReader(WATCH_LIMIT_MESSAGE);
-        if (button) showWatchButtonNotice(button, WATCH_LIMIT_MESSAGE);
-      }
-      return;
-    }
-    refreshWatchButtons();
-    if (button && !this.isElementInViewport(button)) this.showActionFeedback(button);
-    announceToScreenReader(
-      result.watched ? 'Watching thread for new replies' : 'Stopped watching thread'
-    );
+  /** The bell of a post, which is an item or one the script rendered, and its WatchInfo. */
+  bellOf(target) {
+    const el = target[0];
+    const isItem = el === this.selectedItem[0];
+    const button = isItem ? findWatchButton(el) : el.querySelector(`.${WATCH_BUTTON_CLASS}`);
+    const fromBell = button ? watchInfoFromButton(button) : null;
+    // A rendered post's own bell knows its whole address; an item's can be of the post before
+    const info = isItem
+      ? this.watchInfoForItem(target) || fromBell
+      : fromBell || this.watchInfoForItem(target);
+    return { button, info };
   }
 
-  /** `w`: watch or stop watching the focused post. */
+  /** `w`: do what the focused post's bell does. */
   toggleWatchForSelection() {
     const target = this.watchTargetItem();
     if (!target || !target.length) return;
-    const isSubPost = target[0] !== this.selectedItem[0];
-    // Unrolled sub-posts and sidecar replies have no bell of their own
-    const button = isSubPost ? null : target.find(`.${WATCH_BUTTON_CLASS}`)[0] || null;
-    const info = this.watchInfoForItem(target) || (button ? watchInfoFromButton(button) : null);
-    this.toggleWatch(info, button);
+    const { button, info } = this.bellOf(target);
+    const isDone = pressBell(info, button);
+    if (isDone && button && !this.isElementInViewport(button)) this.showActionFeedback(button);
   }
 
-  /**
-   * Open the watch menu for a post (watching it first, with the default kinds, if it isn't
-   * watched), then say what happened.
-   * @param {object} info WatchInfo
-   * @param {HTMLElement|null} button the post's bell, if it has one
-   * @param {Element} anchor what the menu is placed against
-   */
-  openWatchMenu(info, button, anchor) {
-    if (!info || !info.postId || !anchor) return;
-    const returnFocus = document.activeElement;
-    const result = openWatchMenu({
-      info,
-      anchor,
-      returnFocus,
-      onResult: (result) => this.onWatchMenuResult(result, button),
-    });
-    if (!result.ok && result.reason === 'limit') {
-      announceToScreenReader(WATCH_LIMIT_MESSAGE);
-      if (button) showWatchButtonNotice(button, WATCH_LIMIT_MESSAGE);
-    }
-  }
-
-  /** After the watch menu changed a watch: update the bells and say what happened. */
-  onWatchMenuResult(result, button) {
-    if (!result.ok) {
-      if (result.reason === 'limit') {
-        announceToScreenReader(WATCH_LIMIT_MESSAGE);
-        if (button) showWatchButtonNotice(button, WATCH_LIMIT_MESSAGE);
-      }
-      return;
-    }
-    refreshWatchButtons();
-    if (!result.watched) announceToScreenReader('Stopped watching thread');
-  }
-
-  /** Alt+w: the watch menu of the focused post (as `w`, the sidecar reply or sub-post first). */
+  /** `W`: the watch menu of the focused post (as `w`, the sidecar reply or sub-post first). */
   openWatchMenuForSelection() {
     const target = this.watchTargetItem();
     if (!target || !target.length) return;
-    const isSubPost = target[0] !== this.selectedItem[0];
-    const button = isSubPost ? null : target.find(`.${WATCH_BUTTON_CLASS}`)[0] || null;
-    const info = this.watchInfoForItem(target) || (button ? watchInfoFromButton(button) : null);
+    const { button, info } = this.bellOf(target);
     const anchor = button && this.isElementInViewport(button) ? button : target[0];
-    this.openWatchMenu(info, button, anchor);
+    openBellMenu(info, button, anchor);
   }
 
   // ===========================================================================
@@ -8942,7 +8892,8 @@ export class ItemHandler extends Handler {
 
   /** Add, update or remove the topic badge of a sidecar post. */
   applySidecarTopicBadge(el) {
-    if (!this.topicBadgesOn || el.closest('.post-view-modal, .bsky-nav-bar-panel')) return;
+    const elsewhere = '.post-view-modal, .bsky-nav-bar-panel, .bsky-nav-bar-hover-post';
+    if (!this.topicBadgesOn || el.closest(elsewhere)) return;
     this.applyRenderedTopicBadge(el);
   }
 
@@ -9057,13 +9008,16 @@ export class ItemHandler extends Handler {
   }
 
   /**
-   * Level the timestamps in freshly rendered template HTML right away, instead of
-   * waiting for the periodic refresh. Accepts a jQuery collection or an element.
+   * Bring freshly rendered template HTML up to date: its bells get their state, and its
+   * timestamps are leveled right away, instead of waiting for the periodic refresh.
+   * Accepts a jQuery collection or an element.
    */
-  refreshRenderedTimestampAges(root) {
+  finishRendered(root) {
     const periodMs = periodToMs(this.config.get('timestampAgePeriod'));
     $(root).each((_, el) => {
-      if (el.nodeType === 1) refreshTimestampAges(el, Date.now(), periodMs);
+      if (el.nodeType !== 1) return;
+      refreshTimestampAges(el, Date.now(), periodMs);
+      refreshWatchButtons(el);
     });
   }
 
@@ -10477,7 +10431,7 @@ export class ItemHandler extends Handler {
     rootDiv.append($(`<a href="${this.escapeHtml(rootPostUrl)}" class="unrolled-post-number unrolled-post-first" title="Post 1 of ${totalPosts}">1<span class="unrolled-post-total">/${totalPosts}</span></a>`));
     rootDiv.append($(this.bodyTemplate(this.formatPostData(rootPost))));
     rootDiv.append($(this.footerTemplate(this.formatPostData(rootPost))));
-    this.refreshRenderedTimestampAges(rootDiv);
+    this.finishRendered(rootDiv);
     // Below bsky.app's author row (the rows before the hidden post), which heads the thread.
     // The CSS hides that row's timestamp: it is the hidden post's, and each unrolled post
     // shows its own.
@@ -10519,7 +10473,7 @@ export class ItemHandler extends Handler {
       );
       reply.append($(this.bodyTemplate(this.formatPostData(p))));
       reply.append($(this.footerTemplate(this.formatPostData(p))));
-      this.refreshRenderedTimestampAges(reply);
+      this.finishRendered(reply);
 
       // Apply read status
       if (this.state.seen[postId]) {

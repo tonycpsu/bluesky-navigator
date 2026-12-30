@@ -4,6 +4,7 @@
 import { format } from 'date-fns';
 import constants from '../constants.js';
 import { escapeHtml } from '../utils.js';
+import { bellHtml, bellInfoOf } from '../watch/replyBell.js';
 
 /**
  * Returns the URL string if it parses as an http(s) URL, otherwise null.
@@ -269,9 +270,9 @@ export function extractImages(embed) {
 
 /**
  * Video data for the templates from a video#view (or a recordWithMedia's media): the poster
- * (null if it isn't an http(s) URL), its alt text and size. Returns null without a video.
+ * and playlist (null if not an http(s) URL), its alt text and size. Returns null without a video.
  * @param {Object} embed - The post embed view
- * @returns {{thumbnail: string|null, alt: string, width: number|null, height: number|null}|null}
+ * @returns {{thumbnail: string|null, playlist: string|null, alt: string, width: number|null, height: number|null}|null}
  */
 export function extractVideo(embed) {
   const media = mediaOf(embed);
@@ -279,6 +280,7 @@ export function extractVideo(embed) {
   const thumbnail = safeHttpUrl(media.thumbnail);
   return {
     thumbnail,
+    playlist: safeHttpUrl(media.playlist),
     alt: typeof media.alt === 'string' ? media.alt : '',
     ...sizeOf(media.aspectRatio),
   };
@@ -480,6 +482,7 @@ export function formatPost(post, options = {}) {
     liked,
     likeUri,
     likeLabel: actionLabel('like', liked, likeCount),
+    bell: bellHtml(bellInfoOf(post), 'sidecar-count sidecar-count-watch'),
     actionsDisabled: Boolean(actionsDisabledReason),
     actionsDisabledReason,
   };

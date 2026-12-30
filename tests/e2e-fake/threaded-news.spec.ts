@@ -527,9 +527,11 @@ test.describe('collapsing', () => {
     await expect(row(page, 'Crucible')).toHaveCount(0);
     await expect(mainOf(row(page, 'Flint'))).toBeFocused();
     await expect(row(page, 'Flint').locator('.bsky-nav-bar-post')).toBeVisible();
-    // The arrow is no stop for Tab
+    // The arrow is no stop for Tab, the heading's bell is
     await mainOf(row(page, 'Flint')).focus();
     await press(page, 'Home');
+    await press(page, 'Tab');
+    await expect(groupOf(page).locator('.bsky-nav-watch-btn')).toBeFocused();
     await press(page, 'Tab');
     await expect(groupOf(page).getByRole('button', { name: /^Mark all/ })).toBeFocused();
     await arrowOf(groupOf(page)).click();

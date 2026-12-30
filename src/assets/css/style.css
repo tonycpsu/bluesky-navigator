@@ -61,6 +61,20 @@ div[data-testid="postThreadScreen"] .sidecar-replies {
   --animation-duration: 300ms;
   --bsky-nav-max-width: 600px;
 
+  /* The status bar's distance from the bottom of the window (Bluesky's tabs are below it on
+     narrow screens, see there), its height, which src/components/followCenterColumn.js sets, and
+     that of the open panel above it, which src/bar/BarPanel.js sets */
+  --bsky-nav-bar-bottom: 0px;
+  --bsky-nav-bar-height: 0px;
+  --bsky-nav-bar-panel-height: 0px;
+  /* Where what floats above the bar and its open panel may begin, from the bottom of the window */
+  --bsky-nav-bar-top: calc(
+    var(--bsky-nav-bar-bottom) + var(--bsky-nav-bar-height) + var(--bsky-nav-bar-panel-height)
+  );
+  /* The room for the bar at the end of the page: its height, or more for a while after it got
+     lower (followCenterColumn.js) */
+  --bsky-nav-page-end: 0px;
+
   /* Z-index hierarchy (ascending order)
      Use these variables for consistent stacking:
      - base: local stacking within components
@@ -410,19 +424,12 @@ div#bsky-navigator-toolbar {
 
 /* Shared behavior of the toolbar / status bar controls. Bluesky's hashed utility
    classes used to supply this; the explicit equivalents live here instead. */
-.toolbar-icon,
-.global-info-indicator,
-#infoIndicator {
+.toolbar-icon {
     cursor: pointer;
     touch-action: manipulation;
     align-items: stretch;
     justify-content: center;
     flex-grow: 1;
-}
-
-#infoIndicator,
-.global-info-indicator {
-    padding: 0 14px;
 }
 
 .toolbar-icon {
@@ -446,8 +453,7 @@ div#bsky-navigator-toolbar {
     transform: scale(0.97);
 }
 
-.toolbar-icon:focus-visible,
-#infoIndicator:focus-visible {
+.toolbar-icon:focus-visible {
     outline: var(--bsky-nav-ring-width) solid var(--bsky-nav-accent);
     outline-offset: 2px;
 }
@@ -510,18 +516,6 @@ div#bsky-navigator-toolbar {
     filter: var(--bsky-nav-icon-filter);
 }
 
-div#infoIndicator {
-    flex: 3;
-}
-
-div#infoIndicatorText {
-    font-size: 0.8em;
-}
-
-div#itemTimestampStats {
-    font-size: 0.7em;
-}
-
 #bsky-navigator-search {
     flex: 1;
     min-width: 0;
@@ -554,76 +548,6 @@ div#itemTimestampStats {
 .ui-state-active {
     background-color: var(--bsky-nav-primary) !important;
     color: var(--bsky-nav-on-accent) !important;
-}
-
-@media only screen and not (max-width: 800px) {
-    div#statusBar {
-        display: flex;
-        flex-wrap: wrap;
-        width: 100%;
-        min-height: 32px;
-        margin-left: auto;
-        margin-right: auto;
-        position: sticky;
-        z-index: var(--z-raised);
-        align-items: center;
-        background-color: var(--bsky-nav-bg);
-        color: var(--bsky-nav-text);
-        bottom: 0;
-        font-size: 1em;
-        padding: 1px;
-        border-top: 1px solid var(--bsky-nav-border);
-        overflow: clip;
-    }
-
-    div#statusBar.has-feed-map {
-        overflow: visible;
-    }
-}
-
-@media only screen and (max-width: 800px) {
-    div#statusBar {
-        display: flex;
-        flex-wrap: wrap;
-        width: 100%;
-        min-height: 32px;
-        margin-left: auto;
-        margin-right: auto;
-        position: sticky;
-        z-index: var(--z-raised);
-        align-items: center;
-        background-color: var(--bsky-nav-bg);
-        color: var(--bsky-nav-text);
-        bottom: 58px;
-        font-size: 1em;
-        padding: 1px;
-        overflow: clip;
-    }
-
-    div#statusBar.has-feed-map {
-        overflow: visible;
-    }
-}
-
-div#statusBarLeft {
-    display: flex;
-    flex: 1;
-    text-align: left;
-    padding: 1px;
-}
-
-div#statusBarCenter {
-    display: flex;
-    flex: 1 1 auto;
-    text-align: center;
-    padding: 1px;
-}
-
-div#statusBarRight {
-    display: flex;
-    flex: 1;
-    text-align: right;
-    padding: 1px;
 }
 
 @keyframes oscillateBorderBottom {
@@ -2129,7 +2053,7 @@ button.sidecar-action.sidecar-action-pending {
 @media only screen and (max-width: 800px) {
   .new-posts-pill {
     top: auto;
-    bottom: 70px;
+    bottom: calc(var(--bsky-nav-bar-top) + 12px);
   }
 }
 
@@ -3772,11 +3696,6 @@ html:is([data-bsky-nav-theme="dim"], [data-bsky-nav-theme="dark"]) .feed-map-pos
 .feed-map-container-statusbar .feed-map-position-indicator {
   width: 100% !important;
   margin: 0 !important;
-}
-
-/* Allow status bar to expand when scroll indicator is present */
-div#statusBar.has-feed-map {
-  overflow: visible;
 }
 
 /* Reset order for containers inside the wrapper to maintain DOM order */
@@ -5805,7 +5724,7 @@ body.bsky-nav-fit-posts .item:not(.item .item):not(.bsky-nav-fit-capture) [data-
 /* Sync toast notification */
 .sync-toast {
   position: fixed;
-  bottom: 20px;
+  bottom: calc(var(--bsky-nav-bar-top) + 20px);
   left: 50%;
   transform: translateX(-50%);
   background: var(--bsky-nav-surface);
@@ -5816,6 +5735,11 @@ body.bsky-nav-fit-posts .item:not(.item .item):not(.bsky-nav-fit-capture) [data-
   border-radius: var(--bsky-nav-radius-md);
   z-index: 10003;
   animation: syncToastIn 0.3s ease;
+}
+
+/* The message with Undo keeps its place while it shows, and plain ones go above it */
+body:has(> .bsky-nav-mute-toast) > .sync-toast:not(.bsky-nav-mute-toast) {
+  margin-bottom: calc(var(--bsky-nav-undo-message-height) + 8px);
 }
 
 .sync-toast-hiding {
@@ -5834,8 +5758,6 @@ body.bsky-nav-fit-posts .item:not(.item .item):not(.bsky-nav-fit-capture) [data-
 
 /* The message after muting a topic, with Undo (src/topics/muteToast.js) */
 .bsky-nav-mute-toast {
-  /* It stays for 10 seconds, so above the status bar, which counts the muted posts */
-  bottom: 56px;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -5846,13 +5768,6 @@ body.bsky-nav-fit-posts .item:not(.item .item):not(.bsky-nav-fit-capture) [data-
   font-family: var(--bsky-nav-font-family);
   font-size: var(--bsky-nav-font-md);
   line-height: 1.4;
-}
-
-/* On a phone bsky.app's navigation is below the status bar */
-@media only screen and (max-width: 800px) {
-  .bsky-nav-mute-toast {
-    bottom: 116px;
-  }
 }
 
 .bsky-nav-mute-toast-message {
@@ -6514,7 +6429,7 @@ body.bsky-nav-fit-posts .item:not(.item .item):not(.bsky-nav-fit-capture) [data-
 /* Rule Added Notification */
 .bsky-nav-rule-notification {
   position: fixed;
-  bottom: 20px;
+  bottom: calc(var(--bsky-nav-bar-top) + 20px);
   left: 50%;
   transform: translateX(-50%) translateY(20px);
   display: flex;
@@ -7002,39 +6917,58 @@ body.bsky-nav-fit-posts .item:not(.item .item):not(.bsky-nav-fit-capture) [data-
   outline-offset: 2px;
 }
 
-/* Toast Notifications */
+/* Toast Notifications. They end above the status bar and its open panel in every corner: what
+   doesn't fit of a stack can be scrolled to. The padding is room for the toasts' shadows. */
 .bsky-nav-toast-container {
+  --bsky-nav-toasts-top: 62px;
+  --bsky-nav-toasts-bottom: var(--bsky-nav-bar-top);
+
   position: fixed;
   z-index: 999999;
   display: flex;
   flex-direction: column;
   gap: 10px;
+  box-sizing: border-box;
+  max-width: 400px;
+  max-height: calc(100vh - var(--bsky-nav-toasts-top) - var(--bsky-nav-toasts-bottom));
+  max-height: calc(100dvh - var(--bsky-nav-toasts-top) - var(--bsky-nav-toasts-bottom));
+  padding: 8px 10px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
   pointer-events: none;
-  max-width: 380px;
 }
 
-.bsky-nav-toast-container.top-right {
-  top: 70px;
-  right: 10px;
+/* Higher up when the panel leaves too little room for one toast */
+.bsky-nav-toast-container:is(.top-right, .top-left) {
+  --bsky-nav-toasts-top: clamp(0px, calc(100vh - var(--bsky-nav-bar-top) - 144px), 62px);
+
+  top: var(--bsky-nav-toasts-top);
 }
 
-.bsky-nav-toast-container.top-left {
-  top: 70px;
-  left: 10px;
+.bsky-nav-toast-container:is(.bottom-right, .bottom-left) {
+  --bsky-nav-toasts-top: 0px;
+  --bsky-nav-toasts-bottom: max(92px, var(--bsky-nav-bar-top));
+
+  bottom: var(--bsky-nav-toasts-bottom);
 }
 
-.bsky-nav-toast-container.bottom-right {
-  bottom: 100px;
-  right: 10px;
+.bsky-nav-toast-container:is(.top-right, .bottom-right) {
+  right: 0;
 }
 
-.bsky-nav-toast-container.bottom-left {
-  bottom: 100px;
-  left: 10px;
+.bsky-nav-toast-container:is(.top-left, .bottom-left) {
+  left: 0;
+}
+
+/* Bluesky's own toasts, in the bottom left corner. Their offset is set on the element itself. */
+[data-sonner-toaster][data-y-position='bottom'] {
+  bottom: calc(var(--bsky-nav-bar-top) + 20px) !important;
 }
 
 .bsky-nav-toast {
   display: flex;
+  flex-shrink: 0;
   align-items: flex-start;
   color: var(--bsky-nav-text);
   font-family: var(--bsky-nav-font-family);
@@ -7061,7 +6995,8 @@ body.bsky-nav-fit-posts .item:not(.item .item):not(.bsky-nav-fit-capture) [data-
   transform: translateY(100%);
 }
 
-.bsky-nav-toast.visible {
+/* As specific as the corners' rules above, which would keep the toast where it slides in from */
+.bsky-nav-toast-container .bsky-nav-toast.visible {
   opacity: 1;
   transform: translate(0, 0);
 }
@@ -7270,7 +7205,7 @@ html:not([data-bsky-nav-theme="dim"]):not([data-bsky-nav-theme="dark"]) .bsky-na
 
 .bsky-nav-action-feedback {
   position: fixed;
-  bottom: 60px;
+  bottom: calc(var(--bsky-nav-bar-top) + 20px);
   left: 50%;
   transform: translateX(-50%) scale(0.8);
   display: flex;
@@ -7299,7 +7234,7 @@ html:not([data-bsky-nav-theme="dim"]):not([data-bsky-nav-theme="dark"]) .bsky-na
 /* Menu feedback - shows menu options at bottom of screen */
 .bsky-nav-menu-feedback {
   position: fixed;
-  bottom: 60px;
+  bottom: calc(var(--bsky-nav-bar-top) + 20px);
   left: 50%;
   transform: translateX(-50%) translateY(20px);
   z-index: 10000;
@@ -7351,65 +7286,583 @@ html:not([data-bsky-nav-theme="dim"]):not([data-bsky-nav-theme="dark"]) .bsky-na
   overflow: visible;
 }
 
-/* Global status bar - fixed at bottom of viewport */
+/* Status bar - fixed at the bottom of the window, as wide as the center column
+   (src/components/followCenterColumn.js sets left and width; full width without) */
 .bsky-navigator-global-statusbar {
-  display: flex;
-  flex-wrap: wrap;
-  width: 100%;
-  min-height: 32px;
+  box-sizing: border-box;
   position: fixed;
+  bottom: var(--bsky-nav-bar-bottom);
   left: 0;
-  right: 0;
-  z-index: var(--z-raised);
-  align-items: center;
+  width: 100%;
+  /* As all of Bluesky's elements: those after it, such as dialogs, cover it (UIManager.js) */
+  z-index: 0;
   background-color: var(--bsky-nav-bg);
-  bottom: 0;
-  font-size: 1em;
-  padding: 1px;
-  border-top: 1px solid var(--bsky-nav-border);
-  overflow: clip;
+  color: var(--bsky-nav-text);
+  font-family: var(--bsky-nav-font-family);
 }
 
-/* Mobile status bar positioning - above mobile nav */
+/* Above Bluesky's bottom tabs */
 @media only screen and (max-width: 800px) {
-  .bsky-navigator-global-statusbar {
-    bottom: 58px;
+  :root {
+    --bsky-nav-bar-bottom: 58px;
   }
 }
 
-/* Global status bar section styling (mirrors #statusBarLeft/Center/Right) */
-.global-statusbar-left {
-  display: flex;
-  flex: 1;
-  text-align: left;
-  padding: 1px;
+/* The page ends above the bar: Bluesky's screens get that much more room */
+body:not(.bsky-nav-route-messages) main[role="main"] [style*="min-height: 100dvh"] {
+  padding-bottom: var(--bsky-nav-page-end);
 }
 
-.global-statusbar-center {
-  display: flex;
-  flex: 1 1 auto;
-  text-align: center;
-  justify-content: center;
-  padding: 1px;
+/* Bluesky's round "back to top" button floats 50px above the bottom: up if the bar is higher */
+main[role="main"] [data-testid="loadLatestBtn"] {
+  margin-bottom: max(0px, calc(var(--bsky-nav-bar-height) - 42px));
 }
 
-.global-statusbar-right {
-  display: flex;
-  flex: 1;
-  text-align: right;
-  justify-content: flex-end;
-  padding: 1px;
+/* On narrow screens what Bluesky floats right above its tabs goes above the bar: that button, the
+   compose button and a thread's "Write your reply" */
+@media only screen and (max-width: 800px) {
+  main[role="main"]
+    :is(
+      [data-testid="loadLatestBtn"],
+      div:has(> [data-testid="composeFAB"]),
+      [style*="position: fixed"][style*="bottom: 58px"]
+    ) {
+    margin-bottom: var(--bsky-nav-bar-height);
+  }
 }
 
-/* Global info indicator styling */
-.global-info-indicator {
-  display: flex;
-  justify-content: center;
+/* The feed map, where it is set to show here, and the row below it */
+.bsky-nav-bar-summary {
+  border-top: 1px solid var(--bsky-nav-border);
 }
 
-.global-info-indicator-text {
-  font-size: 0.9em;
+.bsky-nav-bar-row {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 2px 8px;
+}
+
+.bsky-nav-bar-news {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bsky-nav-bar-page-name {
   color: var(--bsky-nav-text-medium);
+  font-size: var(--bsky-nav-font-sm);
+}
+
+.bsky-nav-bar-info {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  font-size: var(--bsky-nav-font-sm);
+}
+
+.bsky-nav-bar-controls {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+
+.bsky-nav-bar-row .toolbar-icon {
+  flex: none;
+}
+
+/* What is new in watched threads and topics (src/bar/): the button in the row, and the panel it
+   opens above it, over the page. The row's height is the bar's; the panel's doesn't count. */
+.bsky-nav-bar-news {
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+
+/* With nothing new it is only its arrow, with the page's name after it */
+.bsky-nav-bar-toggle {
+  display: flex;
+  flex: none;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 4px;
+  border: 0;
+  border-radius: var(--bsky-nav-radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: var(--bsky-nav-font-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.bsky-nav-bar-toggle:not(:empty) {
+  flex: 1;
+}
+
+.bsky-nav-bar-toggle::before {
+  content: '';
+  flex: none;
+  align-self: center;
+  border: 4px solid transparent;
+  border-bottom: 6px solid var(--bsky-nav-text-medium);
+  border-top: 0;
+}
+
+.bsky-nav-bar-toggle[aria-expanded="true"]::before {
+  transform: rotate(180deg);
+}
+
+.bsky-nav-bar-toggle:focus-visible {
+  outline: var(--bsky-nav-ring-width) solid var(--bsky-nav-accent);
+  outline-offset: -2px;
+}
+
+.bsky-nav-bar-count {
+  flex: none;
+  font-weight: 600;
+}
+
+.bsky-nav-bar-newest {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--bsky-nav-text-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bsky-nav-bar-panel {
+  box-sizing: border-box;
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-height: 40vh;
+  border: 1px solid var(--bsky-nav-border);
+  border-bottom: 0;
+  border-radius: var(--bsky-nav-radius-md) var(--bsky-nav-radius-md) 0 0;
+  background-color: var(--bsky-nav-surface);
+  box-shadow: 0 -4px 12px var(--bsky-nav-shadow-color);
+  font-size: var(--bsky-nav-font-sm);
+  line-height: 1.4;
+}
+
+.bsky-nav-bar-panel:focus {
+  outline: none;
+}
+
+.bsky-nav-bar-panel[hidden],
+.bsky-nav-bar-panel [hidden] {
+  display: none;
+}
+
+.bsky-nav-bar-top {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 8px 6px 12px;
+}
+
+.bsky-nav-bar-panel-title {
+  margin: 0;
+  font-size: var(--bsky-nav-font-md);
+  font-weight: 700;
+}
+
+.bsky-nav-bar-list {
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  /* BarPanel.js keeps the rows in place */
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+  list-style: none;
+}
+
+.bsky-nav-bar-empty {
+  margin: 0;
+  padding: 16px;
+  color: var(--bsky-nav-text-medium);
+  text-align: center;
+}
+
+.bsky-nav-bar-group,
+.bsky-nav-bar-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-right: 8px;
+}
+
+.bsky-nav-bar-group {
+  border-top: 1px solid var(--bsky-nav-border);
+}
+
+.bsky-nav-bar-heading {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font: inherit;
+}
+
+.bsky-nav-bar-main {
+  box-sizing: border-box;
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 7px 8px 7px 12px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.bsky-nav-bar-item .bsky-nav-bar-main {
+  padding-block: 5px;
+}
+
+/* A topic opens and closes; the other headings are links */
+.bsky-nav-bar-main[aria-expanded]::before {
+  content: '';
+  flex: none;
+  align-self: center;
+  border: 4px solid transparent;
+  border-left: 6px solid var(--bsky-nav-text-medium);
+  border-right: 0;
+}
+
+.bsky-nav-bar-main[aria-expanded="true"]::before {
+  transform: rotate(90deg);
+}
+
+/* The dot of a row: filled in while it is unread */
+.bsky-nav-bar-item .bsky-nav-bar-main::before {
+  content: '';
+  flex: none;
+  align-self: center;
+  width: 6px;
+  height: 6px;
+  margin: 0 2px;
+  border-radius: 50%;
+  background-color: var(--bsky-nav-accent);
+}
+
+.bsky-nav-bar-read .bsky-nav-bar-main::before {
+  background-color: transparent;
+}
+
+.bsky-nav-bar-group:hover,
+.bsky-nav-bar-item:hover {
+  background-color: var(--bsky-nav-bg-muted);
+}
+
+.bsky-nav-bar-group:focus-within,
+.bsky-nav-bar-item:focus-within {
+  background-color: var(--bsky-nav-accent-soft);
+}
+
+.bsky-nav-bar-main:focus-visible,
+.bsky-nav-bar-clear:focus-visible,
+.bsky-nav-bar-remove:focus-visible {
+  outline: var(--bsky-nav-ring-width) solid var(--bsky-nav-accent);
+  outline-offset: -2px;
+  border-radius: var(--bsky-nav-radius-sm);
+}
+
+.bsky-nav-bar-title {
+  flex: none;
+  max-width: 60%;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+
+.bsky-nav-bar-group-count {
+  flex: none;
+  color: var(--bsky-nav-accent);
+  font-size: var(--bsky-nav-font-xs);
+  font-weight: 600;
+}
+
+.bsky-nav-bar-group-snippet,
+.bsky-nav-bar-snippet {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bsky-nav-bar-group-snippet {
+  color: var(--bsky-nav-text-medium);
+}
+
+.bsky-nav-bar-name {
+  flex: none;
+  max-width: 30%;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+
+.bsky-nav-bar-handle {
+  flex: none;
+  max-width: 20%;
+  overflow: hidden;
+  color: var(--bsky-nav-text-medium);
+  text-overflow: ellipsis;
+}
+
+.bsky-nav-bar-time {
+  flex: none;
+  color: var(--bsky-nav-text-low);
+}
+
+.bsky-nav-bar-read .bsky-nav-bar-name,
+.bsky-nav-bar-read .bsky-nav-bar-handle,
+.bsky-nav-bar-read .bsky-nav-bar-snippet {
+  color: var(--bsky-nav-text-low);
+}
+
+.bsky-nav-bar-clear,
+.bsky-nav-bar-remove {
+  flex: none;
+  margin: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--bsky-nav-text-medium);
+  font: inherit;
+  cursor: pointer;
+}
+
+.bsky-nav-bar-clear {
+  padding: 3px 8px;
+  font-size: var(--bsky-nav-font-xs);
+  font-weight: 600;
+}
+
+.bsky-nav-bar-remove {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  font-size: var(--bsky-nav-font-md);
+  line-height: 24px;
+  text-align: center;
+}
+
+.bsky-nav-bar-clear:hover,
+.bsky-nav-bar-remove:hover {
+  background-color: var(--bsky-nav-bg-strong);
+  color: var(--bsky-nav-text);
+}
+
+.bsky-nav-bar-more {
+  padding: 6px 12px 10px;
+}
+
+/* The post open below its row (OpenPost.js), whose text starts where the row's does. The row has
+   the author and the time already */
+.bsky-nav-bar-item[data-bar-open] {
+  flex-wrap: wrap;
+}
+
+.bsky-nav-bar-item[data-bar-open] > .bsky-nav-bar-main {
+  width: auto;
+}
+
+/* The whole text is below, but this stays part of the row's name for screen readers */
+.bsky-nav-bar-item[data-bar-open] .bsky-nav-bar-snippet {
+  opacity: 0;
+}
+
+.bsky-nav-bar-post {
+  box-sizing: border-box;
+  position: relative;
+  flex: 0 0 100%;
+  min-width: 0;
+  padding: 0 0 6px 28px;
+}
+
+.bsky-nav-bar-post-start {
+  margin: 0;
+  font-size: var(--bsky-nav-font-md);
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+/* As high as the buttons that take its place, with the link in the same corner */
+.bsky-nav-bar-post-note {
+  min-height: 20px;
+  margin: 0;
+  padding: 5px 60px 5px 0;
+  color: var(--bsky-nav-text-medium);
+}
+
+.bsky-nav-bar-post .sidecar-post {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.bsky-nav-bar-post :is(.sidecar-post-avatar-col, .sidecar-post-header) {
+  display: none;
+}
+
+.bsky-nav-bar-post .sidecar-post-content {
+  white-space: pre-line;
+}
+
+/* An image leaves room for its row and some of the text */
+.bsky-nav-bar-post .sidecar-post-body {
+  --bsky-nav-embed-media-max: min(220px, 18vh);
+}
+
+.bsky-nav-bar-post .sidecar-external-thumb {
+  max-height: min(160px, 18vh);
+}
+
+.bsky-nav-bar-post .sidecar-post-footer {
+  padding-right: 60px;
+}
+
+.bsky-nav-bar-post-open {
+  position: absolute;
+  right: 0;
+  bottom: 6px;
+  padding: 5px 8px;
+  border-radius: var(--bsky-nav-radius-sm);
+  color: var(--bsky-nav-link);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.bsky-nav-bar-post-open:hover {
+  text-decoration: underline;
+}
+
+.bsky-nav-bar-post a:focus-visible,
+.bsky-nav-bar-post button:focus-visible {
+  outline: var(--bsky-nav-ring-width) solid var(--bsky-nav-accent);
+  outline-offset: -2px;
+}
+
+/* The date range is the counts' tooltip in the bar's row; the panel has room for it */
+.bsky-nav-bar-row .bsky-nav-bar-dates,
+.bsky-nav-bar-info:empty {
+  display: none;
+}
+
+/* On narrow screens the panel can take more of the window, and has the page's counts below its
+   list (NotificationBar.js moves them). All there is to tap is at least 40px high. */
+@media only screen and (max-width: 800px) {
+  .bsky-nav-bar-panel {
+    /* With room for a toast above it */
+    max-height: min(70vh, calc(100vh - var(--bsky-nav-bar-bottom) - var(--bsky-nav-bar-height) - 144px));
+    max-height: min(70dvh, calc(100dvh - var(--bsky-nav-bar-bottom) - var(--bsky-nav-bar-height) - 144px));
+  }
+
+  .bsky-nav-bar-panel .bsky-nav-bar-info {
+    flex: none;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0 8px;
+    min-height: 40px;
+    padding: 0 12px;
+    border-top: 1px solid var(--bsky-nav-border);
+    color: var(--bsky-nav-text-medium);
+    font-size: var(--bsky-nav-font-xs);
+  }
+
+  .bsky-nav-bar-panel :is(#infoIndicator, #infoIndicatorText) {
+    display: contents;
+  }
+
+  .bsky-nav-bar-row {
+    min-height: 44px;
+  }
+
+  .bsky-nav-bar-toggle,
+  .bsky-nav-bar-main,
+  .bsky-nav-bar-clear,
+  .bsky-nav-bar-remove,
+  .bsky-nav-bar-more button,
+  .bsky-nav-bar-info button,
+  .bsky-nav-bar-post :is(button, .bsky-nav-bar-post-open),
+  .bsky-nav-mute-toast-undo {
+    min-height: 40px;
+  }
+
+  .bsky-nav-bar-toggle {
+    min-width: 40px;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .bsky-nav-bar-toggle:not(:empty) {
+    justify-content: flex-start;
+  }
+
+  .bsky-nav-bar-main {
+    align-items: center;
+  }
+
+  .bsky-nav-bar-remove {
+    width: 40px;
+  }
+
+  .bsky-nav-bar-item,
+  .bsky-nav-bar-group {
+    padding-right: 4px;
+  }
+
+  .bsky-nav-bar-row .toolbar-icon {
+    display: flex;
+    align-items: center;
+    /* As in the toolbar, so that the load buttons are in line */
+    justify-content: flex-start;
+    height: 40px;
+  }
+
+  .bsky-nav-bar-row .toolbar-icon > a {
+    display: flex;
+    align-items: center;
+    height: 100%;
+  }
+
+  /* On the arrow, in the middle of the higher button */
+  .bsky-nav-bar-row .load-time-icon {
+    bottom: 7px;
+  }
+
+  .bsky-nav-bar-post-note {
+    padding-block: 10px;
+  }
+
+  .bsky-nav-bar-post-open {
+    display: flex;
+    align-items: center;
+    padding-block: 0;
+  }
 }
 
 /* =============================================================================
@@ -7433,8 +7886,7 @@ html:not([data-bsky-nav-theme="dim"]):not([data-bsky-nav-theme="dark"]) .bsky-na
     [style*="max-width: 600px"],
   body.bsky-nav-left-nav-reclaim:where(:not(.bsky-nav-route-messages))
     main[role="main"]
-    [style*="max-width:600px"],
-  body.bsky-nav-left-nav-reclaim-global #bsky-navigator-global-statusbar {
+    [style*="max-width:600px"] {
     max-width: var(--bsky-nav-ln-content-width) !important;
     margin-left: var(--bsky-nav-ln-content-margin) !important;
     margin-right: 0 !important;
@@ -7454,14 +7906,6 @@ html:not([data-bsky-nav-theme="dim"]):not([data-bsky-nav-theme="dark"]) .bsky-na
   /* The home feed tabs have their own 600px width */
   body.bsky-nav-left-nav-reclaim div[data-testid="homeScreenFeedTabs"] {
     width: 100% !important;
-  }
-
-  /* The feed status bar lives inside the column, so it just fills it */
-  body.bsky-nav-left-nav-reclaim main[role="main"] [style*="max-width"] #statusBar {
-    max-width: none !important;
-    margin-left: 0 !important;
-    margin-right: 0 !important;
-    transform: none !important;
   }
 
   /* Collapsible mode, collapsed: hide the nav (it stays in the DOM so Alt+H etc. work).
@@ -8635,18 +9079,8 @@ div:has(> .bsky-nav-muted-stub):not(#_) {
   cursor: pointer;
 }
 
-/* On a phone the status bar keeps to one row: the count shares the middle with the position */
+/* On a phone the status bar keeps to one row */
 @media only screen and (max-width: 800px) {
-  div#statusBarCenter:has(> .bsky-nav-muted-count) {
-    flex: 5 1 0;
-    min-width: 0;
-  }
-
-  div#statusBarCenter:has(> .bsky-nav-muted-count) > #infoIndicator {
-    min-width: 0;
-    padding: 0 4px;
-  }
-
   .bsky-nav-muted-count {
     flex: 0 1 auto;
     padding: 2px 6px;

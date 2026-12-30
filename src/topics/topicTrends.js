@@ -120,8 +120,8 @@ export function matchesFilters(trend, { keywords = [], categories = [] } = {}) {
 /**
  * Remember the topics on the trending list and sort out the new ones. A topic is new if it
  * has not been on the list in the last 30 days. Pending ones that left the list over 24 hours ago
- * are dropped, so they can't pile up while toasts are off. The first list read is only recorded, as is
- * the first one after memory that can't be used.
+ * are dropped, so they can't pile up while none can be announced. The first list read is only
+ * recorded, as is the first one after memory that can't be used.
  * @param {object|null|undefined} memory `{ version, ids, pending, held, lastDigestAt }`, or
  *   nothing before the first list
  * @param {object[]} trends Trend[]

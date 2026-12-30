@@ -23,8 +23,6 @@ const CLASS = {
   autoHide: 'bsky-nav-left-nav-autohide', // Auto-hide mode, nav is an off-screen overlay
   revealed: 'bsky-nav-left-nav-revealed', // Auto-hide overlay currently slid out
   reclaim: 'bsky-nav-left-nav-reclaim', // Center column widened into the nav's space
-  // Global status bar follows the column (only when a custom post width constrains it)
-  reclaimGlobal: 'bsky-nav-left-nav-reclaim-global',
   // Bluesky's column border lines follow the column
   reclaimBorders: 'bsky-nav-left-nav-reclaim-borders',
   measuring: 'bsky-nav-left-nav-measuring', // Transitions disabled while measuring
@@ -34,7 +32,6 @@ const LAYOUT_CLASSES = [
   CLASS.autoHide,
   CLASS.revealed,
   CLASS.reclaim,
-  CLASS.reclaimGlobal,
   CLASS.reclaimBorders,
 ];
 
@@ -66,6 +63,15 @@ const TOGGLE_ICON = `
     <path d="M9 4v16"></path>
     <path class="bsky-nav-left-nav-toggle-chevron" d="M16 10l-2 2 2 2"></path>
   </svg>`;
+
+/** Bluesky's center column on the page shown, or null (it keeps those of earlier pages hidden). */
+export function visibleCenterColumn() {
+  return (
+    Array.from(document.querySelectorAll(constants.CENTER_COLUMN_SELECTOR)).find(
+      (el) => el.getBoundingClientRect().width > 0
+    ) ?? null
+  );
+}
 
 /**
  * Manages the desktop left navigation column according to the `leftSidebarMode` setting:
@@ -176,7 +182,6 @@ export default class LeftSidebar {
     }
     const reclaim = !!geometry && geometry.reclaim > 0;
     body.classList.toggle(CLASS.reclaim, reclaim);
-    body.classList.toggle(CLASS.reclaimGlobal, reclaim && geometry.reclaimGlobal);
     body.classList.toggle(CLASS.reclaimBorders, reclaim && geometry.reclaimBorders);
     body.classList.toggle(CLASS.collapsed, collapsed);
     body.classList.toggle(CLASS.autoHide, autoHide);
@@ -210,9 +215,8 @@ export default class LeftSidebar {
    * them out, i.e. with our classes removed. Everything happens synchronously within one
    * task, so nothing is painted in between, and transitions are disabled so the class
    * round-trip doesn't animate.
-   * @returns {{navWidth:number, reclaim:number, reclaimGlobal?:boolean,
-   *   reclaimBorders?:boolean, contentMargin?:number,
-   *   contentWidth?:number}|null}
+   * @returns {{navWidth:number, reclaim:number, reclaimBorders?:boolean,
+   *   contentMargin?:number, contentWidth?:number}|null}
    */
   measure(nav) {
     const body = document.body;
@@ -226,9 +230,7 @@ export default class LeftSidebar {
       // The Messages screen has no single center column to widen
       if (constants.MESSAGES_PATH_REGEX.test(window.location.pathname)) return result;
 
-      const column = Array.from(document.querySelectorAll(constants.CENTER_COLUMN_SELECTOR)).find(
-        (el) => el.getBoundingClientRect().width > 0
-      );
+      const column = visibleCenterColumn();
       if (!column || !column.parentElement) return result;
       const colRect = column.getBoundingClientRect();
       const parentRect = column.parentElement.getBoundingClientRect();
@@ -238,11 +240,6 @@ export default class LeftSidebar {
       const targetLeft = Math.max(CONTENT_GUTTER, navRect.left);
       const reclaim = Math.max(0, Math.round(colRect.left - targetLeft));
       if (reclaim === 0) return result;
-
-      // The global status bar is full width unless the post width settings constrain it
-      // to the column, in which case it should keep following the column
-      const globalBar = document.getElementById('bsky-navigator-global-statusbar');
-      const reclaimGlobal = !!globalBar && window.getComputedStyle(globalBar).maxWidth !== 'none';
 
       // Move the column borders only if they're aligned with the column (they aren't
       // with some custom post widths) and share its full-width coordinate space
@@ -259,7 +256,6 @@ export default class LeftSidebar {
       return {
         ...result,
         reclaim,
-        reclaimGlobal,
         reclaimBorders,
         contentMargin: Math.round(colRect.left - reclaim - parentRect.left),
         contentWidth: Math.round(colRect.width + reclaim),

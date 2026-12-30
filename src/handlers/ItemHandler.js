@@ -3,7 +3,6 @@
 import constants from '../constants.js';
 import * as utils from '../utils.js';
 import * as dateFns from 'date-fns';
-import Handlebars from 'handlebars';
 import * as htmlToImage from 'html-to-image';
 import { Handler } from './Handler.js';
 import {
@@ -28,6 +27,9 @@ import {
   setSidecarActionsHost,
   toggleSidecarAction,
 } from '../sidecarActions.js';
+import { sidecarTemplates } from '../renderPost.js';
+import { rememberPendingComposer, renderedPostLink } from '../pendingComposer.js';
+import { POSTS_READ_EVENT, savePostsRead } from '../readPosts.js';
 import { planUnrolledPostScroll } from './unrollScroll.js';
 import {
   firstMediaOf,
@@ -58,6 +60,7 @@ import { BottomSheet } from '../components/BottomSheet.js';
 import { PostViewModal } from '../components/PostViewModal.js';
 import { MediaViewer } from '../components/MediaViewer.js';
 import { JumpButton } from '../components/JumpButton.js';
+import { PANEL_ID } from '../bar/BarPanel.js';
 import { NavigableList } from '../utils/NavigableList.js';
 import { isDarkTheme, getThemeBackground } from '../theme.js';
 import { watchService, WATCH_CHANGED_EVENT } from '../watch/WatchService.js';
@@ -117,12 +120,6 @@ const THREAD_CAPTURE_NEEDS_API =
 const BLOCK_MARK_ATTR = 'data-bsky-nav-block-mark';
 
 const { waitForElement, announceToScreenReader, getAnimationDuration } = utils;
-
-// Reply the user asked for on another post's page (`r` on a sidecar reply), until it opens
-export const PENDING_REPLY_KEY = 'bsky-nav-pending-reply';
-// The same for a quote (Quote post in a footer's repost menu, which `p` on a sidecar reply opens)
-export const PENDING_QUOTE_KEY = 'bsky-nav-pending-quote';
-export const PENDING_REPLY_TTL_MS = 10000;
 
 /**
  * The script's own renderings of posts inside a bsky.app item (unrolled thread posts and their
@@ -448,6 +445,8 @@ export class ItemHandler extends Handler {
       refreshWatchButtons();
     };
     document.addEventListener(WATCH_CHANGED_EVENT, this.onWatchChanged);
+    this.onPostsRead = (event) => this.restyleRead(event.detail.postIds);
+    document.addEventListener(POSTS_READ_EVENT, this.onPostsRead);
 
     installTopicBadgeClicks((tags, badge) => {
       if (topicMenuAnchor() === badge) closeTopicMenu();
@@ -591,6 +590,7 @@ export class ItemHandler extends Handler {
       closeWatchMenu();
       this.onWatchChanged = null;
     }
+    document.removeEventListener(POSTS_READ_EVENT, this.onPostsRead);
     if (this.onTagsChanged) {
       document.removeEventListener(TAGS_CHANGED_EVENT, this.onTagsChanged);
       this.onTagsChanged = null;
@@ -1440,53 +1440,9 @@ export class ItemHandler extends Handler {
   // Sidecar & Thread Unrolling
   // ===========================================================================
 
-  /**
-   * Compile any sidecar Handlebars templates present in the DOM that haven't been
-   * compiled yet. Returns true once all of them are compiled.
-   */
-  compileSidecarTemplates() {
-    const templates = [
-      ['repliesTemplate', '#sidecar-replies-template'],
-      ['postTemplate', '#sidecar-post-template', 'postTemplate'],
-      ['bodyTemplate', '#sidecar-body-template', 'bodyTemplate'],
-      ['footerTemplate', '#sidecar-footer-template', 'footerTemplate'],
-      ['postCountsTemplate', '#sidecar-post-counts-template', 'postCountsTemplate'],
-      ['imageTemplate', '#sidecar-embed-image-template', 'imageTemplate'],
-      ['videoTemplate', '#sidecar-embed-video-template', 'videoTemplate'],
-      ['quoteTemplate', '#sidecar-embed-quote-template', 'quoteTemplate'],
-      ['externalTemplate', '#sidecar-embed-external-template', 'externalTemplate'],
-      ['skeletonTemplate', '#sidecar-skeleton-template'],
-    ];
-    let allCompiled = true;
-    for (const [prop, selector, partial] of templates) {
-      if (this[prop]) continue;
-      const el = $(selector);
-      if (!el.length) {
-        allCompiled = false;
-        continue;
-      }
-      this[prop] = Handlebars.compile(el.html());
-      if (partial) Handlebars.registerPartial(partial, this[prop]);
-    }
-    return allCompiled;
-  }
-
   initSidecarTemplates() {
-    // Compile now if the templates are already in the page (the normal case: main.js
-    // inserts them before constructing handlers). Otherwise watch for them with one
-    // observer that disconnects once everything is compiled, instead of nine
-    // never-disconnected body observers per handler.
-    if (!this.compileSidecarTemplates()) {
-      const observer = waitForElement(
-        'script[id^="sidecar-"][id$="-template"]',
-        () => {
-          if (this.compileSidecarTemplates()) observer.disconnect();
-        },
-        null,
-        null,
-        true
-      );
-    }
+    // this.postTemplate, this.bodyTemplate and so on
+    Object.assign(this, sidecarTemplates());
 
     // Initialize fixed sidecar panel if enabled
     if (this.isFixedSidecar() && this.config.get('showReplySidecar')) {
@@ -1613,11 +1569,6 @@ export class ItemHandler extends Handler {
     const top = toolbarHeight + 8;
     const gap = 16; // Gap between feed and sidecar
     const edgeMargin = 16; // Gap between sidecar and window edge
-    // End the panel inside the window: the stylesheet's max-height assumes a short toolbar,
-    // so a taller one (e.g. the feed map in it) would push the panel's bottom, and the
-    // replies scrolled to it, below the window
-    panel.css('max-height', `${Math.max(120, window.innerHeight - top - edgeMargin)}px`);
-
     // The panel fills the space to the right of the feed, capped at
     // sidecarWidthPercent of the window width (but never below minPanelWidth).
     const percent = Number(this.config.get('sidecarWidthPercent')) || 30;
@@ -1634,6 +1585,26 @@ export class ItemHandler extends Handler {
       width: `${fallbackWidth}px`,
     };
 
+    this.placeFixedSidecarPanel(panel, feedContainer, rightAligned, { gap, edgeMargin, minPanelWidth, maxPanelWidth });
+
+    // End the panel inside the window: the stylesheet's max-height assumes a short toolbar,
+    // so a taller one (e.g. the feed map in it) would push the panel's bottom, and the
+    // replies scrolled to it, below the window
+    let maxHeight = Math.max(120, window.innerHeight - top - edgeMargin);
+    // Being in the body, it would cover the notification bar's open panel: end above it instead
+    const bar = document.getElementById(PANEL_ID)?.getBoundingClientRect();
+    const { offsetLeft, offsetWidth } = panel[0];
+    if (bar?.height && offsetLeft < bar.right && offsetLeft + offsetWidth > bar.left) {
+      maxHeight = Math.max(0, Math.min(maxHeight, bar.top - top - 8));
+    }
+    panel.css('max-height', `${maxHeight}px`);
+  }
+
+  /**
+   * Put the fixed sidecar panel beside the feed column, or at the window's right edge without
+   * a column or enough room beside it
+   */
+  placeFixedSidecarPanel(panel, feedContainer, rightAligned, { gap, edgeMargin, minPanelWidth, maxPanelWidth }) {
     if (!feedContainer) {
       panel.css(rightAligned);
       return;
@@ -1656,7 +1627,7 @@ export class ItemHandler extends Handler {
       panel.css({
         left: `${left}px`,
         right: 'auto',
-        top: `${top}px`,
+        top: rightAligned.top,
         width: `${Math.min(availableWidth, maxPanelWidth)}px`,
       });
     } else {
@@ -3529,10 +3500,9 @@ export class ItemHandler extends Handler {
    * @returns {boolean} False, doing nothing, when the post has no post link
    */
   openComposerForRenderedPost(post, kind, onLeave) {
-    const link = $(post).find('.sidecar-post-timestamp a')[0];
-    if (!link) return false;
-    const linkPath = new URL(link.href, window.location.href).pathname;
-    const postId = linkPath.split('/')[4];
+    const found = renderedPostLink($(post)[0]);
+    if (!found) return false;
+    const { link, path: linkPath, postId } = found;
     // Following a link to the page already open doesn't navigate
     const samePath = (path) => path.replace(/\/+$/, '');
     if (postId && samePath(linkPath) === samePath(window.location.pathname)) {
@@ -3549,16 +3519,7 @@ export class ItemHandler extends Handler {
         return true;
       }
     }
-    if (postId) {
-      try {
-        window.sessionStorage.setItem(
-          kind === 'quote' ? PENDING_QUOTE_KEY : PENDING_REPLY_KEY,
-          JSON.stringify({ postId, expiresAt: Date.now() + PENDING_REPLY_TTL_MS })
-        );
-      } catch {
-        // Storage unavailable: still navigate, the dialog just won't open itself
-      }
-    }
+    if (postId) rememberPendingComposer(kind, postId);
     // An unrolled post is inside a bsky.app item, which would open its own post on the click
     if (this.items && $(link).closest(this.items).length) {
       link.addEventListener('click', (event) => event.stopPropagation(), { once: true });
@@ -3923,9 +3884,7 @@ export class ItemHandler extends Handler {
     const rect = element.getBoundingClientRect();
 
     // Account for status bar at the bottom
-    const statusBar = document.getElementById('statusBar');
-    const statusBarHeight = statusBar ? statusBar.getBoundingClientRect().height : 0;
-    const effectiveViewportHeight = window.innerHeight - statusBarHeight;
+    const effectiveViewportHeight = window.innerHeight - this.getStatusBarHeight();
 
     return (
       rect.top < effectiveViewportHeight &&
@@ -4944,9 +4903,6 @@ export class ItemHandler extends Handler {
       return '<div class="post-view-modal-error">No posts found</div>';
     }
 
-    const bodyTemplate = Handlebars.compile($('#sidecar-body-template').html());
-    Handlebars.registerPartial('bodyTemplate', bodyTemplate);
-
     let html = `<div class="reader-mode-thread">`;
     const totalPosts = posts.length;
     html += `<div class="reader-mode-author">Thread by ${this.escapeHtml(authorName)} (${totalPosts} post${totalPosts > 1 ? 's' : ''})</div>`;
@@ -4958,7 +4914,7 @@ export class ItemHandler extends Handler {
         <article class="reader-mode-post" data-post-index="${index}">
           <div class="reader-mode-post-number">${postNum}<span class="reader-mode-post-total">/${totalPosts}</span></div>
           <div class="reader-mode-post-content">
-            ${bodyTemplate(formattedPost)}
+            ${this.bodyTemplate(formattedPost)}
           </div>
         </article>
       `;
@@ -5039,32 +4995,50 @@ export class ItemHandler extends Handler {
   /** Look up the feed's self-replies to hide up front (FeedItemHandler). */
   refreshSelfReplyPrehide() {}
 
+  /**
+   * Mark a post read or unread, or the other way round when isRead is left out, also in the
+   * watched threads that list it. Its styling is up to the caller.
+   * @returns {boolean} Whether it is now read
+   */
   markPostRead(postId, isRead) {
-    const currentTime = new Date().toISOString();
+    const markedRead = isRead == null ? !this.state.seen[postId] : !!isRead;
+    const seen = this._seenBatch;
+    if (!seen) {
+      savePostsRead(this.state.stateManager, new Map([[postId, markedRead]]));
+      return markedRead;
+    }
     // Inside batchSeenUpdates() the batch's copy is mutated in place and persisted
     // once at the end, instead of copying the whole seen map on every call.
-    const batching = !!this._seenBatch;
-    const seen = batching ? this._seenBatch : { ...this.state.seen };
-
     const before = seen[postId];
-    if (isRead || (isRead == null && !seen[postId])) {
-      seen[postId] = currentTime;
+    if (markedRead) {
+      seen[postId] = new Date().toISOString();
     } else {
       // Delete the key entirely instead of setting to null
       // This ensures proper persistence and remote sync
       delete seen[postId];
     }
-    const markedRead = !!seen[postId];
-    // Watched threads clear a new reply or quote once it is read. The watch service looks at
-    // the read state too, so it is told after that is updated.
-    if (batching) {
-      if (seen[postId] !== before) this._seenBatchChanged = true;
-      this._seenBatchMarks.set(postId, markedRead);
-    } else {
-      this.state.stateManager.updateState({ seen, lastUpdated: currentTime });
-      watchService.notePostRead(postId, markedRead);
-    }
+    if (seen[postId] !== before) this._seenBatchChanged = true;
+    this._seenBatchMarks.set(postId, markedRead);
     return markedRead;
+  }
+
+  /**
+   * Restyle this page's copies of posts that were marked elsewhere (in the notification bar).
+   * Nothing is filtered: with hide-read on they go the next time the feed is, as any post read.
+   * @param {string[]} postIds
+   */
+  restyleRead(postIds) {
+    const ids = new Set(postIds);
+    $(this.items).each((_, item) => {
+      if (ids.has(this.postIdForItem(item))) this.applyReadStatus(item);
+    });
+    $('.unrolled-reply').each((_, reply) => {
+      const postId = reply.dataset.unrolledPostId;
+      if (!ids.has(postId)) return;
+      const isRead = Boolean(this.state.seen[postId]);
+      $(reply).toggleClass('item-read', isRead).toggleClass('item-unread', !isRead);
+    });
+    this.updateInfoIndicator();
   }
 
   /**
@@ -8968,7 +8942,7 @@ export class ItemHandler extends Handler {
 
   /** Add, update or remove the topic badge of a sidecar post. */
   applySidecarTopicBadge(el) {
-    if (!this.topicBadgesOn || el.closest('.post-view-modal')) return;
+    if (!this.topicBadgesOn || el.closest('.post-view-modal, .bsky-nav-bar-panel')) return;
     this.applyRenderedTopicBadge(el);
   }
 
@@ -10260,6 +10234,8 @@ export class ItemHandler extends Handler {
       .filter(':visible')
       .each((i, item) => {
         const timestamp = this.getTimestampForItem(item);
+        // Not a post: the selector also matches the feed links beside the page
+        if (!timestamp) return;
         if (!this.itemStats.oldest || timestamp < this.itemStats.oldest) {
           this.itemStats.oldest = timestamp;
         }
@@ -10626,18 +10602,20 @@ export class ItemHandler extends Handler {
     const visibleIndex = visibleItems.index(this.selectedItem);
     const index = this.itemStats.shownCount ? visibleIndex + 1 : 0;
 
-    // Build stats string - only show filtered count if there are filtered items
-    const filterStats = this.itemStats.filteredCount > 0 ? `<strong>${this.itemStats.filteredCount}</strong> filtered, ` : '';
-    $('div#infoIndicatorText').html(`
+    // The status bar's counts, on the pages that show them (FeedItemHandler.useStatusBar)
+    if (this.infoIndicator) {
+      // Only show filtered count if there are filtered items
+      const filterStats = this.itemStats.filteredCount > 0 ? `<strong>${this.itemStats.filteredCount}</strong> filtered, ` : '';
+      const { oldest, newest } = this.itemStats;
+      const dates = (format) =>
+        oldest ? `${dateFns.format(oldest, format)} - ${dateFns.format(newest, format)}` : '';
+      this.infoIndicator.attr('title', dates('yyyy-MM-dd hh:mmaaa'));
+      this.infoIndicator.find('#infoIndicatorText').html(`
 <div id="itemCountStats">
 <strong>${index}</strong>${this.threadIndex != null ? `<span>.${this.threadIndex + 1}</span>` : ''}/<strong>${this.itemStats.shownCount}</strong> (${filterStats}<strong>${this.itemStats.unreadCount}</strong> new)
 </div>
-<div id="itemTimestampStats">
-${
-  this.itemStats.oldest
-    ? `${dateFns.format(this.itemStats.oldest, 'yyyy-MM-dd hh:mmaaa')} - ${dateFns.format(this.itemStats.newest, 'yyyy-MM-dd hh:mmaaa')}</div>`
-    : ``
-}`);
+<div class="bsky-nav-bar-dates">${dates('MMM d h:mmaaa')}</div>`);
+    }
 
     if (
       this.config.get('showPostCounts') == 'All' ||

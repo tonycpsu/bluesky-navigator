@@ -24,6 +24,17 @@ const SHORTCUTS = {
       { keys: ['Alt+.'], description: 'Extension preferences' },
       { keys: ['Alt+B'], description: 'Collapse/expand left sidebar' },
       { keys: ['W'], description: 'Watched threads' },
+      { keys: ['b'], description: "Open/close what's new in the status bar" },
+    ],
+  },
+  "What's New (in the status bar)": {
+    contexts: null, // The bar is on every page
+    shortcuts: [
+      { keys: ['j', '↓'], description: 'Next row' },
+      { keys: ['k', '↑'], description: 'Previous row' },
+      { keys: ['Enter'], description: 'Open thread or reply / expand topic' },
+      { keys: ['x'], description: 'Remove row, or mark all of a group' },
+      { keys: ['b', 'Esc'], description: 'Close' },
     ],
   },
   Navigation: {

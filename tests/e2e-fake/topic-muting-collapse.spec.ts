@@ -278,7 +278,9 @@ test.describe('collapsed posts', () => {
     await expect.poll(selected(page)).toBe(4);
     await expect(page.locator('#itemCountStats')).toHaveText(/^\s*3\/6 \(\s*\d+ new\)\s*$/);
     await expect(
-      page.locator('#bsky-navigator-toolbar .feed-map-segment, #statusBar .feed-map-segment')
+      page
+        .locator('#bsky-navigator-toolbar, #bsky-navigator-global-statusbar')
+        .locator('.feed-map-segment')
     ).toHaveCount(6);
     expect(await seenIds(fake)).not.toContain(rkeyOf(fake.refs.feed[1]));
   });

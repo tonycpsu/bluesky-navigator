@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { TOPICS_CHANGED_EVENT, TopicService, topicService } from '../../src/topics/TopicService.js';
-import { createTopicWatch, listedPosts } from '../../src/topics/topicRecords.js';
+import { createTopicWatch, listedPosts, unseenPosts } from '../../src/topics/topicRecords.js';
 import { createMute } from '../../src/topics/topicMutes.js';
 import { muteAdapter } from '../../src/topics/topicMuteRemote.js';
 import { topicAdapter } from '../../src/topics/topicRemote.js';
@@ -225,6 +225,9 @@ function makeTab({
   return tab;
 }
 
+const ANNOUNCED_KEY = 'bluesky_navigator_topic_announced';
+const announcedIds = (tab) => tab.service.getAnnounced().map((t) => t.topicId);
+
 test('exports the event name and the singleton', () => {
   assert.equal(TOPICS_CHANGED_EVENT, 'bsky-nav-topics-changed');
   assert.ok(topicService instanceof TopicService);
@@ -416,7 +419,7 @@ test('a digest waits for the first sync, which may bring reports from other devi
   assert.equal(tab.reported('a'), 1);
 });
 
-test('alerts turned off while the remote copy is read show and mark nothing', async () => {
+test('toasts turned off while the remote copy is read: nothing is shown, posts are reported', async () => {
   const remote = fakeRemote();
   const reading = deferred();
   remote.queryAll = () => reading.promise;
@@ -430,7 +433,7 @@ test('alerts turned off while the remote copy is read show and mark nothing', as
   reading.resolve([]);
   await flush();
   assert.deepEqual(tab.toasts, []);
-  assert.equal(tab.reported('a'), 0);
+  assert.equal(tab.reported('a'), 1);
 });
 
 /** Topics `a` and `b`, both due, with the remote read before their digest held up. */
@@ -510,30 +513,75 @@ test('nothing is shown or marked while the page is hidden', async () => {
   assert.equal(tab.toasts.length, 1);
 });
 
-test('with toasts off nothing is shown or marked; turning them on gives one digest', async () => {
+test('with toasts off posts are reported and new topics taken, but nothing is shown', async () => {
   const tab = makeTab({
     toastsOn: false,
     alertsOn: true,
     filters: { keywords: ['match'], categories: [] },
     records: [watchedSince('a', T0 - 2 * HOUR)],
     trends: [trend('x')],
-    feeds: { a: () => feed([post('p1', T0 - MIN), post('p2', tab.timers.now() - 1)]) },
+    feeds: { a: feed([post('p1', T0 - MIN)]) },
   });
   await tab.timers.advance(MIN);
-  tab.trends = [trend('x'), trend('y', 2), trend('z', 3, { name: 'A match' })];
-  await tab.timers.advance(3 * DAY);
-  assert.deepEqual(tab.toasts, []);
-  assert.equal(tab.reported('a'), 0);
+  assert.equal(tab.reported('a'), 1);
+  assert.ok(tab.topic('a').lastAlertAt);
+  assert.deepEqual(announcedIds(tab), []);
 
-  tab.configure({ toastsOn: true });
-  assert.deepEqual(tab.toasts, []);
+  tab.trends = [trend('x'), trend('y', 2), trend('z', 3, { name: 'A match' })];
   await tab.timers.advance(10 * MIN);
-  assert.equal(tab.toasts.length, 2);
-  assert.equal(tab.toasts.filter((t) => t.openTopicId === 'a').length, 1);
-  const [digest] = tab.toasts.filter((t) => t.openTopicId === null);
-  assert.equal(digest.author, '2 new trending topics');
-  await tab.timers.advance(30 * MIN);
-  assert.equal(tab.toasts.length, 2);
+  assert.deepEqual(announcedIds(tab), ['z'], 'a match is taken in its round');
+  await tab.timers.advance(HOUR);
+  assert.deepEqual(announcedIds(tab), ['z', 'y']);
+
+  // What was taken isn't news once toasts are turned on
+  tab.configure({ toastsOn: true });
+  await tab.timers.advance(3 * HOUR);
+  assert.deepEqual(tab.toasts, []);
+});
+
+test('with toasts off only one of two tabs reports and takes what is due', async () => {
+  const timers = makeTimers();
+  const values = roundJustRun();
+  const options = { timers, values, toastsOn: false, alertsOn: true, trends: [trend('x')] };
+  const tabs = [makeTab(options), makeTab(options)];
+  let reports = 0;
+  let taken = 0;
+  for (const tab of tabs) {
+    const push = tab.store.pushPending.bind(tab.store);
+    tab.store.pushPending = () => {
+      reports++;
+      return push();
+    };
+    const write = tab.service.setValue;
+    tab.service.setValue = (key, value) => {
+      if (key === ANNOUNCED_KEY) taken++;
+      write(key, value);
+    };
+  }
+  await timers.advance(59 * SEC);
+  tabs[0].store.save({ a: dueTopic() });
+  await timers.advance(5 * MIN);
+  assert.equal(reports, 1);
+  assert.deepEqual(
+    tabs.map((tab) => tab.reported('a')),
+    [1, 1]
+  );
+  await timers.advance(5 * MIN);
+  for (const tab of tabs) tab.trends = [trend('x'), trend('y', 2)];
+  await timers.advance(2 * HOUR);
+  assert.equal(taken, 1);
+  assert.deepEqual(tabs.map(announcedIds), [['y'], ['y']]);
+  assert.deepEqual([...tabs[0].toasts, ...tabs[1].toasts], []);
+});
+
+test('with toasts off a hidden page reports nothing', async () => {
+  const tab = makeTab({ toastsOn: false, values: roundJustRun(), records: [dueTopic()] });
+  tab.visibility.set(true);
+  await tab.timers.advance(5 * MIN);
+  assert.equal(tab.reported('a'), 0);
+  tab.visibility.set(false);
+  await tab.timers.advance(MIN);
+  assert.equal(tab.reported('a'), 1);
 });
 
 // New trending topics
@@ -655,15 +703,16 @@ test('matches held for over 24 hours go into the hourly digest', async () => {
   assert.deepEqual(authors(tab), ['1 new trending topic']);
 });
 
-test('held matches wait for toasts to be turned back on', async () => {
+test('with toasts off held matches are taken once the page is visible, without a toast', async () => {
   const tab = await hiddenWithMatches();
   tab.configure({ toastsOn: false });
+  assert.deepEqual(announcedIds(tab), []);
   tab.visibility.set(false);
   await tab.timers.advance(MIN);
-  assert.deepEqual(tab.toasts, []);
+  assert.deepEqual(announcedIds(tab), ['m0']);
   tab.configure({ toastsOn: true });
   await tab.timers.advance(SEC);
-  assert.deepEqual(authors(tab), ['Bridge 0']);
+  assert.deepEqual(tab.toasts, []);
 });
 
 test('new topics give no toasts when their alerts are off, or for watched ones', async () => {
@@ -851,6 +900,27 @@ test('posts that arrive while the authors are checked have theirs checked too', 
   await flush();
   assert.equal(tab.toasts.length, 1);
   assert.equal(tab.toasts[0].author, 'Topic a: 1 new post');
+});
+
+test('posts listed one by one have their authors checked together while a check runs', async () => {
+  const names = ['bob', 'eve', 'ann', 'eve2'];
+  const tab = makeTab({
+    records: [watchedSince('a', T0 - 10 * MIN)],
+    feeds: { a: feed(names.map((name) => postBy(name.replace('2', ''), name))) },
+  });
+  await tab.timers.advance(MIN);
+  const answers = [deferred(), deferred()];
+  tab.checkAuthors = async () => answers[tab.checks.length - 1].promise;
+  for (const name of names) tab.service.markListed('a', [uriOf(name)]);
+  await flush();
+  assert.deepEqual(tab.checks, [['did:plc:bob']]);
+  answers[0].resolve([]);
+  await flush();
+  assert.deepEqual(tab.checks.slice(1), [['did:plc:eve', 'did:plc:ann']]);
+  answers[1].resolve(['did:plc:eve']);
+  await flush();
+  assert.deepEqual(listed(tab, 'a').sort(), [uriOf('ann'), uriOf('bob')]);
+  assert.equal(tab.checks.length, 2);
 });
 
 test('listing posts checks their authors, and hides them in every topic', async () => {
@@ -1224,7 +1294,7 @@ test('a round reads the topics that are due for an alert first', async () => {
   assert.deepEqual(on.requests, ['trends', 'a', 'b', 'c']);
   const off = makeTab({ records, toastsOn: false });
   await off.timers.advance(MIN);
-  assert.deepEqual(off.requests, ['trends', 'b', 'c', 'a']);
+  assert.deepEqual(off.requests, ['trends', 'a', 'b', 'c'], 'also with toasts off');
 });
 
 test('an hourly digest that is due is shown on a short visit; a quiet hour is not used up', async () => {
@@ -2533,4 +2603,311 @@ test('reads after topics are turned off do nothing to a mute', async () => {
   answer.resolve(feed([], { facts: [factAt(T0)] }));
   await tab.timers.advance(SEC);
   assert.equal(tab.service.getMutes()[0].lastActiveAt, null);
+});
+
+// Announced topics
+
+/** A tab that has just announced `y` (hourly) and `m` (a match). */
+async function withAnnounced(options = {}) {
+  const tab = makeTab({
+    alertsOn: true,
+    filters: { keywords: ['bridge'], categories: [] },
+    trends: [trend('x')],
+    ...options,
+  });
+  await tab.timers.advance(55 * MIN);
+  tab.trends = [trend('x'), trend('y', 2), trend('m', 3, { name: 'Bridge closed' })];
+  await tab.timers.advance(10 * MIN);
+  return tab;
+}
+
+test('topics taken for toasts are announced, with their name, link and time', async () => {
+  const tab = await withAnnounced();
+  assert.deepEqual(authors(tab), ['Bridge closed', '1 new trending topic']);
+  const [m, y] = tab.service.getAnnounced();
+  assert.deepEqual(Object.keys(m).sort(), ['at', 'link', 'name', 'topicId']);
+  assert.deepEqual([m.topicId, m.name, m.link], ['m', 'Bridge closed', '/topic/m']);
+  assert.equal(y.topicId, 'y');
+  assert.ok(Date.parse(m.at) > T0 + 55 * MIN && Date.parse(m.at) <= tab.timers.now());
+});
+
+test('the page is told when topics are announced', async () => {
+  let atLastChange = [];
+  const tab = makeTab({ alertsOn: true, trends: [trend('x')] });
+  tab.service.notify = () => (atLastChange = announcedIds(tab));
+  await tab.timers.advance(MIN);
+  tab.trends = [trend('x'), trend('y', 2)];
+  await tab.timers.advance(2 * HOUR);
+  assert.deepEqual(atLastChange, ['y']);
+});
+
+for (const clear of ['trendsOpened', 'dismissAnnounced']) {
+  test(`${clear} empties the announced topics, telling the page only if there were any`, async () => {
+    const tab = await withAnnounced();
+    const { changes } = tab;
+    tab.service[clear]();
+    assert.deepEqual(tab.service.getAnnounced(), []);
+    assert.equal(tab.changes, changes + 1);
+    tab.service[clear]();
+    assert.equal(tab.changes, changes + 1);
+    const reloaded = makeTab({ timers: tab.timers, values: tab.values, alertsOn: true });
+    assert.deepEqual(reloaded.service.getAnnounced(), []);
+  });
+}
+
+test('announced topics are dropped after 24 hours', async () => {
+  const tab = await withAnnounced();
+  const reloaded = makeTab({ timers: tab.timers, values: tab.values, alertsOn: true });
+  assert.deepEqual(announcedIds(reloaded), ['m', 'y']);
+  await tab.timers.advance(24 * HOUR);
+  assert.deepEqual(announcedIds(tab), []);
+});
+
+test('announced topics since watched or muted are left out', async () => {
+  const tab = await withAnnounced();
+  tab.service.watch(trend('m'));
+  assert.deepEqual(announcedIds(tab), ['y']);
+  tab.service.mute(trend('y'));
+  assert.deepEqual(announcedIds(tab), []);
+});
+
+test('no topic is announced while their alerts, or topics, are off', async () => {
+  const off = await withAnnounced({ alertsOn: false, toastsOn: false });
+  await off.timers.advance(2 * HOUR);
+  assert.equal(off.values[ANNOUNCED_KEY], undefined);
+
+  const tab = await withAnnounced();
+  tab.configure({ alertsOn: false });
+  assert.deepEqual(announcedIds(tab), []);
+  tab.configure({ alertsOn: true, enabled: false });
+  assert.deepEqual(announcedIds(tab), []);
+});
+
+test('a second window redraws once topics announced elsewhere are dismissed', async () => {
+  const tab = await withAnnounced();
+  const two = makeTab({
+    timers: tab.timers,
+    values: tab.values,
+    alertsOn: true,
+    trends: tab.trends,
+  });
+  await tab.timers.advance(2 * MIN);
+  const { changes } = two;
+  tab.service.dismissAnnounced();
+  await tab.timers.advance(MIN);
+  assert.equal(two.changes, changes + 1);
+});
+
+test('held announced topics are left out and stay stored; cancel brings them back', async () => {
+  const tab = await withAnnounced();
+  const { changes } = tab;
+  const before = tab.service.getAnnounced();
+  const stored = storedOf(tab);
+  const ids = new Set(['m']);
+  const hold = tab.service.holdAnnounced(ids);
+  ids.add('y');
+  assert.deepEqual(announcedIds(tab), ['y']);
+  assert.equal(tab.changes, changes + 1);
+  assert.equal(storedOf(tab), stored);
+  hold.cancel();
+  assert.deepEqual(tab.service.getAnnounced(), before);
+  assert.equal(tab.changes, changes + 2);
+  hold.cancel();
+  hold.commit();
+  assert.deepEqual(tab.service.getAnnounced(), before);
+  assert.equal(tab.changes, changes + 2);
+  assert.equal(storedOf(tab), stored);
+});
+
+/** What is stored in the announced list, whatever a hold hides. */
+const storedAnnounced = (tab) => JSON.parse(tab.values[ANNOUNCED_KEY]).topics.map((t) => t.topicId);
+
+test('committing held announced topics removes them at once, and only them', async () => {
+  const tab = await withAnnounced();
+  const hold = tab.service.holdAnnounced(new Set(['m', 'y']));
+  // Another tab announces one meanwhile
+  const other = makeTab({ timers: tab.timers, values: tab.values, alertsOn: true });
+  other.service._announce([trend('n')]);
+  assert.deepEqual(announcedIds(tab), ['n']);
+  assert.deepEqual(storedAnnounced(tab), ['m', 'y', 'n']);
+  const { changes } = tab;
+  hold.commit();
+  assert.deepEqual(storedAnnounced(tab), ['n']);
+  assert.equal(tab.changes, changes + 1);
+  hold.commit();
+  hold.cancel();
+  assert.equal(tab.changes, changes + 1);
+  assert.deepEqual(announcedIds(tab), ['n']);
+});
+
+test('a topic announced again during a hold shows, and survives the commit', async () => {
+  const tab = await withAnnounced();
+  const hold = tab.service.holdAnnounced(new Set(['m', 'y']));
+  await tab.timers.advance(SEC);
+  tab.service._announce([trend('m')]);
+  assert.deepEqual(announcedIds(tab), ['m']);
+  hold.commit();
+  assert.deepEqual(announcedIds(tab), ['m']);
+  assert.deepEqual(storedAnnounced(tab), ['m']);
+});
+
+test('opening the trending list during a hold clears everything; both ends still notify', async () => {
+  for (const end of ['commit', 'cancel']) {
+    const tab = await withAnnounced();
+    const hold = tab.service.holdAnnounced(new Set(['m']));
+    tab.service.trendsOpened();
+    assert.deepEqual(storedAnnounced(tab), []);
+    const { changes } = tab;
+    hold[end]();
+    assert.deepEqual(announcedIds(tab), []);
+    assert.equal(tab.changes, changes + 1);
+  }
+});
+
+test('holds of announced topics and of posts end on their own', () => {
+  const tab = withPosts();
+  tab.configure({ alertsOn: true });
+  tab.service._announce([trend('m')]);
+  const announced = tab.service.holdAnnounced(new Set(['m']));
+  const posts = tab.service.holdSeen(new Map([['a', new Set([uriOf('a1')])]]));
+  announced.cancel();
+  assert.deepEqual(announcedIds(tab), ['m']);
+  assert.deepEqual(tab.unseen('a'), [uriOf('a2')]);
+  posts.commit();
+  assert.deepEqual(announcedIds(tab), ['m']);
+  assert.deepEqual(tab.unseen('a'), [uriOf('a2')]);
+});
+
+// Marking seen with Undo
+
+/** Topics `a` (posts a1 and a2) and `b` (b1), with their stored text and saves counted. */
+function withPosts() {
+  const found = (id, ids) => ({
+    ...watchedSince(id, T0 - 30 * MIN),
+    baselined: true,
+    posts: ids.map((postId) => post(postId, T0 - MIN, { reportedAt: iso(T0) })),
+  });
+  const tab = makeTab({
+    values: roundJustRun(),
+    records: [found('a', ['a1', 'a2']), found('b', ['b1'])],
+  });
+  tab.saves = 0;
+  const save = tab.store.save.bind(tab.store);
+  tab.store.save = (map) => {
+    tab.saves++;
+    return save(map);
+  };
+  tab.unseen = (id) => unseenPosts(tab.topic(id)).map((p) => p.uri);
+  tab.stored = () => tab.values[topicAdapter.gmKey];
+  return tab;
+}
+
+test('posts held as seen are so in getTopics only; cancel brings them back', () => {
+  const tab = withPosts();
+  const { changes } = tab;
+  const before = tab.service.getTopics();
+  const stored = tab.stored();
+  const hold = tab.service.holdSeen(new Map([['a', new Set([uriOf('a1'), uriOf('a2')])]]));
+  assert.equal(tab.changes, changes + 1);
+  assert.deepEqual(tab.unseen('a'), []);
+  assert.deepEqual(tab.unseen('b'), [uriOf('b1')]);
+  assert.deepEqual(
+    tab.service.getTopics().map((t) => t.topicId),
+    ['b', 'a'],
+    'the one with unseen posts first'
+  );
+  assert.equal(tab.stored(), stored);
+
+  hold.cancel();
+  assert.deepEqual(tab.service.getTopics(), before);
+  assert.equal(tab.changes, changes + 2);
+  hold.cancel();
+  hold.commit();
+  assert.equal(tab.changes, changes + 2);
+  assert.equal(tab.saves, 0);
+  assert.equal(tab.stored(), stored);
+});
+
+test('committing posts held as seen saves and notifies once, at once', () => {
+  const tab = withPosts();
+  const selection = new Map([
+    ['a', new Set([uriOf('a1')])],
+    ['b', new Set([uriOf('b1')])],
+    ['gone', new Set([uriOf('b1')])],
+  ]);
+  const hold = tab.service.holdSeen(selection);
+  const { changes } = tab;
+  hold.commit();
+  const { a, b } = tab.store.load();
+  assert.deepEqual(
+    [...a.posts, ...b.posts].filter((p) => p.seenAt).map((p) => p.uri),
+    [uriOf('a1'), uriOf('b1')]
+  );
+  assert.equal(tab.saves, 1);
+  assert.equal(tab.changes, changes + 1);
+  hold.commit();
+  hold.cancel();
+  assert.equal(tab.saves, 1);
+  assert.equal(tab.changes, changes + 1);
+  assert.deepEqual(tab.unseen('a'), [uriOf('a2')]);
+});
+
+test('a post found during a hold is unseen, saves nothing held, and survives the commit', () => {
+  const tab = withPosts();
+  const uris = new Set([uriOf('a1'), uriOf('a2')]);
+  const hold = tab.service.holdSeen(new Map([['a', uris]]));
+  uris.add(uriOf('a3'));
+  tab.service._handleFeed('a', feed(['a1', 'a2', 'a3'].map((id) => post(id, T0 - MIN))));
+  assert.deepEqual(tab.unseen('a'), [uriOf('a3')]);
+  assert.equal(tab.store.load().a.posts.filter((p) => p.seenAt).length, 0);
+  hold.commit();
+  assert.deepEqual(tab.unseen('a'), [uriOf('a3')]);
+  assert.equal(tab.store.load().a.posts.filter((p) => p.seenAt).length, 2);
+});
+
+test('several topic holds end on their own', () => {
+  const tab = withPosts();
+  const one = tab.service.holdSeen(new Map([['a', new Set([uriOf('a1')])]]));
+  const two = tab.service.holdSeen(new Map([['a', new Set([uriOf('a2')])]]));
+  assert.deepEqual(tab.unseen('a'), []);
+  one.commit();
+  assert.deepEqual(tab.unseen('a'), []);
+  two.cancel();
+  assert.deepEqual(tab.unseen('a'), [uriOf('a2')]);
+});
+
+/** Topics `a` and `b`, which both list the post `both`. */
+function withSharedPost() {
+  const tab = withPosts();
+  const { a, b } = tab.store.load();
+  const shared = post('both', T0 - MIN, { reportedAt: iso(T0) });
+  tab.store.save({
+    a: { ...a, posts: [...a.posts, shared] },
+    b: { ...b, posts: [...b.posts, shared] },
+  });
+  tab.saves = 0;
+  return tab;
+}
+
+test('a post listed in one topic is seen in every watched topic that has it, with one save', () => {
+  const tab = withSharedPost();
+  const { changes } = tab;
+  tab.service.markListed('a', [uriOf('both')]);
+  assert.deepEqual(tab.unseen('a').sort(), [uriOf('a1'), uriOf('a2')]);
+  assert.deepEqual(tab.unseen('b'), [uriOf('b1')]);
+  assert.equal(tab.saves, 1);
+  assert.equal(tab.changes, changes + 1);
+});
+
+test('a post held as seen in one topic is so in the other, until cancel or for good', () => {
+  const tab = withSharedPost();
+  const selection = new Map([['a', new Set([uriOf('both')])]]);
+  const hold = tab.service.holdSeen(selection);
+  assert.deepEqual(tab.unseen('b'), [uriOf('b1')]);
+  assert.equal(tab.saves, 0);
+  hold.cancel();
+  assert.equal(tab.unseen('b').length, 2);
+  tab.service.holdSeen(selection).commit();
+  assert.deepEqual(tab.unseen('b'), [uriOf('b1')]);
+  assert.equal(tab.saves, 1);
 });

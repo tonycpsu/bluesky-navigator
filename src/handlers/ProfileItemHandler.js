@@ -1,12 +1,6 @@
 // ProfileItemHandler.js - Handler for user profile pages
 
 import { FeedItemHandler } from './FeedItemHandler.js';
-import {
-  getFeedMapConfig,
-  createFeedMapElements,
-  attachFeedMapToHandler,
-  setupFeedMapHandlers,
-} from './feedMapUtils.js';
 
 /**
  * Handler for profile pages with profile-specific actions (follow, mute, block, etc.).
@@ -14,8 +8,6 @@ import {
 export class ProfileItemHandler extends FeedItemHandler {
   constructor(name, config, state, api, selector) {
     super(name, config, state, api, selector);
-    this.uiManagerStatusBar = null;
-    this.uiManagerStatusBarLeft = null;
     this._toolbarObserver = null;
     // Post last selected on each profile, by pathname (most recent last)
     this.profileSelections = new Map();
@@ -23,35 +15,11 @@ export class ProfileItemHandler extends FeedItemHandler {
     this.selectionPath = null;
     // Post the next item load should select, saved when this profile was last left
     this.pendingProfileRestore = null;
-    this._statusBarRetryTimeout = null;
   }
 
-  /**
-   * Called by ProfileUIAdapter to provide UIManager's status bar
-   * This is called after activate(), and also when navigating between profiles
-   * (where context doesn't change but URL does)
-   */
-  setUIManagerStatusBar(statusBar, statusBarLeft) {
-    this.uiManagerStatusBar = statusBar;
-    this.uiManagerStatusBarLeft = statusBarLeft;
-    clearTimeout(this._statusBarRetryTimeout);
-
-    // Ensure status bar is in DOM and visible (may have been removed during SPA navigation)
-    if (!$.contains(document, statusBar[0])) {
-      // Status bar not in DOM - need to wait for UIManager to re-insert it
-      this._statusBarRetryTimeout = setTimeout(
-        () => this.setUIManagerStatusBar(statusBar, statusBarLeft),
-        100
-      );
-      return;
-    }
-    statusBar.show();
-
-    // Remove any stale feed map wrapper and create fresh
-    // (important for SPA navigation where previous wrapper might exist)
-    statusBar.find('.feed-map-wrapper').remove();
-    statusBar.removeClass('has-feed-map');
-    this.addFeedMapToStatusBar(statusBar);
+  /** Also called when navigating between profiles (where context doesn't change but URL does). */
+  useStatusBar(sections) {
+    super.useStatusBar(sections);
 
     // Check if toolbar needs refresh (for profile-to-profile navigation where
     // context doesn't change but DOM may have been updated by React)
@@ -233,8 +201,6 @@ export class ProfileItemHandler extends FeedItemHandler {
   }
 
   deactivate() {
-    clearTimeout(this._statusBarRetryTimeout);
-    this._statusBarRetryTimeout = null;
     document.removeEventListener('click', this._onProfileTabClick, true);
     this._onProfileTabClick = null;
 
@@ -253,19 +219,11 @@ export class ProfileItemHandler extends FeedItemHandler {
     // Remove the profile rules button
     $('.bsky-nav-profile-rules-wrapper').remove();
 
-    // Clear feed map references before calling super (which removes elements)
-    this.feedMap = null;
-    this.feedMapWrapper = null;
-    this.feedMapZoom = null;
-
     super.deactivate();
 
     // The next activation (Back, or after the composer) restores this profile's selection
     this.rememberProfileSelection();
     this.selectionPath = null;
-
-    this.uiManagerStatusBar = null;
-    this.uiManagerStatusBarLeft = null;
   }
 
   isActive() {
@@ -274,7 +232,6 @@ export class ProfileItemHandler extends FeedItemHandler {
 
   /**
    * Override refreshToolbars to use profile-specific selectors
-   * Uses UIManager's fixed status bar instead of creating our own
    */
   refreshToolbars() {
     // Disconnect any previous observer
@@ -379,36 +336,6 @@ export class ProfileItemHandler extends FeedItemHandler {
       }
     }
     return null;
-  }
-
-  /**
-   * Add feed map elements to an existing status bar (UIManager's)
-   */
-  addFeedMapToStatusBar(statusBar) {
-    const feedMapConfig = getFeedMapConfig(this.config);
-    if (feedMapConfig.position !== 'Bottom status bar') {
-      return; // Feed map not configured for status bar
-    }
-
-    // Create feed map elements using shared utility
-    const elements = createFeedMapElements(feedMapConfig, {
-      isToolbar: false,
-      withZoomInner: true,
-      zoomFirst: true,
-    });
-
-    // Attach elements to handler properties
-    attachFeedMapToHandler(this, elements);
-
-    // Prepend to status bar (before other sections)
-    statusBar.prepend(elements.wrapper);
-    statusBar.addClass('has-feed-map');
-
-    // Setup event handlers
-    setupFeedMapHandlers(this, elements.map, elements.zoom);
-
-    // Store reference to status bar for other operations
-    this.statusBar = statusBar;
   }
 
   /**

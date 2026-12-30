@@ -204,3 +204,23 @@ test('actionLabel names what pressing the button does', () => {
   assert.equal(actionLabel('repost', false, 3), 'Repost or quote post (3 reposts)');
   assert.equal(actionLabel('repost', true, 1), 'Undo repost or quote post (1 repost)');
 });
+
+test('a like or repost whose record is unknown shows as made', () => {
+  const post = {
+    uri: 'at://did:plc:bob/app.bsky.feed.post/p1',
+    cid: 'c',
+    author: { handle: 'bob.test' },
+    record: { text: '', createdAt: '2026-01-01T00:00:00.000Z' },
+    viewer: { like: true, repost: true },
+  };
+  const { liked, likeUri, reposted, repostUri } = formatPost(post);
+  assert.deepEqual(
+    { liked, likeUri, reposted, repostUri },
+    {
+      liked: true,
+      likeUri: '',
+      reposted: true,
+      repostUri: '',
+    }
+  );
+});

@@ -2,17 +2,18 @@
 import constants from '../constants.js';
 import { waitForElement } from '../utils.js';
 import icons from '../icons.js';
+import { followCenterColumn } from './followCenterColumn.js';
 
 /**
  * UIManager - Centralized manager for persistent UI elements (toolbar and status bar)
  *
- * Creates and manages toolbar and status bar DOM elements that persist across page transitions.
+ * Creates the toolbar, which is put back after page changes that remove it, and the status bar,
+ * which stays in the page.
  * Uses context adapters to customize UI for different page types (feed, post, profile, etc.)
  */
 class UIManager {
-  constructor(config, state) {
+  constructor(config) {
     this.config = config;
-    this.state = state;
     this.currentContext = null;
     this.currentAdapter = null;
     this.adapters = new Map();
@@ -22,12 +23,9 @@ class UIManager {
     this.toolbarRow1 = null;
     this.toolbarRow2 = null;
     this.statusBar = null;
-    this.statusBarLeft = null;
-    this.statusBarCenter = null;
-    this.statusBarRight = null;
-
-    // Preferences icon (always present)
-    this.preferencesIcon = null;
+    this.barSections = null;
+    this.pageName = null;
+    this.placement = null;
 
     // Track if we're initialized
     this.initialized = false;
@@ -57,13 +55,13 @@ class UIManager {
         if (!this.initialized) {
           this.createToolbar();
           this.createStatusBar();
-          this.insertIntoDOM();
+          this.insertToolbar();
+          this.insertStatusBar();
           this.initialized = true;
           resolve();
-        } else if (!this.isInDOM()) {
-          // A new main element (SPA navigation) - re-insert the existing toolbar and
-          // status bar instead of building new ones
-          this.insertIntoDOM();
+        } else {
+          // A new main element (SPA navigation)
+          this.putBack();
         }
       });
     });
@@ -71,10 +69,13 @@ class UIManager {
   }
 
   /**
-   * Whether both the toolbar and status bar are currently attached to the document
+   * Put the existing toolbar and status bar back if they are out of place: a page change can take
+   * the toolbar along, and only a new main or shell around it (after a logout) the status bar
    */
-  isInDOM() {
-    return $.contains(document, this.toolbarDiv[0]) && $.contains(document, this.statusBar[0]);
+  putBack() {
+    if (!this.toolbarDiv[0].isConnected) this.insertToolbar();
+    const main = document.querySelector(constants.MAIN_SELECTOR);
+    if (main && this.statusBar[0].previousElementSibling !== main) this.insertStatusBar();
   }
 
   /**
@@ -99,39 +100,52 @@ class UIManager {
    * Create the status bar DOM structure
    */
   createStatusBar() {
-    this.statusBar = $(`<div id="bsky-navigator-global-statusbar" class="bsky-navigator-global-statusbar"/>`);
-    this.statusBarLeft = $(`<div class="statusBarLeft global-statusbar-left"></div>`);
-    this.statusBarCenter = $(`<div class="statusBarCenter global-statusbar-center"></div>`);
-    this.statusBarRight = $(`<div class="statusBarRight global-statusbar-right"></div>`);
-
-    this.statusBar.append(this.statusBarLeft);
-    this.statusBar.append(this.statusBarCenter);
-    this.statusBar.append(this.statusBarRight);
-
-    // Info indicator (always present in center)
-    this.infoIndicator = $(
-      `<div class="global-info-indicator"><div class="global-info-indicator-text"/></div>`
-    );
-    this.statusBarCenter.append(this.infoIndicator);
-
-    // Preferences icon (always present in right section)
-    this.preferencesIcon = $(
-      `<div id="globalPreferencesIndicator" class="toolbar-icon"><div id="globalPreferencesIcon"><img id="globalPreferencesIconImage" class="indicator-image preferences-icon-overlay" src="${icons.preferencesOutline}"/></div></div>`
-    );
-    this.preferencesIcon.on('click', () => {
-      $('#globalPreferencesIconImage').attr('src', icons.preferencesFilled);
-      this.config.open();
-    });
-    this.statusBarRight.append(this.preferencesIcon);
-
-    // Hide by default until an adapter activates
-    this.statusBar.hide();
+    this.statusBar = $(`
+      <div id="bsky-navigator-global-statusbar" class="bsky-navigator-global-statusbar">
+        <div class="bsky-nav-bar-summary">
+          <div class="bsky-nav-bar-row">
+            <div class="bsky-nav-bar-news"><span class="bsky-nav-bar-page-name"></span></div>
+            <div class="bsky-nav-bar-info"></div>
+            <div class="bsky-nav-bar-controls">
+              <div id="globalPreferencesIndicator" class="toolbar-icon" title="Settings"><img class="indicator-image preferences-icon-overlay" src="${icons.preferencesOutline}"/></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    `);
+    const find = (selector) => this.statusBar.find(selector)[0];
+    this.barSections = {
+      row: find('.bsky-nav-bar-row'),
+      news: find('.bsky-nav-bar-news'),
+      info: find('.bsky-nav-bar-info'),
+      controls: find('.bsky-nav-bar-controls'),
+    };
+    this.pageName = find('.bsky-nav-bar-page-name');
+    this.statusBar.find('#globalPreferencesIndicator').on('click', () => this.config.open());
+    this.placement = followCenterColumn(this.statusBar[0], find('.bsky-nav-bar-summary'));
   }
 
   /**
-   * Insert toolbar and status bar into the DOM
+   * Put the status bar right after main. Page changes only touch what is inside main, so it stays.
+   * Bluesky's dialogs, drawer and image viewer come later in the same element and cover it; in the
+   * body it would be above all of them, or below the whole page. Moving it would take the keyboard
+   * focus and the scroll positions from what is in it, so they are put back.
    */
-  insertIntoDOM() {
+  insertStatusBar() {
+    const bar = this.statusBar[0];
+    const focused = bar.contains(document.activeElement) ? document.activeElement : null;
+    const scrolled = [...bar.querySelectorAll('*')]
+      .filter((el) => el.scrollTop > 0)
+      .map((el) => ({ el, top: el.scrollTop }));
+    $(constants.MAIN_SELECTOR).first().after(bar);
+    for (const { el, top } of scrolled) el.scrollTop = top;
+    focused?.focus({ preventScroll: true });
+  }
+
+  /**
+   * Insert the toolbar into the DOM
+   */
+  insertToolbar() {
     const main = $(constants.MAIN_SELECTOR);
     if (!main.length) {
       console.warn('[UIManager] main[role="main"] not found');
@@ -155,9 +169,6 @@ class UIManager {
 
     // Insert toolbar at the start of the content
     contentContainer.prepend(this.toolbarDiv);
-
-    // Insert status bar at the end (will be sticky positioned at bottom)
-    contentContainer.append(this.statusBar);
   }
 
   /**
@@ -166,11 +177,8 @@ class UIManager {
    * @param {object} handler - The handler for this context (optional)
    */
   setContext(contextName, handler = null) {
-    // Check if our elements are still in the DOM (SPA navigation may remove them)
-    // Need to check both toolbar and status bar as they may be removed independently
-    if (this.initialized && !this.isInDOM()) {
-      this.insertIntoDOM();
-    }
+    if (this.initialized) this.putBack();
+    this.placeBar();
 
     // Deactivate current adapter
     if (this.currentAdapter) {
@@ -196,7 +204,7 @@ class UIManager {
   showMinimalUI() {
     this.hideToolbarRow1();
     this.hideToolbarRow2();
-    this.setInfoText('');
+    this.setPageName('');
   }
 
   /**
@@ -222,11 +230,44 @@ class UIManager {
   }
 
   /**
-   * Set info text in status bar center
-   * @param {string} html - HTML content to display
+   * The parts of the status bar: `row` is its one line, with `news` at the left, `info` for the
+   * page's counts and `controls` at the right. The feed map goes before `row`.
+   * @returns {{row: Element, news: Element, info: Element, controls: Element}}
    */
-  setInfoText(html) {
-    this.infoIndicator.find('.global-info-indicator-text').html(html);
+  getBarSections() {
+    return this.barSections;
+  }
+
+  /**
+   * Name the page in the status bar.
+   * @param {string} text - '' for none
+   */
+  setPageName(text) {
+    this.pageName.textContent = text;
+  }
+
+  /**
+   * Put the button that opens the notification bar's panel before the page name, for good
+   * @param {Element} button
+   */
+  setToggle(button) {
+    this.barSections.news.prepend(button);
+  }
+
+  /**
+   * Show the page name, or leave its place to the news in the button
+   * @param {boolean} isShown
+   */
+  showPageName(isShown) {
+    if (isShown) this.barSections.news.append(this.pageName);
+    else this.pageName.remove();
+  }
+
+  /**
+   * Line the status bar up with the center column again, after a layout or page change
+   */
+  placeBar() {
+    this.placement?.schedule();
   }
 
   /**
@@ -244,31 +285,10 @@ class UIManager {
   }
 
   /**
-   * Get status bar left section for adapter to populate
-   */
-  getStatusBarLeft() {
-    return this.statusBarLeft;
-  }
-
-  /**
-   * Get status bar right section for adapter to populate
-   */
-  getStatusBarRight() {
-    return this.statusBarRight;
-  }
-
-  /**
    * Get the toolbar div for adding feed map or other elements
    */
   getToolbarDiv() {
     return this.toolbarDiv;
-  }
-
-  /**
-   * Get the status bar element
-   */
-  getStatusBar() {
-    return this.statusBar;
   }
 
   /**
@@ -279,18 +299,6 @@ class UIManager {
   }
 
   /**
-   * Reposition UI elements (call when DOM structure changes)
-   */
-  async reposition() {
-    // Remove from current location
-    this.toolbarDiv.detach();
-    this.statusBar.detach();
-
-    // Re-insert
-    await this.insertIntoDOM();
-  }
-
-  /**
    * Clean up - remove UI elements from DOM
    */
   destroy() {
@@ -298,6 +306,7 @@ class UIManager {
       this.toolbarDiv.remove();
     }
     if (this.statusBar) {
+      this.placement.stop();
       this.statusBar.remove();
     }
     if (this._mainObserver) {

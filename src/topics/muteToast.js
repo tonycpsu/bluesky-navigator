@@ -1,12 +1,16 @@
-// The message shown after a topic was muted, with a button that undoes it. It is independent of
-// the notification toasts and their setting.
+// The message shown after something was muted or cleared, with a button that undoes it: a muted
+// topic (muteTopic.js) or "Mark all" in the notification bar (bar/clearing.js). It is independent
+// of the notification toasts and their setting.
 
 import { guardButtonKeys } from '../buttonKeys.js';
 import { announceToScreenReader } from '../utils.js';
 
 const TOAST_CLASS = 'bsky-nav-mute-toast';
+/** The room the message takes, which plain messages leave below them (`.sync-toast`). */
+const HEIGHT_VAR = '--bsky-nav-undo-message-height';
 const UNDO_CLASS = `${TOAST_CLASS}-undo`;
-const SHOW_MS = 10 * 1000;
+/** How long the message shows, and with it Undo. */
+export const SHOW_MS = 10 * 1000;
 /** How long screen readers wait for the final text of a message that may change. */
 const ANNOUNCE_MS = 1000;
 
@@ -17,9 +21,12 @@ let keysGuarded = false;
 /**
  * Close the message after `SHOW_MS`, not counting the time while the pointer is on it or the
  * keyboard focus in it.
+ * @param {HTMLElement} el
+ * @param {() => void} close
+ * @param {(leftMs: number|null) => void} [onChange] called as it begins, waits (null) and goes on
  * @returns {() => void} stops the countdown
  */
-function countDown(el, close) {
+function countDown(el, close, onChange) {
   let leftMs = SHOW_MS;
   let startedAt = 0;
   let timer = null;
@@ -33,7 +40,9 @@ function countDown(el, close) {
   };
   const update = () => {
     stop();
-    if (isHovered || isFocused) return;
+    const isWaiting = isHovered || isFocused;
+    onChange?.(isWaiting ? null : Math.max(0, leftMs));
+    if (isWaiting) return;
     startedAt = Date.now();
     timer = setTimeout(close, Math.max(0, leftMs));
   };
@@ -83,11 +92,22 @@ function createUndo(onClick) {
  *   without it there is no button
  * @param {() => void} [options.onFocusLost] called when the message has gone with the keyboard
  *   focus in it, after `onUndo`. By default the element that had it before gets it back.
+ * @param {(how: {undone: boolean}) => void} [options.onClose] called once as the message goes, for
+ *   whatever reason, after `onUndo`
+ * @param {(leftMs: number|null) => void} [options.onCountdown] called when the message shows and
+ *   when hovering or focus stops its time or lets it go on, with the time left; null: it waits
  * @param {boolean} [options.mayChange] whether `setMessage` may follow. Screen readers then hear the
  *   message once: at the first `setMessage`, or after a second without one.
  * @returns {{setMessage: (message: string) => void, close: () => void}}
  */
-export function showMuteToast({ message, onUndo, onFocusLost, mayChange = false }) {
+export function showMuteToast({
+  message,
+  onUndo,
+  onFocusLost,
+  onClose,
+  onCountdown,
+  mayChange = false,
+}) {
   closeCurrent?.();
   const el = document.createElement('div');
   // The look and place of the plain message toasts
@@ -113,28 +133,34 @@ export function showMuteToast({ message, onUndo, onFocusLost, mayChange = false 
 
   let focusedBefore = null;
   let stopCountDown = null;
-  const close = (afterwards) => {
+  const close = ({ undone = false } = {}) => {
     if (closeCurrent !== close) return;
     closeCurrent = null;
     stopCountDown();
     clearTimeout(announceId);
     const hadFocus = el.contains(document.activeElement);
     el.remove();
-    afterwards?.();
+    document.documentElement.style.removeProperty(HEIGHT_VAR);
+    if (undone) onUndo();
+    onClose?.({ undone });
     if (!hadFocus) return;
     if (onFocusLost) onFocusLost();
     else if (focusedBefore?.isConnected) focusedBefore.focus({ preventScroll: true });
   };
-  if (onUndo) el.append(createUndo(() => close(onUndo)));
+  if (onUndo) el.append(createUndo(() => close({ undone: true })));
   el.addEventListener('focusin', (event) => {
     focusedBefore = event.relatedTarget ?? focusedBefore;
   });
   document.body.append(el);
-  stopCountDown = countDown(el, () => close());
+  const keepRoom = () =>
+    document.documentElement.style.setProperty(HEIGHT_VAR, `${el.offsetHeight}px`);
+  keepRoom();
+  stopCountDown = countDown(el, () => close(), onCountdown);
   closeCurrent = close;
   return {
     setMessage: (next) => {
       if (text.textContent !== next) text.textContent = next;
+      if (el.isConnected) keepRoom();
       announce();
     },
     close: () => close(),

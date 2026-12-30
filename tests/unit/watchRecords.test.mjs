@@ -11,6 +11,7 @@ import {
   liveWatches,
   canAddWatch,
   applyCheck,
+  dismissEntries,
   markUnavailable,
   markRepostsSeen,
   markWatchSeen,
@@ -644,4 +645,53 @@ test('applyCheck applies read times to new replies before capping', () => {
   const result = applyCheck(record, [r1], { nowIso: NOW, readTimeOf });
   assert.deepEqual(uris(result.record.unseen), uris(old));
   assert.equal(result.newReplies[0].readAt, NOW);
+});
+
+// Dismissing single entries
+
+const repostBy = (did) => ({ did, foundAt: before(1) });
+
+/** A watch with replies 1-3, one quote (of the same post as reply 3) and two reposts. */
+function withEntries() {
+  const unseen = [r1, r2, r3];
+  return live('p', {
+    known: unseen.map((r) => r.uri),
+    unseen,
+    quotes: { count: 1, known: [r3.uri], knownBefore: null, unseen: [r3] },
+    reposts: { count: 2, known: ['did:a', 'did:b'], unseen: ['did:a', 'did:b'].map(repostBy) },
+  });
+}
+
+test('dismissEntries removes one reply, which stays known and stays gone in merges', () => {
+  const record = withEntries();
+  const next = dismissEntries(record, new Set([`reply:${r1.uri}`]), NOW);
+  assert.deepEqual(next, { ...record, unseen: [r2, r3], updatedAt: NOW });
+  assert.ok(next.known.includes(r1.uri));
+  for (const merged of [mergeWatch(record, next), mergeWatch(next, record)]) {
+    assert.deepEqual(merged.unseen, [r2, r3]);
+  }
+});
+
+test('dismissEntries tells the kinds apart', () => {
+  const record = withEntries();
+  const next = dismissEntries(record, new Set([`quote:${r3.uri}`, 'repost:did:a']), NOW);
+  assert.deepEqual(next.unseen, record.unseen);
+  assert.deepEqual(next.quotes, { ...record.quotes, unseen: [] });
+  assert.deepEqual(next.reposts, { ...record.reposts, unseen: [repostBy('did:b')] });
+  const merged = mergeWatch(record, next);
+  assert.deepEqual(unseenBreakdown(merged), { replies: 3, reposts: 1, quotes: 0 });
+});
+
+test('dismissEntries with * removes every entry, read ones too', () => {
+  const record = { ...withEntries(), unseen: [r1, { ...r2, readAt: before(1) }] };
+  const next = dismissEntries(record, new Set(['*']), NOW);
+  assert.deepEqual([next.unseen, next.quotes.unseen, next.reposts.unseen], [[], [], []]);
+});
+
+test('dismissEntries returns the same record when nothing matches', () => {
+  const record = withEntries();
+  assert.equal(dismissEntries(record, new Set(['reply:other', 'repost:did:c']), NOW), record);
+  assert.equal(dismissEntries(record, new Set(), NOW), record);
+  const bare = live('p');
+  assert.equal(dismissEntries(bare, new Set(['*']), NOW), bare);
 });

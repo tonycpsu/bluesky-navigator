@@ -989,3 +989,237 @@ test('reposts seen before the round ends are not toasted', () => {
   t.service.handleRoundDone();
   assert.deepEqual(t.toasts, []);
 });
+
+// Dismissing and Undo
+
+const replyKey = (n) => `reply:${reply(n).uri}`;
+/** A selection for `dismiss` and `holdDismissal`: post id -> entry keys. */
+const select = (byPost) =>
+  new Map(Object.entries(byPost).map(([postId, keys]) => [postId, new Set(keys)]));
+const unseenKeys = (record) => record.unseen.map((r) => r.rkey);
+const repostsOf = (...dids) => ({
+  count: dids.length,
+  known: dids,
+  unseen: dids.map((did) => ({ did, foundAt: READ_AT })),
+});
+
+test('one dismiss over two watches saves and notifies once', () => {
+  const t = setupRead({ a: unreadWatch('a', 1, 2), b: unreadWatch('b', 3, 4) });
+  t.service.dismiss(select({ a: [replyKey(1)], b: ['*'] }));
+  assert.deepEqual(unseenKeys(t.store.load().a), ['r2']);
+  assert.deepEqual(unseenKeys(t.store.load().b), []);
+  assert.equal(t.store.saves, 1);
+  assert.equal(t.notifyCount(), 1);
+  // Nothing left to dismiss
+  t.service.dismiss(select({ a: [replyKey(1)], b: ['*'], missing: ['*'] }));
+  assert.equal(t.store.saves, 1);
+  assert.equal(t.notifyCount(), 1);
+});
+
+test('dismissing a post in one watch removes it from every watch listing it', () => {
+  const quoted = { ...baselined('c'), quotes: quotesState(reply(1), quote(1)) };
+  const initial = () => ({ a: unreadWatch('a', 1), b: unreadWatch('b', 1, 2), c: quoted });
+  for (const key of [replyKey(1), '*']) {
+    const t = setupRead(initial());
+    t.service.dismiss(select({ a: [key] }));
+    const stored = t.store.load();
+    assert.deepEqual([unseenKeys(stored.a), unseenKeys(stored.b)], [[], ['r2']]);
+    assert.deepEqual(
+      stored.c.quotes.unseen.map((q) => q.rkey),
+      ['q1']
+    );
+  }
+});
+
+test('dismissing a repost leaves the same account in other watches', () => {
+  const t = setupRead({
+    a: { ...baselined('a'), reposts: repostsOf('did:x', 'did:y') },
+    b: { ...baselined('b'), reposts: repostsOf('did:x') },
+  });
+  t.service.dismiss(select({ a: ['repost:did:x'] }));
+  assert.equal(t.service.unseenBreakdownFor('a').reposts, 1);
+  assert.equal(t.service.unseenBreakdownFor('b').reposts, 1);
+});
+
+/** Every query that shows entries, as the page would see it. */
+function shownBy(service) {
+  return {
+    watches: service.getWatches(),
+    watch: service.getWatch('a'),
+    total: service.unseenTotal(),
+    count: service.unseenCountFor('a'),
+    breakdown: service.unseenBreakdownFor('a'),
+    breakdownTotal: service.unseenBreakdownTotal(),
+    batches: service.newReplyBatches(),
+    listed: ['r1', 'r2', 'q1'].map((id) => service.isListedPost(id)),
+    read: ['r1', 'r2', 'q1'].map((id) => service.isReadPost(id)),
+  };
+}
+
+test('a held dismissal is left out of every query, saves nothing, and cancel undoes it', () => {
+  const read = { ...reply(2), readAt: READ_AT };
+  const a = {
+    ...unreadWatch('a', 1),
+    unseen: [reply(1), read],
+    quotes: quotesState(quote(1)),
+    reposts: repostsOf('did:x'),
+  };
+  const t = setupRead({ a, b: unreadWatch('b', 1, 3) });
+  const before = shownBy(t.service);
+  const stored = JSON.stringify(t.store.load());
+  const hold = t.service.holdDismissal(select({ a: ['*'] }));
+  assert.equal(t.notifyCount(), 1);
+
+  const none = { replies: 0, reposts: 0, quotes: 0 };
+  const held = shownBy(t.service);
+  assert.deepEqual(
+    held.watches.map((w) => [w.postId, unseenKeys(w)]),
+    [
+      ['b', ['r3']],
+      ['a', []],
+    ]
+  );
+  assert.deepEqual([held.watch.quotes.unseen, held.watch.reposts.unseen], [[], []]);
+  assert.equal(held.total, 1);
+  assert.equal(held.count, 0);
+  assert.deepEqual(held.breakdown, none);
+  assert.deepEqual(held.breakdownTotal, { ...none, replies: 1 });
+  assert.deepEqual(Object.keys(held.batches), ['b']);
+  assert.deepEqual(newReplyIds(held.batches.b), ['r3']);
+  assert.deepEqual(held.listed, [false, false, false]);
+  assert.deepEqual(held.read, [false, false, false]);
+  assert.equal(t.store.saves, 0);
+  assert.equal(JSON.stringify(t.store.load()), stored);
+
+  hold.cancel();
+  assert.deepEqual(shownBy(t.service), before);
+  assert.equal(t.notifyCount(), 2);
+  hold.cancel();
+  hold.commit();
+  assert.equal(t.store.saves, 0);
+  assert.equal(t.notifyCount(), 2);
+  assert.deepEqual(shownBy(t.service), before);
+});
+
+const newReplyIds = (batch) => batch.replies.map((r) => r.rkey);
+
+test('committing saves and notifies once, at once', () => {
+  const t = setupRead({ a: unreadWatch('a', 1, 2), b: unreadWatch('b', 1, 3) });
+  const hold = t.service.holdDismissal(select({ a: [replyKey(1)], b: [replyKey(3)] }));
+  hold.commit();
+  assert.deepEqual(unseenKeys(t.store.load().a), ['r2']);
+  assert.deepEqual(unseenKeys(t.store.load().b), []);
+  assert.equal(t.store.saves, 1);
+  assert.equal(t.notifyCount(), 2);
+  hold.commit();
+  hold.cancel();
+  assert.equal(t.store.saves, 1);
+  assert.equal(t.notifyCount(), 2);
+});
+
+test('a reply found during a hold is counted and survives the commit', () => {
+  const t = setupRead({ a: unreadWatch('a', 1) });
+  const keys = new Set(['*']);
+  const hold = t.service.holdDismissal(new Map([['a', keys]]));
+  keys.add(replyKey(2));
+  t.service.handleResult('a', { status: 'ok', replies: [reply(1), reply(2)] });
+  assert.deepEqual(unseenKeys(t.store.load().a), ['r1', 'r2'], 'the held one is still stored');
+  assert.equal(t.service.unseenCountFor('a'), 1);
+  hold.commit();
+  assert.equal(t.service.unseenCountFor('a'), 1);
+  assert.deepEqual(unseenKeys(t.store.load().a), ['r2']);
+});
+
+test('* in a hold leaves out a reply only another tab knows of so far', () => {
+  const { makeStore: make } = sharedGm();
+  make().save({ a: unreadWatch('a', 1) });
+  const tab = makeTab(make());
+  makeTab(make()).round('a', [reply(1), reply(2)]);
+  tab.service.holdDismissal(select({ a: ['*'] })).commit();
+  assert.deepEqual(unseenKeys(make().load().a), ['r2']);
+  assert.equal(tab.service.unseenCountFor('a'), 1);
+});
+
+test('other changes saved during a hold do not save it', () => {
+  const t = setupRead({ a: unreadWatch('a', 1, 2) });
+  const hold = t.service.holdDismissal(select({ a: [replyKey(1)] }));
+  t.service.notePostRead('r2', true);
+  assert.deepEqual(unseenKeys(t.store.load().a), ['r1', 'r2']);
+  assert.equal(t.service.unseenCountFor('a'), 0);
+  hold.cancel();
+  assert.equal(t.service.unseenCountFor('a'), 1);
+});
+
+test('several holds end on their own', () => {
+  const t = setupRead({ a: unreadWatch('a', 1, 2, 3) });
+  const one = t.service.holdDismissal(select({ a: [replyKey(1)] }));
+  const rest = t.service.holdDismissal(select({ a: ['*'] }));
+  assert.equal(t.service.unseenCountFor('a'), 0);
+  one.cancel();
+  assert.deepEqual(unseenKeys(t.service.getWatch('a')), ['r1'], '* named only what was shown');
+  rest.commit();
+  assert.deepEqual(unseenKeys(t.store.load().a), ['r1']);
+});
+
+test('a hold over a watch stopped meanwhile commits without a save', () => {
+  const t = setupRead({ a: unreadWatch('a', 1) });
+  const hold = t.service.holdDismissal(select({ a: ['*'] }));
+  t.service.unwatch('a');
+  const { saves } = t.store;
+  hold.commit();
+  assert.equal(t.store.saves, saves);
+  assert.ok(t.store.load().a.removedAt);
+});
+
+test('a reply held before its round ends is not toasted', () => {
+  const t = setupRead({ a: baselined('a') });
+  t.service.handleResult('a', { status: 'ok', replies: [reply(1), reply(2)] });
+  t.service.holdDismissal(select({ a: [replyKey(1)] }));
+  t.service.handleRoundDone();
+  assert.deepEqual(t.toasts[0][0].replyUris, [reply(2).uri]);
+});
+
+test('a hold lasts across the first sync, which can bring more', async () => {
+  const { makeStore: make } = sharedGm();
+  make().save({ a: unreadWatch('a', 1) });
+  const remote = {
+    enabled: true,
+    queryAll: async () => [unreadWatch('a', 1, 2)],
+    exec: async () => {},
+  };
+  const tab = makeTab(make(remote));
+  const hold = tab.service.holdDismissal(select({ a: ['*'] }));
+  await tab.service.startSync();
+  assert.deepEqual(unseenKeys(make().load().a), ['r1', 'r2'], 'the sync saves nothing held');
+  assert.deepEqual(unseenKeys(tab.service.getWatch('a')), ['r2']);
+  hold.commit();
+  assert.deepEqual(unseenKeys(make().load().a), ['r2']);
+});
+
+test('after "Mark seen" during a hold, cancel brings nothing back', () => {
+  const t = setupRead({ a: unreadWatch('a', 1, 2), b: unreadWatch('b', 3) });
+  const hold = t.service.holdDismissal(select({ a: [replyKey(1)], b: [replyKey(3)] }));
+  t.service.markSeen('a');
+  assert.deepEqual(unseenKeys(t.store.load().a), []);
+  hold.cancel();
+  assert.equal(t.service.unseenCountFor('a'), 0);
+  assert.equal(t.service.unseenCountFor('b'), 1, 'the other thread is not touched');
+});
+
+test("a reply saved by another tab's check during a hold shows, and survives the commit", () => {
+  const { makeStore: make } = sharedGm();
+  make().save({ a: unreadWatch('a', 1) });
+  const tab = makeTab(make());
+  const other = makeTab(make());
+  const hold = tab.service.holdDismissal(select({ a: ['*'] }));
+  other.round('a', [reply(1), reply(2)]);
+  // This tab's own check reads what the other one stored
+  tab.round('a', [reply(1), reply(2)]);
+  assert.deepEqual(unseenKeys(make().load().a), ['r1', 'r2']);
+  assert.deepEqual(unseenKeys(tab.service.getWatch('a')), ['r2']);
+  hold.commit();
+  assert.deepEqual(unseenKeys(make().load().a), ['r2']);
+  // The other tab still lists r1 until it reads storage again, and doesn't bring it back
+  other.service.notePostRead('r2', true);
+  assert.deepEqual(unseenKeys(make().load().a), ['r2']);
+});

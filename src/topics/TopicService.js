@@ -5,6 +5,12 @@
 import { PollerTimeouts, REAL_TIMERS, REAL_VISIBILITY } from '../watch/pollerTools.js';
 import { timeOf } from '../watch/times.js';
 import { ROUND_INTERVAL_MS, TopicPoller, createRoundClaim } from './TopicPoller.js';
+import {
+  addAnnounced,
+  announcedList,
+  currentAnnounced,
+  withoutEntries,
+} from './announcedTopics.js';
 import { createTabClaim } from './tabClaim.js';
 import { matchToasts, newTopicsToast, topicDigestToast } from './topicCopy.js';
 import { TOPIC_MUTES_GM_KEY } from './topicMuteRemote.js';
@@ -46,9 +52,11 @@ const TRENDING_GM_KEY = 'bluesky_navigator_topic_trending';
 const MEMORY_GM_KEY = 'bluesky_navigator_topic_memory';
 /** GM storage key for the visits to the trending list: `{boundary, lastOpenedAt}` (ISO). */
 const OPENED_GM_KEY = 'bluesky_navigator_topic_opened';
-/** GM storage key for the claim of the tab about to show the held matches. */
+/** GM storage key for the new topics announced in the last day (see `addAnnounced`). */
+const ANNOUNCED_GM_KEY = 'bluesky_navigator_topic_announced';
+/** GM storage key for the claim of the tab about to take the held matches. */
 const MATCHES_CLAIM_GM_KEY = 'bluesky_navigator_topic_matches_claim';
-/** GM storage key for the claim of the tab about to show what is due. */
+/** GM storage key for the claim of the tab about to report what is due. */
 const ALERT_CLAIM_GM_KEY = 'bluesky_navigator_topic_alert_claim';
 const TRENDING_VERSION = 1;
 
@@ -97,6 +105,12 @@ export class TopicService {
     this.mutesText = null;
     // The watches that `_keepApart` ended, by topic id, for as long as the mute is in force
     this.endedWatches = new Map();
+    // What isn't saved yet while Undo is offered: posts marked seen, `{ selection, atIso }`, or
+    // announced topics dismissed, `{ announced }`
+    this.holds = [];
+    // The authors of listed posts still to be checked (DIDs), and whether that is going on
+    this.authorsToCheck = new Set();
+    this.checkingAuthors = false;
     this.poller = null;
     // Holds the next catch-up with other tabs
     this.timeouts = null;
@@ -114,7 +128,7 @@ export class TopicService {
     this.finishedRoundAt = null;
     // Topics first seen after this are new for the current visit (ISO), or null
     this.visitBoundary = null;
-    // The stored topics, mutes and trends as of the last `notify`
+    // The stored topics, mutes, trends and announced topics as of the last `notify`
     this.notifiedTexts = [];
     // What `_read` and `_remembered` last worked out, reused until storage changes
     this.parsed = new Map();
@@ -213,7 +227,7 @@ export class TopicService {
     this.poller = new TopicPoller({
       source,
       getTopics: () => this._liveTopics(),
-      getDueIds: () => new Set(this.toastsOn ? this._dueTopics().map((r) => r.topicId) : []),
+      getDueIds: () => new Set(this._canReport() ? this._dueTopics().map((r) => r.topicId) : []),
       getTagReads: () => {
         const topicIds = getTagReads();
         // Topics may have been turned off in another tab since the last read
@@ -287,10 +301,18 @@ export class TopicService {
     return isLiveTopic(this._topic(topicId));
   }
 
-  /** @returns {object[]} the watched topics (TopicWatch[]) in display order */
+  /**
+   * The watched topics in display order, with the posts of `holdSeen` seen. For the page only: what
+   * is saved must come from `map`.
+   * @returns {object[]} TopicWatch[]
+   */
   getTopics() {
     this._refresh();
-    return sortTopics(this.map, this.postOptions());
+    const shown = this.holds.reduce(
+      (map, { seenUris, atIso }) => (seenUris ? this._withSeen(map, seenUris, atIso) : map),
+      this.map
+    );
+    return sortTopics(shown, this.postOptions());
   }
 
   isMuted(topicId) {
@@ -306,6 +328,18 @@ export class TopicService {
   /** @returns {object[]} Trend[] by rank, as last read by any tab */
   getTrends() {
     return this._trending().trends;
+  }
+
+  /**
+   * The new trending topics announced in the last 24 hours, by any tab, that the reader hasn't
+   * looked at, dismissed, watched or muted since. None while alerts for new topics are off.
+   * @returns {{topicId: string, name: string, link: string, at: string}[]} oldest first
+   */
+  getAnnounced() {
+    if (!this.enabled || !this.alertsOn) return [];
+    this._refresh();
+    const held = this.holds.flatMap(({ announced }) => announced ?? []);
+    return withoutEntries(this._storedAnnounced(this._watchedOrMutedIds()), held);
   }
 
   /**
@@ -426,8 +460,8 @@ export class TopicService {
   }
 
   /**
-   * Mark the posts now listed for a topic as seen. Those by accounts muted or blocked since they
-   * were found disappear once that is known.
+   * Mark the posts now listed for a topic as seen, in every watched topic that has them. Those by
+   * accounts muted or blocked since they were found disappear once that is known.
    * @param {string} topicId
    * @param {Iterable<string>} uris
    */
@@ -436,21 +470,71 @@ export class TopicService {
     const record = this._topic(topicId);
     if (!isLiveTopic(record)) return;
     const listed = new Set(uris);
-    const marked = markPostsSeen(record, listed, this._nowIso());
-    if (marked !== record) this._setTopic(marked);
-    this._hidePostsByHidden(authorsOf(marked.posts.filter((p) => listed.has(p.uri)))).catch(
+    const marked = this._withSeen(this.map, listed, this._nowIso());
+    if (marked !== this.map) {
+      this._saveTopics(marked);
+      this._changed();
+    }
+    this._checkListedAuthors(authorsOf(record.posts.filter((p) => listed.has(p.uri)))).catch(
       (error) => console.warn('Checking the authors of listed posts failed:', error)
     );
   }
 
   /**
+   * Show posts as seen, in every watched topic that has them, while Undo is offered. Nothing is
+   * saved until `commit`, which saves before it returns, so that it works while the page is being
+   * left.
+   * @param {Map<string, Set<string>>} selection topic id -> post URIs
+   * @returns {{commit: () => void, cancel: () => void, pending: object}} only the first call of
+   *   either counts; `pending` is what is held, for `applyPending` in any tab
+   */
+  holdSeen(selection) {
+    const seenUris = new Set([...selection.values()].flatMap((uris) => [...uris]));
+    const hold = this._hold({ seenUris, atIso: this._nowIso() }, () => this._saveSeen(seenUris));
+    return { ...hold, pending: { topics: [...seenUris] } };
+  }
+
+  /**
+   * Leave announced topics out of `getAnnounced` while Undo is offered, saving as `holdSeen` does.
+   * Only what is announced now is covered: a topic announced again later is shown.
+   * @param {Set<string>} topicIds
+   * @returns {{commit: () => void, cancel: () => void, pending: object}} as for `holdSeen`
+   */
+  holdAnnounced(topicIds) {
+    const announced = this._storedAnnounced().filter((t) => topicIds.has(t.topicId));
+    const hold = this._hold({ announced }, () => this._dropAnnounced(announced));
+    return {
+      ...hold,
+      pending: { announced: announced.map(({ topicId, at }) => ({ topicId, at })) },
+    };
+  }
+
+  /**
+   * Save what holds covered, also those of a tab that is gone.
+   * @param {{topics: string[], announced: {topicId: string, at: string}[]}} pending from the
+   *   `pending` of the holds
+   */
+  applyPending({ topics, announced }) {
+    const wasSeen = this._saveSeen(new Set(topics));
+    const wasDropped = this._dropAnnounced(announced);
+    if (wasSeen || wasDropped) this._changed();
+  }
+
+  /** Drop the announced topics. */
+  dismissAnnounced() {
+    if (this._dropAnnounced(this._storedAnnounced())) this._changed();
+  }
+
+  /**
    * Note that the trending list was opened, fixing what is new for this visit. Going back to it
-   * soon after leaving, which can reload the page, continues the visit.
+   * soon after leaving, which can reload the page, continues the visit. The announced topics are
+   * on that list, so they are news no longer.
    */
   trendsOpened() {
     this.visitBoundary = this._nextVisitBoundary();
     const visit = { boundary: this.visitBoundary, lastOpenedAt: this._nowIso() };
     this._write(OPENED_GM_KEY, visit);
+    this.dismissAnnounced();
   }
 
   // Poller callbacks. They can still come after topics are turned off, here or in another tab,
@@ -473,8 +557,7 @@ export class TopicService {
     this._refresh();
     const { memory, matches } = noteTrends(this._read(MEMORY_GM_KEY), trends, {
       nowMs: this.now(),
-      // With toasts off, matches wait with the rest for the hourly digest
-      filters: this.toastsOn ? this.filters : NO_FILTERS,
+      filters: this.filters,
       excludedIds: this._watchedOrMutedIds(),
       alertsOn: this.alertsOn,
     });
@@ -541,21 +624,21 @@ export class TopicService {
     this._alert();
   }
 
-  /** Show the matches being held, if this is a moment for it and no other tab does. */
+  /** Announce the matches being held, if this is a moment for it and no other tab does. */
   _showMatches() {
     this._takeMatches()
       .then((matches) => {
-        if (matches.length > 0) this.showToasts(matchToasts(matches, this.now()));
+        if (matches.length > 0 && this.toastsOn) this.showToasts(matchToasts(matches, this.now()));
       })
       .catch((error) => console.warn('Topic match alerts failed:', error));
   }
 
-  /** @returns {Promise<object[]>} Trend[] this tab must show now */
+  /** @returns {Promise<object[]>} Trend[] this tab must announce now */
   async _takeMatches() {
     // The first sync may bring topics watched elsewhere
     await this._firstSync();
     const take = () => {
-      if (!this._canToast() || !this.alertsOn) return null;
+      if (!this._canReport() || !this.alertsOn) return null;
       const before = this._read(MEMORY_GM_KEY);
       this._refresh();
       const excludedIds = this._watchedOrMutedIds();
@@ -567,12 +650,14 @@ export class TopicService {
     const taken = take();
     if (!taken) return [];
     this._write(MEMORY_GM_KEY, taken.memory);
+    this._announce(taken.matches);
     return taken.matches;
   }
 
   /**
-   * Show what is due, if anything: one toast for watched topics and the hourly one for new
-   * topics. Asked for after a round, when the page becomes visible and every minute, so that a
+   * Report what is due, if anything: one toast for watched topics and the hourly one for new
+   * topics. With toasts off the same is done, but for showing them: the notification bar lists what
+   * was reported. Asked for after a round, when the page becomes visible and every minute, so that a
    * short visit gets them too, and a digest held back comes once it may. One run at a time; asked
    * for during one, it runs again after it.
    */
@@ -583,7 +668,7 @@ export class TopicService {
     try {
       while (this.alertWanted) {
         this.alertWanted = false;
-        await this._showDue();
+        await this._reportDue();
       }
     } catch (error) {
       console.warn('Topic alerts failed:', error);
@@ -592,7 +677,7 @@ export class TopicService {
     }
   }
 
-  async _showDue() {
+  async _reportDue() {
     const askedMs = this.now();
     // It may bring posts that another device has reported. If it fails, that is reported where it
     // was started, and the alerts go out without it.
@@ -601,7 +686,7 @@ export class TopicService {
     await this._waitForRound(askedMs);
     if (!this._isAnythingDue() || !(await this.alertClaim.take())) return;
     const toasts = [await this._takeTopicDigest(), this._takeNewTopicsDigest()].filter(Boolean);
-    if (toasts.length > 0) this.showToasts(toasts);
+    if (toasts.length > 0 && this.toastsOn) this.showToasts(toasts);
   }
 
   /**
@@ -611,7 +696,7 @@ export class TopicService {
    * something, and at once if the page is hidden.
    */
   async _waitForRound(sinceMs) {
-    while (this._canToast()) {
+    while (this._canReport()) {
       const nowMs = this.now();
       const untilMs = Math.min(this._roundExpectedUntil(), sinceMs + ROUND_WAIT_MS);
       // Before `sinceMs` only if the clock was set back
@@ -632,14 +717,14 @@ export class TopicService {
   }
 
   _isAnythingDue() {
-    if (!this._canToast()) return false;
+    if (!this._canReport()) return false;
     this._refresh();
     return this._topicsToAlert().length > 0 || this._newTopicsDigest()?.topics.length > 0;
   }
 
-  /** Whether this tab may show what is due: another one may have taken over the alerts. */
+  /** Whether this tab may report what is due: another one may have taken over the alerts. */
   _mayAlert() {
-    return this._canToast() && this.alertClaim.isMine();
+    return this._canReport() && this.alertClaim.isMine();
   }
 
   /** @returns {Promise<object|null>} the toast for the due topics, now marked reported */
@@ -716,13 +801,57 @@ export class TopicService {
     this._commit();
   }
 
+  /**
+   * `_hidePostsByHidden`, one call at a time: those of posts read one after the other while it runs
+   * are checked together after it. The source remembers the answers for 10 minutes.
+   */
+  async _checkListedAuthors(dids) {
+    dids.forEach((did) => this.authorsToCheck.add(did));
+    if (this.checkingAuthors) return;
+    this.checkingAuthors = true;
+    try {
+      while (this.authorsToCheck.size > 0) {
+        const next = [...this.authorsToCheck];
+        this.authorsToCheck.clear();
+        await this._hidePostsByHidden(next);
+      }
+    } finally {
+      this.checkingAuthors = false;
+    }
+  }
+
   /** @returns {object|null} the hourly toast for new topics, if its time has come */
   _takeNewTopicsDigest() {
     if (!this._mayAlert()) return null;
     const digest = this._newTopicsDigest();
     if (!digest || digest.topics.length === 0) return null;
     this._write(MEMORY_GM_KEY, digest.memory);
+    this._announce(digest.topics);
     return newTopicsToast(digest.topics, this.now());
+  }
+
+  /** The announced topics as stored now, those held for Undo included. */
+  _storedAnnounced(excludedIds) {
+    return currentAnnounced(this._read(ANNOUNCED_GM_KEY), this.now(), excludedIds);
+  }
+
+  /**
+   * Remove entries from the stored announced topics, without telling the page.
+   * @returns {boolean} whether any were there
+   */
+  _dropAnnounced(entries) {
+    const before = this._storedAnnounced();
+    const after = withoutEntries(before, entries);
+    if (after.length === before.length) return false;
+    this._write(ANNOUNCED_GM_KEY, announcedList(after));
+    return true;
+  }
+
+  /** Add new topics to the announced ones. */
+  _announce(trends) {
+    if (trends.length === 0) return;
+    this._write(ANNOUNCED_GM_KEY, addAnnounced(this._read(ANNOUNCED_GM_KEY), trends, this.now()));
+    this._changed();
   }
 
   /**
@@ -731,7 +860,7 @@ export class TopicService {
    */
   _newTopicsDigest() {
     const before = this._read(MEMORY_GM_KEY);
-    if (!before || !this._canToast() || !this.alertsOn) return null;
+    if (!before || !this._canReport() || !this.alertsOn) return null;
     // A topic may have been muted in another tab while this one waited to alert
     this._refresh();
     const digest = takeHourlyDigest(before, this.now(), this._watchedOrMutedIds());
@@ -814,7 +943,7 @@ export class TopicService {
   }
 
   _storedTexts() {
-    const keys = [TOPIC_WATCHES_GM_KEY, TOPIC_MUTES_GM_KEY, TRENDING_GM_KEY];
+    const keys = [TOPIC_WATCHES_GM_KEY, TOPIC_MUTES_GM_KEY, TRENDING_GM_KEY, ANNOUNCED_GM_KEY];
     return keys.map((key) => this.getValue(key, null));
   }
 
@@ -849,12 +978,13 @@ export class TopicService {
   }
 
   /**
-   * Whether a toast may be shown now, by the settings as stored now. In a hidden page it would
-   * time out unseen.
+   * Whether posts may be reported and new topics announced now, by the settings as stored now. In a
+   * hidden page a toast would time out unseen. Whether there are toasts for it is `toastsOn`, which
+   * this brings up to date.
    */
-  _canToast() {
+  _canReport() {
     this._loadSettings();
-    return this.enabled && this.toastsOn && !this.visibility.isHidden();
+    return this.enabled && !this.visibility.isHidden();
   }
 
   /**
@@ -888,6 +1018,53 @@ export class TopicService {
   /** The mute of a topic, which may be a tombstone, or undefined. */
   _mute(topicId) {
     return Object.hasOwn(this.mutes, topicId) ? this.mutes[topicId] : undefined;
+  }
+
+  /**
+   * Apply a change to what the page sees until its handle's `commit`, which runs `save` first, or
+   * `cancel`.
+   * @param {object} hold see `holds`
+   * @param {() => void} save
+   * @returns {{commit: () => void, cancel: () => void}} only the first call of either counts
+   */
+  _hold(hold, save) {
+    this.holds = [...this.holds, hold];
+    this._changed();
+    const end = (before) => {
+      if (!this.holds.includes(hold)) return;
+      this.holds = this.holds.filter((h) => h !== hold);
+      before?.();
+      this._changed();
+    };
+    return { commit: () => end(save), cancel: () => end() };
+  }
+
+  /**
+   * A topic map with some posts seen in all of its watched topics.
+   * @param {object} map
+   * @param {Set<string>} uris
+   * @param {string} nowIso
+   * @returns {object} the same map if nothing changed
+   */
+  _withSeen(map, uris, nowIso) {
+    const changed = Object.values(map)
+      .filter(isLiveTopic)
+      .map((record) => [record, markPostsSeen(record, uris, nowIso)])
+      .filter(([before, after]) => after !== before)
+      .map(([, after]) => [after.topicId, after]);
+    return changed.length === 0 ? map : { ...map, ...Object.fromEntries(changed) };
+  }
+
+  /**
+   * Save posts as seen in every watched topic that has them, without telling the page.
+   * @returns {boolean} whether any was unseen
+   */
+  _saveSeen(uris) {
+    this._refresh();
+    const marked = this._withSeen(this.map, uris, this._nowIso());
+    if (marked === this.map) return false;
+    this._saveTopics(marked);
+    return true;
   }
 
   _liveTopics() {

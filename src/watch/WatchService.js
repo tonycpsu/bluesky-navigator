@@ -3,8 +3,11 @@
 
 import { atUriForWatch } from './replyTree.js';
 import {
+  ALL_ENTRIES,
   createWatch,
   applyCheck,
+  dismissEntries,
+  entryKeys,
   markUnavailable,
   markWatchSeen,
   removeWatch,
@@ -102,6 +105,12 @@ function mapMarked(record, fn) {
   };
 }
 
+/** A record without the entries of a resolved selection (see `WatchService._resolve`). */
+function withoutSelected(record, { posts, reposts }, nowIso) {
+  const others = reposts.get(record.postId) ?? new Set();
+  return dismissEntries(dismissEntries(record, posts, nowIso), others, nowIso);
+}
+
 export class WatchService {
   constructor() {
     this.store = null;
@@ -123,6 +132,10 @@ export class WatchService {
     this.poller = null;
     this.roundResults = [];
     this.checkingNow = new Set();
+    // Dismissals not saved yet, while Undo is offered (resolved selections). Replaced, not changed
+    this.holds = [];
+    // What `_shown` last worked out, and from what
+    this.shown = null;
     this.stopVisibility = null;
   }
 
@@ -179,7 +192,7 @@ export class WatchService {
     if (this.enabled) this._ensurePoller()?.start();
   }
 
-  // Queries
+  // Queries. Those that give or count entries leave out the ones held for Undo (`_shown`).
 
   isEnabled() {
     return this.enabled;
@@ -194,29 +207,29 @@ export class WatchService {
   }
 
   getWatch(postId) {
-    return this.map[postId];
+    return this._shown()[postId];
   }
 
   getWatches() {
-    return sortForList(this.map);
+    return sortForList(this._shown());
   }
 
   unseenTotal() {
-    return unseenTotal(this.map);
+    return unseenTotal(this._shown());
   }
 
   unseenCountFor(postId) {
-    return unseenCountFor(this.map, postId);
+    return unseenCountFor(this._shown(), postId);
   }
 
   /** Unseen replies, reposts and quotes for one post. */
   unseenBreakdownFor(postId) {
-    return unseenBreakdownFor(this.map, postId);
+    return unseenBreakdownFor(this._shown(), postId);
   }
 
   /** Unseen replies, reposts and quotes across live watches. */
   unseenBreakdownTotal() {
-    return unseenBreakdownTotal(this.map);
+    return unseenBreakdownTotal(this._shown());
   }
 
   // For the thread page. While watching is turned off these find nothing, as the Watched tab,
@@ -239,7 +252,7 @@ export class WatchService {
    * @returns {object} postId -> {at, replies: {rkey, uri, indexedAt}[]}
    */
   newReplyBatches() {
-    return this.enabled ? newReplyBatches(this.map, this.now()) : {};
+    return this.enabled ? newReplyBatches(this._shown(), this.now()) : {};
   }
 
   /** What a new watch reports: replies, plus reposts / quotes when their settings are on. */
@@ -369,6 +382,58 @@ export class WatchService {
     if (!isLive(record) || breakdownTotal(unseenBreakdown(record)) === 0) return;
     this.map = { ...this.map, [postId]: markWatchSeen(record, this._nowIso()) };
     this._commit();
+  }
+
+  /**
+   * Remove single entries, with one save at most. A reply or quote named in one watch goes from
+   * every watch that lists the post.
+   * @param {Map<string, Set<string>>} selection post id -> entry keys, as for `dismissEntries`.
+   *   `*` means the entries this tab shows, not ones that only another tab knows of so far
+   */
+  dismiss(selection) {
+    this._dismissResolved(this._resolve(selection));
+  }
+
+  /**
+   * Hide entries from the page while Undo is offered. Nothing is saved until `commit`, which
+   * saves before it returns, so that it works while the page is being left. Only the entries
+   * named now are covered, also by `*`: a reply found later is shown.
+   * @param {Map<string, Set<string>>} selection as for `dismiss`
+   * @returns {{commit: () => void, cancel: () => void, pending: object}} only the first call of
+   *   either counts; `pending` is what is held, for `applyPending` in any tab
+   */
+  holdDismissal(selection) {
+    const hold = this._resolve(selection);
+    this.holds = [...this.holds, hold];
+    this.notify();
+    const release = () => {
+      const isHeld = this.holds.includes(hold);
+      this.holds = this.holds.filter((h) => h !== hold);
+      return isHeld;
+    };
+    return {
+      commit: () => {
+        if (release() && !this._dismissResolved(hold)) this.notify();
+      },
+      cancel: () => {
+        if (release()) this.notify();
+      },
+      pending: {
+        watches: {
+          posts: [...hold.posts],
+          reposts: Object.fromEntries([...hold.reposts].map(([id, keys]) => [id, [...keys]])),
+        },
+      },
+    };
+  }
+
+  /**
+   * Remove what a hold covered, also one of a tab that is gone, with one save at most.
+   * @param {{posts: string[], reposts: Object<string, string[]>}} watches from a hold's `pending`
+   */
+  applyPending({ posts, reposts }) {
+    const byWatch = Object.entries(reposts).map(([id, keys]) => [id, new Set(keys)]);
+    this._dismissResolved({ posts: new Set(posts), reposts: new Map(byWatch) });
   }
 
   /** The reader marked a post read or unread; see `notePostsRead`. */
@@ -523,13 +588,13 @@ export class WatchService {
   }
 
   /**
-   * A round result without what was read or seen since its check: entries now read, or no
-   * longer listed. Ones the cap never let into the record are kept unless since read.
+   * A round result without what was read or seen since its check: entries now read, held for
+   * Undo, or no longer listed. Ones the cap never let into the record are kept unless since read.
    * @param {object} result
    * @returns {object}
    */
   _stillNews(result) {
-    const current = unseenByKey(this.map[result.record.postId]);
+    const current = unseenByKey(this._shown()[result.record.postId]);
     const isNews = (item) => {
       const entry = current.get(itemKey(item));
       if (entry) return isUnread(entry);
@@ -582,10 +647,73 @@ export class WatchService {
 
   // Internals
 
+  /**
+   * The watch map as the page may see it: without the entries held for Undo. Never save it or
+   * merge it, or they would be lost for good.
+   * @returns {object} WatchMap
+   */
+  _shown() {
+    if (this.holds.length === 0) return this.map;
+    const { map, holds } = this;
+    // The feed asks once per post
+    if (this.shown?.map !== map || this.shown.holds !== holds) {
+      const result = { ...map };
+      for (const record of liveWatches(map)) {
+        result[record.postId] = holds.reduce(
+          (left, hold) => withoutSelected(left, hold, record.updatedAt),
+          record
+        );
+      }
+      this.shown = { map, holds, result };
+    }
+    return this.shown.result;
+  }
+
+  /**
+   * What a selection names now. A post is named in every watch, as a reply and as a quote, as
+   * reading it marks it everywhere; a repost only in its own watch.
+   * @param {Map<string, Set<string>>} selection as for `dismiss`
+   * @returns {{posts: Set<string>, reposts: Map<string, Set<string>>}} entry keys: those of
+   *   replies and quotes, and those of reposts by watched post
+   */
+  _resolve(selection) {
+    const shown = this._shown();
+    const posts = new Set();
+    const reposts = new Map();
+    for (const [postId, keys] of selection) {
+      const all = keys.has(ALL_ENTRIES) && isLive(shown[postId]) ? entryKeys(shown[postId]) : [];
+      const named = [...keys, ...all].filter((key) => key !== ALL_ENTRIES);
+      const isRepost = (key) => key.startsWith('repost:');
+      reposts.set(postId, new Set(named.filter(isRepost)));
+      for (const key of named.filter((k) => !isRepost(k))) {
+        const uri = key.slice(key.indexOf(':') + 1);
+        posts.add(`reply:${uri}`).add(`quote:${uri}`);
+      }
+    }
+    return { posts, reposts };
+  }
+
+  /**
+   * Remove the entries of a resolved selection for good.
+   * @returns {boolean} whether any were left, and so whether it was saved and the page told
+   */
+  _dismissResolved(resolved) {
+    this._refresh();
+    const nowIso = this._nowIso();
+    const changed = liveWatches(this.map)
+      .map((record) => [record, withoutSelected(record, resolved, nowIso)])
+      .filter(([before, after]) => after !== before)
+      .map(([, after]) => [after.postId, after]);
+    if (changed.length === 0) return false;
+    this.map = { ...this.map, ...Object.fromEntries(changed) };
+    this._commit();
+    return true;
+  }
+
   /** The reply and quote entries for a post in live watches; none while disabled. */
   _entriesOf(postId) {
     if (!this.enabled) return [];
-    return liveWatches(this.map).flatMap(markedEntries).filter(isPost(postId));
+    return liveWatches(this._shown()).flatMap(markedEntries).filter(isPost(postId));
   }
 
   _nowIso() {

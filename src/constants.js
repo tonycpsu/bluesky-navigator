@@ -86,9 +86,6 @@ const constants = {
   get FEED_CONTAINER_SELECTOR() {
     return `${constants.HOME_SCREEN_SELECTOR} div[data-testid$="FeedPage"] div[style*="removed-body-scroll-bar-size"] > div`;
   },
-  get STATUS_BAR_CONTAINER_SELECTOR() {
-    return `${constants.HOME_SCREEN_SELECTOR} div[data-testid$="FeedPage"] div[style*="removed-body-scroll-bar-size"]`;
-  },
   FEED_ITEM_SELECTOR: 'div:not(.css-175oi2r) > div[tabindex="0"][role="link"]:not(.r-1awozwy)',
   LEFT_SIDEBAR_SELECTOR: 'nav[role="navigation"]',
   // The desktop left nav column only. Bluesky positions it with `left: 50%` plus
@@ -98,6 +95,9 @@ const constants = {
   // Bluesky's center content column(s) (feed header, feed list, thread, profile...)
   CENTER_COLUMN_SELECTOR:
     'main[role="main"] [style*="max-width: 600px"], main[role="main"] [style*="max-width:600px"]',
+  // The part of the status bar that always shows: its row and the feed map above it. Every height
+  // of the bar is measured here, so that what opens from the bar never counts.
+  BAR_ROW_SELECTOR: '#bsky-navigator-global-statusbar > .bsky-nav-bar-summary',
   // Messages (chat) screen: a split list + conversation layout whose panes also contain
   // max-width: 600px elements, so the center column width overrides must skip it.
   MESSAGES_PATH_REGEX: /^\/messages(\/|$)/,

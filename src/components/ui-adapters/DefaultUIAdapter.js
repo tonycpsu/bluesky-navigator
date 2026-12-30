@@ -1,5 +1,7 @@
 /* global $ */
 
+import { pageName } from './pageName.js';
+
 /**
  * DefaultUIAdapter - Fallback adapter for pages without specific UI requirements
  *
@@ -26,12 +28,8 @@ class DefaultUIAdapter {
   activate(handler) {
     this.handler = handler;
 
-    // Show status bar, hide toolbar (minimal UI)
-    const toolbar = this.uiManager.getToolbarDiv();
-    const statusBar = this.uiManager.getStatusBar();
-
-    toolbar.hide();
-    statusBar.show();
+    // Hide toolbar (minimal UI)
+    this.uiManager.getToolbarDiv().hide();
 
     // Hide toolbar rows
     this.uiManager.hideToolbarRow1();
@@ -41,11 +39,7 @@ class DefaultUIAdapter {
     $('#fixed-sidecar-toggle').removeClass('visible');
     $('#fixed-sidecar-panel').removeClass('visible');
 
-    // Clear status bar left section (right section has persistent preferences icon)
-    this.uiManager.getStatusBarLeft().empty();
-
-    // Set simple info text based on page
-    this.updateInfoText();
+    this.uiManager.setPageName(pageName());
   }
 
   /**
@@ -53,35 +47,6 @@ class DefaultUIAdapter {
    */
   deactivate() {
     this.handler = null;
-  }
-
-  /**
-   * Update info text based on current page
-   */
-  updateInfoText() {
-    // Try to determine page type from URL or DOM
-    const path = window.location.pathname;
-    let pageInfo = '';
-
-    if (path.includes('/notifications')) {
-      pageInfo = 'Notifications';
-    } else if (path.includes('/search')) {
-      pageInfo = 'Explore';
-    } else if (path.includes('/settings')) {
-      pageInfo = 'Settings';
-    } else if (path.includes('/messages')) {
-      pageInfo = 'Messages';
-    } else if (path.includes('/lists')) {
-      pageInfo = 'Lists';
-    } else if (path.includes('/feeds')) {
-      pageInfo = 'Feeds';
-    } else if (path.includes('/saved') || path.includes('/bookmarks') || $('div[data-testid="bookmarksScreen"]').length) {
-      pageInfo = 'Saved';
-    } else {
-      pageInfo = 'Bluesky';
-    }
-
-    this.uiManager.setInfoText(pageInfo);
   }
 }
 

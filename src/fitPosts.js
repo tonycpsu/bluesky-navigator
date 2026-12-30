@@ -1,6 +1,7 @@
 // Fit posts to screen: measures the part of the viewport not covered by the
 // toolbar, tab bar, status bar or Bluesky's mobile bottom bar and publishes it
 // as --bsky-nav-fit-height. All capping is CSS under body.bsky-nav-fit-posts.
+import constants from './constants.js';
 import { LAYOUT_CHANGED_EVENT } from './components/LeftSidebar.js';
 
 export const FIT_HEIGHT_VAR = '--bsky-nav-fit-height';
@@ -52,7 +53,6 @@ let fitStates = new WeakMap();
 
 // True while applyMeasurement has taken the body class off for a very short window
 let shortWindow = false;
-const STATUS_BAR_SELECTOR = '#statusBar';
 const MOBILE_MAX_WIDTH = 800;
 
 /**
@@ -82,10 +82,10 @@ export function measureToolbarHeight() {
 }
 
 /**
- * Height of the status bar at the bottom.
+ * Height of the status bar at the bottom, without anything opened from it.
  */
 export function measureStatusBarHeight() {
-  const statusBar = $(STATUS_BAR_SELECTOR);
+  const statusBar = $(constants.BAR_ROW_SELECTOR);
   if (statusBar.length && statusBar.is(':visible')) {
     return statusBar.outerHeight() || 0;
   }
@@ -308,7 +308,7 @@ function startWatcher() {
   const observe = () => {
     const bars = [
       ...document.querySelectorAll(
-        `${TOOLBAR_SELECTOR}, ${STATUS_BAR_SELECTOR}, ${TAB_BAR_SELECTOR}`
+        `${TOOLBAR_SELECTOR}, ${constants.BAR_ROW_SELECTOR}, ${TAB_BAR_SELECTOR}`
       ),
     ];
     if (bars.length === observed.length && bars.every((el, i) => el === observed[i])) return;

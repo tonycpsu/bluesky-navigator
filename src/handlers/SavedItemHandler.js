@@ -2,83 +2,17 @@
 /* global $ */
 
 import { FeedItemHandler } from './FeedItemHandler.js';
-import {
-  getFeedMapConfig,
-  createFeedMapElements,
-  attachFeedMapToHandler,
-  setupFeedMapHandlers,
-} from './feedMapUtils.js';
 
 /**
  * Handler for the saved posts (bookmarks) page.
  * Extends FeedItemHandler to provide keyboard navigation and toolbar on bookmarked posts.
  */
 export class SavedItemHandler extends FeedItemHandler {
-  constructor(name, config, state, api, selector) {
-    super(name, config, state, api, selector);
-    this.uiManagerStatusBar = null;
-    this.uiManagerStatusBarLeft = null;
-    this._statusBarRetryTimeout = null;
-  }
-
-  /**
-   * Called by SavedUIAdapter to provide UIManager's status bar
-   * This is called after activate(), so we setup feed map here
-   */
-  setUIManagerStatusBar(statusBar, statusBarLeft) {
-    this.uiManagerStatusBar = statusBar;
-    this.uiManagerStatusBarLeft = statusBarLeft;
-    clearTimeout(this._statusBarRetryTimeout);
-
-    // Ensure status bar is in DOM and visible (may have been removed during SPA navigation)
-    if (!$.contains(document, statusBar[0])) {
-      // Status bar not in DOM - need to wait for UIManager to re-insert it
-      this._statusBarRetryTimeout = setTimeout(
-        () => this.setUIManagerStatusBar(statusBar, statusBarLeft),
-        100
-      );
-      return;
-    }
-    statusBar.show();
-
-    // Remove any stale feed map wrapper and create fresh
-    // (important for SPA navigation where previous wrapper might exist)
-    statusBar.find('.feed-map-wrapper').remove();
-    statusBar.removeClass('has-feed-map');
-    this.addFeedMapToStatusBar(statusBar);
+  useStatusBar(sections) {
+    super.useStatusBar(sections);
 
     // Load items with retry - saved page feed takes time to render
     this.loadItemsWithRetry();
-  }
-
-  /**
-   * Add feed map elements to UIManager's status bar
-   */
-  addFeedMapToStatusBar(statusBar) {
-    const feedMapConfig = getFeedMapConfig(this.config);
-    if (feedMapConfig.position !== 'Bottom status bar') {
-      return; // Feed map not configured for status bar
-    }
-
-    // Create feed map elements using shared utility
-    const elements = createFeedMapElements(feedMapConfig, {
-      isToolbar: false,
-      withZoomInner: true,
-      zoomFirst: true,
-    });
-
-    // Attach elements to handler properties
-    attachFeedMapToHandler(this, elements);
-
-    // Prepend to status bar (before other sections)
-    statusBar.prepend(elements.wrapper);
-    statusBar.addClass('has-feed-map');
-
-    // Setup event handlers
-    setupFeedMapHandlers(this, elements.map, elements.zoom);
-
-    // Store reference to status bar for other operations
-    this.statusBar = statusBar;
   }
 
   isActive() {
@@ -93,7 +27,6 @@ export class SavedItemHandler extends FeedItemHandler {
    * Override refreshToolbars to use saved-page-specific selectors.
    * The saved page doesn't have homeScreenFeedTabs, so we find the
    * feed container and insert the toolbar at the top.
-   * Note: Status bar is handled by UIManager via SavedUIAdapter.
    */
   refreshToolbars() {
     // Disconnect any previous observer
@@ -223,7 +156,6 @@ export class SavedItemHandler extends FeedItemHandler {
 
     // Hide load indicators (saved page doesn't have infinite scroll the same way)
     this.toolbarDiv.find('#topLoadIndicator').hide();
-    this.toolbarDiv.find('#bottomLoadIndicator').hide();
   }
 
   /**
@@ -237,23 +169,12 @@ export class SavedItemHandler extends FeedItemHandler {
   }
 
   deactivate() {
-    clearTimeout(this._statusBarRetryTimeout);
-    this._statusBarRetryTimeout = null;
-
     // Disconnect any pending toolbar observer
     if (this._toolbarObserver) {
       this._toolbarObserver.disconnect();
       this._toolbarObserver = null;
     }
 
-    // Clear feed map references before calling super (which removes elements)
-    this.feedMap = null;
-    this.feedMapWrapper = null;
-    this.feedMapZoom = null;
-
     super.deactivate();
-
-    this.uiManagerStatusBar = null;
-    this.uiManagerStatusBarLeft = null;
   }
 }

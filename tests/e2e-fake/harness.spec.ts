@@ -12,7 +12,7 @@ const readState = (uris: string[]) => ({
 
 test.describe('fake harness', () => {
   test("loads the script and shows the world's feed in order", async ({ page, fake }) => {
-    await expect(page.locator('#bsky-navigator-global-statusbar')).toBeAttached();
+    await expect(page.locator('#bsky-navigator-global-statusbar')).toBeVisible();
     const items = page.locator('[data-testid^="feedItem-by-"]');
     await expect(items).toHaveCount(5);
     for (let i = 0; i < 5; i++) {

@@ -173,7 +173,6 @@ export class FeedItemHandler extends ItemHandler {
     loadTime: [icons.timeHistory],
     filter: [icons.mail, icons.mailUnread],
     sort: [icons.sortNumericDown, icons.sortNumericUp],
-    preferences: [icons.preferencesOutline, icons.preferencesFilled],
     // Feed map content type icons
     contentVideo: icons.cameraMovie,
     contentImage: icons.imageAlt,
@@ -494,11 +493,8 @@ export class FeedItemHandler extends ItemHandler {
     // Append to new location
     if (newPosition === 'Top toolbar' && this.toolbarDiv) {
       $(this.toolbarDiv).append(indicator);
-      $(this.statusBar).removeClass('has-feed-map');
-    } else if (newPosition === 'Bottom status bar' && this.statusBar) {
-      // Prepend to status bar so indicator is first in DOM order
-      $(this.statusBar).prepend(indicator);
-      $(this.statusBar).addClass('has-feed-map');
+    } else if (newPosition === 'Bottom status bar' && this.barSections) {
+      $(this.barSections.row).before(indicator);
     }
 
     // Refresh display
@@ -884,28 +880,8 @@ export class FeedItemHandler extends ItemHandler {
       return false;
     };
 
-    const setupStatusBar = () => {
-      // If we already have a status bar reference and it's in the DOM, we're done
-      if (this.statusBar && $.contains(document, this.statusBar[0])) {
-        return true;
-      }
-
-      // Remove any existing status bar (stale from previous handler)
-      $('#statusBar').remove();
-
-      const statusBarContainer = $(constants.STATUS_BAR_CONTAINER_SELECTOR).first();
-      if (statusBarContainer.length) {
-        this.addStatusBar(statusBarContainer.parent().parent().parent().parent().parent());
-        return true;
-      }
-      return false;
-    };
-
     // Try immediately
-    const toolbarDone = setupToolbar();
-    const statusBarDone = setupStatusBar();
-
-    if (toolbarDone && statusBarDone) {
+    if (setupToolbar()) {
       this.setSortIcons();
       return;
     }
@@ -917,10 +893,7 @@ export class FeedItemHandler extends ItemHandler {
         return;
       }
 
-      const toolbar = setupToolbar();
-      const statusBar = setupStatusBar();
-
-      if (toolbar && statusBar) {
+      if (setupToolbar()) {
         obs.disconnect();
         this._toolbarObserver = null;
         this.setSortIcons();
@@ -939,7 +912,7 @@ export class FeedItemHandler extends ItemHandler {
         this._toolbarObserver = null;
       }
       // Final attempt
-      if (setupToolbar() && setupStatusBar()) {
+      if (setupToolbar()) {
         this.setSortIcons();
       }
     }, 10000);
@@ -1007,54 +980,50 @@ export class FeedItemHandler extends ItemHandler {
     response(results);
   }
 
-  addStatusBar(statusBarContainer) {
-    this.statusBar = $(`<div id="statusBar"></div>`);
-    this.statusBarLeft = $(`<div id="statusBarLeft"></div>`);
-    this.statusBarCenter = $(`<div id="statusBarCenter"></div>`);
-    this.statusBarRight = $(`<div id="statusBarRight"></div>`);
+  /**
+   * Fill the status bar for this page: the post counts, the muted posts' button and, where it is set
+   * to show there, the feed map. The page's UI adapter calls this after activate(), and again when
+   * the URL changes within the page.
+   * @param {{row: Element, info: Element, controls: Element}} sections - UIManager.getBarSections()
+   */
+  useStatusBar(sections) {
+    this.clearStatusBar();
+    this.barSections = sections;
 
-    // Add scroll position indicator inside status bar if configured
     const feedMapConfig = getFeedMapConfig(this.config);
     if (feedMapConfig.position === 'Bottom status bar') {
       // Always use wrapper with zoom elements for dynamic style switching (CSS controls
       // visibility). For bottom position, order is: zoom (top), connector, main map (bottom)
       const elements = createFeedMapElements(feedMapConfig, { withZoomInner: true, zoomFirst: true });
       attachFeedMapToHandler(this, elements);
-
-      $(this.statusBar).append(this.feedMapWrapper);
+      $(sections.row).before(this.feedMapWrapper);
       setupFeedMapHandlers(this, this.feedMap, this.feedMapZoom);
-      // Add class to status bar for CSS styling
-      $(this.statusBar).addClass('has-feed-map');
     }
 
-    $(this.statusBar).append(this.statusBarLeft);
-    $(this.statusBar).append(this.statusBarCenter);
-    $(this.statusBar).append(this.statusBarRight);
-    $(statusBarContainer).append(this.statusBar);
-
-    this.bottomLoadIndicator = $(`
-<div id="bottomLoadIndicator" class="toolbar-icon"/>
-`);
-    $(this.statusBarLeft).append(this.bottomLoadIndicator);
-
-    if (!this.infoIndicator) {
-      this.infoIndicator = $(
-        `<div id="infoIndicator"><div id="infoIndicatorText"/></div>`
-      );
-      $(this.statusBarCenter).append(this.infoIndicator);
-    }
-
-    if (!this.preferencesIcon) {
-      this.preferencesIcon = $(
-        `<div id="preferencesIndicator" class="toolbar-icon"><div id="preferencesIcon"><img id="preferencesIconImage" class="indicator-image preferences-icon-overlay" src="${this.INDICATOR_IMAGES.preferences[0]}"/></div></div>`
-      );
-      $(this.preferencesIcon).on('click', () => {
-        $('#preferencesIconImage').attr('src', this.INDICATOR_IMAGES.preferences[1]);
-        this.config.open();
-      });
-      $(this.statusBarRight).append(this.preferencesIcon);
-    }
+    this.infoIndicator = $(`<div id="infoIndicator"><div id="infoIndicatorText"></div></div>`);
+    $(sections.info).append(this.infoIndicator);
     this.showMutedCount();
+
+    // The toolbar's button loads posts at the top of the feed, this one, right below it, at its
+    // end (setSortIcons)
+    if (this.name === 'feed') {
+      this.bottomLoadIndicator = $(`<div id="bottomLoadIndicator" class="toolbar-icon"></div>`);
+      $(sections.row).prepend(this.bottomLoadIndicator);
+      this.setSortIcons();
+    }
+
+    this.updateInfoIndicator();
+  }
+
+  /** Take everything this page added out of the status bar. */
+  clearStatusBar() {
+    if (!this.barSections) return;
+    $(this.barSections.row).siblings('.feed-map-wrapper').remove();
+    $(this.barSections.info).empty();
+    this.bottomLoadIndicator?.remove();
+    this.bottomLoadIndicator = null;
+    this.infoIndicator = null;
+    this.barSections = null;
   }
 
   // Mobile jump button provider (see JumpButton)
@@ -1241,7 +1210,7 @@ export class FeedItemHandler extends ItemHandler {
       this._toolbarObserver = null;
     }
 
-    // Its last attempt would put this page's bars back once another handler is active
+    // Its last attempt would put this page's toolbar back once another handler is active
     clearTimeout(this._toolbarFallbackTimeout);
 
     // Disconnect toolbar removal observer to prevent re-creation after deactivate
@@ -1250,29 +1219,12 @@ export class FeedItemHandler extends ItemHandler {
       this._toolbarRemovalObserver = null;
     }
 
-    // Clean up toolbar and status bar (including feed map) to avoid conflicts with other handlers
+    // Clean up toolbar and status bar contents (feed map included) to avoid conflicts with other handlers
     if (this.toolbarDiv) {
       this.toolbarDiv.remove();
       this.toolbarDiv = null;
     }
-    if (this.statusBar) {
-      if (this.uiManagerStatusBar && this.statusBar[0] === this.uiManagerStatusBar[0]) {
-        // Profile/Saved borrow UIManager's global status bar - don't remove it (that
-        // strips its jQuery handlers); only remove the feed map they added to it
-        this.statusBar.find('.feed-map-wrapper').remove();
-        this.statusBar.removeClass('has-feed-map');
-      } else {
-        this.statusBar.remove();
-      }
-      this.statusBar = null;
-    }
-    // Clear status bar section references so they get re-created on activate
-    this.statusBarLeft = null;
-    this.statusBarCenter = null;
-    this.statusBarRight = null;
-    this.infoIndicator = null;
-    this.preferencesIcon = null;
-    this.bottomLoadIndicator = null;
+    this.clearStatusBar();
     // Clear feed map references
     this.feedMap = null;
     this.feedMapWrapper = null;
@@ -1465,25 +1417,11 @@ export class FeedItemHandler extends ItemHandler {
               margin-right: auto !important;
               transform: none !important;
             }
-            #statusBar,
-            #bsky-navigator-global-statusbar {
-              max-width: ${contentWidth}px !important;
-              margin-left: ${navWidthFull + gap}px !important;
-              margin-right: auto !important;
-              transform: none !important;
-            }
           }
           /* Narrow: collapsed nav width */
           @media (max-width: 1300px) {
             main[role="main"] [style*="max-width: 600px"],
             main[role="main"] [style*="max-width:600px"] {
-              max-width: ${contentWidth}px !important;
-              margin-left: ${navWidthCollapsed + gap}px !important;
-              margin-right: auto !important;
-              transform: none !important;
-            }
-            #statusBar,
-            #bsky-navigator-global-statusbar {
               max-width: ${contentWidth}px !important;
               margin-left: ${navWidthCollapsed + gap}px !important;
               margin-right: auto !important;
@@ -1533,11 +1471,6 @@ export class FeedItemHandler extends ItemHandler {
           /* Also target the profile header/content wrapper */
           main[role="main"] [data-testid^="profile"] {
             max-width: ${contentWidth}px !important;
-          }
-          #statusBar,
-          #bsky-navigator-global-statusbar {
-            max-width: ${contentWidth}px !important;
-            transform: translateX(${shiftRight}px) !important;
           }
         `;
       }
@@ -3072,7 +3005,7 @@ export class FeedItemHandler extends ItemHandler {
 
   showMutedCount() {
     if (this.name !== 'feed') return;
-    updateMutedCount(this.statusBarCenter?.[0], {
+    updateMutedCount(this.barSections?.info, {
       count: this._mutedCount,
       revealed: homeMutes.revealed,
       onToggle: this.toggleMutedPosts,

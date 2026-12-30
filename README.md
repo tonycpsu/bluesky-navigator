@@ -41,6 +41,8 @@ Features
 - Additional functionality (`(*)` = requires AT protocol agent, see below):
     - **toast notifications**: popup alerts for new likes, reposts, replies,
       follows, quotes, and mentions (*)
+    - **notification bar**: new replies in watched threads and new posts in watched topics stay in
+      the status bar until you've read or dismissed them, and open in place (`b`)
     - automatic "unrolling" of threads (*)
     - show replies in a "sidecar" next to each post (*) - inline or fixed panel mode
     - **fixed sidecar panel**: persistent side panel with keyboard/hover navigation,
@@ -206,7 +208,8 @@ also marks it unread again. `.` marks a reply on the page, not one focused in th
 the watched thread (from the Watched tab, a watch toast, or just visiting the post) doesn't clear
 replies or quotes; it only clears new reposts. Read replies and quotes stay in the Watched tab,
 dimmed, for 24 hours, and **Mark seen** there clears everything for that post. A new reply that is
-deleted before you read it stays counted until you press **Mark seen**.
+deleted before you read it is still counted until you come to its row in the
+[status bar](#whats-new-in-the-status-bar), which says it is no longer available and clears it.
 
 The thread page marks every new reply with a green bar and a **New** pill, in the replies sidecar
 too. The oldest is focused, a short message says how many there are, and `]` / `[` move to the next
@@ -223,6 +226,47 @@ have read as new until it updates, for up to about a week, and opening the threa
 all of its replies on every device.
 
 [▶ Watch the clip](https://tonycpsu.github.io/bluesky-navigator/#ages-watch)
+
+### What's new in the status bar
+
+The bar at the bottom of every page says how many items are new in the threads and topics you watch,
+and shows the newest one. A topic counts as one item, however many posts it has. Click that text, or
+press `b`, to open the list above the bar; do the same again, or press `Esc`, to close it. Opening
+it marks nothing read, and the page behind stays where it is.
+
+- **Threads** list their new replies, quotes and reposts, 10 at first, with a button for more.
+- **Topics** open and close with a click or `Enter`. Their new posts show up here once their digest
+  is due (see [below](#watching-trending-topics)), not as each one is found.
+- **New trending topics** share one line, if **Alert on new trending topics** is on. It opens the
+  trending list.
+
+Click a row, or move to it with `j` / `k` or the arrow keys, to read the whole post right there,
+with its media and its reply, repost and like buttons. **Open**, or `Enter`, goes to the post's own
+page. While you are in the list, the feed's shortcuts are off.
+
+`×` or `x` removes a row without marking its post read in your feeds. The next row is selected
+then, but not opened or marked read: press `x` again to remove that one too, or `j` or click it to
+read it.
+
+What else clears an item depends on what it is:
+
+- A **reply or quote** is no longer new once you have read it, here or anywhere else the script
+  marks posts read. It stays in the list, dimmed, for 24 hours.
+- A **topic post** is no longer new once you have read it here or the Watched tab has shown it.
+  Reading it in a feed doesn't count. It stays, dimmed, until you close the list.
+- A **repost** clears when you open the watched post's page.
+- The **trending line** clears when you open the trending list, or after 24 hours.
+
+A post deleted in the meantime says so when you come to it, and clears.
+
+**Mark all** clears a thread or topic, or everything with the one at the top. It shows a message
+with **Undo** for 10 seconds, longer while you point at it. Closing the tab before that doesn't lose
+it: the script finishes the job in another Bluesky tab, or the next time you open one.
+
+With **Toast notifications** off, new replies and topics still collect here. The gear at the right
+end of the bar opens the script's settings, on every page. On a phone the bar is above Bluesky's
+tabs, and the post counts, the dates of the posts loaded and the muted-topics button are at the
+bottom of the list.
 
 ### Watching trending topics
 
@@ -253,13 +297,14 @@ A topic can't be both watched and [muted](#muting-topics): watching a muted topi
 muting a watched one stops watching it. Muted topics are left out of **Trending now** and of
 new-topic alerts.
 
-Uses **Trending topics** (Topics settings, on by default). **Alert on new trending topics**
-(off by default) shows a toast when a topic new to the list matches **Topic keywords** (whole words
-or phrases in its name or description) or **Topic categories**, both comma-separated; more than
-three matches at once share one toast, and the other new topics are collected into one toast an
-hour. Topic toasts need **Toast notifications**. Topics are checked every 10 minutes while a Bluesky
-tab is visible, and watched topics sync between devices when remote state sync is on. No App
-Password is needed, but without one (AT Protocol settings), posts by accounts you've muted or
+Uses **Trending topics** (Topics settings, on by default). **Alert on new trending topics** (off by
+default) tells you when a topic new to the list matches **Topic keywords** (whole words or phrases
+in its name or description) or **Topic categories**, both comma-separated; more than three matches
+at once share one toast, and the other new topics are collected into one toast an hour. With
+**Toast notifications** off there are no toasts, but new topics and new posts in watched ones still
+show in the [status bar](#whats-new-in-the-status-bar). Topics are checked every 10 minutes while a
+Bluesky tab is visible, and watched topics sync between devices when remote state sync is on. No
+App Password is needed, but without one (AT Protocol settings), posts by accounts you've muted or
 blocked can't be left out, and each search for more posts finds only the newest 100; with one that
 isn't working, topics aren't checked for new posts.
 
@@ -302,12 +347,12 @@ holding one. Posts that only talk about the subject, with no listing, link, quot
 by, get through. Only Home feeds are affected, not profiles, search, saved posts, post pages or
 notifications.
 
-**Posts in muted topics** (Topics settings, shown while **Trending topics** is on) sets what happens
-to them. **Hide** (the default) takes them out of the feed, and the status bar says how many, e.g.
-"12 in muted topics"; click that to show them in place, each under a line naming the topic, and
-again to hide them. **Collapse** leaves one line per post or muted group, e.g. "Muted: Kerch Bridge
-attack · @author · Show"; **Show** opens it until the page reloads. `j` / `k` skip collapsed posts.
-Muting never marks a post read.
+**Posts in muted topics** (Topics settings, shown while **Trending topics** is on) sets what
+happens to them. **Hide** (the default) takes them out of the feed, and the status bar says how
+many, e.g. "12 in muted topics" (on a phone, in the list the bar opens); click that to show them in
+place, each under a line naming the topic, and again to hide them. **Collapse** leaves one line per
+post or muted group, e.g. "Muted: Kerch Bridge attack · @author · Show"; **Show** opens it until
+the page reloads. `j` / `k` skip collapsed posts. Muting never marks a post read.
 
 Muting applies to the loaded feed at once, and shows a message with **Undo** for 10 seconds, which
 also restores a watch that muting ended. A post recognized later is muted at once if it is below the
@@ -497,8 +542,21 @@ post, or profile).
  | Alt+,        | open settings page                                 |
  | Alt+.        | open Bluesky Navigator config panel                |
  | x            | dismiss oldest toast notification                  |
+ | b            | open/close what's new in the status bar            |
  | ?            | show keyboard shortcuts help                       |
  | Esc          | close overlay/modal                                |
+
+### What's New (in the status bar)
+
+These work while the list is open and has the keyboard focus.
+
+ | key          | function                                           |
+ | -------------|----------------------------------------------------|
+ | j or ↓       | next row (opens the post and marks it read)        |
+ | k or ↑       | previous row (opens the post and marks it read)    |
+ | Enter        | open the thread or post, or expand a topic         |
+ | x            | remove the row, or clear a whole thread or topic   |
+ | b or Esc     | close the list                                     |
 
 Dynamic Post Filtering
 ----------------------

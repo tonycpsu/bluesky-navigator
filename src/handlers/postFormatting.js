@@ -442,6 +442,9 @@ export function formatPost(post, options = {}) {
   const viewer = post.viewer || {};
   const likeUri = typeof viewer.like === 'string' ? viewer.like : '';
   const repostUri = typeof viewer.repost === 'string' ? viewer.repost : '';
+  // `true` stands for a like or repost made on the page whose record isn't known
+  const liked = Boolean(viewer.like);
+  const reposted = Boolean(viewer.repost);
   const likeCount = post.likeCount || 0;
   const repostCount = post.repostCount || 0;
   // Like is a button when the script's API login can make it work
@@ -465,18 +468,18 @@ export function formatPost(post, options = {}) {
     replySvg: constants.SIDECAR_SVG_REPLY,
     replyCount: formatCount(post.replyCount || 0),
     replyLabel: replyLabel(post.replyCount || 0),
-    repostSvg: constants.SIDECAR_SVG_REPOST[repostUri ? 1 : 0],
+    repostSvg: constants.SIDECAR_SVG_REPOST[reposted ? 1 : 0],
     repostCount: formatCount(repostCount),
     repostCountRaw: repostCount,
-    reposted: Boolean(repostUri),
+    reposted,
     repostUri,
-    repostLabel: actionLabel('repost', Boolean(repostUri), repostCount),
-    likeSvg: constants.SIDECAR_SVG_LIKE[likeUri ? 1 : 0],
+    repostLabel: actionLabel('repost', reposted, repostCount),
+    likeSvg: constants.SIDECAR_SVG_LIKE[liked ? 1 : 0],
     likeCount: formatCount(likeCount),
     likeCountRaw: likeCount,
-    liked: Boolean(likeUri),
+    liked,
     likeUri,
-    likeLabel: actionLabel('like', Boolean(likeUri), likeCount),
+    likeLabel: actionLabel('like', liked, likeCount),
     actionsDisabled: Boolean(actionsDisabledReason),
     actionsDisabledReason,
   };

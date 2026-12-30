@@ -56,6 +56,17 @@ export function profileViewBasic(world, did) {
   };
 }
 
+/** An account as a notification has it: bsky.app refuses the basic kind there. */
+export function profileView(world, did) {
+  const { description, createdAt } = account(world, did);
+  return {
+    ...profileViewBasic(world, did),
+    $type: 'app.bsky.actor.defs#profileView',
+    description,
+    indexedAt: createdAt,
+  };
+}
+
 export function profileViewDetailed(world, did) {
   const a = account(world, did);
   return {

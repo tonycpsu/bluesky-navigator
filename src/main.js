@@ -8,7 +8,6 @@ import { ConfigWrapper } from './ConfigWrapper.js';
 import { ListCache } from './ListCache.js';
 
 import style from './assets/css/style.css?raw';
-import sidecarTemplatesHtml from './sidecar.html?raw';
 
 const { debounce, waitForElement, observeChanges, observeVisibilityChange } = utils;
 
@@ -21,13 +20,16 @@ import {
   SavedItemHandler,
 } from './handlers/index.js';
 
+import { NotificationBar } from './bar/NotificationBar.js';
+import { PendingClears } from './bar/PendingClears.js';
 import UIManager from './components/UIManager.js';
 import DefaultUIAdapter from './components/ui-adapters/DefaultUIAdapter.js';
 import FeedUIAdapter from './components/ui-adapters/FeedUIAdapter.js';
 import PostUIAdapter from './components/ui-adapters/PostUIAdapter.js';
 import ProfileUIAdapter from './components/ui-adapters/ProfileUIAdapter.js';
 import SavedUIAdapter from './components/ui-adapters/SavedUIAdapter.js';
-import LeftSidebar from './components/LeftSidebar.js';
+import { BAR_CHANGED_EVENT } from './components/followCenterColumn.js';
+import LeftSidebar, { LAYOUT_CHANGED_EVENT } from './components/LeftSidebar.js';
 import { startThemeWatcher } from './theme.js';
 import { periodToMs, refreshTimestampAges, timestampAgeColorVars } from './timestampAge.js';
 import { setFitPostsEnabled } from './fitPosts.js';
@@ -48,7 +50,7 @@ import { tagService, TAGS_CHANGED_EVENT } from './topics/TagService.js';
 import { CollectionStore } from './topics/CollectionStore.js';
 import { PostFacts } from './topics/PostFacts.js';
 import { createPublicApi } from './topics/publicApi.js';
-import { createTopicSource } from './topics/topicFeed.js';
+import { createTopicSource, isLoggedInOnly } from './topics/topicFeed.js';
 import { muteAdapter } from './topics/topicMuteRemote.js';
 import { topicAdapter } from './topics/topicRemote.js';
 import { parseFilterList } from './topics/topicTrends.js';
@@ -57,6 +59,8 @@ import { postIdFromPath } from './watch/watchCopy.js';
 import { WatchedTab } from './watch/WatchedTab.js';
 import { startWatchBadge } from './watch/watchBadge.js';
 import { safeAppPath } from './watch/watchedList.js';
+import { withTimeout } from './watch/pollerTools.js';
+import { markPostsRead } from './readPosts.js';
 import { injectFeatureOverride, VIRTUALIZATION_FEATURE } from './bskyFeatureOverride.js';
 import { injectPageHook } from './markdownLinks/pageHook.js';
 import { startBridge } from './markdownLinks/bridge.js';
@@ -181,6 +185,7 @@ function startEarlyUi() {
 let config;
 let handlers;
 let leftSidebar;
+let uiManager;
 
 // Proxy IntersectionObserver immediately to intercept before Bluesky creates its observers
 // This must run as early as possible, before the app's code executes
@@ -421,6 +426,7 @@ function startNavigator() {
    * or width changes (left sidebar collapsed/expanded, mode changed, window resized).
    */
   function refreshLayoutDependents() {
+    uiManager?.placeBar();
     if (!handlers) return;
     for (const handler of Object.values(handlers)) {
       if (!(handler instanceof ItemHandler) || !handler.isCurrentHandler()) continue;
@@ -435,6 +441,16 @@ function startNavigator() {
       handler.updateScrollPosition?.();
     }
   }
+
+  /** End the fixed sidecar above the notification bar's panel as that opens, grows and closes. */
+  document.addEventListener(BAR_CHANGED_EVENT, () => {
+    const handler = Object.values(handlers ?? {}).find(
+      (h) => h instanceof ItemHandler && h.isCurrentHandler()
+    );
+    if (!handler || !$('#fixed-sidecar-panel').hasClass('visible')) return;
+    handler.positionFixedSidecarPanel();
+    handler.updateSidecarConnector();
+  });
 
   /**
    * The watched-thread check interval in ms. ConfigModal stores number inputs as raw strings
@@ -630,25 +646,11 @@ function startNavigator() {
                 margin-right: auto !important;
                 transform: none !important;
               }
-              ${scope} #statusBar,
-              ${scope} #bsky-navigator-global-statusbar {
-                max-width: ${contentWidth}px !important;
-                margin-left: ${navWidthFull + gap}px !important;
-                margin-right: auto !important;
-                transform: none !important;
-              }
             }
             /* Narrow: collapsed nav width */
             @media (max-width: 1300px) {
               ${scope} main[role="main"] [style*="max-width: 600px"],
               ${scope} main[role="main"] [style*="max-width:600px"] {
-                max-width: ${contentWidth}px !important;
-                margin-left: ${navWidthCollapsed + gap}px !important;
-                margin-right: auto !important;
-                transform: none !important;
-              }
-              ${scope} #statusBar,
-              ${scope} #bsky-navigator-global-statusbar {
                 max-width: ${contentWidth}px !important;
                 margin-left: ${navWidthCollapsed + gap}px !important;
                 margin-right: auto !important;
@@ -680,11 +682,6 @@ function startNavigator() {
             ${scope} div[data-testid="homeScreenFeedTabs"] {
               width: 100% !important;
             }
-            ${scope} #statusBar,
-            ${scope} #bsky-navigator-global-statusbar {
-              max-width: ${contentWidth}px !important;
-              transform: translateX(${shiftRight}px) !important;
-            }
           }
         `;
       }
@@ -702,8 +699,8 @@ function startNavigator() {
     updatePostMaxHeight();
     setFitPostsEnabled(!!config.get('fitPostsToScreen'));
 
-    // The collapsed/auto-hidden left sidebar layout is derived from the content width
-    leftSidebar?.scheduleApply();
+    // The left sidebar's layout is derived from the content width, and the status bar follows it
+    document.dispatchEvent(new window.CustomEvent(LAYOUT_CHANGED_EVENT));
   }
 
   function updatePostMaxHeight() {
@@ -1298,23 +1295,6 @@ function startNavigator() {
         if (reason) disableSidecarActions(reason);
       });
       markdownBackupApi = api;
-
-      async function loadSidecarTemplate(selector, html) {
-        try {
-          // Fetch the popup HTML file from the public directory
-          // Append the popup to the body
-          const popupContainer = $(selector).append(html);
-          // $(popupContainer).append($(html));
-          // Close button functionality
-          $('.close-btn').on('click', function () {
-            $('#bluesky-popup').hide();
-          });
-
-        } catch (error) {
-          console.error('Failed to load popup:', error);
-        }
-      }
-      loadSidecarTemplate('body', sidecarTemplatesHtml);
     }
 
     // Like and repost buttons in the script's own post footers (sidecar, unrolled threads)
@@ -1414,6 +1394,8 @@ function startNavigator() {
     topicService.startSync().catch((error) => {
       console.error('Failed to sync watched and muted topics:', error);
     });
+    const pendingClears = new PendingClears();
+    pendingClears.start({ ...storage, watchService, topicService });
     const postFacts = new PostFacts({
       api: api ?? publicApi,
       timers: storage.timers,
@@ -1481,7 +1463,7 @@ function startNavigator() {
     initToastNotifications(api);
 
     // Initialize UIManager for global toolbar and status bar
-    const uiManager = new UIManager(config, state);
+    uiManager = new UIManager(config);
 
     // Register UI adapters
     const defaultAdapter = new DefaultUIAdapter();
@@ -1502,6 +1484,23 @@ function startNavigator() {
       if (context && uiManager.isInitialized()) {
         uiManager.setContext(context, handlers[context] || null);
       }
+      new NotificationBar().init({
+        watchService,
+        topicService,
+        uiManager,
+        storage: () => window.sessionStorage,
+        pendingClears,
+        // With a login that fails nothing is asked for signed out: that would leave out likes, and
+        // show posts by accounts the reader has blocked
+        getPosts: async (uris) => {
+          if (!api) return publicApi.getPosts(uris);
+          await withTimeout(storage.timers, api.login());
+          return withTimeout(storage.timers, api.getPosts(uris));
+        },
+        canShow: (post) => Boolean(api) || !isLoggedInOnly(post),
+        markPostsRead: (changes) => markPostsRead(state.stateManager, changes),
+        renderOptions: () => ({ actionsDisabledReason: actionsDisabledReason(api) }),
+      });
     });
 
     if (config.get('showDebuggingInfo')) {

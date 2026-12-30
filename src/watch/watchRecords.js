@@ -292,6 +292,53 @@ export function markWatchSeen(record, nowIso) {
   return next;
 }
 
+/** In `dismissEntries`, names every entry of a watch. */
+export const ALL_ENTRIES = '*';
+
+/** How `dismissEntries` names an entry of each kind. */
+const ENTRY_KEYS = {
+  replies: (entry) => `reply:${entry.uri}`,
+  quotes: (entry) => `quote:${entry.uri}`,
+  reposts: (entry) => `repost:${entry.did}`,
+};
+
+/**
+ * The keys of a watch's unseen replies, quotes and reposts, read ones included.
+ * @param {object} record WatchRecord
+ * @returns {string[]}
+ */
+export function entryKeys(record) {
+  return [
+    ...(record.unseen || []).map(ENTRY_KEYS.replies),
+    ...ENGAGEMENT_KINDS.flatMap((kind) => (record[kind]?.unseen || []).map(ENTRY_KEYS[kind])),
+  ];
+}
+
+/**
+ * Remove some of a watch's unseen replies, quotes and reposts. They stay known, so a merge with a
+ * copy that still lists them doesn't bring them back.
+ * @param {object} record WatchRecord
+ * @param {Set<string>} keys `reply:<uri>`, `quote:<uri>` and `repost:<did>`, or `ALL_ENTRIES`
+ * @param {string} nowIso
+ * @returns {object} WatchRecord, the same object if it lists none of them
+ */
+export function dismissEntries(record, keys, nowIso) {
+  /** The entries left, or null if all are. */
+  const remaining = (kind, entries = []) => {
+    const left = entries.filter((e) => !keys.has(ALL_ENTRIES) && !keys.has(ENTRY_KEYS[kind](e)));
+    return left.length < entries.length ? left : null;
+  };
+  const changes = {};
+  const unseen = remaining('replies', record.unseen);
+  if (unseen) changes.unseen = unseen;
+  for (const kind of ENGAGEMENT_KINDS) {
+    const left = remaining(kind, record[kind]?.unseen);
+    if (left) changes[kind] = { ...record[kind], unseen: left };
+  }
+  if (Object.keys(changes).length === 0) return record;
+  return { ...record, ...changes, updatedAt: nowIso };
+}
+
 /**
  * Mark a watch's reposts as seen; replies and quotes are left alone.
  * @param {object} record WatchRecord

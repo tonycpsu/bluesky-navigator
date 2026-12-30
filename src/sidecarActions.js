@@ -1,7 +1,7 @@
 // sidecarActions.js - Reply, repost and like buttons in the script's own post footers
 //
-// The sidecar panel, the post-view modal's replies and unrolled thread posts render posts with
-// the sidecar templates (src/sidecar.html). Their footers have buttons: like
+// The sidecar panel, the post-view modal's replies, unrolled thread posts and the notification bar
+// render posts with the sidecar templates (src/sidecar.html). Their footers have buttons: like
 // (`button.sidecar-action`) toggles the post's like; repost opens a small menu, as bsky.app's
 // does, whose items repost (or undo the repost) and quote the post; reply
 // (`button.sidecar-compose`) opens bsky.app's reply dialog for the post, the way `r` does for a
@@ -11,7 +11,8 @@
 //
 // When bsky.app shows the same post on the page too (in the feed, in the thread), like and
 // repost press bsky.app's own buttons for it, so bsky.app's copy and its counts stay right;
-// only without such a copy do they go through the script's API login. The other way round,
+// only without such a copy do they go through the script's API login, after asking the server
+// whether the post is liked or reposted already. The other way round,
 // liking or reposting with bsky.app's buttons (or `l` / `P` on a feed item) updates the
 // footers showing the same post.
 
@@ -20,6 +21,9 @@
 import constants from './constants.js';
 import { announceToScreenReader } from './utils.js';
 import { actionLabel, formatCount } from './handlers/postFormatting.js';
+import { composeOnPostPage } from './pendingComposer.js';
+import { TIMESTAMP_LINK_SELECTOR } from './timestampAge.js';
+import { postIdFromPath } from './watch/watchCopy.js';
 
 const ACTION_SELECTOR = 'button.sidecar-action[data-action]';
 const COMPOSE_SELECTOR = 'button.sidecar-compose[data-compose]';
@@ -82,6 +86,13 @@ const pending = new Set();
  *                            false if it isn't one of a thread's
  */
 let host = null;
+/** What is told of likes and reposts (see onPostAction) */
+const actionListeners = new Set();
+/**
+ * On an element around rendered posts: a mouse click on a button there leaves the keyboard focus
+ * on the button, as the keys act on what has the focus.
+ */
+const KEEP_FOCUS_SELECTOR = '[data-bsky-nav-keep-focus]';
 /** True while the script itself clicks bsky.app's buttons (not the user: nothing to mirror) */
 let nativeClicking = false;
 /** The post id of the bsky.app repost button last clicked: its menu's Repost item acts on it */
@@ -93,6 +104,71 @@ let lastNativeRepostPostId = null;
  */
 export function setSidecarActionsHost(next) {
   host = next;
+}
+
+/**
+ * Be told of each like and repost made on the page, with the script's buttons or bsky.app's, and
+ * of one taken back as it failed; also of posts not rendered now, whose data may be kept.
+ * @param {(change: {action: 'like'|'repost', postId: string, on: boolean, recordUri: string}) =>
+ *   void} listener `recordUri` is '' when the record isn't known (yet)
+ */
+export function onPostAction(listener) {
+  actionListeners.add(listener);
+}
+
+function tellListeners(action, postId, { on, recordUri }) {
+  actionListeners.forEach((listener) => listener({ action, postId, on, recordUri }));
+}
+
+/**
+ * Open bsky.app's reply or quote dialog for a rendered post. On a page without a handler, that is
+ * on the post's own page.
+ */
+function compose(kind, post) {
+  if (!post) return false;
+  return host ? host.compose(kind, post) : composeOnPostPage(kind, post);
+}
+
+const NATIVE_POST_URI_REGEX = /\/app\.bsky\.feed\.post\/([^/\s]+)/;
+
+/**
+ * The id of the post one of bsky.app's own like or repost buttons is for, on a page without a
+ * handler: from the address in its item's test id (an item on the Notifications page has no link
+ * to its post), else from the post's time, which links to it.
+ * @param {Element} button
+ * @returns {string|null}
+ */
+export function nativePostIdOfButton(button) {
+  const item = button.closest('[data-testid*="/app.bsky.feed.post/"]');
+  if (item) return NATIVE_POST_URI_REGEX.exec(item.getAttribute('data-testid'))?.[1] ?? null;
+  for (let el = button.parentElement; el; el = el.parentElement) {
+    // Beyond the button's own post
+    if (el.querySelectorAll(NATIVE_LIKE_SELECTOR).length > 1) return null;
+    // The first is the post's own; a quoted post's comes after it
+    const time = el.querySelector(TIMESTAMP_LINK_SELECTOR);
+    if (time) return postIdFromPath(time.getAttribute('href'));
+  }
+  return null;
+}
+
+/**
+ * bsky.app's own copy of a post, on a page without a handler: what holds its buttons. bsky.app
+ * keeps earlier pages hidden, and updates every copy when one is pressed. A repost needs one that
+ * shows, as its menu opens at the button.
+ */
+function nativeCopyOf(uri, action) {
+  const postId = postIdOfUri(uri);
+  const buttons = [...document.querySelectorAll(NATIVE_LIKE_SELECTOR)].filter(
+    (button) => nativePostIdOfButton(button) === postId
+  );
+  const shown = buttons.find((button) => button.getClientRects().length > 0);
+  const button = shown ?? (action === 'like' ? buttons[0] : null);
+  return button?.closest(`:has(${NATIVE_REPOST_SELECTOR})`) ?? null;
+}
+
+/** Whether the repost menu is open, from a button in this element. */
+export function isRepostMenuOpenFrom(el) {
+  return Boolean(repostMenu) && el.contains(repostMenu.button);
 }
 
 /** Forget the page handler, if it is still this one. */
@@ -191,6 +267,7 @@ function buttonsFor(action, uri) {
  */
 function showState(action, uri, state, { pending: busy = false, animate = false } = {}) {
   const spec = ACTIONS[action];
+  tellListeners(action, postIdOfUri(uri), state);
   for (const button of buttonsFor(action, uri)) {
     if (action === 'repost') {
       button.dataset.on = String(state.on);
@@ -352,10 +429,10 @@ async function nativeControl(action, post) {
   };
 }
 
-/** The like and repost records the server has for the post (`viewer.like`, `viewer.repost`). */
-async function fetchViewer(api, uri) {
-  const thread = await api.getThread(uri, { depth: 0, parentHeight: 0 });
-  return thread?.post?.viewer || {};
+/** The post as the server has it, with its like and repost records in `viewer`. */
+async function fetchPost(api, uri) {
+  const [post] = await api.getPosts([uri]);
+  return { ...post, viewer: post?.viewer || {} };
 }
 
 /**
@@ -404,31 +481,36 @@ export async function toggleSidecarAction(button) {
   const focusBefore = document.activeElement;
   let control = null;
   try {
-    const nativePost = host?.nativePostFor(uri) || null;
+    const nativePost = host ? host.nativePostFor(uri) : nativeCopyOf(uri, action);
     control = nativePost ? await nativeControl(action, nativePost) : null;
     let plan = planToggle(wasOn, control ? control.on : null);
-    let viewer = null;
+    let server = null;
     if (plan === 'check') {
       control.cancel();
       await api.login();
-      viewer = await fetchViewer(api, uri);
-      plan = planToggle(wasOn, control.on, Boolean(viewer[action]));
+      server = await fetchPost(api, uri);
+      plan = planToggle(wasOn, control.on, Boolean(server.viewer[action]));
     }
     if (plan === 'native') {
       if (!(await control.toggle())) throw new Error(`bsky.app's ${action} button didn't change`);
     } else if (plan === 'none') {
-      after.recordUri = viewer[action] || '';
+      after.recordUri = server.viewer[action] || '';
     } else {
       control?.cancel();
       await api.login();
       if (wasOn) {
         // A footer updated from bsky.app's buttons doesn't know the record: ask for it
-        const recordUri = before.recordUri || (viewer || (await fetchViewer(api, uri)))[action];
+        const recordUri =
+          before.recordUri || (server || (await fetchPost(api, uri))).viewer[action];
         // No record: the server doesn't have it either, which is what was asked
         if (recordUri) await api[spec.remove](recordUri);
       } else {
-        const record = await api[spec.create](uri, cid);
-        after.recordUri = record?.uri || '';
+        // Made on another page or device since the footer was drawn: a second record would stay
+        // when the first is taken back
+        server ??= await fetchPost(api, uri);
+        const existing = server.viewer[action];
+        if (existing) after.count = server[`${action}Count`] ?? count;
+        after.recordUri = existing || (await api[spec.create](uri, cid))?.uri || '';
       }
     }
     showState(action, uri, after);
@@ -451,20 +533,25 @@ export async function toggleSidecarAction(button) {
 }
 
 /**
- * Show a like or repost made with bsky.app's own buttons on the footers of the same post.
+ * Show a like or repost made with bsky.app's own buttons on the footers of the same post, and
+ * tell the listeners.
  * @param {string} action - 'like' or 'repost'
  * @param {string} postId - The post's record key
  * @param {boolean} on - The state bsky.app is changing to
  */
 export function mirrorNativeAction(action, postId, on) {
+  // The footer's own toggle is in flight: it knows better
+  const isPending = [...pending].some(
+    (key) => key.startsWith(`${action} `) && postIdOfUri(key) === postId
+  );
+  if (isPending) return;
+  tellListeners(action, postId, { on, recordUri: '' });
   const uris = new Set(
     [...document.querySelectorAll(`${ACTION_SELECTOR}[data-action="${action}"]`)]
       .map((button) => button.dataset.uri)
       .filter((uri) => uri && postIdOfUri(uri) === postId)
   );
   for (const uri of uris) {
-    // The footer's own toggle is in flight: it knows better
-    if (pending.has(`${action} ${uri}`)) continue;
     const button = buttonsFor(action, uri)[0];
     if (!button || actionOn(button) === on) continue;
     const count = Number(button.dataset.count) || 0;
@@ -483,17 +570,17 @@ export function mirrorNativeAction(action, postId, on) {
  * shows the state it is leaving.
  */
 function watchNativeClick(target) {
-  if (!host) return;
+  const postIdOf = (button) => (host ? host.postIdForNative(button) : nativePostIdOfButton(button));
   const like = target.closest(NATIVE_LIKE_SELECTOR);
   if (like) {
-    const postId = host.postIdForNative(like);
+    const postId = postIdOf(like);
     const on = nativeLikeOn(like.getAttribute('aria-label'));
     if (postId && on != null) mirrorNativeAction('like', postId, !on);
     return;
   }
   const repost = target.closest(NATIVE_REPOST_SELECTOR);
   if (repost) {
-    lastNativeRepostPostId = host.postIdForNative(repost);
+    lastNativeRepostPostId = postIdOf(repost);
     return;
   }
   const item = target.closest(NATIVE_REPOST_ITEM_SELECTOR);
@@ -677,13 +764,13 @@ function activateMenuItem(item, { keyboard }) {
   let { button } = menu;
   // Re-rendered while the menu was open: the same post's new button
   if (!button.isConnected) button = buttonsFor('repost', button.dataset.uri)[0] || button;
-  closeSidecarRepostMenu({ focus: keyboard });
+  closeSidecarRepostMenu({ focus: keyboard || Boolean(button.closest(KEEP_FOCUS_SELECTOR)) });
   if (item.dataset.item === 'repost') {
     toggleSidecarAction(button);
     return;
   }
   const post = button.closest(RENDERED_POST_SELECTOR);
-  if (!post || !host?.compose('quote', post)) notify("Couldn't open the quote dialog");
+  if (!compose('quote', post)) notify("Couldn't open the quote dialog");
 }
 
 /**
@@ -749,13 +836,14 @@ function onClick(event) {
     return;
   }
   const button = target.closest(ACTION_SELECTOR);
-  const compose = button ? null : target.closest(COMPOSE_SELECTOR);
-  if (button || compose) {
+  const composeButton = button ? null : target.closest(COMPOSE_SELECTOR);
+  if (button || composeButton) {
     // Not the post's own click (bsky.app opens a feed item's post) nor the script's
     event.preventDefault();
     event.stopPropagation();
     // A mouse click leaves the keyboard with the script's navigation, not on the button
-    if (event.detail > 0) (button || compose).blur();
+    const pressed = button || composeButton;
+    if (event.detail > 0 && !pressed.closest(KEEP_FOCUS_SELECTOR)) pressed.blur();
     if (button?.dataset.action === 'repost') {
       // The button opens and closes its menu
       const open = repostMenu?.button === button;
@@ -764,9 +852,9 @@ function onClick(event) {
     } else if (button) {
       toggleSidecarAction(button);
     } else {
-      const post = compose.closest(RENDERED_POST_SELECTOR);
-      if (!post || !host?.compose(compose.dataset.compose, post)) {
-        notify(`Couldn't open the ${compose.dataset.compose} dialog`);
+      const kind = composeButton.dataset.compose;
+      if (!compose(kind, composeButton.closest(RENDERED_POST_SELECTOR))) {
+        notify(`Couldn't open the ${kind} dialog`);
       }
     }
     return;

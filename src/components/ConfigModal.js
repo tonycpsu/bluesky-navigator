@@ -405,7 +405,7 @@ const CONFIG_SCHEMA = {
         label: 'Alert on new trending topics',
         type: 'checkbox',
         default: false,
-        help: 'Show a toast when a new topic matches the keywords or categories below, and one an hour for the other new topics (needs Toast notifications)',
+        help: 'Tell you in the status bar when a new topic matches the keywords or categories below, and once an hour about the other new topics. With Toast notifications on, also in a toast',
         showWhen: { trendingTopics: true },
       },
       topicKeywords: {

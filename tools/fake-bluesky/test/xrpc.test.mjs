@@ -390,6 +390,8 @@ test('notifications come from the world and updateSeen marks them read', () => {
   const list = call('app.bsky.notification.listNotifications').json;
   assert.equal(list.notifications.length, 2);
   assert.equal(list.notifications[0].author.handle, 'tobias.test');
+  // bsky.app refuses the whole answer with another kind of profile
+  assert.equal(list.notifications[0].author.$type, 'app.bsky.actor.defs#profileView');
   assert.equal(list.notifications[0].isRead, false);
   assert.equal(list.notifications[0].record.$type, 'app.bsky.feed.like');
   assert.equal(list.notifications[0].record.subject.uri, mine);

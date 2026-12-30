@@ -176,11 +176,10 @@ test.describe('real-server smoke', () => {
     await expect(feed.feedItems.first()).toBeVisible();
   });
 
-  // On the feed the script shows #statusBar; the global statusbar is hidden there by design.
   test("the script's statusbar appears (the script loads under Tampermonkey)", async ({
     authenticatedPage: page,
   }) => {
-    await expect(page.locator('#statusBar')).toBeVisible();
+    await expect(feed.statusbar).toBeVisible();
   });
 
   test('j then k moves the selection down and back', async () => {

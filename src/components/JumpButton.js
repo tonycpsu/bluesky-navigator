@@ -1,6 +1,7 @@
 // JumpButton.js - Floating jump button for mobile view
 
 import { announceToScreenReader } from '../utils.js';
+import { BAR_CHANGED_EVENT } from './followCenterColumn.js';
 
 const BUTTON_ID = 'bsky-navigator-jump-button';
 const LONG_PRESS_MS = 500;
@@ -9,12 +10,15 @@ const CLICK_WINDOW_MS = 400;
 const EDGE_GAP = 16;
 const FALLBACK_TAB_BAR_HEIGHT = 72;
 const COMPOSE_SELECTOR = '[data-testid="composeFAB"]';
-// The script's own overlays plus Bluesky's dialogs (the image viewer is one)
+// What the button makes way for: the script's own overlays plus Bluesky's dialogs (the image
+// viewer is one)
 const OVERLAY_SELECTOR = [
   '.config-modal',
   '.bottom-sheet',
   '[data-testid="lightbox"]',
   '[role="dialog"][aria-modal="true"]',
+  // The notification bar's, which covers most of a phone's screen
+  '.bsky-nav-bar-panel',
 ].join(', ');
 
 /**
@@ -77,6 +81,7 @@ export class JumpButton {
     this.countEl = button.querySelector('.bsky-nav-jump-count');
 
     window.addEventListener('resize', this.scheduleUpdate);
+    document.addEventListener(BAR_CHANGED_EVENT, this.scheduleUpdate);
     // Overlays (settings, action sheet, image viewer) come and go as body descendants
     this.overlayObserver = new MutationObserver(this.scheduleUpdate);
     this.overlayObserver.observe(document.body, { childList: true, subtree: true });
@@ -91,6 +96,7 @@ export class JumpButton {
     if (this.updateFrame) window.cancelAnimationFrame(this.updateFrame);
     this.updateFrame = null;
     window.removeEventListener('resize', this.scheduleUpdate);
+    document.removeEventListener(BAR_CHANGED_EVENT, this.scheduleUpdate);
     if (this.overlayObserver) this.overlayObserver.disconnect();
     this.overlayObserver = null;
     if (this.el) this.el.remove();
@@ -133,7 +139,7 @@ export class JumpButton {
     this.place();
   }
 
-  /** Bottom right, above Bluesky's bottom tab bar and clear of the compose button. */
+  /** Bottom right, above the status bar over Bluesky's tab bar and clear of the compose button. */
   place() {
     let tabBarHeight = FALLBACK_TAB_BAR_HEIGHT;
     const home = [...document.querySelectorAll('a[aria-label="Home"], [aria-label="Home"]')].find(
@@ -147,9 +153,8 @@ export class JumpButton {
       const rect = tabBar.getBoundingClientRect();
       if (rect.height > 0) tabBarHeight = Math.max(0, window.innerHeight - rect.top);
     }
-    let bottom = tabBarHeight + EDGE_GAP;
     this.el.style.right = `${EDGE_GAP}px`;
-    this.el.style.bottom = `${bottom}px`;
+    this.el.style.bottom = `calc(${tabBarHeight + EDGE_GAP}px + var(--bsky-nav-bar-height))`;
 
     const compose = document.querySelector(COMPOSE_SELECTOR);
     const fab = compose?.getBoundingClientRect();
@@ -161,8 +166,7 @@ export class JumpButton {
         own.top < fab.bottom &&
         own.bottom > fab.top;
       if (overlaps) {
-        bottom = window.innerHeight - fab.top + EDGE_GAP;
-        this.el.style.bottom = `${bottom}px`;
+        this.el.style.bottom = `${window.innerHeight - fab.top + EDGE_GAP}px`;
       }
     }
   }

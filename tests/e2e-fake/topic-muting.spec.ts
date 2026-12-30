@@ -568,7 +568,9 @@ test.describe('the feed without them', () => {
     await expect.poll(selectedNumber(feed)).toBe(4);
     await expect(page.locator('#itemCountStats')).toHaveText(/^\s*3\/6 \(\s*\d+ new\)\s*$/);
     await expect(
-      page.locator('#bsky-navigator-toolbar .feed-map-segment, #statusBar .feed-map-segment')
+      page
+        .locator('#bsky-navigator-toolbar, #bsky-navigator-global-statusbar')
+        .locator('.feed-map-segment')
     ).toHaveCount(6);
   });
 
@@ -586,6 +588,17 @@ test.describe('the feed without them', () => {
     await expect.poll(selectedNumber(feed)).toBe(2);
     await expect(page.locator('#itemCountStats')).toContainText('2/8');
     expect(await seenIds(fake)).not.toContain(rkeyOf(fake.refs.feed[4]));
+  });
+
+  test('the count is in the status bar on Home only', async ({ page }) => {
+    await shows(page, LEFT);
+    const bar = page.locator('#bsky-navigator-global-statusbar');
+    await expect(bar.locator(COUNT)).toBeVisible();
+    await page.locator('nav a[href="/notifications"]').first().click();
+    await expect(bar).toContainText('Notifications');
+    await expect(countOf(page)).toHaveCount(0);
+    await page.locator('nav a[href="/"]').first().click();
+    await expect(bar.locator(COUNT)).toHaveText('2 in muted topics');
   });
 
   test('the count shows them under their line, and hides them again', async ({ page }) => {
@@ -728,16 +741,18 @@ test.describe('the feed without them', () => {
 test.describe('on a phone', () => {
   test.use({ world: base(8, [2, 5]), mobile: true });
 
-  test('the count fits beside the position, in one row', async ({ page }) => {
+  test('the count fits beside the position, in one row of the panel', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 800 });
     await shows(page, numbers(1, 8, 2, 5));
+    await page.locator('.bsky-nav-bar-toggle').tap();
+    await expect(countOf(page)).toBeVisible();
     const box = async (locator: Locator) => (await locator.boundingBox())!;
     const count = await box(countOf(page));
-    const position = await box(page.locator('#infoIndicator'));
-    const settings = await box(page.locator('#preferencesIndicator'));
+    const position = await box(page.locator('#itemCountStats'));
     expect(count.x).toBeGreaterThan(position.x + position.width - 1);
-    expect(count.x + count.width).toBeLessThanOrEqual(settings.x);
-    expect(settings.y).toBeLessThan(count.y + count.height);
+    expect(count.x + count.width).toBeLessThanOrEqual(375);
+    expect(position.y).toBeLessThan(count.y + count.height);
+    expect(position.y + position.height).toBeGreaterThan(count.y);
   });
 });
 

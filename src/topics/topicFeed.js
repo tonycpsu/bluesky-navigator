@@ -80,7 +80,8 @@ function isMutedQuote(post) {
   return Boolean(post.author?.viewer?.mutedOnlyQuoteposts) && isQuotePost(post);
 }
 
-function isLoggedInOnly(post) {
+/** Whether a post must not be shown without a login, as its author asked. */
+export function isLoggedInOnly(post) {
   return [...(post.labels || []), ...(post.author?.labels || [])].some(
     (label) => label.val === LOGGED_IN_ONLY_LABEL
   );

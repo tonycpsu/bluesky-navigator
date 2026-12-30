@@ -1,11 +1,9 @@
-/* global $ */
-
-import { escapeHtml } from '../../utils.js';
+import { pageName } from './pageName.js';
 
 /**
  * PostUIAdapter - Adapter for post detail pages
  *
- * Shows minimal toolbar and displays post author info in status bar.
+ * Hides the toolbar and names the post's author in the status bar.
  */
 class PostUIAdapter {
   constructor() {
@@ -27,19 +25,14 @@ class PostUIAdapter {
   activate(handler) {
     this.handler = handler;
 
-    // Show status bar, hide toolbar (minimal UI for post pages)
+    // Hide toolbar (minimal UI for post pages)
     this.uiManager.getToolbarDiv().hide();
-    this.uiManager.getStatusBar().show();
 
     // Hide toolbar rows
     this.uiManager.hideToolbarRow1();
     this.uiManager.hideToolbarRow2();
 
-    // Clear status bar left section (right section has persistent preferences icon)
-    this.uiManager.getStatusBarLeft().empty();
-
-    // Update status bar with post info
-    this.updateInfoText();
+    this.uiManager.setPageName(pageName());
   }
 
   /**
@@ -47,22 +40,6 @@ class PostUIAdapter {
    */
   deactivate() {
     this.handler = null;
-  }
-
-  /**
-   * Update status bar with post info
-   */
-  updateInfoText() {
-    // Extract author from URL: /profile/{handle}/post/{postId}
-    const path = window.location.pathname;
-    const match = path.match(/\/profile\/([^/]+)\/post\//);
-
-    if (match) {
-      const author = match[1];
-      this.uiManager.setInfoText(`Post by @${escapeHtml(author)}`);
-    } else {
-      this.uiManager.setInfoText('Post detail');
-    }
   }
 }
 

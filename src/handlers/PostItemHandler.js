@@ -1,14 +1,8 @@
 // PostItemHandler.js - Handler for individual post/thread pages
 
-import {
-  ItemHandler,
-  PENDING_QUOTE_KEY,
-  PENDING_REPLY_KEY,
-  headerRowOf,
-  isHidden,
-  postOfHref,
-} from './ItemHandler.js';
+import { ItemHandler, headerRowOf, isHidden, postOfHref } from './ItemHandler.js';
 import { isUserTyping, isModalOpen, announceToScreenReader } from '../utils.js';
+import { PENDING_QUOTE_KEY, PENDING_REPLY_KEY } from '../pendingComposer.js';
 import { TIMESTAMP_LINK_SELECTOR } from '../timestampAge.js';
 import { showMessageToast } from '../markdownLinks/backupPost.js';
 import { watchService, WATCH_CHANGED_EVENT } from '../watch/WatchService.js';
@@ -355,6 +349,8 @@ export class PostItemHandler extends ItemHandler {
     const scope = root?.jquery ? root[0] : root;
     if (!scope?.querySelectorAll) return;
     scope.querySelectorAll('.sidecar-post[data-uri]').forEach((post) => {
+      // Its row in the notification bar says whether it is read
+      if (post.closest('.bsky-nav-bar-panel')) return;
       const isNew = this.isNewReply(rkeyOfUri(post.getAttribute('data-uri')));
       const anchor = isNew ? post.querySelector('.sidecar-post-timestamp') : null;
       setNewReplyMark(post, isNew, anchor);

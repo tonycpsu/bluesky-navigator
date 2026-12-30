@@ -5,6 +5,7 @@ import { HARMLESS, harmlessBody } from './allowlist.mjs';
 import {
   feedViewPost,
   postView,
+  profileView,
   profileViewBasic,
   profileViewDetailed,
   threadView,
@@ -728,7 +729,7 @@ export function createFakeBluesky(world, options = {}) {
     const view = {
       uri: n.uri,
       cid: n.cid ?? cidFor(n.uri),
-      author: profileViewBasic(world, world.resolve(n.author)),
+      author: profileView(world, world.resolve(n.author)),
       reason: n.reason,
       record: n.record ?? defaultRecord(n),
       isRead: Boolean(n.isRead),

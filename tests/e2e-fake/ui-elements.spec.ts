@@ -1,7 +1,6 @@
 /**
  * The script's own UI on the home feed against the fake Bluesky: the toolbar with its filter box,
- * the feed's status bar (`#statusBar`; the global status bar is hidden on the feed by design) with
- * the preferences icon, and the selection styling on the posts of a known five-post world.
+ * the status bar with the preferences icon, and the selection styling on the posts of a known five-post world.
  */
 
 import { worldBuilder } from '../../tools/fake-bluesky/index.mjs';
@@ -19,10 +18,10 @@ test.describe('toolbar', () => {
     await expect(feed.toolbar.locator('#bsky-navigator-search')).toBeVisible();
   });
 
-  test("a profile keeps its own, and Home's bars stay away, after leaving Home early", async ({
+  test("a profile keeps its own, and Home's stays away, after leaving Home early", async ({
     page,
   }) => {
-    await expect(page.locator('#statusBar')).toBeVisible();
+    await expect(new FeedPage(page).toolbar).toBeVisible();
     const post = page.locator('[data-testid^="feedItem-by-"]').first();
     await post.locator('a[href^="/profile/"]:not([href*="/post/"])').first().click();
     await expect(page).toHaveURL(/\/profile\/[^/]+$/);
@@ -31,25 +30,24 @@ test.describe('toolbar', () => {
     await expect(toolbar).toBeVisible();
     const own = await toolbar.elementHandle();
 
-    // Home tries a last time to place its bars 10 seconds after it opened
+    // Home tries a last time to place its toolbar 10 seconds after it opened
     await page.clock.runFor(11_000);
     expect(await own!.evaluate((el) => el.isConnected)).toBe(true);
     // Hidden ones count too: bsky.app keeps Home in the page
     await expect(toolbar).toHaveCount(1);
-    await expect(page.locator('#statusBar')).toHaveCount(0);
+    await expect(new FeedPage(page).statusbar).toHaveCount(1);
   });
 });
 
 test.describe('status bar', () => {
-  test("the feed's status bar is shown and the global one is hidden", async ({ page }) => {
+  test('is visible with the post counts in it', async ({ page }) => {
     const feed = new FeedPage(page);
-    await expect(page.locator('#statusBar')).toBeVisible();
-    await expect(feed.statusbar).toBeAttached();
-    await expect(feed.statusbar).toBeHidden();
+    await expect(feed.statusbar).toBeVisible();
+    await expect(feed.statusbar.locator('#itemCountStats')).toContainText(`1/${POSTS}`);
   });
 
   test('clicking the preferences icon opens the config modal', async ({ page }) => {
-    const icon = page.locator('#statusBar #preferencesIndicator');
+    const icon = new FeedPage(page).statusbar.locator('#globalPreferencesIndicator');
     await expect(icon).toBeVisible();
     await icon.click();
     await expect(page.locator('.config-modal')).toBeVisible();

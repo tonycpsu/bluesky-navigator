@@ -7,6 +7,7 @@ Tampermonkey userscript that adds keyboard navigation, read tracking, filtering,
 ```bash
 npm run dev      # Watch mode for development
 npm run build    # Production build
+npm run test:unit  # Unit tests, in about 15 seconds. Brings its own Node 24: the test runner of older ones can hang
 npm test         # Run the fake-backed Playwright tests (same as test:fake)
 npm run test:fake-firefox  # Same specs in Firefox
 ```
@@ -223,8 +224,9 @@ Tests are Playwright specs. Most run against a fake Bluesky (`tools/fake-bluesky
 userscript injected directly: no account, no network login, no Tampermonkey.
 
 ```bash
+npm run test:unit                      # tests/unit and tools/fake-bluesky/test (required in CI too)
 npm run test:fake                      # Chromium, tests/e2e-fake (the required CI check, job `test`)
-npm run test:fake-firefox              # Same specs in Firefox (advisory in CI)
+npm run test:fake-firefox              # Same specs in Firefox (required in CI too)
 npm run test:fake-beta                 # Chromium with bsky.app's beta channel on (advisory in CI)
 npm run test:fake -- --grep "name"     # Single test
 npm run test:real                      # Real-account smoke tests, CI only (see below)
@@ -240,10 +242,10 @@ the test account in `tests/.env` (`BSKY_IDENTIFIER`, `BSKY_APP_PASSWORD`). They 
 Do not run them locally. Never upload their Playwright output (traces can contain login values) and
 never turn `--trace` on for them.
 
-**CI:** `.github/workflows/test.yml` ("Playwright Tests") runs `fake-chromium`,
-`fake-firefox` and `test-beta` on PRs and pushes to main, each split into four parallel parts with
-`--shard`. The required check `test` passes only if all four `fake-chromium` parts pass. The other
-two are advisory (their test steps are `continue-on-error`).
+**CI:** `.github/workflows/test.yml` ("Playwright Tests") runs `unit`, and `fake-chromium`,
+`fake-firefox` and `test-beta`, on PRs and pushes to main, the last three each split into four parallel parts with
+`--shard`. The required check `test` passes only if `unit` and all parts of `fake-chromium` and
+`fake-firefox` pass. `test-beta` is advisory (its test step is `continue-on-error`).
 
 **bsky.app's beta channel:** the `betaChannel` fixture option (default on when
 `FAKE_BETA_CHANNEL=1`, which `test:fake-beta` sets) makes demo.test a beta user: its preferences say

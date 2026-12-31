@@ -1,12 +1,13 @@
 {
   "name": "bluesky-navigator",
   "private": true,
-  "version": "1.0.100+736.0451c063",
+  "version": "1.0.101+737.31f77b84",
   "type": "module",
   "scripts": {
     "dev": "vite build --watch --mode development",
     "build": "vite build",
     "test": "playwright test --config=tests/playwright.config.ts --project=fake",
+    "test:unit": "npx --yes node@^24.22.0 --test \"tests/unit/*.test.mjs\" \"tools/fake-bluesky/test/*.test.mjs\"",
     "test:fake": "playwright test --config=tests/playwright.config.ts --project=fake",
     "test:fake-firefox": "playwright test --config=tests/playwright.config.ts --project=fake-firefox",
     "test:fake-beta": "FAKE_BETA_CHANNEL=1 playwright test --config=tests/playwright.config.ts --project=fake",

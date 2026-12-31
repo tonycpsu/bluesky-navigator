@@ -3,7 +3,7 @@
 A fake Bluesky service that stands in for the real one behind bsky.app's own page in a browser, so
 the userscript can be run against invented accounts and posts: nothing real is shown and nothing is
 posted anywhere. The walkthrough video (`tools/walkthrough/`) records against it; the end-to-end
-tests can run against it too. Run the unit tests with `node --test tools/fake-bluesky/test`.
+tests can run against it too. Its own tests run with `npm run test:unit`.
 
 ## Using it
 

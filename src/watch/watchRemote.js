@@ -59,6 +59,14 @@ export function normalizeTime(value) {
   return isNaN(t) ? value : new Date(t).toISOString();
 }
 
+/** Normalize when the first check was through (optional), or drop it if it is no time. */
+function cleanBaselinedAt(parsed) {
+  if (!('baselinedAt' in parsed)) return;
+  const at = normalizeTime(parsed.baselinedAt);
+  if (typeof at === 'string' && !isNaN(Date.parse(at))) parsed.baselinedAt = at;
+  else delete parsed.baselinedAt;
+}
+
 const queries = recordQueries({
   table: 'watch',
   idField: 'postId',
@@ -78,7 +86,7 @@ export const buildWatchCleanupQuery = queries.buildCleanup;
  * Turn remote rows into a WatchMap. Drops the record `id`, skips rows without a valid
  * postId, fills missing `known`/`unseen` arrays (the record's own and those of its optional
  * `reposts`/`quotes` sub-records), drops invalid read marks, cleans up the optional
- * `depth`, `branches`, `skipped` and `seenBatch` (dropped when it has no valid `at` or no usable replies) and normalizes
+ * `baselinedAt`, `depth`, `branches`, `skipped` and `seenBatch` (dropped when it has no valid `at` or no usable replies) and normalizes
  * timestamps (so an unchanged record compares equal to the local copy).
  * @param {object[]} rows
  * @returns {object} WatchMap
@@ -110,7 +118,9 @@ export function parseWatchRows(rows) {
         unseen: Array.isArray(sub.unseen) ? sub.unseen.map(cleanEntry) : [],
       };
       if ('knownBefore' in sub) parsed[kind].knownBefore = normalizeTime(sub.knownBefore);
+      cleanBaselinedAt(parsed[kind]);
     }
+    cleanBaselinedAt(parsed);
     // What the watch reports (optional; records from older versions follow the settings)
     if (!parsed.kinds || typeof parsed.kinds !== 'object' || Array.isArray(parsed.kinds)) {
       delete parsed.kinds;

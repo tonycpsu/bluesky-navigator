@@ -422,6 +422,40 @@ div#bsky-navigator-toolbar {
     overflow: visible;
 }
 
+/* On desktop nothing in the toolbar may reach out of the feed's column: Bluesky's right column begins
+   there, and is on top of it. The search field gives way first, then the filter pill (its text is cut
+   off), and suggestions grow to the left. */
+@media only screen and (min-width: 801px) {
+    .toolbar-row {
+        box-sizing: border-box;
+    }
+
+    .toolbar-row > .toolbar-icon {
+        /* With its padding as wide as its image */
+        min-width: 8px;
+    }
+
+    .toolbar-row > .search-wrapper {
+        /* So much more than the pill that a short text in it isn't cut off by a fraction of a pixel */
+        flex: 0 10000 auto;
+    }
+
+    .toolbar-row > .filter-pill {
+        min-width: 0;
+    }
+
+    .toolbar-row .saved-searches-btn,
+    .toolbar-row .save-search-btn,
+    .toolbar-row .filter-pill-clear {
+        flex: none;
+    }
+
+    .toolbar-row .ui-autocomplete {
+        left: auto !important;
+        right: 0 !important;
+    }
+}
+
 /* Shared behavior of the toolbar / status bar controls. Bluesky's hashed utility
    classes used to supply this; the explicit equivalents live here instead. */
 .toolbar-icon {
@@ -958,6 +992,7 @@ div:has(> .proactive-unroll-root) > :not(.proactive-unroll-root, .unrolled-repli
    ========================================================================== */
 
 .fixed-sidecar-panel {
+    box-sizing: border-box;
     position: fixed;
     top: 60px;
     right: 16px; /* Default fallback, JS will override */
@@ -984,6 +1019,12 @@ div:has(> .proactive-unroll-root) > :not(.proactive-unroll-root, .unrolled-repli
     opacity: 1 !important;
     transform: translateX(0) !important;
     pointer-events: auto !important;
+}
+
+/* Not even its header fits above the status bar and its open list (ItemHandler.js). It keeps its
+   size and scroll position for when there is room again. */
+.fixed-sidecar-panel.no-room {
+    visibility: hidden;
 }
 
 .fixed-sidecar-panel-header {
@@ -7288,14 +7329,16 @@ html:not([data-bsky-nav-theme="dim"]):not([data-bsky-nav-theme="dark"]) .bsky-na
   overflow: visible;
 }
 
-/* Status bar - fixed at the bottom of the window, as wide as the center column
-   (src/components/followCenterColumn.js sets left and width; full width without) */
+/* Status bar - fixed at the bottom of the window, from the left edge of the center column to the
+   window's right edge, or as wide as the column on narrow screens
+   (src/components/followCenterColumn.js sets left and that width; full width without) */
 .bsky-navigator-global-statusbar {
   box-sizing: border-box;
   position: fixed;
   bottom: var(--bsky-nav-bar-bottom);
   left: 0;
-  width: 100%;
+  /* Not a width: this ends before the scrollbar, and follows as that comes and goes */
+  right: 0;
   /* As all of Bluesky's elements: those after it, such as dialogs, cover it (UIManager.js) */
   z-index: 0;
   background-color: var(--bsky-nav-bg);
@@ -7313,6 +7356,23 @@ html:not([data-bsky-nav-theme="dim"]):not([data-bsky-nav-theme="dark"]) .bsky-na
 /* The page ends above the bar: Bluesky's screens get that much more room */
 body:not(.bsky-nav-route-messages) main[role="main"] [style*="min-height: 100dvh"] {
   padding-bottom: var(--bsky-nav-page-end);
+}
+
+/* Bluesky's right column, which comes after the bar and so would cover it, ends above it and its
+   open panel, and scrolls as a whole when it doesn't fit: Bluesky lets only the list of feeds in it
+   scroll, and that would be too low to use where the panel leaves little room. */
+body:not(.bsky-nav-route-messages)
+  div[style*="position: fixed"][style*="left: 50%"]:is([style*="width: 330px"], [style*="width: 280px"]) {
+  max-height: calc(100vh - var(--bsky-nav-bar-top)) !important;
+  overflow: hidden auto;
+  scrollbar-width: thin;
+}
+
+body:not(.bsky-nav-route-messages)
+  div[style*="position: fixed"][style*="left: 50%"]:is([style*="width: 330px"], [style*="width: 280px"])
+  > div[style*="overflow-y: auto"] {
+  flex: none !important;
+  overflow: visible !important;
 }
 
 /* Bluesky's round "back to top" button floats 50px above the bottom: up if the bar is higher */
@@ -7984,6 +8044,63 @@ button.bsky-nav-bar-main[aria-expanded="true"]::before {
   vertical-align: -1px;
 }
 
+/* Likes and reposts have both icons, one of them hidden */
+.bsky-nav-bar-repost-icon,
+.bsky-nav-bar-reposts .bsky-nav-bar-like-icon {
+  display: none;
+}
+
+.bsky-nav-bar-reposts .bsky-nav-bar-repost-icon {
+  display: inline;
+}
+
+/* Who liked, followed or wrote: while collapsed, in place of their rows */
+.bsky-nav-bar-who {
+  display: flex;
+  flex: 1 1 0;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.bsky-nav-bar-who:has(> .bsky-nav-bar-names:empty) {
+  display: none;
+}
+
+.bsky-nav-bar-names {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--bsky-nav-text-medium);
+  text-overflow: ellipsis;
+}
+
+/* The title says what is in it, before the names */
+.bsky-nav-bar-group:is(.bsky-nav-bar-group-followers, .bsky-nav-bar-group-answers) .bsky-nav-bar-title {
+  flex: 0 1 auto;
+  max-width: none;
+}
+
+/* Below the words of the liked post, which are on the first line with the title */
+.bsky-nav-bar-group-likes .bsky-nav-bar-main {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+
+.bsky-nav-bar-group-likes .bsky-nav-bar-who {
+  flex-basis: 100%;
+}
+
+/* A person's row has no text, so their names have its room */
+.bsky-nav-bar-person :is(.bsky-nav-bar-name, .bsky-nav-bar-handle) {
+  flex: 0 1 auto;
+  max-width: none;
+}
+
+.bsky-nav-bar-person .bsky-nav-bar-name {
+  flex-shrink: 0.5;
+}
+
 .bsky-nav-bar-watch,
 .bsky-nav-bar-mute {
   display: flex;
@@ -8057,9 +8174,11 @@ button.bsky-nav-bar-main[aria-expanded="true"]::before {
 .bsky-nav-bar-post {
   box-sizing: border-box;
   position: relative;
-  flex: 0 0 100%;
+  /* No wider than posts are in the feed, for lines that are good to read. The margin takes the rest,
+     or the row would be beside it. */
+  flex: 0 0 min(100%, 600px);
   min-width: 0;
-  margin-top: 4px;
+  margin: 4px max(0px, 100% - 600px) 0 0;
   padding: 0 0 6px 28px;
 }
 
@@ -8258,6 +8377,11 @@ button.bsky-nav-bar-main[aria-expanded="true"]::before {
 
   /* What says how much is hidden needs its room, or none is left for the text */
   .bsky-nav-bar-item .bsky-nav-bar-main[aria-expanded="false"] :is(.bsky-nav-bar-handle, .bsky-nav-bar-time) {
+    display: none;
+  }
+
+  /* Nor is there with the handle beside "Mentioned you" */
+  .bsky-nav-bar-answer .bsky-nav-bar-main:has(> .bsky-nav-watched-kind) .bsky-nav-bar-handle {
     display: none;
   }
 

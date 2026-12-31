@@ -6,6 +6,9 @@
 // `unseen`. Dismissed, or never news: only in `known`, or as old as `knownBefore`. Skipped: found
 // while its branch was off or it was too deep, only in the optional `skipped: {uri, indexedAt}[]`. That isn't `known`,
 // as another device may list the reply, having heard before this one that it is reported again.
+//
+// The optional `baselinedAt`, of a record and of its `quotes`, is when the first check was through:
+// what it found is known without having been listed (`takenPosts`).
 
 import { mergeBranches, renewBranches } from './branches.js';
 import { isReported, mergeDepth, renewDepth, reportedSince } from './reach.js';
@@ -13,6 +16,7 @@ import { atUriForWatch, findNewReplies } from './replyTree.js';
 import {
   ENGAGEMENT_KINDS,
   breakdownTotal,
+  mergeBaselinedAt,
   mergeListing,
   unseenBreakdown,
   unseenTime,
@@ -275,6 +279,32 @@ export function liveWatches(map) {
 }
 
 /**
+ * Which posts are a live watch's news: those it lists, and those it knows that came after it began to
+ * list their kind, so it did list them. Where the record doesn't tell since when, only the former: a
+ * post that shows twice is better than one that shows nowhere.
+ * @param {object} map WatchMap
+ * @param {{uri: string, at: string}[]} posts `at`: when Bluesky indexed them
+ * @returns {Set<string>} their URIs
+ */
+export function takenPosts(map, posts) {
+  const timeByUri = new Map(posts.map(({ uri, at }) => [uri, timeOf(at)]));
+  const taken = new Set();
+  const take = ({ unseen, known, baselinedAt } = {}, sinceIso) => {
+    for (const { uri } of unseen || []) if (timeByUri.has(uri)) taken.add(uri);
+    if (!baselinedAt) return;
+    const sinceMs = timeOf(laterOf(baselinedAt, sinceIso));
+    for (const uri of known || []) if (timeByUri.get(uri) > sinceMs) taken.add(uri);
+  };
+  for (const record of liveWatches(map)) {
+    // While it reports no replies it knows them without having listed them
+    const isSilent = storedKinds(record)?.replies === false;
+    take(isSilent ? { unseen: record.unseen } : record, record.kindsUpdatedAt);
+    take(record.quotes);
+  }
+  return taken;
+}
+
+/**
  * Whether another post can be watched.
  * @param {object} map WatchMap
  * @returns {boolean}
@@ -384,6 +414,7 @@ export function applyCheck(record, replies, options) {
       {
         ...record,
         baselined: true,
+        ...(!record.baselined && { baselinedAt: nowIso }),
         known,
         knownBefore,
         unseen,
@@ -559,6 +590,7 @@ export function mergeWatch(a, b) {
   );
   const unseen = capUnseen(listed, MAX_UNSEEN_REPLIES, isHiddenIn({ branches, ...depth }));
 
+  const baselinedAt = mergeBaselinedAt(copies.filter((copy) => copy.baselined));
   const engagement = {};
   for (const kind of ENGAGEMENT_KINDS) {
     const merged = mergeListing(kind, copies, newer);
@@ -588,6 +620,7 @@ export function mergeWatch(a, b) {
     lastActivityAt: laterOf(a.lastActivityAt, b.lastActivityAt),
     removedAt: null,
     baselined: Boolean(a.baselined || b.baselined),
+    ...(baselinedAt && { baselinedAt }),
     knownBefore: laterOf(a.knownBefore, b.knownBefore),
     known,
     unseen,

@@ -592,9 +592,10 @@ export class BlueskyAPI {
    * Fetches notifications from the API
    * @param {number} limit - Maximum number of notifications to fetch
    * @param {string} cursor - Pagination cursor
+   * @param {string[]} [reasons] - Only these, such as 'reply'
    * @returns {Promise<{notifications: Array, cursor: string, seenAt: string}>}
    */
-  async getNotifications(limit = 20, cursor = null) {
+  async getNotifications(limit = 20, cursor = null, reasons = null) {
     this.checkRateLimit();
 
     try {
@@ -602,6 +603,7 @@ export class BlueskyAPI {
       if (cursor) {
         params.cursor = cursor;
       }
+      if (reasons) params.reasons = reasons;
       const { data } = await this.agent.listNotifications(params);
       return {
         notifications: data.notifications,

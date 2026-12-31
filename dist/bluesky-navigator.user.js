@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        bluesky-navigator
 // @description Adds Vim-like navigation, read/unread post-tracking, and other features to Bluesky
-// @version     1.0.99+736.485a11d8
+// @version     1.0.100+736.0451c063
 // @author      https://bsky.app/profile/tonyc.org
 // @namespace   https://tonyc.org/
 // @match       https://bsky.app/*
@@ -16,11 +16,11 @@
 // @connect     cdn.bsky.app
 // @grant       GM_setValue
 // @grant       GM_getValue
+// @grant       GM_listValues
 // @grant       GM_addStyle
 // @grant       GM_xmlhttpRequest
 // @grant       unsafeWindow
 // @grant       GM_info
-// @grant       GM_listValues
 // @grant       GM.getValue
 // @grant       GM.setValue
 // @grant       GM.xmlhttpRequest
@@ -160,7 +160,14 @@
     get FEED_CONTAINER_SELECTOR() {
       return `${constants.HOME_SCREEN_SELECTOR} div[data-testid$="FeedPage"] div[style*="removed-body-scroll-bar-size"] > div`;
     },
-    FEED_ITEM_SELECTOR: 'div:not(.css-175oi2r) > div[tabindex="0"][role="link"]:not(.r-1awozwy)',
+    // What bsky.app's posts in a feed are, and other links too, such as the feeds in its right column
+    FEED_LINK_SELECTOR: 'div:not(.css-175oi2r) > div[tabindex="0"][role="link"]:not(.r-1awozwy)',
+    // The posts: those of them in bsky.app's main area. `main` can't come first, as this is also
+    // searched for inside elements and put after other selectors; and jQuery, which matches lists of
+    // elements itself, has no `:is()`.
+    get FEED_ITEM_SELECTOR() {
+      return `${constants.FEED_LINK_SELECTOR}:not(:not(${constants.MAIN_SELECTOR} *))`;
+    },
     LEFT_SIDEBAR_SELECTOR: 'nav[role="navigation"]',
     // The desktop left nav column only. Bluesky positions it with `left: 50%` plus
     // `translateX(-300px) translateX(-100%)`; the bottom tab bar (also
@@ -5807,13 +5814,13 @@
   function isUint8(val) {
     return Number.isInteger(val) && val >= 0 && val < 256;
   }
-  function isObject$4(input) {
+  function isObject$5(input) {
     return input != null && typeof input === "object";
   }
   const ObjectProto = Object.prototype;
   const ObjectToString = Object.prototype.toString;
   function isPlainObject$2(input) {
-    return isObject$4(input) && isPlainProto(input);
+    return isObject$5(input) && isPlainProto(input);
   }
   function isPlainProto(input) {
     const proto = Object.getPrototypeOf(input);
@@ -6000,14 +6007,14 @@
       return value.bytes != null;
     } else {
       try {
-        if (!isObject$4(value))
+        if (!isObject$5(value))
           return false;
         const val = value;
         if (val.version !== 0 && val.version !== 1)
           return false;
         if (!isUint8(val.code))
           return false;
-        if (!isObject$4(val.multihash))
+        if (!isObject$5(val.multihash))
           return false;
         const mh = val.multihash;
         if (!isUint8(mh.code))
@@ -8492,7 +8499,7 @@
   const jsonStringToLex = (val) => {
     return jsonToLex(JSON.parse(val));
   };
-  function isObject$3(v2) {
+  function isObject$4(v2) {
     return v2 != null && typeof v2 === "object";
   }
   function is$type($type, id2, hash) {
@@ -8502,10 +8509,10 @@
     );
   }
   function is$typed$2(v2, id2, hash) {
-    return isObject$3(v2) && "$type" in v2 && is$type(v2.$type, id2, hash);
+    return isObject$4(v2) && "$type" in v2 && is$type(v2.$type, id2, hash);
   }
   function maybe$typed(v2, id2, hash) {
-    return isObject$3(v2) && ("$type" in v2 ? v2.$type === void 0 || is$type(v2.$type, id2, hash) : true);
+    return isObject$4(v2) && ("$type" in v2 ? v2.$type === void 0 || is$type(v2.$type, id2, hash) : true);
   }
   function asPredicate(validate2) {
     return function(v2) {
@@ -50293,11 +50300,11 @@
   }
   const MAX_BRANCHES = 200;
   const KEY_RE = /^[\w.~:-]{1,512}$/;
-  const isObject$2 = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
+  const isObject$3 = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
   const isSetting = (on2) => typeof on2 === "boolean" || on2 === null;
   function ownSetting(record, rkey) {
     const branches = record?.branches;
-    const setting = isObject$2(branches) && Object.hasOwn(branches, rkey) ? branches[rkey] : null;
+    const setting = isObject$3(branches) && Object.hasOwn(branches, rkey) ? branches[rkey] : null;
     return typeof setting?.on === "boolean" ? setting.on : null;
   }
   function isBranchOn(record, path, rkey) {
@@ -50323,7 +50330,7 @@
     );
   }
   function cleanBranches(value) {
-    if (!isObject$2(value)) return void 0;
+    if (!isObject$3(value)) return void 0;
     const valid = Object.entries(value).filter(([key, setting]) => {
       const isUsable = isSetting(setting?.on) && typeof setting.at === "string";
       return KEY_RE.test(key) && isUsable && timeOf$3(setting.at) > 0;
@@ -50436,13 +50443,13 @@
   function profileUrl(who) {
     return `/profile/${profileSegment(who.handle, who.did)}`;
   }
-  const plural$1 = (n2, one, many) => `${n2} ${n2 === 1 ? one : many}`;
+  const plural$2 = (n2, one, many) => `${n2} ${n2 === 1 ? one : many}`;
   function activitySummary({ replies = 0, reposts = 0, quotes = 0 } = {}) {
     const parts = [];
-    if (replies > 0) parts.push(plural$1(replies, "new reply", "new replies"));
+    if (replies > 0) parts.push(plural$2(replies, "new reply", "new replies"));
     if (reposts > 0) {
       parts.push(
-        plural$1(
+        plural$2(
           reposts,
           parts.length ? "repost" : "new repost",
           parts.length ? "reposts" : "new reposts"
@@ -50451,7 +50458,7 @@
     }
     if (quotes > 0) {
       parts.push(
-        plural$1(quotes, parts.length ? "quote" : "new quote", parts.length ? "quotes" : "new quotes")
+        plural$2(quotes, parts.length ? "quote" : "new quote", parts.length ? "quotes" : "new quotes")
       );
     }
     return parts.join(", ");
@@ -50699,7 +50706,7 @@
   }
   const HIDE_READ_AFTER_MS = 24 * 60 * 60 * 1e3;
   const REMOVE_READ_AFTER_MS = 7 * 24 * 60 * 60 * 1e3;
-  function laterOf$4(a2, b2) {
+  function laterOf$5(a2, b2) {
     if (!a2) return b2;
     if (!b2) return a2;
     return timeOf$3(b2) > timeOf$3(a2) ? b2 : a2;
@@ -50712,10 +50719,10 @@
     return !entry.readAt || timeOf$3(entry.unreadAt) > timeOf$3(entry.readAt);
   }
   function withRead(entry, atIso) {
-    return withMarks(entry, laterOf$4(entry.readAt, atIso), entry.unreadAt);
+    return withMarks(entry, laterOf$5(entry.readAt, atIso), entry.unreadAt);
   }
   function readNow(entry, nowIso) {
-    return withMarks(entry, laterOf$4(nowIso, entry.unreadAt), entry.unreadAt);
+    return withMarks(entry, laterOf$5(nowIso, entry.unreadAt), entry.unreadAt);
   }
   function unreadNow(entry, nowIso) {
     const read2 = timeOf$3(entry.readAt);
@@ -50723,7 +50730,7 @@
     return withMarks(entry, entry.readAt, unreadAt);
   }
   function mergeMarks(a2, b2) {
-    return withMarks(a2, laterOf$4(a2.readAt, b2.readAt), laterOf$4(a2.unreadAt, b2.unreadAt));
+    return withMarks(a2, laterOf$5(a2.readAt, b2.readAt), laterOf$5(a2.unreadAt, b2.unreadAt));
   }
   function isReadFor(entry, ms2, nowMs) {
     return !isUnread(entry) && nowMs - timeOf$3(entry.readAt) >= ms2;
@@ -50756,7 +50763,7 @@
     const t2 = timestamp ? Date.parse(timestamp) : NaN;
     return isNaN(t2) ? 0 : t2;
   }
-  function laterOf$3(a2, b2) {
+  function laterOf$4(a2, b2) {
     if (!a2) return b2 || null;
     if (!b2) return a2;
     return timeOf$2(b2) > timeOf$2(a2) ? b2 : a2;
@@ -50802,12 +50809,17 @@
   function applyListing(kind, state2, result, options) {
     const { nowIso, selfDid, readTimeOf = () => void 0 } = options;
     const count2 = Number.isFinite(result?.count) ? result.count : 0;
-    const listed = [...result?.listed || []].filter((item) => listedKey(kind, item)).reverse();
+    const listed2 = [...result?.listed || []].filter((item) => listedKey(kind, item)).reverse();
     if (!state2) {
-      const known = capKnown([...new Set(listed.map((item) => listedKey(kind, item)))]);
-      const baseline = { count: count2, known, unseen: [] };
+      const known = capKnown([...new Set(listed2.map((item) => listedKey(kind, item)))]);
+      const baseline = {
+        count: count2,
+        known,
+        unseen: [],
+        ...kind === "quotes" && { baselinedAt: nowIso }
+      };
       if (kind === "quotes") {
-        baseline.knownBefore = result?.more && listed.length > 0 ? listed[0].indexedAt || null : null;
+        baseline.knownBefore = result?.more && listed2.length > 0 ? listed2[0].indexedAt || null : null;
       }
       return { state: baseline, found: [], changed: true };
     }
@@ -50818,7 +50830,7 @@
     const seenKeys = /* @__PURE__ */ new Set();
     const found = [];
     const added = [];
-    for (const item of listed) {
+    for (const item of listed2) {
       const key = listedKey(kind, item);
       if (seenKeys.has(key) || isKnownListed(kind, state2, item)) continue;
       seenKeys.add(key);
@@ -50865,6 +50877,10 @@
     }
     return { record: next, newReposts: fresh.reposts, newQuotes: fresh.quotes, changed };
   }
+  function mergeBaselinedAt(copies) {
+    if (copies.some((copy) => !copy.baselinedAt)) return void 0;
+    return copies.reduce((latest2, copy) => laterOf$4(latest2, copy.baselinedAt), void 0);
+  }
   function mergeListing(kind, copies, newer) {
     const states = copies.map((c2) => c2[kind]).filter(Boolean);
     if (states.length === 0) return void 0;
@@ -50876,19 +50892,21 @@
       byKey.set(key, byKey.has(key) ? mergeMarks(byKey.get(key), entry) : entry);
     }
     const knows = (s2, key) => (s2.known || []).includes(key);
-    const listed = [...byKey.entries()].filter(
+    const listed2 = [...byKey.entries()].filter(
       ([key]) => !states.some(
         (s2) => knows(s2, key) && !(s2.unseen || []).some((u2) => unseenKey(kind, u2) === key)
       )
     ).map(([, entry]) => entry).sort((x2, y2) => timeOf$2(unseenTime(kind, x2)) - timeOf$2(unseenTime(kind, y2)));
-    const unseen = capUnseen(listed, MAX_UNSEEN_ENGAGEMENT);
+    const unseen = capUnseen(listed2, MAX_UNSEEN_ENGAGEMENT);
     const merged = {
       count: (newer[kind] ?? states[0]).count,
       known,
       unseen
     };
     if (kind === "quotes") {
-      merged.knownBefore = states.reduce((t2, s2) => laterOf$3(t2, s2.knownBefore), null);
+      merged.knownBefore = states.reduce((t2, s2) => laterOf$4(t2, s2.knownBefore), null);
+      const baselinedAt = mergeBaselinedAt(states);
+      if (baselinedAt) merged.baselinedAt = baselinedAt;
     }
     return merged;
   }
@@ -51026,8 +51044,8 @@
     for (const [postId, record] of Object.entries(isPlainObject$1(map) ? map : {})) {
       if (!isPlainObject$1(record) || record.removedAt) continue;
       const current2 = (record.unseen || []).filter((reply) => !isReadHidden(reply, nowMs));
-      const listed = [...batches[postId]?.replies || [], ...current2];
-      const replies = cleanReplies(listed, Infinity);
+      const listed2 = [...batches[postId]?.replies || [], ...current2];
+      const replies = cleanReplies(listed2, Infinity);
       if (replies.length > 0) result[postId] = { at: replies.at(-1).indexedAt, replies };
     }
     return result;
@@ -51055,7 +51073,7 @@
   const MAX_SKIPPED_REPLIES = 500;
   const WATCH_EXPIRY_MS = 30 * 24 * 60 * 60 * 1e3;
   const WATCH_TOMBSTONE_TTL_MS = 30 * 24 * 60 * 60 * 1e3;
-  function laterOf$2(a2, b2) {
+  function laterOf$3(a2, b2) {
     if (!a2) return b2 || null;
     if (!b2) return a2;
     return timeOf$3(b2) > timeOf$3(a2) ? b2 : a2;
@@ -51212,11 +51230,27 @@
       updatedAt: nowIso
     });
   }
-  function isLive(record) {
+  function isLive$1(record) {
     return Boolean(record) && !record.removedAt;
   }
   function liveWatches(map) {
-    return Object.values(map || {}).filter(isLive);
+    return Object.values(map || {}).filter(isLive$1);
+  }
+  function takenPosts(map, posts) {
+    const timeByUri = new Map(posts.map(({ uri: uri2, at: at2 }) => [uri2, timeOf$3(at2)]));
+    const taken = /* @__PURE__ */ new Set();
+    const take = ({ unseen, known, baselinedAt } = {}, sinceIso) => {
+      for (const { uri: uri2 } of unseen || []) if (timeByUri.has(uri2)) taken.add(uri2);
+      if (!baselinedAt) return;
+      const sinceMs = timeOf$3(laterOf$3(baselinedAt, sinceIso));
+      for (const uri2 of known || []) if (timeByUri.get(uri2) > sinceMs) taken.add(uri2);
+    };
+    for (const record of liveWatches(map)) {
+      const isSilent = storedKinds(record)?.replies === false;
+      take(isSilent ? { unseen: record.unseen } : record, record.kindsUpdatedAt);
+      take(record.quotes);
+    }
+    return taken;
   }
   function canAddWatch(map) {
     return liveWatches(map).length < MAX_WATCHES;
@@ -51283,7 +51317,7 @@
     }
     let knownBefore = record.knownBefore ?? null;
     if (known.length > MAX_KNOWN_REPLIES && replies.length > 0) {
-      for (const r2 of replies) knownBefore = laterOf$2(knownBefore, r2.indexedAt);
+      for (const r2 of replies) knownBefore = laterOf$3(knownBefore, r2.indexedAt);
       const fetched = new Set(replies.map((r2) => r2.uri));
       known = [
         ...known.filter((uri2) => !fetched.has(uri2)),
@@ -51298,6 +51332,7 @@
         {
           ...record,
           baselined: true,
+          ...!record.baselined && { baselinedAt: nowIso },
           known,
           knownBefore,
           unseen,
@@ -51353,7 +51388,7 @@
     return { ...record, reposts: { ...record.reposts, unseen: [] }, updatedAt: nowIso };
   }
   function removeWatch(record, nowIso) {
-    return tombstone(record, laterOf$2(record.watchedAt, nowIso));
+    return tombstone(record, laterOf$3(record.watchedAt, nowIso));
   }
   function restoreWatch(record, stopped, nowIso) {
     const beganMs = Math.max(timeOf$3(nowIso), timeOf$3(stopped?.removedAt) + 1);
@@ -51366,8 +51401,8 @@
   function mergeWatch(a2, b2) {
     if (!a2) return b2;
     if (!b2) return a2;
-    const epoch = laterOf$2(a2.watchedAt, b2.watchedAt);
-    const removed = laterOf$2(a2.removedAt, b2.removedAt);
+    const epoch = laterOf$3(a2.watchedAt, b2.watchedAt);
+    const removed = laterOf$3(a2.removedAt, b2.removedAt);
     if (removed && timeOf$3(removed) >= timeOf$3(epoch)) {
       const source = a2.removedAt === removed ? a2 : b2;
       return tombstone(source, removed, epoch);
@@ -51387,12 +51422,13 @@
       const uris = new Set((copy.unseen || []).map((r2) => r2.uri));
       return { knows: knowsIn(copy), lists: (r2) => uris.has(r2.uri) };
     });
-    const listed = [...byUri.values()].filter((r2) => !tests.some(({ knows, lists }) => knows(r2) && !lists(r2))).sort(byIndexedAt);
+    const listed2 = [...byUri.values()].filter((r2) => !tests.some(({ knows, lists }) => knows(r2) && !lists(r2))).sort(byIndexedAt);
     const allSkipped = copies.flatMap((copy) => copy.skipped || []);
     const skipped = [...new Map(allSkipped.map((r2) => [r2.uri, r2])).values()].filter(
       (r2) => !tests.some(({ knows, lists }) => knows(r2) || lists(r2))
     );
-    const unseen = capUnseen(listed, MAX_UNSEEN_REPLIES, isHiddenIn({ branches, ...depth }));
+    const unseen = capUnseen(listed2, MAX_UNSEEN_REPLIES, isHiddenIn({ branches, ...depth }));
+    const baselinedAt = mergeBaselinedAt(copies.filter((copy) => copy.baselined));
     const engagement = {};
     for (const kind of ENGAGEMENT_KINDS) {
       const merged = mergeListing(kind, copies, newer);
@@ -51413,11 +51449,12 @@
       authorHandle: newer.authorHandle ?? older.authorHandle ?? null,
       snippet: newer.snippet ?? older.snippet ?? "",
       watchedAt: epoch,
-      updatedAt: laterOf$2(a2.updatedAt, b2.updatedAt),
-      lastActivityAt: laterOf$2(a2.lastActivityAt, b2.lastActivityAt),
+      updatedAt: laterOf$3(a2.updatedAt, b2.updatedAt),
+      lastActivityAt: laterOf$3(a2.lastActivityAt, b2.lastActivityAt),
       removedAt: null,
       baselined: Boolean(a2.baselined || b2.baselined),
-      knownBefore: laterOf$2(a2.knownBefore, b2.knownBefore),
+      ...baselinedAt && { baselinedAt },
+      knownBefore: laterOf$3(a2.knownBefore, b2.knownBefore),
       known,
       unseen,
       unavailable: Boolean(a2.unavailable || b2.unavailable),
@@ -51462,7 +51499,7 @@
     const nowIso = new Date(nowMs).toISOString();
     const result = {};
     for (const [id2, record] of Object.entries(map || {})) {
-      if (isLive(record)) {
+      if (isLive$1(record)) {
         result[id2] = nowMs - timeOf$3(record.lastActivityAt) > WATCH_EXPIRY_MS ? tombstone(record, nowIso) : withoutExpiredRead(withoutExpiredBatch(record, nowMs), nowMs);
       } else if (nowMs - timeOf$3(record.removedAt) <= WATCH_TOMBSTONE_TTL_MS) {
         result[id2] = record;
@@ -51491,7 +51528,7 @@
   }
   function unseenBreakdownFor(map, postId) {
     const record = map?.[postId];
-    return isLive(record) ? unseenBreakdown(record) : unseenBreakdown(void 0);
+    return isLive$1(record) ? unseenBreakdown(record) : unseenBreakdown(void 0);
   }
   function unseenCountFor(map, postId) {
     return breakdownTotal(unseenBreakdownFor(map, postId));
@@ -52108,15 +52145,17 @@
      * Fetches notifications from the API
      * @param {number} limit - Maximum number of notifications to fetch
      * @param {string} cursor - Pagination cursor
+     * @param {string[]} [reasons] - Only these, such as 'reply'
      * @returns {Promise<{notifications: Array, cursor: string, seenAt: string}>}
      */
-    async getNotifications(limit = 20, cursor = null) {
+    async getNotifications(limit = 20, cursor = null, reasons = null) {
       this.checkRateLimit();
       try {
         const params2 = { limit };
         if (cursor) {
           params2.cursor = cursor;
         }
+        if (reasons) params2.reasons = reasons;
         const { data } = await this.agent.listNotifications(params2);
         return {
           notifications: data.notifications,
@@ -52951,6 +52990,18 @@
           default: false,
           help: "Show most recent notification as new (for testing)",
           showWhen: { toastNotifications: true }
+        },
+        newsReplies: {
+          label: "Replies, mentions and quotes in What's new",
+          type: "checkbox",
+          default: true,
+          help: "List those of your own posts in the status bar until you have read or dismissed them (needs the app-password login)"
+        },
+        newsLikes: {
+          label: "Likes, reposts and follows in What's new",
+          type: "checkbox",
+          default: true,
+          help: "List them in the status bar until you dismiss them or have seen them on Bluesky (needs the app-password login)"
         },
         barNews: {
           label: "Status bar news",
@@ -56431,6 +56482,40 @@ div#bsky-navigator-toolbar {
     overflow: visible;
 }
 
+/* On desktop nothing in the toolbar may reach out of the feed's column: Bluesky's right column begins
+   there, and is on top of it. The search field gives way first, then the filter pill (its text is cut
+   off), and suggestions grow to the left. */
+@media only screen and (min-width: 801px) {
+    .toolbar-row {
+        box-sizing: border-box;
+    }
+
+    .toolbar-row > .toolbar-icon {
+        /* With its padding as wide as its image */
+        min-width: 8px;
+    }
+
+    .toolbar-row > .search-wrapper {
+        /* So much more than the pill that a short text in it isn't cut off by a fraction of a pixel */
+        flex: 0 10000 auto;
+    }
+
+    .toolbar-row > .filter-pill {
+        min-width: 0;
+    }
+
+    .toolbar-row .saved-searches-btn,
+    .toolbar-row .save-search-btn,
+    .toolbar-row .filter-pill-clear {
+        flex: none;
+    }
+
+    .toolbar-row .ui-autocomplete {
+        left: auto !important;
+        right: 0 !important;
+    }
+}
+
 /* Shared behavior of the toolbar / status bar controls. Bluesky's hashed utility
    classes used to supply this; the explicit equivalents live here instead. */
 .toolbar-icon {
@@ -56967,6 +57052,7 @@ div:has(> .proactive-unroll-root) > :not(.proactive-unroll-root, .unrolled-repli
    ========================================================================== */
 
 .fixed-sidecar-panel {
+    box-sizing: border-box;
     position: fixed;
     top: 60px;
     right: 16px; /* Default fallback, JS will override */
@@ -56993,6 +57079,12 @@ div:has(> .proactive-unroll-root) > :not(.proactive-unroll-root, .unrolled-repli
     opacity: 1 !important;
     transform: translateX(0) !important;
     pointer-events: auto !important;
+}
+
+/* Not even its header fits above the status bar and its open list (ItemHandler.js). It keeps its
+   size and scroll position for when there is room again. */
+.fixed-sidecar-panel.no-room {
+    visibility: hidden;
 }
 
 .fixed-sidecar-panel-header {
@@ -63297,14 +63389,16 @@ html:not([data-bsky-nav-theme="dim"]):not([data-bsky-nav-theme="dark"]) .bsky-na
   overflow: visible;
 }
 
-/* Status bar - fixed at the bottom of the window, as wide as the center column
-   (src/components/followCenterColumn.js sets left and width; full width without) */
+/* Status bar - fixed at the bottom of the window, from the left edge of the center column to the
+   window's right edge, or as wide as the column on narrow screens
+   (src/components/followCenterColumn.js sets left and that width; full width without) */
 .bsky-navigator-global-statusbar {
   box-sizing: border-box;
   position: fixed;
   bottom: var(--bsky-nav-bar-bottom);
   left: 0;
-  width: 100%;
+  /* Not a width: this ends before the scrollbar, and follows as that comes and goes */
+  right: 0;
   /* As all of Bluesky's elements: those after it, such as dialogs, cover it (UIManager.js) */
   z-index: 0;
   background-color: var(--bsky-nav-bg);
@@ -63322,6 +63416,23 @@ html:not([data-bsky-nav-theme="dim"]):not([data-bsky-nav-theme="dark"]) .bsky-na
 /* The page ends above the bar: Bluesky's screens get that much more room */
 body:not(.bsky-nav-route-messages) main[role="main"] [style*="min-height: 100dvh"] {
   padding-bottom: var(--bsky-nav-page-end);
+}
+
+/* Bluesky's right column, which comes after the bar and so would cover it, ends above it and its
+   open panel, and scrolls as a whole when it doesn't fit: Bluesky lets only the list of feeds in it
+   scroll, and that would be too low to use where the panel leaves little room. */
+body:not(.bsky-nav-route-messages)
+  div[style*="position: fixed"][style*="left: 50%"]:is([style*="width: 330px"], [style*="width: 280px"]) {
+  max-height: calc(100vh - var(--bsky-nav-bar-top)) !important;
+  overflow: hidden auto;
+  scrollbar-width: thin;
+}
+
+body:not(.bsky-nav-route-messages)
+  div[style*="position: fixed"][style*="left: 50%"]:is([style*="width: 330px"], [style*="width: 280px"])
+  > div[style*="overflow-y: auto"] {
+  flex: none !important;
+  overflow: visible !important;
 }
 
 /* Bluesky's round "back to top" button floats 50px above the bottom: up if the bar is higher */
@@ -63993,6 +64104,63 @@ button.bsky-nav-bar-main[aria-expanded="true"]::before {
   vertical-align: -1px;
 }
 
+/* Likes and reposts have both icons, one of them hidden */
+.bsky-nav-bar-repost-icon,
+.bsky-nav-bar-reposts .bsky-nav-bar-like-icon {
+  display: none;
+}
+
+.bsky-nav-bar-reposts .bsky-nav-bar-repost-icon {
+  display: inline;
+}
+
+/* Who liked, followed or wrote: while collapsed, in place of their rows */
+.bsky-nav-bar-who {
+  display: flex;
+  flex: 1 1 0;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.bsky-nav-bar-who:has(> .bsky-nav-bar-names:empty) {
+  display: none;
+}
+
+.bsky-nav-bar-names {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--bsky-nav-text-medium);
+  text-overflow: ellipsis;
+}
+
+/* The title says what is in it, before the names */
+.bsky-nav-bar-group:is(.bsky-nav-bar-group-followers, .bsky-nav-bar-group-answers) .bsky-nav-bar-title {
+  flex: 0 1 auto;
+  max-width: none;
+}
+
+/* Below the words of the liked post, which are on the first line with the title */
+.bsky-nav-bar-group-likes .bsky-nav-bar-main {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+
+.bsky-nav-bar-group-likes .bsky-nav-bar-who {
+  flex-basis: 100%;
+}
+
+/* A person's row has no text, so their names have its room */
+.bsky-nav-bar-person :is(.bsky-nav-bar-name, .bsky-nav-bar-handle) {
+  flex: 0 1 auto;
+  max-width: none;
+}
+
+.bsky-nav-bar-person .bsky-nav-bar-name {
+  flex-shrink: 0.5;
+}
+
 .bsky-nav-bar-watch,
 .bsky-nav-bar-mute {
   display: flex;
@@ -64066,9 +64234,11 @@ button.bsky-nav-bar-main[aria-expanded="true"]::before {
 .bsky-nav-bar-post {
   box-sizing: border-box;
   position: relative;
-  flex: 0 0 100%;
+  /* No wider than posts are in the feed, for lines that are good to read. The margin takes the rest,
+     or the row would be beside it. */
+  flex: 0 0 min(100%, 600px);
   min-width: 0;
-  margin-top: 4px;
+  margin: 4px max(0px, 100% - 600px) 0 0;
   padding: 0 0 6px 28px;
 }
 
@@ -64267,6 +64437,11 @@ button.bsky-nav-bar-main[aria-expanded="true"]::before {
 
   /* What says how much is hidden needs its room, or none is left for the text */
   .bsky-nav-bar-item .bsky-nav-bar-main[aria-expanded="false"] :is(.bsky-nav-bar-handle, .bsky-nav-bar-time) {
+    display: none;
+  }
+
+  /* Nor is there with the handle beside "Mentioned you" */
+  .bsky-nav-bar-answer .bsky-nav-bar-main:has(> .bsky-nav-watched-kind) .bsky-nav-bar-handle {
     display: none;
   }
 
@@ -68916,7 +69091,7 @@ ${piece.url}`;
   const CANCEL_SELECTOR = "[data-testid=composerDiscardButton]";
   const DISCARD_TEXT = /^(discard|discard draft|don't save|do not save|delete draft)$/i;
   const DISCARD_WAIT_MS = 2e3;
-  const POLL_MS = 50;
+  const POLL_MS$1 = 50;
   const TOAST_MS = 4e3;
   const ERROR_TOAST_MS = 8e3;
   function overlaps(a2, b2) {
@@ -69160,7 +69335,7 @@ ${piece.url}`;
     for (; ; ) {
       const found = find();
       if (found || Date.now() >= deadline) return found || null;
-      await wait(POLL_MS);
+      await wait(POLL_MS$1);
     }
   }
   function buttonText(el) {
@@ -69407,6 +69582,1097 @@ ${piece.url}`;
       }
     };
   }
+  const REQUEST_TIMEOUT_MS = 30 * 1e3;
+  const REAL_TIMERS = {
+    setTimeout: (fn2, ms2) => setTimeout(fn2, ms2),
+    clearTimeout: (id2) => clearTimeout(id2),
+    now: () => Date.now()
+  };
+  const REAL_VISIBILITY = {
+    isHidden: () => typeof document !== "undefined" && document.hidden,
+    onChange: (cb) => {
+      document.addEventListener("visibilitychange", cb);
+      return () => document.removeEventListener("visibilitychange", cb);
+    }
+  };
+  async function withTimeout(timers, request) {
+    let id2;
+    const timeout = new Promise((_2, reject) => {
+      id2 = timers.setTimeout(() => reject(new Error("Request timed out")), REQUEST_TIMEOUT_MS);
+    });
+    try {
+      return await Promise.race([request, timeout]);
+    } finally {
+      timers.clearTimeout(id2);
+    }
+  }
+  class PollerTimeouts {
+    /** @param {{setTimeout: Function, clearTimeout: Function}} timers */
+    constructor(timers) {
+      this.timers = timers;
+      this.runId = null;
+      this.sleepers = /* @__PURE__ */ new Set();
+    }
+    /**
+     * Schedule the next run, in place of any already scheduled.
+     * @param {() => void} run
+     * @param {number} ms
+     */
+    schedule(run, ms2) {
+      this.unschedule();
+      this.runId = this.timers.setTimeout(() => {
+        this.runId = null;
+        run();
+      }, ms2);
+    }
+    /** Cancel the scheduled run, if any. */
+    unschedule() {
+      if (this.runId !== null) {
+        this.timers.clearTimeout(this.runId);
+        this.runId = null;
+      }
+    }
+    /**
+     * Wait, or until `wakeAll`. Several sleeps can overlap.
+     * @param {number} ms
+     * @returns {Promise<void>}
+     */
+    sleep(ms2) {
+      return new Promise((resolve) => {
+        const sleeper = { id: null, resolve: null };
+        sleeper.resolve = () => {
+          this.sleepers.delete(sleeper);
+          resolve();
+        };
+        sleeper.id = this.timers.setTimeout(sleeper.resolve, ms2);
+        this.sleepers.add(sleeper);
+      });
+    }
+    /** End every sleep now. */
+    wakeAll() {
+      for (const sleeper of [...this.sleepers]) {
+        this.timers.clearTimeout(sleeper.id);
+        sleeper.resolve();
+      }
+    }
+  }
+  const CLAIM_SETTLE_MS = 100;
+  function createTabClaim({ key, getValue, setValue, timers = REAL_TIMERS, tabId }) {
+    function read2() {
+      try {
+        return JSON.parse(getValue(key, "null"));
+      } catch {
+        return null;
+      }
+    }
+    const isMine = () => read2()?.tabId === tabId;
+    async function take() {
+      setValue(key, JSON.stringify({ startedAt: timers.now(), tabId }));
+      await new Promise((resolve) => timers.setTimeout(resolve, CLAIM_SETTLE_MS));
+      return isMine();
+    }
+    return { take, isMine, read: read2 };
+  }
+  const VERSION$2 = 1;
+  const NEWS_TTL_MS = 7 * 24 * 60 * 60 * 1e3;
+  const MAX_NEWS = 200;
+  const MAX_KEPT_ANSWERS = 100;
+  const MAX_SNIPPET = 300;
+  const KINDS = /* @__PURE__ */ new Map([
+    ["like", "like"],
+    ["like-via-repost", "like"],
+    ["repost", "repost"],
+    ["repost-via-repost", "repost"],
+    ["follow", "follow"],
+    ["starterpack-joined", "follow"],
+    ["reply", "reply"],
+    ["mention", "mention"],
+    ["quote", "quote"]
+  ]);
+  const ANSWER_KINDS$1 = /* @__PURE__ */ new Set(["reply", "mention", "quote"]);
+  const kindOf = (item) => KINDS.get(item.reason);
+  const isAnswer = (item) => ANSWER_KINDS$1.has(kindOf(item));
+  const classOf = (item) => isAnswer(item) ? "answers" : "reactions";
+  const postIdOf$1 = (uri2) => uri2.split("/").pop();
+  const isoOf$1 = (ms2) => new Date(ms2).toISOString();
+  const textOf$1 = (value) => typeof value === "string" ? value : "";
+  const isObject$2 = (value) => Boolean(value) && typeof value === "object";
+  const newestFirst$2 = (a2, b2) => timeOf$3(b2.at) - timeOf$3(a2.at) || (a2.uri < b2.uri ? -1 : 1);
+  const isLive = (item) => !item.cleared && !item.watched && !item.isGone;
+  const seenIn = ({ seenAt, unlooked }) => ({ at: at2 }) => {
+    const atMs = timeOf$3(at2);
+    const isUnlooked = unlooked && atMs > timeOf$3(unlooked.from) && atMs <= timeOf$3(unlooked.until);
+    return atMs <= timeOf$3(seenAt) && !isUnlooked;
+  };
+  const isLater = (a2, b2) => timeOf$3(a2) > timeOf$3(b2);
+  const laterOf$2 = (a2, b2) => isLater(b2, a2) ? b2 : a2;
+  const validTime = (value) => textOf$1(value) && timeOf$3(value) > 0 ? value : null;
+  const isItem = (item) => isObject$2(item) && Boolean(textOf$1(item.uri)) && KINDS.has(item.reason) && timeOf$3(item.at) > 0 && Boolean(textOf$1(item.author?.did));
+  function withValidMarks({ readAt, unreadAt, ...item }) {
+    return {
+      ...item,
+      ...validTime(readAt) && { readAt },
+      ...validTime(unreadAt) && { unreadAt }
+    };
+  }
+  function recordFrom(stored) {
+    const isKnown = stored?.version === VERSION$2 && Array.isArray(stored.items);
+    const { askedAt, seenAt, newestAt, partialAt, tellSeenAt, unlooked, from: from2, items } = isKnown ? stored : { items: [] };
+    const isStarted = validTime(from2?.answers) && validTime(from2?.reactions);
+    return {
+      version: VERSION$2,
+      askedAt: validTime(askedAt),
+      seenAt: validTime(seenAt),
+      newestAt: validTime(newestAt),
+      partialAt: validTime(partialAt),
+      tellSeenAt: validTime(tellSeenAt),
+      unlooked: validTime(unlooked?.until) ? { from: validTime(unlooked.from), until: unlooked.until } : null,
+      from: isStarted ? { answers: from2.answers, reactions: from2.reactions } : null,
+      items: [
+        ...new Map(items.filter(isItem).map((item) => [item.uri, withValidMarks(item)])).values()
+      ]
+    };
+  }
+  function itemFrom(notification) {
+    if (!isObject$2(notification)) return null;
+    const { uri: uri2, reason, author, record, reasonSubject, indexedAt } = notification;
+    const subjectUri = textOf$1(record?.subject?.uri) || textOf$1(reasonSubject);
+    const parentUri = textOf$1(record?.reply?.parent?.uri);
+    const item = {
+      uri: uri2,
+      reason,
+      author: {
+        did: author?.did,
+        handle: textOf$1(author?.handle),
+        name: textOf$1(author?.displayName),
+        avatar: textOf$1(author?.avatar)
+      },
+      subjectUri,
+      ...parentUri && { parentUri },
+      snippet: Array.from(textOf$1(record?.text)).slice(0, MAX_SNIPPET).join(""),
+      at: indexedAt
+    };
+    return isItem(item) ? item : null;
+  }
+  function refreshed(known, item) {
+    const { cleared, watched, shown, toasted, readAt, unreadAt } = known;
+    return {
+      ...item,
+      reason: known.reason,
+      ...cleared && { cleared },
+      ...watched && { watched },
+      ...shown && { shown },
+      ...toasted && { toasted },
+      ...readAt && { readAt },
+      ...unreadAt && { unreadAt }
+    };
+  }
+  function withoutRepeats(items) {
+    const found = /* @__PURE__ */ new Set();
+    return [...items].sort(newestFirst$2).map((item) => {
+      if (item.isGone || isAnswer(item)) return item;
+      const kind = kindOf(item);
+      const key = `${kind} ${item.author.did} ${kind === "follow" ? "" : item.subjectUri}`;
+      if (found.has(key)) return { ...item, isGone: true };
+      found.add(key);
+      return item;
+    });
+  }
+  function bounded(items, from2) {
+    const newest = [...items].sort(newestFirst$2);
+    const live = newest.filter(isLive);
+    const answers = live.filter((item) => isAnswer(item) && isUnread(item));
+    const byWorth = /* @__PURE__ */ new Set([
+      ...answers.slice(0, MAX_KEPT_ANSWERS),
+      ...live,
+      ...newest.filter((item) => !isLive(item))
+    ]);
+    const kept = new Set([...byWorth].slice(0, MAX_NEWS));
+    const next = { ...from2 };
+    for (const item of newest) {
+      const name = classOf(item);
+      if (!kept.has(item) && timeOf$3(item.at) > timeOf$3(next[name])) next[name] = item.at;
+    }
+    return { items: newest.filter((item) => kept.has(item)), from: next };
+  }
+  const startMs = (seenAt, nowMs) => (
+    // A seen time ahead of the clock must not keep out the answers that come until then
+    Math.max(nowMs - NEWS_TTL_MS, Math.min(nowMs, timeOf$3(seenAt)))
+  );
+  function reachOf(stored, seenAt, nowMs) {
+    const { newestAt, from: from2 } = recordFrom(stored);
+    const knownMs = timeOf$3(newestAt ?? from2?.answers);
+    return knownMs ? Math.max(nowMs - NEWS_TTL_MS, knownMs) : startMs(seenAt, nowMs);
+  }
+  const partialAtOf = (stored) => recordFrom(stored).partialAt;
+  function mergeFetched(stored, fetched, nowMs) {
+    const record = recordFrom(stored);
+    const { notifications, answers = [], isPartial = false } = fetched;
+    const { seenAt: given, askedAtMs = nowMs } = fetched;
+    if (!Array.isArray(notifications)) return record;
+    const lastAskedMs = timeOf$3(record.askedAt) > nowMs ? 0 : timeOf$3(record.askedAt);
+    const isLate = askedAtMs < lastAskedMs;
+    const times = notifications.map((n2) => timeOf$3(n2?.indexedAt)).filter((ms2) => ms2 > 0);
+    const seenAt = laterOf$2(record.seenAt, given);
+    const unlooked = timeOf$3(seenAt) > timeOf$3(record.unlooked?.until) ? null : record.unlooked;
+    const isSeen = seenIn({ seenAt, unlooked });
+    const oldestMs = nowMs - NEWS_TTL_MS;
+    const startAt = isoOf$1(startMs(seenAt, nowMs));
+    const from2 = record.from ?? { answers: startAt, reactions: startAt };
+    const isAll = "cursor" in fetched && !fetched.cursor;
+    const newestAt = laterOf$2(record.newestAt, isoOf$1(Math.max(0, ...times)));
+    const coversAfterMs = isAll ? 0 : Math.min(Infinity, ...times);
+    const items = new Map(
+      record.items.map((item) => {
+        const isMissing = !isLate && timeOf$3(item.at) > coversAfterMs;
+        return [item.uri, isMissing ? { ...item, isGone: true } : item];
+      })
+    );
+    const added = /* @__PURE__ */ new Set();
+    for (const item of [...notifications, ...answers].map(itemFrom)) {
+      if (!item || added.has(item.uri)) continue;
+      added.add(item.uri);
+      const known = items.get(item.uri);
+      if (known && !isLate) items.set(item.uri, refreshed(known, item));
+      else if (!known && timeOf$3(item.at) > timeOf$3(from2[classOf(item)])) items.set(item.uri, item);
+    }
+    const isKept = (item) => timeOf$3(item.at) > oldestMs && (isAnswer(item) || !isSeen(item));
+    return {
+      version: VERSION$2,
+      askedAt: isoOf$1(Math.max(askedAtMs, lastAskedMs)),
+      seenAt,
+      newestAt: isPartial || times.length === 0 ? record.newestAt : newestAt,
+      tellSeenAt: isLater(record.tellSeenAt, seenAt) ? record.tellSeenAt : null,
+      unlooked,
+      partialAt: isPartial ? fetched.partialAt ?? record.partialAt : null,
+      ...bounded(withoutRepeats([...items.values()].filter(isKept)), from2)
+    };
+  }
+  function listed(item, isShown2) {
+    return {
+      id: item.uri,
+      reason: item.reason,
+      kind: kindOf(item),
+      author: {
+        did: item.author.did,
+        handle: textOf$1(item.author.handle),
+        name: textOf$1(item.author.name),
+        avatar: textOf$1(item.author.avatar)
+      },
+      uri: item.uri,
+      subjectUri: textOf$1(item.subjectUri),
+      ...textOf$1(item.parentUri) && { parentUri: item.parentUri },
+      snippet: textOf$1(item.snippet),
+      at: item.at,
+      isRead: !isUnread(item),
+      isShown: isShown2
+    };
+  }
+  function liveNews(record, { nowMs, readTimeOf = () => void 0, released = null }) {
+    const { items, ...times } = recordFrom(record);
+    const isSeen = seenIn(times);
+    const isListed = (item) => isLive(released?.has(item.uri) ? { ...item, watched: false } : item);
+    return items.filter((item) => isListed(item) && nowMs - timeOf$3(item.at) < NEWS_TTL_MS).filter((item) => isAnswer(item) || !isSeen(item)).map(
+      (item) => isAnswer(item) ? withRead(item, validTime(readTimeOf(postIdOf$1(item.uri)))) : item
+    ).filter((item) => !isReadHidden(item, nowMs)).sort(newestFirst$2).map((item) => listed(item, Boolean(item.shown) || isSeen(item)));
+  }
+  function toNews(notification) {
+    const item = itemFrom(notification);
+    return item && listed(item, false);
+  }
+  function withChanged(stored, ids, change) {
+    const record = recordFrom(stored);
+    const changed = new Set(ids);
+    return {
+      ...record,
+      items: record.items.map((item) => changed.has(item.uri) ? change(item) : item)
+    };
+  }
+  function prunedNews(stored, nowMs) {
+    const record = recordFrom(stored);
+    const isRecent = (at2) => nowMs - timeOf$3(at2) < NEWS_TTL_MS;
+    if (!isRecent(record.askedAt)) return null;
+    const items = record.items.filter(({ at: at2 }) => isRecent(at2));
+    return items.length < record.items.length ? { ...record, items } : stored;
+  }
+  function clearNews(record, ids) {
+    return withChanged(record, ids, (item) => ({ ...item, cleared: true }));
+  }
+  function markShown(record, ids) {
+    return withChanged(record, ids, (item) => ({ ...item, shown: true }));
+  }
+  function markToasted(record, ids) {
+    return withChanged(record, ids, (item) => ({ ...item, shown: true, toasted: true }));
+  }
+  function clearedAnswers(record) {
+    const { items } = recordFrom(record);
+    return items.filter((item) => item.cleared && isAnswer(item)).map(({ uri: uri2 }) => uri2);
+  }
+  function newestAtOf(record) {
+    return recordFrom(record).newestAt;
+  }
+  function pendingTell(record) {
+    return recordFrom(record).tellSeenAt;
+  }
+  function askToTell(record, untilIso) {
+    const known = recordFrom(record);
+    if (!isLater(untilIso, laterOf$2(known.seenAt, known.tellSeenAt))) return record;
+    return { ...known, tellSeenAt: untilIso };
+  }
+  function noteTold(record, untilIso) {
+    const known = recordFrom(record);
+    const { tellSeenAt } = known;
+    return {
+      ...known,
+      seenAt: laterOf$2(known.seenAt, untilIso),
+      tellSeenAt: isLater(tellSeenAt, untilIso) ? tellSeenAt : null
+    };
+  }
+  function markLooked(record) {
+    const known = recordFrom(record);
+    const isCleared = (item) => isLive(item) && !isAnswer(item);
+    if (!known.unlooked && !known.items.some(isCleared)) return record;
+    const items = known.items.map((item) => isCleared(item) ? { ...item, cleared: true } : item);
+    return { ...known, unlooked: null, items };
+  }
+  function markUnlooked(record, untilIso, lookedIso = null) {
+    const known = recordFrom(record);
+    if (!known.from) return record;
+    const from2 = laterOf$2(known.unlooked ? known.unlooked.from : known.seenAt, lookedIso);
+    return { ...known, unlooked: { from: from2, until: laterOf$2(known.unlooked?.until, untilIso) } };
+  }
+  function markWatched(record, ids) {
+    const found = new Set(ids);
+    const isNew = (item) => found.has(item.uri) && !item.watched;
+    if (!recordFrom(record).items.some(isNew)) return record;
+    return withChanged(record, ids, (item) => ({ ...item, watched: true, shown: true }));
+  }
+  function markRead(record, changes, nowMs) {
+    const { items } = recordFrom(record);
+    const isChanged = (item) => isAnswer(item) && changes.has(postIdOf$1(item.uri));
+    return withChanged(
+      record,
+      items.filter(isChanged).map((item) => item.uri),
+      (item) => (changes.get(postIdOf$1(item.uri)) ? readNow : unreadNow)(item, isoOf$1(nowMs))
+    );
+  }
+  const LOGIN_GM_KEY = "bluesky_navigator_news_login";
+  const FIRST_WAIT_MS = 2 * 60 * 1e3;
+  const MAX_WAIT_MS = 60 * 60 * 1e3;
+  const REFUSED = /* @__PURE__ */ new Set([400, 401, 403, 429]);
+  function createNewsLogin({ api, getValue, setValue, now }) {
+    const read2 = () => {
+      try {
+        const stored = JSON.parse(getValue(LOGIN_GM_KEY, "null"));
+        return stored?.tries > 0 ? stored : null;
+      } catch {
+        return null;
+      }
+    };
+    const isWaiting = ({ tries, triedAt }) => {
+      const waitMs = Math.min(MAX_WAIT_MS, FIRST_WAIT_MS * 2 ** (tries - 1));
+      const sinceMs = now() - timeOf$3(triedAt);
+      return sinceMs >= 0 && sinceMs < waitMs;
+    };
+    const write = (value) => setValue(LOGIN_GM_KEY, JSON.stringify(value));
+    let hasEnded = false;
+    const end = () => {
+      if (!hasEnded && read2()) write(null);
+      hasEnded = true;
+      return true;
+    };
+    return async () => {
+      if (api.agent?.session?.did) return end();
+      const before = read2();
+      const mustWait = Boolean(before) && isWaiting(before);
+      if (mustWait && !api.pendingLogin) return false;
+      if (!mustWait) {
+        const triedAt = new Date(now()).toISOString();
+        write({ tries: (before?.tries ?? 0) + 1, triedAt });
+      }
+      try {
+        await api.login();
+        return end();
+      } catch (error) {
+        if (!mustWait && !REFUSED.has(error?.status)) write(before);
+        throw error;
+      }
+    };
+  }
+  const MAX_PREVIEW = 100;
+  const ACTIONS$1 = {
+    like: (noun) => `liked your ${noun}`,
+    "like-via-repost": () => "liked your repost",
+    repost: (noun) => `reposted your ${noun}`,
+    "repost-via-repost": () => "reposted your repost",
+    reply: () => "replied to your post",
+    mention: () => "mentioned you",
+    quote: () => "quoted your post",
+    follow: () => "followed you",
+    "starterpack-joined": () => "joined your starter pack"
+  };
+  const NOUNS = { "app.bsky.feed.generator": "feed", "app.bsky.labeler.service": "labeler" };
+  const subjectNoun = (subjectUri) => NOUNS[subjectUri?.split("/")[3]] ?? "post";
+  const newsAction = ({ reason, subjectUri }) => ACTIONS$1[reason](subjectNoun(subjectUri));
+  function buildNewsToast(item, subject, nowMs) {
+    const { kind, author, snippet, at: at2 } = item;
+    const handle2 = author.handle === INVALID_HANDLE$1 ? "" : author.handle;
+    const text = snippet || subject?.record?.text || "";
+    return {
+      type: kind,
+      kind: "news",
+      author: author.name.trim() || handle2,
+      handle: handle2,
+      avatar: author.avatar,
+      action: newsAction(item),
+      preview: Array.from(text).slice(0, MAX_PREVIEW).join(""),
+      time: relativeTime(at2, nowMs)
+    };
+  }
+  const MAX_LOOKUP = 25;
+  const RETRY_MS$2 = 60 * 1e3;
+  class SubjectPosts {
+    /**
+     * @param {object} options
+     * @param {(uris: string[]) => Promise<object[]>} options.getPosts post views, without those of
+     *   posts that are gone
+     * @param {object} options.timers
+     * @param {() => void} options.onLoaded called once posts asked for with `get` are there
+     * @param {(uri: string) => boolean} options.isNeeded whether to try again, when asking for a post
+     *   that `get` wanted has failed
+     * @param {() => boolean} options.canAsk false while the page is hidden
+     */
+    constructor({ getPosts, timers, onLoaded, isNeeded, canAsk }) {
+      this.getPosts = getPosts;
+      this.timers = timers;
+      this.onLoaded = onLoaded;
+      this.isNeeded = isNeeded;
+      this.canAsk = canAsk;
+      this.posts = /* @__PURE__ */ new Map();
+      this.failed = /* @__PURE__ */ new Map();
+      this.pending = /* @__PURE__ */ new Map();
+      this.batch = null;
+      this.awaited = /* @__PURE__ */ new Set();
+      this.retryTimer = null;
+      this.isFailing = false;
+    }
+    /**
+     * @param {string} uri
+     * @returns {object|null|undefined} the post view; null if the post is gone; undefined if it isn't
+     *   known yet: it is asked for then, and again while it is needed if that fails
+     */
+    get(uri2) {
+      if (!this.posts.has(uri2)) {
+        this.awaited.add(uri2);
+        this.load([uri2]).then(() => this._retryLater());
+      }
+      return this.posts.get(uri2);
+    }
+    /**
+     * Look up those of some posts that aren't known. All asked for at the same moment go together.
+     * @param {string[]} uris
+     * @returns {Promise<void>} once that is done or has failed
+     */
+    async load(uris) {
+      const nowMs = this.timers.now();
+      for (const uri2 of uris) {
+        if (this.posts.has(uri2) || this.pending.has(uri2) || this.failed.get(uri2) > nowMs) continue;
+        this.pending.set(uri2, this._join(uri2));
+      }
+      await Promise.all(uris.map((uri2) => this.pending.get(uri2)));
+    }
+    /** Add a post to the next request, which goes out once the code that asks is through. */
+    _join(uri2) {
+      if (!this.batch) {
+        const uris = [];
+        const done = Promise.resolve().then(() => {
+          this.batch = null;
+          return this._request(uris);
+        });
+        this.batch = { uris, done };
+      }
+      this.batch.uris.push(uri2);
+      return this.batch.done;
+    }
+    async _request(uris) {
+      for (let i2 = 0; i2 < uris.length; i2 += MAX_LOOKUP) {
+        const asked = uris.slice(i2, i2 + MAX_LOOKUP);
+        try {
+          const posts = await withTimeout(this.timers, this.getPosts(asked));
+          const byUri = new Map(posts.map((post) => [post.uri, post]));
+          for (const uri2 of asked) this.posts.set(uri2, byUri.get(uri2) ?? null);
+          this.isFailing = false;
+        } catch (error) {
+          if (!this.isFailing) console.warn("Looking up liked posts failed, will retry:", error);
+          this.isFailing = true;
+          const untilMs = this.timers.now() + RETRY_MS$2;
+          for (const uri2 of asked) this.failed.set(uri2, untilMs);
+        }
+        for (const uri2 of asked) this.pending.delete(uri2);
+      }
+      const loaded = [...this.awaited].filter((uri2) => this.posts.has(uri2));
+      for (const uri2 of loaded) this.awaited.delete(uri2);
+      if (loaded.length > 0) this.onLoaded();
+    }
+    /** Ask again in a minute for what is awaited and still needed then. */
+    _retryLater() {
+      if (this.awaited.size === 0 || this.retryTimer !== null) return;
+      this.retryTimer = this.timers.setTimeout(async () => {
+        this.retryTimer = null;
+        for (const uri2 of this.awaited) if (!this.isNeeded(uri2)) this.awaited.delete(uri2);
+        if (this.canAsk()) await this.load([...this.awaited]);
+        this._retryLater();
+      }, RETRY_MS$2);
+    }
+  }
+  const NEWS_CHANGED_EVENT = "bsky-nav-news-changed";
+  const POLL_MS = 30 * 1e3;
+  const PICK_UP_MS = 10 * 1e3;
+  const FETCH_LIMIT = 100;
+  const MAX_PAGES$1 = 3;
+  const MAX_ANSWER_PAGES = 2;
+  const CATCH_UP_MS$1 = 5 * 60 * 1e3;
+  const SUBJECT_WAIT_MS = 3 * 1e3;
+  const MAX_TOASTS = 20;
+  const COUNT_LIMIT = 40;
+  const TELL_MS = 90 * 1e3;
+  const UNLOOKED_MS = 60 * 1e3;
+  const NEWS_GM_PREFIX = "bluesky_navigator_news_";
+  const CLAIM_GM_PREFIX = "bluesky_navigator_news_claim_";
+  const TELL_GM_PREFIX = "bluesky_navigator_news_tell_";
+  const ANSWER_REASONS = ["reply", "mention", "quote"];
+  const ANSWER_KINDS = new Set(ANSWER_REASONS);
+  const needsSubject = ({ kind, subjectUri }) => (kind === "like" || kind === "repost") && Boolean(subjectUri) && subjectNoun(subjectUri) === "post";
+  class NewsService {
+    constructor() {
+      this.api = null;
+      this.timers = REAL_TIMERS;
+      this.visibility = REAL_VISIBILITY;
+      this.timeouts = null;
+      this.subjects = null;
+      this.claimsOf = null;
+      this.tabId = Math.random().toString(36).slice(2);
+      this.holds = [];
+      this.toldNews = "[]";
+      this.toldNewest = null;
+      this.isPolling = false;
+      this.failedAtMs = null;
+      this.isTelling = false;
+      this.hasTellFailed = false;
+      this.page = null;
+      this.isLooked = false;
+      this.lookedAt = null;
+      this.hasCatchUpFailed = false;
+      this.mustAsk = false;
+      this.ready = new Promise((resolve) => this._tellReady = resolve);
+    }
+    /**
+     * Start asking for notifications. Without `api` nothing ever happens.
+     * @param {object} options
+     * @param {object} [options.api] BlueskyAPI, or undefined without the app-password login
+     * @param {(key: string, fallback: any) => any} options.getValue GM_getValue
+     * @param {(key: string, value: string) => void} options.setValue GM_setValue
+     * @param {() => string[]} [options.listValues] GM_listValues
+     * @param {() => {repliesOn: boolean, likesOn: boolean, toastsOn: boolean}} options.getSettings the
+     *   settings as stored now, as another tab may have changed them
+     * @param {(postId: string) => string|undefined} options.readTimeOf as for the WatchService
+     * @param {(posts: {uri: string, at: string}[]) => Set<string>} options.takenPosts which of these
+     *   posts belong to a watch
+     * @param {() => Set<string>|null} [options.listedUnwatched] while watching threads is turned off,
+     *   the posts the stored watches list, which nothing else shows then; otherwise null
+     * @param {(uris: string[]) => void} [options.dismissPosts] takes posts out of the watches that
+     *   list them; called again and again for the same ones
+     * @param {(did: string) => boolean} [options.isPageAccount] whether bsky.app is signed in as it
+     * @param {(count: number, did: string) => void} [options.showUnread] sets Bluesky's own badge
+     * @param {(toasts: {item: object, subject: object|null|undefined}[]) => void} options.showToasts
+     *   gets NewsItems, newest first, with the view of the post liked or reposted if it is known
+     * @param {() => void} options.notify dispatches NEWS_CHANGED_EVENT
+     * @param {object} [options.timers]
+     * @param {object} [options.visibility]
+     */
+    init({
+      api,
+      getValue,
+      setValue,
+      listValues = () => [],
+      getSettings,
+      readTimeOf,
+      takenPosts: takenPosts2,
+      listedUnwatched = () => null,
+      dismissPosts = () => {
+      },
+      isPageAccount = () => true,
+      showUnread = () => {
+      },
+      showToasts,
+      notify: notify2,
+      timers = REAL_TIMERS,
+      visibility = REAL_VISIBILITY
+    }) {
+      Object.assign(this, { getValue, setValue, timers });
+      this._prune(listValues);
+      if (!api) return;
+      const { now } = timers;
+      this.logIn = createNewsLogin({ api, getValue, setValue, now });
+      Object.assign(this, { api, getValue, setValue, getSettings, readTimeOf, takenPosts: takenPosts2 });
+      Object.assign(this, { listedUnwatched, dismissPosts, isPageAccount, showUnread });
+      Object.assign(this, { showToasts, notify: notify2, timers, visibility });
+      this.timeouts = new PollerTimeouts(timers);
+      this.subjects = new SubjectPosts({
+        getPosts: (uris) => api.getPosts(uris),
+        timers,
+        onLoaded: () => this.notify(),
+        isNeeded: (uri2) => this.getNews().some(({ subjectUri }) => subjectUri === uri2),
+        canAsk: () => !visibility.isHidden()
+      });
+      visibility.onChange(() => {
+        if (visibility.isHidden()) {
+          this.timeouts.unschedule();
+          return;
+        }
+        this._tellIfChanged();
+        this._poll();
+      });
+      this._poll();
+    }
+    /** Empty what is too old, of every account: nothing is fetched any more for one no longer used. */
+    _prune(listValues) {
+      try {
+        const keys = listValues();
+        const prefixes = [CLAIM_GM_PREFIX, TELL_GM_PREFIX];
+        for (const key of keys.filter((name) => name.startsWith(`${NEWS_GM_PREFIX}did:`))) {
+          const did2 = key.slice(NEWS_GM_PREFIX.length);
+          const stored = this._read(did2);
+          const next = prunedNews(stored, this.timers.now());
+          if (next === null) {
+            const names = [key, ...prefixes.map((prefix) => prefix + did2)];
+            const isLeft = (name) => keys.includes(name) && this.getValue(name, "null") !== "null";
+            names.filter(isLeft).forEach((name) => this.setValue(name, "null"));
+          } else if (next !== stored) this.setValue(key, JSON.stringify(next));
+        }
+      } catch (error) {
+        console.warn("Dropping old notifications failed:", error);
+      }
+    }
+    /**
+     * What the bar lists, newest first, by the settings for each kind. Empty until the login is there,
+     * as only that tells whose notifications to show.
+     * @returns {object[]} NewsItem[]
+     */
+    getNews() {
+      if (!this._did()) return [];
+      const { repliesOn, likesOn } = this.getSettings();
+      return this._live(this._read()).filter(
+        ({ kind }) => ANSWER_KINDS.has(kind) ? repliesOn : likesOn
+      );
+    }
+    /**
+     * The post a like, repost, reply or quote is about.
+     * @param {string} uri a NewsItem's `subjectUri`
+     * @returns {object|null|undefined} the post view; null if the post is gone; undefined if it isn't
+     *   known yet. Then it is asked for, and NEWS_CHANGED_EVENT tells once it is there
+     */
+    subjectOf(uri2) {
+      return uri2 ? this.subjects?.get(uri2) : void 0;
+    }
+    /**
+     * Take items out of the list for good.
+     * @param {Iterable<string>} ids
+     */
+    clear(ids) {
+      this._change((record) => clearNews(record, ids));
+    }
+    /**
+     * Hide items from this page while Undo is offered. Nothing is saved until `commit`, which saves
+     * before it returns, so that it works while the page is being left.
+     * @param {Iterable<string>} ids
+     * @param {object} [options]
+     * @param {boolean} [options.isAll] tell Bluesky too, once it is committed, that all this page was
+     *   told of is seen, unless the settings leave out all of it
+     * @returns {{commit: () => void, cancel: () => void, pending: object}} only the first call of
+     *   either counts; `pending` is what is held, for `applyPending` in any tab
+     */
+    hold(ids, { isAll = false } = {}) {
+      const held = new Set(ids);
+      const did2 = this._did();
+      const isKnown = this.toldNewest?.did === did2 && this._isListWanted();
+      const newestAt = isAll && isKnown ? this.toldNewest.at : null;
+      const news = {
+        ...{ did: did2, ids: [...held] },
+        // One as old as the time told stays unseen on Bluesky
+        ...newestAt && { seenUntil: new Date(timeOf$3(newestAt) + 1).toISOString() }
+      };
+      this.holds = [...this.holds, held];
+      this._tellIfChanged();
+      const release = () => {
+        const isHeld = this.holds.includes(held);
+        this.holds = this.holds.filter((h2) => h2 !== held);
+        return isHeld;
+      };
+      return {
+        commit: () => {
+          if (release()) this.applyPending(news);
+        },
+        cancel: () => {
+          if (release()) this._tellIfChanged();
+        },
+        pending: did2 ? { news } : {}
+      };
+    }
+    /**
+     * Clear what a hold covered, also one of a tab that is gone, for the account it was held for. What
+     * Bluesky is to be told is stored with it, until that has worked.
+     * @param {{did: string, ids: string[], seenUntil?: string}} news from a hold's `pending`
+     */
+    applyPending({ did: did2, ids, seenUntil }) {
+      this._change((stored) => {
+        const record = ids.length > 0 ? clearNews(stored, ids) : stored;
+        return seenUntil ? askToTell(record, seenUntil) : record;
+      }, did2);
+      if (seenUntil) this._tellBluesky(did2);
+    }
+    /**
+     * What the reader has in front of them on the Notifications page. Bluesky's own list clears likes,
+     * reposts and follows. bsky.app marks all as seen as it loads that, also behind the Watched tab,
+     * which clears nothing.
+     * @param {'list'|'watched'|null} page null: neither
+     */
+    setNotificationsPage(page) {
+      if (page === this.page) return;
+      if (this.page === "list" && this.isLooked) this.lookedAt = this._nowIso();
+      this.page = page;
+      this.isLooked = false;
+      this._followPage();
+    }
+    /**
+     * bsky.app says that nothing is unread any more. If that is as its list shows, what is still listed
+     * here goes now, not at the next turn.
+     */
+    noteAllSeen() {
+      if (this.page !== "list" || !this._isPageOurs()) return;
+      this.mustAsk = true;
+      if (!this.isPolling) this._poll();
+    }
+    /**
+     * Mark all up to a time as seen on Bluesky, which clears its badge on every device. Does nothing
+     * if Bluesky has a later time by now, which this would take back.
+     * @param {string} untilIso
+     * @param {string} did the account it is for, as in a hold's `pending`
+     * @returns {Promise<void>} rejects if that fails, or another account is logged in
+     */
+    async markAllSeen(untilIso, did2) {
+      if (await this._login() !== did2) throw new Error("Another account is logged in");
+      const { notifications = [], seenAt } = await withTimeout(
+        this.timers,
+        this.api.getNotifications(COUNT_LIMIT)
+      );
+      if (timeOf$3(seenAt) < timeOf$3(untilIso)) {
+        if (this._did() !== did2) throw new Error("Another account is logged in");
+        await withTimeout(this.timers, this.api.markNotificationsSeen(untilIso));
+      }
+      const isUnread2 = (n2) => !n2.isRead && timeOf$3(n2.indexedAt) >= timeOf$3(untilIso);
+      this.showUnread(notifications.filter(isUnread2).length, did2);
+    }
+    /**
+     * The reader marked posts read or unread.
+     * @param {Map<string, boolean>} changes post id -> whether it is now read
+     */
+    notePostsRead(changes) {
+      const did2 = this._did();
+      if (!did2) return;
+      const text = this.getValue(NEWS_GM_PREFIX + did2, null) ?? "";
+      if (![...changes.keys()].some((postId) => text.includes(postId))) return;
+      this._change((record) => markRead(record, changes, this.timers.now()));
+    }
+    /**
+     * Whether a post had a toast here or was cleared, for the toasts of watches.
+     * @param {string} uri
+     * @returns {boolean}
+     */
+    wasToasted(uri2) {
+      if (!this._did()) return false;
+      return Boolean(
+        this._read()?.items?.some((item) => item.uri === uri2 && (item.toasted || item.cleared))
+      );
+    }
+    /** The watches have changed. Call it before the page is told, or it would list a reply twice. */
+    noteWatches() {
+      this._change((record) => record);
+    }
+    /** The settings have changed. */
+    applyConfig() {
+      if (!this.api) return;
+      this._tellIfChanged();
+      this._poll();
+    }
+    /**
+     * The newest notification, for the toasts' test mode.
+     * @returns {Promise<{item: object, subject: object|null|undefined}|null>} null if there is none,
+     *   or it isn't one that is listed
+     */
+    async fetchLatest() {
+      if (!await this._login()) return null;
+      const { notifications } = await withTimeout(this.timers, this.api.getNotifications(1));
+      const item = toNews(notifications?.[0]);
+      return item && (await this._withSubjects([item]))[0];
+    }
+    // Internals
+    _did() {
+      return this.api?.agent?.session?.did ?? null;
+    }
+    /** @returns {Promise<string|null>} the account's DID; null if a refused login has to wait */
+    async _login() {
+      await withTimeout(this.timers, this.logIn());
+      return this._did();
+    }
+    _nowIso() {
+      return new Date(this.timers.now()).toISOString();
+    }
+    /**
+     * Whether bsky.app is signed in as the app password's account. If that can't be told, as when its
+     * storage is blocked, it counts as another: its page clears nothing here at once and its badge
+     * isn't set. Likes then go at the next fetch, as Bluesky has them as seen, also behind the Watched tab.
+     */
+    _isPageOurs() {
+      const did2 = this._did();
+      return Boolean(did2) && this.isPageAccount(did2);
+    }
+    _isListWanted() {
+      const { repliesOn, likesOn } = this.getSettings();
+      return repliesOn || likesOn;
+    }
+    _isFetchWanted() {
+      return this._isListWanted() || this.getSettings().toastsOn;
+    }
+    /** Whether any like, repost or follow is left, whatever the settings. */
+    _hasReactions() {
+      return this._live(this._read()).some(({ kind }) => !ANSWER_KINDS.has(kind));
+    }
+    /** Do what the Notifications page asks for, once the login tells whose news these are. */
+    _followPage() {
+      if (this.page === null || this.isLooked || !this._isPageOurs()) return;
+      if (this.page === "list") {
+        this.isLooked = true;
+        this._change(markLooked);
+      } else {
+        const until = new Date(this.timers.now() + UNLOOKED_MS).toISOString();
+        this._change((record) => markUnlooked(record, until, this.lookedAt));
+      }
+    }
+    /**
+     * Tell Bluesky what the record says it is still to be told. One tab does; if it fails, that stays in
+     * the record, for any tab to try again at its next turn.
+     */
+    async _tellBluesky(did2) {
+      if (!did2 || this.isTelling || !pendingTell(this._read(did2))) return;
+      const { telling: claim, tellKey } = this._claimsFor(did2);
+      const sinceMs = this.timers.now() - claim.read()?.startedAt;
+      if (sinceMs >= 0 && sinceMs < TELL_MS) return;
+      this.isTelling = true;
+      let isDone = false;
+      try {
+        if (await claim.take()) {
+          const until = pendingTell(this._read(did2));
+          const isOurs = await this._login() === did2;
+          if (until && isOurs) {
+            await this.markAllSeen(until, did2);
+            this._change((record) => noteTold(record, until), did2);
+            this.hasTellFailed = false;
+            isDone = true;
+          }
+        }
+      } catch (error) {
+        if (!this.hasTellFailed) console.warn("Marking all as seen failed, will retry:", error);
+        this.hasTellFailed = true;
+      }
+      this.isTelling = false;
+      if (claim.isMine()) this.setValue(tellKey, "null");
+      if (isDone) this._tellBluesky(did2);
+    }
+    /** What is due now, and then again and again while the page is visible. */
+    async _poll() {
+      if (this.isPolling || this.visibility.isHidden()) return;
+      this.isPolling = true;
+      this.timeouts.unschedule();
+      let waitMs = POLL_MS;
+      try {
+        waitMs = await this._fetchIfDue();
+      } catch (error) {
+        const hasWorked = timeOf$3(this._read()?.askedAt) > this.failedAtMs;
+        if (this.failedAtMs === null || hasWorked) {
+          console.warn("Fetching notifications failed, will retry:", error);
+        }
+        this.failedAtMs = this.timers.now();
+      }
+      this.isPolling = false;
+      if (this.visibility.isHidden()) return;
+      this.timeouts.schedule(() => this._poll(), this.mustAsk ? 0 : waitMs);
+    }
+    /** @returns {Promise<number>} in how many ms to call it again */
+    async _fetchIfDue() {
+      this.noteWatches();
+      this._followPage();
+      this._tellBluesky(this._did());
+      const mustAsk = this.mustAsk;
+      this.mustAsk = false;
+      if (!this._isFetchWanted()) return POLL_MS;
+      if (this.api.isRateLimited()) return PICK_UP_MS;
+      const wasLoggedIn = Boolean(this._did());
+      const did2 = await this._login();
+      if (!did2) return POLL_MS;
+      if (!wasLoggedIn) {
+        this.noteWatches();
+        this._followPage();
+        this._tellBluesky(did2);
+      }
+      this._tellReady();
+      const { fetching: claim } = this._claimsFor(did2);
+      const isUrgent = mustAsk && this._hasReactions();
+      const sinceMs = this.timers.now() - claim.read()?.startedAt;
+      if (!isUrgent && sinceMs >= 0 && sinceMs < POLL_MS)
+        return Math.min(POLL_MS - sinceMs, PICK_UP_MS);
+      if (!await claim.take()) return PICK_UP_MS;
+      if (!this.visibility.isHidden() && this._did() === did2) await this._fetch(did2);
+      return POLL_MS;
+    }
+    _claimsFor(did2) {
+      if (this.claimsOf?.did !== did2) {
+        const { getValue, setValue, timers, tabId } = this;
+        const claimOf = (key) => createTabClaim({ key, getValue, setValue, timers, tabId });
+        const tellKey = TELL_GM_PREFIX + did2;
+        const fetching = claimOf(CLAIM_GM_PREFIX + did2);
+        this.claimsOf = { did: did2, fetching, telling: claimOf(tellKey), tellKey };
+      }
+      return this.claimsOf;
+    }
+    /** @param {string} did the account logged in now, whose answer it is also if that changes */
+    async _fetch(did2) {
+      const askedAtMs = this.timers.now();
+      const fetched = await this._fetchPages(did2);
+      const { toastsOn } = this.getSettings();
+      const isWaiting = toastsOn && (this.visibility.isHidden() || this._did() !== did2);
+      let shown = [];
+      this._change((stored) => {
+        const merged = mergeFetched(stored, { ...fetched, askedAtMs }, this.timers.now());
+        const record = this._withWatched(merged);
+        if (isWaiting) return record;
+        const fresh = this._live(record).filter((item) => !item.isRead && !item.isShown);
+        const isAnswer2 = ({ kind }) => ANSWER_KINDS.has(kind);
+        const answersFirst = [...fresh.filter(isAnswer2), ...fresh.filter((item) => !isAnswer2(item))];
+        const chosen = new Set(answersFirst.slice(0, toastsOn ? MAX_TOASTS : 0));
+        shown = fresh.filter((item) => chosen.has(item));
+        const idsOf = (items) => items.map(({ id: id2 }) => id2);
+        return markToasted(markShown(record, idsOf(fresh)), idsOf(shown));
+      }, did2);
+      const ready = shown.filter((item) => !needsSubject(item));
+      const waiting = shown.filter(needsSubject);
+      if (ready.length > 0) this.showToasts(ready.map((item) => ({ item })));
+      if (waiting.length === 0) return;
+      const toasts = await this._withSubjects(waiting);
+      if (this._did() === did2) this.showToasts(toasts);
+    }
+    /**
+     * The newest notifications and, if one request doesn't reach back to the last fetch, what is
+     * missing: a few pages more, and then only answers, as very many likes can come at once.
+     * @returns {Promise<object>} as for `mergeFetched`. If one of the requests after the first fails, what
+     *   came is `isPartial`, and for some minutes nothing more than the first page is asked for
+     */
+    async _fetchPages(did2) {
+      const ask = async (cursor, reasons) => {
+        if (this._did() !== did2) throw new Error("Another account is logged in");
+        return withTimeout(this.timers, this.api.getNotifications(FETCH_LIMIT, cursor, reasons));
+      };
+      const first = await ask();
+      const stored = this._read(did2);
+      const fromMs = reachOf(stored, first.seenAt, this.timers.now());
+      const isShort = ({ notifications = [], cursor }) => Boolean(cursor) && !notifications.some((n2) => timeOf$3(n2?.indexedAt) <= fromMs);
+      if (!isShort(first)) return first;
+      const sinceMs = this.timers.now() - timeOf$3(partialAtOf(stored));
+      if (sinceMs >= 0 && sinceMs < CATCH_UP_MS$1) return { ...first, isPartial: true };
+      let pages = first;
+      let answers = { notifications: [] };
+      const more = async ({ notifications, cursor }, reasons) => {
+        const next = await ask(cursor, reasons);
+        return { notifications: [...notifications, ...next.notifications], cursor: next.cursor };
+      };
+      const result = () => ({ ...pages, seenAt: first.seenAt, answers: answers.notifications });
+      try {
+        for (let i2 = 1; i2 < MAX_PAGES$1 && isShort(pages); i2 += 1) pages = await more(pages);
+        if (isShort(pages)) {
+          answers = await more(answers, ANSWER_REASONS);
+          for (let i2 = 1; i2 < MAX_ANSWER_PAGES && isShort(answers); i2 += 1) {
+            answers = await more(answers, ANSWER_REASONS);
+          }
+        }
+        this.hasCatchUpFailed = false;
+        return result();
+      } catch (error) {
+        if (!this.hasCatchUpFailed) console.warn("Fetching older notifications failed:", error);
+        this.hasCatchUpFailed = true;
+        return { ...result(), isPartial: true, partialAt: this._nowIso() };
+      }
+    }
+    /**
+     * Items with the posts they are about, for those that say nothing of it themselves. Without them if
+     * looking them up takes long.
+     */
+    async _withSubjects(items) {
+      const uris = items.filter(needsSubject).map(({ subjectUri }) => subjectUri);
+      let timer;
+      const timeout = new Promise((resolve) => {
+        timer = this.timers.setTimeout(resolve, SUBJECT_WAIT_MS);
+      });
+      await Promise.race([this.subjects.load(uris), timeout]);
+      this.timers.clearTimeout(timer);
+      return items.map((item) => ({
+        item,
+        subject: needsSubject(item) ? this.subjects.posts.get(item.subjectUri) : void 0
+      }));
+    }
+    /** The items of a record that are listed, but for those held for Undo. */
+    _live(record) {
+      const { readTimeOf } = this;
+      const released = this.listedUnwatched();
+      return liveNews(record, { nowMs: this.timers.now(), readTimeOf, released }).filter(
+        ({ id: id2 }) => !this.holds.some((held) => held.has(id2))
+      );
+    }
+    /** A record that knows which of its posts belong to a watch now; the same one if it did. */
+    _withWatched(record) {
+      const items = liveNews(record, { nowMs: this.timers.now() });
+      return markWatched(record, this.takenPosts(items.map(({ uri: uri2, at: at2 }) => ({ uri: uri2, at: at2 }))));
+    }
+    _read(did2 = this._did()) {
+      try {
+        return JSON.parse(this.getValue(NEWS_GM_PREFIX + did2, "null"));
+      } catch {
+        return null;
+      }
+    }
+    /**
+     * Change an account's stored record, and tell the page if that changes what is listed.
+     * @param {(record: object|null) => object|null} change gives what it got if there is nothing to do
+     * @param {string|null} [did]
+     */
+    _change(change, did2 = this._did()) {
+      if (!this.api || !did2) return;
+      const stored = this._read(did2);
+      const next = this._withWatched(change(stored));
+      if (next !== stored) this.setValue(NEWS_GM_PREFIX + did2, JSON.stringify(next));
+      const cleared = clearedAnswers(next);
+      if (cleared.length > 0) this.dismissPosts(cleared);
+      this._tellIfChanged();
+    }
+    _tellIfChanged() {
+      const did2 = this._did();
+      this.toldNewest = did2 && { did: did2, at: newestAtOf(this._read()) };
+      const news = JSON.stringify(this.getNews());
+      if (news === this.toldNews) return;
+      this.toldNews = news;
+      this.notify();
+    }
+  }
+  const newsService = new NewsService();
   var handlebars = { exports: {} };
   var handlebars_runtime = { exports: {} };
   var base$1 = {};
@@ -78042,97 +79308,6 @@ ${piece.url}`;
       close: () => close()
     };
   }
-  const REQUEST_TIMEOUT_MS = 30 * 1e3;
-  const REAL_TIMERS = {
-    setTimeout: (fn2, ms2) => setTimeout(fn2, ms2),
-    clearTimeout: (id2) => clearTimeout(id2),
-    now: () => Date.now()
-  };
-  const REAL_VISIBILITY = {
-    isHidden: () => typeof document !== "undefined" && document.hidden,
-    onChange: (cb) => {
-      document.addEventListener("visibilitychange", cb);
-      return () => document.removeEventListener("visibilitychange", cb);
-    }
-  };
-  async function withTimeout(timers, request) {
-    let id2;
-    const timeout = new Promise((_2, reject) => {
-      id2 = timers.setTimeout(() => reject(new Error("Request timed out")), REQUEST_TIMEOUT_MS);
-    });
-    try {
-      return await Promise.race([request, timeout]);
-    } finally {
-      timers.clearTimeout(id2);
-    }
-  }
-  class PollerTimeouts {
-    /** @param {{setTimeout: Function, clearTimeout: Function}} timers */
-    constructor(timers) {
-      this.timers = timers;
-      this.runId = null;
-      this.sleepers = /* @__PURE__ */ new Set();
-    }
-    /**
-     * Schedule the next run, in place of any already scheduled.
-     * @param {() => void} run
-     * @param {number} ms
-     */
-    schedule(run, ms2) {
-      this.unschedule();
-      this.runId = this.timers.setTimeout(() => {
-        this.runId = null;
-        run();
-      }, ms2);
-    }
-    /** Cancel the scheduled run, if any. */
-    unschedule() {
-      if (this.runId !== null) {
-        this.timers.clearTimeout(this.runId);
-        this.runId = null;
-      }
-    }
-    /**
-     * Wait, or until `wakeAll`. Several sleeps can overlap.
-     * @param {number} ms
-     * @returns {Promise<void>}
-     */
-    sleep(ms2) {
-      return new Promise((resolve) => {
-        const sleeper = { id: null, resolve: null };
-        sleeper.resolve = () => {
-          this.sleepers.delete(sleeper);
-          resolve();
-        };
-        sleeper.id = this.timers.setTimeout(sleeper.resolve, ms2);
-        this.sleepers.add(sleeper);
-      });
-    }
-    /** End every sleep now. */
-    wakeAll() {
-      for (const sleeper of [...this.sleepers]) {
-        this.timers.clearTimeout(sleeper.id);
-        sleeper.resolve();
-      }
-    }
-  }
-  const CLAIM_SETTLE_MS = 100;
-  function createTabClaim({ key, getValue, setValue, timers = REAL_TIMERS, tabId }) {
-    function read2() {
-      try {
-        return JSON.parse(getValue(key, "null"));
-      } catch {
-        return null;
-      }
-    }
-    const isMine = () => read2()?.tabId === tabId;
-    async function take() {
-      setValue(key, JSON.stringify({ startedAt: timers.now(), tabId }));
-      await new Promise((resolve) => timers.setTimeout(resolve, CLAIM_SETTLE_MS));
-      return isMine();
-    }
-    return { take, isMine, read: read2 };
-  }
   const HOUR_MS$3 = 60 * 60 * 1e3;
   const DAY_MS$1 = 24 * HOUR_MS$3;
   const MAX_ACTIVE_TOPICS = 20;
@@ -78317,9 +79492,9 @@ ${piece.url}`;
     for (const post of posts) {
       const old = stored.get(post.uri);
       if (old) {
-        const refreshed = refreshedPost(old, post, found);
-        if (refreshed.unfiltered !== old.unfiltered || refreshed.via !== old.via) changed = true;
-        stored.set(post.uri, refreshed);
+        const refreshed2 = refreshedPost(old, post, found);
+        if (refreshed2.unfiltered !== old.unfiltered || refreshed2.via !== old.via) changed = true;
+        stored.set(post.uri, refreshed2);
       }
       const isKnown = knownUris.has(post.uri) || record.knownBefore && timeOf$3(post.indexedAt) <= timeOf$3(record.knownBefore);
       if (isKnown) continue;
@@ -78416,8 +79591,8 @@ ${piece.url}`;
     return postsOf(record).filter((p2) => !p2.seenAt && isShown$1(p2, options)).sort(newestFirst$1("indexedAt"));
   }
   function listedPosts(record, nowMs, options) {
-    const listed = (p2) => isSeenListed(p2, nowMs, record.endedAt);
-    const seen = postsOf(record).filter((p2) => p2.seenAt && isShown$1(p2, options) && listed(p2));
+    const listed2 = (p2) => isSeenListed(p2, nowMs, record.endedAt);
+    const seen = postsOf(record).filter((p2) => p2.seenAt && isShown$1(p2, options) && listed2(p2));
     return [...unseenPosts(record, options), ...seen.sort(newestFirst$1("indexedAt"))];
   }
   function markPostsSeen(record, uris, nowIso) {
@@ -79384,6 +80559,12 @@ ${piece.url}`;
     const t2 = Date.parse(value);
     return isNaN(t2) ? value : new Date(t2).toISOString();
   }
+  function cleanBaselinedAt(parsed) {
+    if (!("baselinedAt" in parsed)) return;
+    const at2 = normalizeTime(parsed.baselinedAt);
+    if (typeof at2 === "string" && !isNaN(Date.parse(at2))) parsed.baselinedAt = at2;
+    else delete parsed.baselinedAt;
+  }
   const queries = recordQueries({
     table: "watch",
     idField: "postId",
@@ -79419,7 +80600,9 @@ ${piece.url}`;
           unseen: Array.isArray(sub.unseen) ? sub.unseen.map(cleanEntry) : []
         };
         if ("knownBefore" in sub) parsed[kind].knownBefore = normalizeTime(sub.knownBefore);
+        cleanBaselinedAt(parsed[kind]);
       }
+      cleanBaselinedAt(parsed);
       if (!parsed.kinds || typeof parsed.kinds !== "object" || Array.isArray(parsed.kinds)) {
         delete parsed.kinds;
         delete parsed.kindsUpdatedAt;
@@ -80178,13 +81361,13 @@ ${piece.url}`;
       this._refresh();
       const record = this._topic(topicId);
       if (!isLiveTopic(record)) return;
-      const listed = new Set(uris);
-      const marked = this._withSeen(this.map, listed, this._nowIso());
+      const listed2 = new Set(uris);
+      const marked = this._withSeen(this.map, listed2, this._nowIso());
       if (marked !== this.map) {
         this._saveTopics(marked);
         this._changed();
       }
-      this._checkListedAuthors(authorsOf(record.posts.filter((p2) => listed.has(p2.uri)))).catch(
+      this._checkListedAuthors(authorsOf(record.posts.filter((p2) => listed2.has(p2.uri)))).catch(
         (error) => console.warn("Checking the authors of listed posts failed:", error)
       );
     }
@@ -80869,7 +82052,7 @@ ${piece.url}`;
     }
   }
   function buildWatchedEntries(watches, nowMs, follow) {
-    const listed = (posts) => (posts || []).filter((post) => !isReadHidden(post, nowMs));
+    const listed2 = (posts) => (posts || []).filter((post) => !isReadHidden(post, nowMs));
     return watches.map((record) => ({
       postId: record.postId,
       kinds: resolveKinds(record, follow),
@@ -80879,8 +82062,8 @@ ${piece.url}`;
       snippet: record.snippet || "",
       watchedLabel: `Watched ${relativeTime(record.watchedAt, nowMs)}`,
       unavailable: Boolean(record.unavailable),
-      replies: listed(record.unseen).map((reply) => postEntry(reply, nowMs)),
-      quotes: listed(record.quotes?.unseen).map((quote) => postEntry(quote, nowMs)),
+      replies: listed2(record.unseen).map((reply) => postEntry(reply, nowMs)),
+      quotes: listed2(record.quotes?.unseen).map((quote) => postEntry(quote, nowMs)),
       reposts: (record.reposts?.unseen || []).map((repost) => ({
         href: safeAppPath(profileUrl(repost)),
         name: repost.name || repost.handle || "",
@@ -81028,11 +82211,11 @@ ${piece.url}`;
   }
   function refreshPage(page, record, nowMs, options) {
     const fresh = openPage(record, nowMs, options);
-    const listed = fresh.uris;
-    const listedSet = new Set(listed);
+    const listed2 = fresh.uris;
+    const listedSet = new Set(listed2);
     if (!shownUris(page).some((uri2) => listedSet.has(uri2))) return fresh;
     const known = new Set(page.uris);
-    const added = listed.filter((uri2) => !known.has(uri2));
+    const added = listed2.filter((uri2) => !known.has(uri2));
     const goneFromShown = shownUris(page).filter((uri2) => !listedSet.has(uri2)).length;
     return {
       uris: [...added, ...page.uris.filter((uri2) => listedSet.has(uri2))],
@@ -81223,10 +82406,10 @@ ${piece.url}`;
   ${body}
 </section>`;
   }
-  function taggedPostsText({ posts, tagged, listed, thread, quote, link }) {
+  function taggedPostsText({ posts, tagged, listed: listed2, thread, quote, link }) {
     if (tagged === 0) return "No posts tagged yet.";
     const reasons = [
-      [listed, "listed"],
+      [listed2, "listed"],
       [thread, "by thread"],
       [quote, "by quote"],
       [link, "by link"]
@@ -81530,7 +82713,7 @@ ${piece.url}`;
     }
     /** Page through one kind's listing; null if it failed or the poller had to stop. */
     async _list(kind, state2, uri2, count2) {
-      const listed = [];
+      const listed2 = [];
       let cursor;
       let newFound = 0;
       for (let page = 0; page < MAX_ENGAGEMENT_PAGES; page++) {
@@ -81547,12 +82730,12 @@ ${piece.url}`;
           return null;
         }
         const items = (kind === "reposts" ? data?.repostedBy : data?.posts) || [];
-        listed.push(...items);
+        listed2.push(...items);
         newFound += items.filter((item) => !isKnownListed(kind, state2, item)).length;
         cursor = data?.cursor;
         if (stopPaging({ kind, state: state2, page: items, cursor, found: newFound, count: count2 })) break;
       }
-      return { listed, more: Boolean(cursor) };
+      return { listed: listed2, more: Boolean(cursor) };
     }
     _schedule() {
       this.timeouts.schedule(() => this._tick(), this.intervalMs);
@@ -81647,6 +82830,7 @@ ${piece.url}`;
       };
       this.selfDid = () => null;
       this.readTimeOf = () => void 0;
+      this.wasToasted = () => false;
       this.notify = () => {
       };
       this.createPoller = (opts) => new WatchPoller(opts);
@@ -81675,6 +82859,8 @@ ${piece.url}`;
      * @param {() => string|null} [options.selfDid]
      * @param {(postId: string) => string|undefined} [options.readTimeOf] when the script's read
      *   state says a post was read, if it does
+     * @param {(uri: string) => boolean} [options.wasToasted] whether a reply or quote had a toast as one
+     *   of Bluesky's own notifications, or was cleared as one
      * @param {() => void} [options.notify] dispatches WATCH_CHANGED_EVENT
      * @param {(opts: object) => object} [options.createPoller] defaults to `new WatchPoller`
      * @param {() => number} [options.now]
@@ -81690,6 +82876,7 @@ ${piece.url}`;
       showToasts,
       selfDid,
       readTimeOf,
+      wasToasted,
       notify: notify2,
       createPoller,
       now,
@@ -81704,6 +82891,7 @@ ${piece.url}`;
       if (showToasts) this.showToasts = showToasts;
       if (selfDid) this.selfDid = selfDid;
       if (readTimeOf) this.readTimeOf = readTimeOf;
+      if (wasToasted) this.wasToasted = wasToasted;
       if (notify2) this.notify = notify2;
       if (createPoller) this.createPoller = createPoller;
       if (now) this.now = now;
@@ -81723,7 +82911,7 @@ ${piece.url}`;
       return Boolean(this.api);
     }
     isWatched(postId) {
-      return isLive(this.map[postId]);
+      return isLive$1(this.map[postId]);
     }
     getWatch(postId) {
       return this._shown()[postId];
@@ -81764,6 +82952,22 @@ ${piece.url}`;
     newReplyBatches() {
       return this.enabled ? newReplyBatches(this._shown(), this.now()) : {};
     }
+    /**
+     * Which of these posts are a watch's news, so that Bluesky's own notifications of them are no
+     * other news (see `takenPosts` in watchRecords.js). None while disabled.
+     * @param {{uri: string, at: string}[]} posts
+     * @returns {Set<string>} their URIs
+     */
+    takenPosts(posts) {
+      return this.enabled ? takenPosts(this.store.load(), posts) : /* @__PURE__ */ new Set();
+    }
+    /**
+     * While watching is turned off: the posts the stored watches list, which show nowhere then.
+     * @returns {Set<string>|null} their URIs; null while it is on
+     */
+    listedUnwatched() {
+      return this.enabled || !this.store ? null : this._storedPosts();
+    }
     /** What a new watch reports: replies, plus reposts / quotes when their settings are on. */
     defaultKinds() {
       return defaultKinds(this.follow);
@@ -81776,7 +82980,7 @@ ${piece.url}`;
      */
     getKinds(postId) {
       const record = this.map[postId];
-      return isLive(record) ? resolveKinds(record, this.follow) : defaultKinds(this.follow);
+      return isLive$1(record) ? resolveKinds(record, this.follow) : defaultKinds(this.follow);
     }
     /**
      * How many levels of replies a post's watch reports; for a post that isn't watched, a new watch.
@@ -81785,7 +82989,7 @@ ${piece.url}`;
      */
     getDepth(postId) {
       const record = this.map[postId];
-      return isLive(record) ? depthOf(record)?.depth ?? null : DEFAULT_DEPTH;
+      return isLive$1(record) ? depthOf(record)?.depth ?? null : DEFAULT_DEPTH;
     }
     /**
      * Whether new replies to a reply are reported, for one that a watch covers: a post above it is
@@ -81825,7 +83029,7 @@ ${piece.url}`;
       for (const { record } of above) {
         next[record.postId] = setBranch(this._withPlaces(record), rkey, on2, nowIso);
       }
-      const own = !on2 && isLive(this.map[rkey]) ? this.map[rkey] : null;
+      const own = !on2 && isLive$1(this.map[rkey]) ? this.map[rkey] : null;
       if (own) next[rkey] = removeWatch(own, nowIso);
       this.map = next;
       this._commit();
@@ -81839,7 +83043,7 @@ ${piece.url}`;
           const restored = { ...this.map };
           for (const [id2, setting] of settings) {
             const record = restored[id2];
-            if (isLive(record)) restored[id2] = setBranch(record, rkey, setting, this._nowIso());
+            if (isLive$1(record)) restored[id2] = setBranch(record, rkey, setting, this._nowIso());
           }
           this.map = restored;
           this._commit();
@@ -81882,7 +83086,7 @@ ${piece.url}`;
     unwatch(postId) {
       this._refresh();
       const record = this.map[postId];
-      if (!isLive(record)) return null;
+      if (!isLive$1(record)) return null;
       this.map = { ...this.map, [postId]: removeWatch(record, this._nowIso()) };
       this._commit();
       return () => this._restore(record);
@@ -81916,7 +83120,7 @@ ${piece.url}`;
         this.unwatch(info.postId);
         return { ok: true, watched: false };
       }
-      if (!isLive(record)) {
+      if (!isLive$1(record)) {
         const { ok, reason } = this.watch(info, { kinds: next });
         return { ok, watched: ok, reason };
       }
@@ -81952,7 +83156,7 @@ ${piece.url}`;
     setDepth(postId, depth) {
       this._refresh();
       const record = this.map[postId];
-      if (!isLive(record) || !isDepth(depth)) return false;
+      if (!isLive$1(record) || !isDepth(depth)) return false;
       if (depthOf(record)?.depth === depth) return true;
       const next = setDepth(this._withPlaces(record), depth, this._nowIso());
       this.map = { ...this.map, [postId]: next };
@@ -81967,7 +83171,7 @@ ${piece.url}`;
     markSeen(postId) {
       this._refresh();
       const record = this.map[postId];
-      if (!isLive(record) || breakdownTotal(unseenBreakdown(withoutUnreported(record, placeIn(record)))) === 0) {
+      if (!isLive$1(record) || breakdownTotal(unseenBreakdown(withoutUnreported(record, placeIn(record)))) === 0) {
         return;
       }
       this.map = { ...this.map, [postId]: markWatchSeen(record, this._nowIso(), placeIn(record)) };
@@ -81983,15 +83187,25 @@ ${piece.url}`;
       this._dismissResolved(this._resolve(selection));
     }
     /**
+     * Take posts out of every watch that lists them as a reply or quote, also while watching is turned
+     * off, with one save at most.
+     * @param {string[]} uris
+     */
+    dismissPosts(uris) {
+      const listed2 = this._storedPosts();
+      if (uris.some((uri2) => listed2.has(uri2))) this._dismissResolved(this._resolve(/* @__PURE__ */ new Map(), uris));
+    }
+    /**
      * Hide entries from the page while Undo is offered. Nothing is saved until `commit`, which
      * saves before it returns, so that it works while the page is being left. Only the entries
      * named now are covered, also by `*`: a reply found later is shown.
      * @param {Map<string, Set<string>>} selection as for `dismiss`
+     * @param {string[]} [uris] posts to hide too, also if a watch only finds them later
      * @returns {{commit: () => void, cancel: () => void, pending: object}} only the first call of
      *   either counts; `pending` is what is held, for `applyPending` in any tab
      */
-    holdDismissal(selection) {
-      const hold = this._resolve(selection);
+    holdDismissal(selection, uris = []) {
+      const hold = this._resolve(selection, uris);
       this.holds = [...this.holds, hold];
       this.notify();
       const release = () => {
@@ -82035,13 +83249,13 @@ ${piece.url}`;
     notePostsRead(changes) {
       if (!this.store || changes.size === 0) return;
       const stored = this.store.load();
-      const listed = (entry) => changes.has(entry.rkey);
-      const wants = (entry) => listed(entry) && needsMark(entry, Boolean(changes.get(entry.rkey)));
+      const listed2 = (entry) => changes.has(entry.rkey);
+      const wants = (entry) => listed2(entry) && needsMark(entry, Boolean(changes.get(entry.rkey)));
       const idsWith = (map, test) => liveWatches(map).filter((record) => markedEntries(record).some(test)).map((record) => record.postId);
-      if (idsWith(stored, listed).length === 0 && idsWith(this.map, listed).length === 0) return;
+      if (idsWith(stored, listed2).length === 0 && idsWith(this.map, listed2).length === 0) return;
       const differing = /* @__PURE__ */ new Set([...idsWith(stored, wants), ...idsWith(this.map, wants)]);
       this.map = mergeWatchMaps(stored, this.map);
-      const ids = [...differing].filter((id2) => isLive(this.map[id2]));
+      const ids = [...differing].filter((id2) => isLive$1(this.map[id2]));
       if (ids.length === 0) {
         this._copyReadTimes();
         return;
@@ -82064,7 +83278,7 @@ ${piece.url}`;
     markRepostsSeen(postId) {
       this._refresh();
       const record = this.map[postId];
-      if (!isLive(record)) return;
+      if (!isLive$1(record)) return;
       const next = markRepostsSeen(record, this._nowIso());
       if (next === record) return;
       this.map = { ...this.map, [postId]: next };
@@ -82096,7 +83310,7 @@ ${piece.url}`;
     handleResult(postId, result) {
       this._refresh();
       const record = this.map[postId];
-      if (!isLive(record)) return;
+      if (!isLive$1(record)) return;
       const nowIso = this._nowIso();
       if (result.status === "notFound" || result.status === "blocked") {
         if (record.unavailable) return;
@@ -82133,8 +83347,8 @@ ${piece.url}`;
       };
       const found = TOASTED.reduce((total, name) => total + toToast[name].length, 0);
       if (found > 0 && !this.checkingNow.has(postId)) {
-        const listed = new Set(unseenByKey(this.map[postId]).keys());
-        this.roundResults.push({ record: engaged.record, listed, ...toToast });
+        const listed2 = new Set(unseenByKey(this.map[postId]).keys());
+        this.roundResults.push({ record: engaged.record, listed: listed2, ...toToast });
       }
     }
     /** The poller's onRoundDone: show this round's toasts once, then clear them. */
@@ -82143,20 +83357,21 @@ ${piece.url}`;
       this.roundResults = [];
       if (!this.enabled || results.length === 0) return;
       this._refresh();
-      results = results.filter((r2) => isLive(this.map[r2.record.postId])).map((r2) => this._stillNews(r2));
+      results = results.filter((r2) => isLive$1(this.map[r2.record.postId])).map((r2) => this._stillNews(r2));
       const toasts = planRoundToasts(results, this.now());
       if (toasts.length > 0) this.showToasts(toasts);
     }
     /**
-     * A round result without what was read or seen since its check: entries now read, held for
-     * Undo, in a branch turned off, too deep, or no longer listed. Ones the cap never let into the
-     * record are kept unless since read.
+     * A round result without what was read or seen since its check: entries now read, toasted
+     * as notifications, held for Undo, in a branch turned off, too deep, or no longer listed. Ones the
+     * cap never let into the record are kept unless since read.
      * @param {object} result
      * @returns {object}
      */
     _stillNews(result) {
       const current2 = unseenByKey(this._shown()[result.record.postId]);
       const isNews = (item) => {
+        if (item.uri && this.wasToasted(item.uri)) return false;
         const entry = current2.get(itemKey(item));
         if (entry) return isUnread(entry);
         if (result.listed.has(itemKey(item))) return false;
@@ -82189,7 +83404,7 @@ ${piece.url}`;
       if (!did2) return null;
       const uri2 = atUriForWatch({ ...record, authorDid: did2 });
       const current2 = this.map[record.postId];
-      if (isLive(current2)) {
+      if (isLive$1(current2)) {
         this.map = {
           ...this.map,
           [record.postId]: {
@@ -82229,15 +83444,16 @@ ${piece.url}`;
      * What a selection names now. A post is named in every watch, as a reply and as a quote, as
      * reading it marks it everywhere; a repost only in its own watch.
      * @param {Map<string, Set<string>>} selection as for `dismiss`
+     * @param {string[]} [uris] posts named apart from any watch
      * @returns {{posts: Set<string>, reposts: Map<string, Set<string>>}} entry keys: those of
      *   replies and quotes, and those of reposts by watched post
      */
-    _resolve(selection) {
+    _resolve(selection, uris = []) {
       const shown = this._shown();
-      const posts = /* @__PURE__ */ new Set();
+      const posts = new Set(uris.flatMap((uri2) => [`reply:${uri2}`, `quote:${uri2}`]));
       const reposts = /* @__PURE__ */ new Map();
       for (const [postId, keys] of selection) {
-        const all = keys.has(ALL_ENTRIES) && isLive(shown[postId]) ? entryKeys(shown[postId]) : [];
+        const all = keys.has(ALL_ENTRIES) && isLive$1(shown[postId]) ? entryKeys(shown[postId]) : [];
         const named = [...keys, ...all].filter((key) => key !== ALL_ENTRIES);
         const isRepost = (key) => key.startsWith("repost:");
         reposts.set(postId, new Set(named.filter(isRepost)));
@@ -82279,7 +83495,7 @@ ${piece.url}`;
     }
     /** Whether a watch is live, still checked and reports replies. */
     _reportsReplies(record) {
-      if (!isLive(record) || record.unavailable) return false;
+      if (!isLive$1(record) || record.unavailable) return false;
       return resolveKinds(record, this.follow).replies;
     }
     /**
@@ -82291,10 +83507,10 @@ ${piece.url}`;
      */
     _watchesAbove(uri2) {
       if (!this.enabled || !uri2) return [];
-      const listed = this._listedPlaces().get(uri2.split("/").pop());
-      const ids = /* @__PURE__ */ new Set([...listed?.keys() ?? [], ...pathOf(uri2).map(({ rkey }) => rkey)]);
+      const listed2 = this._listedPlaces().get(uri2.split("/").pop());
+      const ids = /* @__PURE__ */ new Set([...listed2?.keys() ?? [], ...pathOf(uri2).map(({ rkey }) => rkey)]);
       return [...ids].map((id2) => this.map[id2]).filter((record) => this._reportsReplies(record)).map((record) => {
-        const places = [listed?.get(record.postId), pathBelow(uri2, record.postId)].filter(Boolean);
+        const places = [listed2?.get(record.postId), pathBelow(uri2, record.postId)].filter(Boolean);
         const paths = places.map(({ path }) => path).sort((a2, b2) => b2.length - a2.length);
         const levels = places.map(({ replyLevel }) => replyLevel).filter(Boolean);
         return { record, path: paths[0], replyLevel: levels.sort((a2, b2) => a2 - b2)[0] };
@@ -82332,8 +83548,15 @@ ${piece.url}`;
     }
     /** The unread replies that show, each once however many watches list it. */
     _unreadReplies() {
-      const listed = liveWatches(this._shown()).flatMap((record) => record.unseen || []);
-      return new Set(listed.filter(isUnread).map((entry) => entry.rkey));
+      const listed2 = liveWatches(this._shown()).flatMap((record) => record.unseen || []);
+      return new Set(listed2.filter(isUnread).map((entry) => entry.rkey));
+    }
+    /** The URIs of the replies and quotes that the watches list, as stored: another tab may have. */
+    _storedPosts() {
+      const listed2 = liveWatches(this.store.load()).flatMap(
+        (record) => markedEntries(withoutUnreported(record, placeIn(record)))
+      );
+      return new Set(listed2.map(({ uri: uri2 }) => uri2));
     }
     /** The reply and quote entries for a post in live watches; none while disabled. */
     _entriesOf(postId) {
@@ -82919,16 +84142,22 @@ ${hint}`;
   const TASK_MIN_PX = 96;
   const TASK_GAP_PX = 4;
   const MORE_TASKS_PX = 40;
+  const COLLAPSED_KINDS = /* @__PURE__ */ new Set(["topic", "likes", "followers"]);
+  const MAX_NAMES = 20;
+  const MAX_WORDS = 200;
   const newestFirst = (a2, b2) => b2.atMs - a2.atMs;
   const nameOf = (account) => !account || account.startsWith("did:") ? account : `@${account}`;
-  function row(key, kind, { uri: uri2 = "", rkey = "", url, name, handle: handle2, snippet, at: at2, isRead }, nowMs) {
+  const textOf = (value) => typeof value === "string" ? value.trim() : "";
+  function row(key, kind, fields, nowMs) {
+    const { uri: uri2 = "", rkey = "", url, name, did: did2, snippet, at: at2, isRead } = fields;
+    const handle2 = fields.handle === INVALID_HANDLE$1 ? "" : fields.handle;
     return {
       key,
       kind,
       uri: uri2,
       rkey,
       href: safeAppPath(url),
-      name: name || handle2 || "",
+      name: textOf(name) || handle2 || did2 || "",
       handle: handle2 ? `@${handle2}` : "",
       snippet: snippet || "",
       time: relativeTime(at2, nowMs),
@@ -82943,6 +84172,7 @@ ${hint}`;
       url: replyUrl(post),
       name: post.authorName,
       handle: post.authorHandle,
+      did: post.authorDid,
       snippet: post.text,
       at: post.indexedAt,
       isRead
@@ -82954,6 +84184,7 @@ ${hint}`;
       url: profileUrl(repost),
       name: repost.name,
       handle: repost.handle,
+      did: repost.did,
       at: repost.foundAt,
       isRead: false
     };
@@ -83001,15 +84232,15 @@ ${hint}`;
     const flat = ({ row: r2, nodes }) => [r2, ...answersInOrder(nodes).flatMap(flat)];
     return (below.get(null) ?? []).map(nodeOf).sort((a2, b2) => a2.place - b2.place || b2.newestMs - a2.newestMs).flatMap(flat);
   }
-  const isReply$1 = (r2) => r2.kind === "reply";
-  function rowGroup(key, kind, { title, name, by, snippet = "", href, bell }, rows) {
+  const isLinked = (r2) => r2.above !== void 0;
+  function rowGroup(key, kind, { title, name, by, snippet = "", href, ...more }, rows) {
     return {
       key,
       kind,
       title,
       ...name && { name },
       ...by && { by },
-      ...bell && { bell },
+      ...more,
       snippet,
       href: safeAppPath(href),
       unread: rows.filter((r2) => !r2.isRead).length,
@@ -83018,9 +84249,9 @@ ${hint}`;
     };
   }
   function threadGroup(record, nowMs) {
-    const listed = (entries) => (entries || []).filter((entry) => !isReadHidden(entry, nowMs));
+    const listed2 = (entries) => (entries || []).filter((entry) => !isReadHidden(entry, nowMs));
     const rowOf = (kind) => (entry) => postRow(kind, kind, entry, !isUnread(entry), nowMs);
-    const replies = listed(record.unseen).map((entry) => ({ entry, row: rowOf("reply")(entry) }));
+    const replies = listed2(record.unseen).map((entry) => ({ entry, row: rowOf("reply")(entry) }));
     const by = nameOf(record.authorHandle || record.authorDid) || "someone";
     const { postId, url, uri: uri2, authorDid, authorHandle, snippet } = record;
     return rowGroup(
@@ -83036,7 +84267,7 @@ ${hint}`;
       [
         ...inConversations(linkReplies(replies)),
         ...[
-          ...listed(record.quotes?.unseen).map(rowOf("quote")),
+          ...listed2(record.quotes?.unseen).map(rowOf("quote")),
           ...(record.reposts?.unseen || []).map((repost) => repostRow(repost, nowMs))
         ].sort(newestFirst)
       ]
@@ -83060,7 +84291,6 @@ ${hint}`;
       rows
     );
   }
-  const textOf = (value) => typeof value === "string" ? value.trim() : "";
   function trendRow(trend, isWatched, nowMs) {
     const { topicId, link, at: at2 } = trend;
     const isOurs = safeAppPath(link) !== "#";
@@ -83080,10 +84310,151 @@ ${hint}`;
     const snippet = fresh.map((r2) => r2.name).join(" \xB7 ");
     return rowGroup("trending", "trending", { title, snippet, href: WATCHED_TAB_URL }, rows);
   }
+  const plural$1 = (n2, one, many) => `${n2} ${n2 === 1 ? one : many}`;
+  const shortName = ({ handle: handle2, name, did: did2 }) => handle2 && handle2 !== INVALID_HANDLE$1 ? `@${handle2}` : textOf(name) || did2;
+  function namesOf(items) {
+    const names = [...new Map(items.map(({ author }) => [author.did, shortName(author)])).values()];
+    const rest = names.length - MAX_NAMES;
+    return [...names.slice(0, MAX_NAMES), ...rest > 0 ? [`${rest} more`] : []].join(" \xB7 ");
+  }
+  const PERSON_LABELS = {
+    like: "Liked",
+    "like-via-repost": "Liked your repost",
+    repost: "Reposted",
+    "repost-via-repost": "Reposted your repost",
+    "starterpack-joined": "Joined your starter pack"
+  };
+  function personRow(item, nowMs) {
+    const { id: id2, kind, reason, author, at: at2 } = item;
+    const fields = {
+      url: profileUrl(author),
+      name: author.name,
+      handle: author.handle,
+      did: author.did,
+      at: at2,
+      isRead: false
+    };
+    return {
+      ...row(`${kind}:${id2}`, kind, fields, nowMs),
+      newsId: id2,
+      label: PERSON_LABELS[reason] ?? "",
+      action: newsAction(item)
+    };
+  }
+  function wordsOf(post, isOwn) {
+    if (post === void 0) return "";
+    if (post === null) return "Deleted post";
+    const text = textOf(post.record?.text).replace(/\s+/g, " ") || "Post without text";
+    const words = Array.from(text).slice(0, MAX_WORDS).join("");
+    return isOwn ? words : `${shortName(post.author)}: ${words}`;
+  }
+  function likesGroup(subjectUri, items, subjectOf, nowMs) {
+    const [, , did2, collection, rkey] = subjectUri.split("/");
+    const isPost2 = collection === "app.bsky.feed.post";
+    const noun = subjectNoun(subjectUri);
+    const path = isPost2 || noun === "feed" ? noun : "";
+    const post = isPost2 ? subjectOf(subjectUri) : void 0;
+    const isOwn = !items.every(({ reason }) => reason.endsWith("-via-repost"));
+    const rows = items.map((item) => personRow(item, nowMs));
+    const count2 = (kind) => items.filter((item) => item.kind === kind).length;
+    const [likes, reposts] = [count2("like"), count2("repost")];
+    return rowGroup(
+      `likes:${subjectUri}`,
+      "likes",
+      {
+        title: [
+          ...likes > 0 ? [plural$1(likes, "like", "likes")] : [],
+          ...reposts > 0 ? [plural$1(reposts, "repost", "reposts")] : []
+        ].join(" and "),
+        snippet: isPost2 ? wordsOf(post, isOwn) : noun === "post" ? "" : `Your ${noun}`,
+        href: did2 && `/profile/${did2}${path ? `/${path}/${rkey}` : ""}`,
+        names: namesOf(items),
+        time: rows[0].time,
+        ...isPost2 && post !== null && { postUri: subjectUri }
+      },
+      rows
+    );
+  }
+  function followersGroup(items, nowMs) {
+    const rows = items.map((item) => personRow(item, nowMs));
+    const title = plural$1(items.length, "new follower", "new followers");
+    const names = namesOf(items);
+    return rowGroup("followers", "followers", { title, names, time: rows[0].time }, rows);
+  }
+  const ANSWERS = [
+    ["reply", "reply", "replies"],
+    ["mention", "mention", "mentions"],
+    ["quote", "quote", "quotes"]
+  ];
+  function answersTitle(items) {
+    const isRead = items.every((item) => item.isRead);
+    const kinds = ANSWERS.filter(([kind]) => items.some((item) => item.kind === kind)).map(
+      ([, one, many]) => items.length === 1 && !isRead ? one : many
+    );
+    const text = [kinds.slice(0, -1).join(", "), kinds.at(-1)].filter(Boolean).join(" and ");
+    return isRead ? text[0].toUpperCase() + text.slice(1) : `${items.length} ${text}`;
+  }
+  function answersGroup(items, nowMs) {
+    const byUri = new Map(items.map((item) => [item.uri, item]));
+    const pathTo = (item) => {
+      const path = [];
+      const passed = /* @__PURE__ */ new Set([item.uri]);
+      let uri2 = item.parentUri;
+      while (byUri.has(uri2) && !passed.has(uri2)) {
+        passed.add(uri2);
+        path.unshift(uri2);
+        uri2 = byUri.get(uri2).parentUri;
+      }
+      return path;
+    };
+    const linked = items.map((item) => {
+      const { id: id2, kind, uri: uri2, author, snippet, at: at2, isRead } = item;
+      const post = {
+        uri: uri2,
+        rkey: uri2.split("/").pop(),
+        authorDid: author.did,
+        authorHandle: author.handle,
+        authorName: author.name,
+        text: snippet,
+        indexedAt: at2
+      };
+      const listed2 = { ...postRow(kind, kind, post, isRead, nowMs), newsId: id2 };
+      return { entry: { rkey: uri2, path: pathTo(item) }, row: listed2 };
+    });
+    const fresh = items.filter((item) => !item.isRead);
+    const newest = fresh.length > 0 ? fresh : items;
+    return rowGroup(
+      "answers",
+      "answers",
+      {
+        title: answersTitle(items),
+        names: namesOf(newest),
+        time: relativeTime(newest[0].at, nowMs)
+      },
+      inConversations(linkReplies(linked))
+    );
+  }
+  function newsGroups(news, subjectOf, nowMs) {
+    const items = [...news].sort((a2, b2) => timeOf$3(b2.at) - timeOf$3(a2.at));
+    const ofKinds = (...kinds) => items.filter(({ kind }) => kinds.includes(kind));
+    const bySubject = /* @__PURE__ */ new Map();
+    for (const item of ofKinds("like", "repost")) {
+      bySubject.set(item.subjectUri, [...bySubject.get(item.subjectUri) ?? [], item]);
+    }
+    const followers = ofKinds("follow");
+    const answers = ofKinds("reply", "mention", "quote");
+    return [
+      ...[...bySubject].map(([uri2, likes]) => likesGroup(uri2, likes, subjectOf, nowMs)),
+      ...followers.length > 0 ? [followersGroup(followers, nowMs)] : [],
+      ...answers.length > 0 ? [answersGroup(answers, nowMs)] : []
+    ];
+  }
   function buildGroups({
     watches = [],
     topics = [],
     announced = [],
+    news = [],
+    subjectOf = () => void 0,
     nowMs,
     postOptions,
     readTopicRows = []
@@ -83091,17 +84462,18 @@ ${hint}`;
     const read2 = new Set(readTopicRows);
     const watched = topics.filter(isLiveTopic);
     const groups = [
-      ...watches.filter(isLive).map((record) => threadGroup(record, nowMs)),
+      ...watches.filter(isLive$1).map((record) => threadGroup(record, nowMs)),
       ...watched.map((record) => topicGroup(record, nowMs, postOptions, read2))
     ].filter((group) => group.rows.length > 0);
     if (announced.length > 0) {
       groups.push(trendingGroup(announced, new Set(watched.map((t2) => t2.topicId)), nowMs));
     }
-    return groups;
+    return [...groups, ...newsGroups(news, subjectOf, nowMs)];
   }
+  const COUNTED_KINDS = /* @__PURE__ */ new Set(["thread", "answers"]);
   function summarize(groups) {
     const count2 = groups.reduce(
-      (sum, g2) => sum + (g2.kind === "thread" ? g2.unread : Math.min(g2.unread, 1)),
+      (sum, g2) => sum + (COUNTED_KINDS.has(g2.kind) ? g2.unread : Math.min(g2.unread, 1)),
       0
     );
     const unread = groups.flatMap((g2) => g2.rows).filter((r2) => !r2.isRead && r2.kind !== "trend");
@@ -83112,9 +84484,10 @@ ${hint}`;
   function shownKeys(groups) {
     return groups.flatMap((g2) => [g2.key, ...g2.rows.map((r2) => rowId(g2, r2))]);
   }
-  function isGroupExpanded({ key, kind, rows }, { expanded, collapsed }) {
+  const startsCollapsed = (id2) => COLLAPSED_KINDS.has(id2.split(/[: ]/, 1)[0]);
+  function isGroupExpanded({ key, rows }, { expanded, collapsed }) {
     if (rows.length === 0) return void 0;
-    return kind === "topic" ? expanded.has(key) : !collapsed.has(key);
+    return startsCollapsed(key) ? expanded.has(key) : !collapsed.has(key);
   }
   function visibleRows(group, folds) {
     if (!isGroupExpanded(group, folds)) return [];
@@ -83152,8 +84525,11 @@ ${hint}`;
     };
     return inPlace(sorted, (g2) => g2.key).map((g2) => {
       const idOf = (r2) => rowId(g2, r2);
-      const replies = inConversations(g2.rows.filter(isReply$1), (r2) => places.get(idOf(r2)) ?? Infinity);
-      const others = g2.rows.filter((r2) => !isReply$1(r2));
+      const replies = inConversations(
+        g2.rows.filter(isLinked),
+        (r2) => places.get(idOf(r2)) ?? Infinity
+      );
+      const others = g2.rows.filter((r2) => !isLinked(r2));
       return { ...g2, rows: [...replies, ...inPlace(others, idOf)] };
     });
   }
@@ -83178,10 +84554,13 @@ ${hint}`;
   }
   const ROWS_PER_PAGE = 10;
   const MAX_LEVEL = 4;
-  const KIND_LABELS = { quote: "Quoted", repost: "Reposted" };
+  const KIND_LABELS = { quote: "Quoted", repost: "Reposted", mention: "Mentioned you" };
+  const TOGGLE_KINDS = /* @__PURE__ */ new Set(["topic", "followers", "answers"]);
+  const COUNTED_IN_TITLE = /* @__PURE__ */ new Set(["trending", "likes", "followers"]);
   const span = (name, text) => `<span class="bsky-nav-bar-${name}" data-bar-slot="${name}">${escapeHtml(text)}</span>`;
   function newsText({ kind, unread, rows }) {
-    if (kind === "trending" || unread === 0) return "";
+    if (COUNTED_IN_TITLE.has(kind) || unread === 0) return "";
+    if (kind === "answers") return unread < rows.length ? `${unread} new` : "";
     if (kind === "topic") return `${unread} new ${unread === 1 ? "post" : "posts"}`;
     const count2 = (rowKind) => rows.filter((row2) => row2.kind === rowKind && !row2.isRead).length;
     return activitySummary({
@@ -83194,7 +84573,9 @@ ${hint}`;
   const hiddenText = (parts, unread) => [...parts, ...unread > 0 ? [`${unread} new`] : []].join(", ");
   function collapsedText(group) {
     const { kind, rows, unread } = group;
-    if (kind === "trending" || unread === rows.length) return newsText(group);
+    if (COUNTED_IN_TITLE.has(kind) || kind === "answers" || unread === rows.length) {
+      return newsText(group);
+    }
     if (kind === "topic") return hiddenText([plural(rows.length, "post", "posts")], unread);
     const parts = [
       ["reply", "reply", "replies"],
@@ -83209,32 +84590,37 @@ ${hint}`;
   const expandedAttr = (isExpanded) => isExpanded === void 0 ? "" : ` aria-expanded="${isExpanded}"`;
   const arrowHtml = (label, isExpanded) => `<button type="button" class="bsky-nav-bar-fold" data-bar-slot="fold" data-bar-action="fold" tabindex="-1" aria-label="${escapeHtml(label)}"${expandedAttr(isExpanded)}${isExpanded === void 0 ? " hidden" : ""}></button>`;
   function titleHtml({ kind, title, by }) {
-    if (kind === "trending") {
-      const icon = `<span class="bsky-nav-bar-title-icon" aria-hidden="true">${TRENDING_SVG}</span>`;
+    if (TITLE_ICONS[kind]) {
+      const icon = `<span class="bsky-nav-bar-title-icon" aria-hidden="true">${TITLE_ICONS[kind]}</span>`;
       return `<span class="bsky-nav-bar-title">${icon}<span data-bar-slot="title">${escapeHtml(title)}</span></span>`;
     }
     if (kind !== "thread") return span("title", title);
     return `<span class="bsky-nav-bar-title"><span aria-hidden="true">\u{1F9F5} </span><span class="sr-only">Thread by </span><span data-bar-slot="title">${escapeHtml(by)}</span></span>`;
   }
+  const kindClass = ({ kind, rows }) => kind === "likes" && rows.every((row2) => row2.kind === "repost") ? " bsky-nav-bar-reposts" : "";
   function headingHtml(group, isExpanded) {
-    const { key, kind, title, name, snippet, href, bell } = group;
+    const { key, kind, title, name, snippet, href, bell, names, time } = group;
     const watched = {
       // Without a slot, as those of the rows
       thread: () => bellHtml$1(bell ?? { postId: "" }, "bsky-nav-bar-bell", { isOwn: true }),
       topic: () => `<button type="button" class="bsky-nav-bar-watch" data-bar-slot="watch" data-bar-action="unwatch" tabindex="-1" title="Stop watching" aria-pressed="true" aria-label="${escapeHtml(`Watch ${name || title}`)}">${BELL_SVG}</button>`
     };
     const count2 = isExpanded === false ? collapsedText(group) : newsText(group);
-    const names = kind === "trending" && isExpanded ? "" : snippet;
-    const text = `${titleHtml(group)}${span("group-count", count2)}${span("group-snippet", names)}`;
+    const words = kind === "trending" && isExpanded ? "" : snippet;
+    const isClosed = isExpanded === false;
+    const who = names === void 0 ? "" : `<span class="bsky-nav-bar-who">${span("names", isClosed ? names : "")}${span("time", isClosed ? time : "")}</span>`;
+    const text = `${titleHtml(group)}${span("group-count", count2)}${kind === "followers" || kind === "answers" ? "" : span("group-snippet", words)}${who}`;
+    const label = kind === "likes" ? titleAndNames(group) : title;
+    const isToggle = TOGGLE_KINDS.has(kind);
     const main = `class="bsky-nav-bar-main" data-bar-slot="main" data-bar-focus tabindex="-1"${expandedAttr(isExpanded)}`;
     const link = `<a ${main} href="${escapeHtml(href)}">${text}</a>`;
     const toggle = `<button type="button" ${main} data-bar-action="toggle">${text}</button>`;
     return `
-    <li class="bsky-nav-bar-group" data-bar-key="${escapeHtml(key)}">
-      ${kind === "topic" ? "" : arrowHtml(`What is new: ${title}`, isExpanded)}
-      <h3 class="bsky-nav-bar-heading">${kind === "topic" ? toggle : link}</h3>
+    <li class="bsky-nav-bar-group bsky-nav-bar-group-${kind}${kindClass(group)}" data-bar-key="${escapeHtml(key)}">
+      ${isToggle ? "" : arrowHtml(`What is new: ${label}`, isExpanded)}
+      <h3 class="bsky-nav-bar-heading">${isToggle ? toggle : link}</h3>
       ${watched[kind]?.() ?? ""}
-      <button type="button" class="bsky-nav-bar-clear" data-bar-slot="clear" data-bar-action="clear" tabindex="-1" aria-label="Mark all: ${escapeHtml(title)}">Mark all</button>
+      <button type="button" class="bsky-nav-bar-clear" data-bar-slot="clear" data-bar-action="clear" tabindex="-1" aria-label="Mark all: ${escapeHtml(label)}">Mark all</button>
     </li>`;
   }
   function rowBellInfo({ uri: uri2, rkey, href, handle: handle2, snippet }) {
@@ -83271,28 +84657,31 @@ ${hint}`;
   function rowHtml(group, visible, isReading) {
     if (visible.row.kind === "trend") return trendHtml(group, visible);
     const { row: row2, isExpanded, below } = visible;
-    const { kind, href, name, handle: handle2, snippet, time, to = "", depth = 0 } = row2;
+    const { kind, href, name, handle: handle2, snippet, time, to = "", depth = 0, label, action } = row2;
     const level = Math.min(depth, MAX_LEVEL) + 1;
     const isRead = row2.isRead && !isReading;
-    const kindLabel = KIND_LABELS[kind];
-    const bell = kind === "reply" ? bellHtml$1(rowBellInfo(row2), "bsky-nav-bar-bell") : "";
-    const arrow = kind === "reply" ? arrowHtml(`Replies to ${name}`, isExpanded) : "";
+    const isPerson = label !== void 0;
+    const removed = isPerson && action ? `${name}, ${action}` : name;
+    const kindLabel = label ?? KIND_LABELS[kind];
+    const isAnswer2 = kind === "reply" || group.kind === "answers";
+    const bell = isAnswer2 ? bellHtml$1(rowBellInfo(row2), "bsky-nav-bar-bell") : "";
+    const arrow = isAnswer2 ? arrowHtml(`Replies to ${name}`, isExpanded) : "";
     const hidden2 = isExpanded === false ? hiddenText([plural(below.count, "reply", "replies")], below.unread) : "";
     return `
-    <li class="bsky-nav-bar-item bsky-nav-bar-level-${level}${isRead ? " bsky-nav-bar-read" : ""}" data-bar-key="${escapeHtml(rowId(group, row2))}">
+    <li class="bsky-nav-bar-item bsky-nav-bar-level-${level}${isPerson ? " bsky-nav-bar-person" : ""}${group.kind === "answers" ? " bsky-nav-bar-answer" : ""}${isRead ? " bsky-nav-bar-read" : ""}" data-bar-key="${escapeHtml(rowId(group, row2))}">
       <span class="bsky-nav-bar-to" aria-hidden="true" data-bar-slot="to">${to && `\u21B3 to ${escapeHtml(to)}`}</span>
       ${arrow}
       <a class="bsky-nav-bar-main" data-bar-slot="main" data-bar-focus tabindex="-1"${expandedAttr(isExpanded)} href="${escapeHtml(href)}">
         <span class="sr-only" data-bar-slot="read">${escapeHtml(rowNote(isRead, to))}</span>
         ${span("name", name)}
         ${span("handle", handle2)}
-        ${kindLabel ? `<span class="bsky-nav-watched-kind">${kindLabel}</span>` : ""}
+        ${kindLabel ? `<span class="bsky-nav-watched-kind">${escapeHtml(kindLabel)}</span>` : ""}
         ${span("snippet", snippet)}
-        ${kind === "reply" ? span("below", hidden2) : ""}
+        ${isAnswer2 ? span("below", hidden2) : ""}
         ${span("time", time)}
       </a>
       ${bell}
-      <button type="button" class="bsky-nav-bar-remove" data-bar-slot="remove" data-bar-action="remove" tabindex="-1" title="Remove" aria-label="Remove: ${escapeHtml(name)}">\xD7</button>
+      <button type="button" class="bsky-nav-bar-remove" data-bar-slot="remove" data-bar-action="remove" tabindex="-1" title="Remove" aria-label="Remove: ${escapeHtml(removed)}">\xD7</button>
     </li>`;
   }
   function moreHtml(id2, count2) {
@@ -83305,8 +84694,8 @@ ${hint}`;
     const folds = { expanded, collapsed };
     return groups.flatMap((group) => {
       const isExpanded = isGroupExpanded(group, folds);
-      const listed = visibleRows(group, folds);
-      const rows = listed.slice(0, shown.get(group.key) ?? ROWS_PER_PAGE);
+      const listed2 = visibleRows(group, folds);
+      const rows = listed2.slice(0, shown.get(group.key) ?? ROWS_PER_PAGE);
       const items = [
         { id: group.key, group, isExpanded, html: headingHtml(group, isExpanded) },
         ...rows.map((visible) => {
@@ -83314,7 +84703,7 @@ ${hint}`;
           return { id: id2, group, ...visible, html: rowHtml(group, visible, id2 === readingId) };
         })
       ];
-      const rest = listed.length - rows.length;
+      const rest = listed2.length - rows.length;
       if (rest > 0) {
         const id2 = `more ${group.key}`;
         items.push({ id: id2, group, html: moreHtml(id2, Math.min(rest, ROWS_PER_PAGE)) });
@@ -83346,8 +84735,10 @@ ${hint}`;
       return trending ? titleAndNames(trending) : "";
     }
     const who = newest.handle || newest.name;
+    if (newest.action) return `${who} ${newest.action}`;
     if (newest.kind === "repost") return `${who} reposted`;
-    return newest.snippet ? `${who}: \u201C${newest.snippet}\u201D` : who;
+    const said = newest.kind === "mention" ? `${who} mentioned you` : who;
+    return newest.snippet ? `${said}: \u201C${newest.snippet}\u201D` : said;
   }
   function toggleLabel({ count: count2, newest, groups, isOpen, isTaskbar }) {
     if (count2 === 0) return "What's new, nothing new";
@@ -83360,18 +84751,36 @@ ${hint}`;
     return `<span class="bsky-nav-bar-count">${count2} new</span> <span class="bsky-nav-bar-newest">${escapeHtml(news)}</span>`;
   }
   const TRENDING_SVG = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8M15 7h6v6"/></svg>';
-  const TASK_ICONS = { thread: FILLED_BELL_SVG, topic: "#", trending: TRENDING_SVG };
+  const iconSvg = (path, attrs = "") => `<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"${attrs}><path d="${path}"/></svg>`;
+  const LIKES_SVG = iconSvg(
+    "M20.8 4.6a5.5 5.5 0 0 0-7.8 0l-1 1-1-1a5.5 5.5 0 0 0-7.8 7.8l8.8 8.8 8.8-8.8a5.5 5.5 0 0 0 0-7.8z",
+    ' class="bsky-nav-bar-like-icon"'
+  ) + iconSvg(
+    "M17 1l4 4-4 4M3 11V9a4 4 0 0 1 4-4h14M7 23l-4-4 4-4M21 13v2a4 4 0 0 1-4 4H3",
+    ' class="bsky-nav-bar-repost-icon"'
+  );
+  const FOLLOWERS_SVG = iconSvg(
+    "M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M8.5 3a4 4 0 1 1 0 8 4 4 0 0 1 0-8M20 8v6M23 11h-6"
+  );
+  const ANSWERS_SVG = iconSvg("M9 14L4 9l5-5M20 20v-7a4 4 0 0 0-4-4H4");
+  const TITLE_ICONS = {
+    trending: TRENDING_SVG,
+    likes: LIKES_SVG,
+    followers: FOLLOWERS_SVG,
+    answers: ANSWERS_SVG
+  };
+  const TASK_ICONS = { ...TITLE_ICONS, thread: FILLED_BELL_SVG, topic: "#" };
   function taskHtml(group, { isCurrent }) {
-    const { key, kind, title, name, by, snippet, unread } = group;
-    const isTrending = kind === "trending";
-    const fullTitle = isTrending ? titleAndNames(group) : title;
+    const { key, kind, title, name, by, snippet, names, unread } = group;
+    const words = snippet || names;
+    const fullTitle = TITLE_ICONS[kind] ? titleAndNames({ title, snippet: words }) : title;
     const shownTitle = kind === "thread" ? `\u{1F9F5} ${by}` : fullTitle;
     const [label, tooltip] = [fullTitle, shownTitle].map(
       (text2) => escapeHtml([text2, newsText(group)].filter(Boolean).join(": "))
     );
     const icon = TASK_ICONS[kind];
-    const text = (name || snippet || shownTitle).replace(/^https?:\/\/(www\.)?(?=\S)/i, "");
-    return `<button type="button" class="bsky-nav-bar-task" data-bar-task="${escapeHtml(key)}" title="${tooltip}" aria-label="${label}"${isCurrent ? ' aria-current="true"' : ""}><span class="bsky-nav-bar-task-icon" aria-hidden="true">${icon}</span>` + span("task-text", text) + span("task-count", String(unread)) + "</button>";
+    const text = (name || words || shownTitle).replace(/^https?:\/\/(www\.)?(?=\S)/i, "");
+    return `<button type="button" class="bsky-nav-bar-task${kindClass(group)}" data-bar-task="${escapeHtml(key)}" title="${tooltip}" aria-label="${label}"${isCurrent ? ' aria-current="true"' : ""}><span class="bsky-nav-bar-task-icon" aria-hidden="true">${icon}</span>` + span("task-text", text) + span("task-count", String(unread)) + "</button>";
   }
   function moreTasksHtml(count2) {
     const label = `${count2} more with news`;
@@ -83744,6 +85153,7 @@ ${hint}`;
   }
   const HEIGHT_VAR$1 = "--bsky-nav-bar-height";
   const PAGE_END_VAR = "--bsky-nav-page-end";
+  const NARROW_QUERY = "(max-width: 800px)";
   const BAR_CHANGED_EVENT = "bsky-nav-bar-changed";
   function keepPageEnd() {
     const root = document.documentElement;
@@ -83771,6 +85181,7 @@ ${hint}`;
   function followCenterColumn(bar, summary) {
     let frame = null;
     let column = null;
+    let lastEdges = "";
     const place = () => {
       frame = null;
       const isMessages = constants.MESSAGES_PATH_REGEX.test(window.location.pathname);
@@ -83781,11 +85192,16 @@ ${hint}`;
         column = shown;
       }
       const rect = column?.getBoundingClientRect();
-      const [left, width] = rect ? [`${rect.left}px`, `${rect.width}px`] : ["", ""];
-      if (bar.style.left === left && bar.style.width === width) return;
-      bar.style.left = left;
-      bar.style.width = width;
-      document.dispatchEvent(new window.CustomEvent(BAR_CHANGED_EVENT));
+      bar.style.left = rect ? `${rect.left}px` : "";
+      const isNarrow = window.matchMedia(NARROW_QUERY).matches;
+      bar.style.width = rect && isNarrow ? `${rect.width}px` : "";
+      const own = bar.getBoundingClientRect();
+      const edges = [own.left, own.right, own.bottom, rect?.right].join();
+      if (edges === lastEdges) return;
+      lastEdges = edges;
+      document.dispatchEvent(
+        new window.CustomEvent(BAR_CHANGED_EVENT, { detail: { isMoved: true } })
+      );
     };
     const schedule = () => {
       if (frame === null) frame = window.requestAnimationFrame(place);
@@ -83796,6 +85212,7 @@ ${hint}`;
       const height = summary.getBoundingClientRect().height;
       document.documentElement.style.setProperty(HEIGHT_VAR$1, `${height}px`);
       pageEnd.setHeight(height);
+      document.dispatchEvent(new window.CustomEvent(BAR_CHANGED_EVENT));
     });
     heightObserver.observe(summary);
     const pageObserver = waitForElement$3(
@@ -83844,6 +85261,19 @@ ${hint}`;
       if (isText && to.textContent !== from2.textContent) to.textContent = from2.textContent;
     }
   }
+  function rebuild(el, fresh) {
+    update(el, fresh);
+    for (const { name, value } of fresh.attributes) el.setAttribute(name, value);
+    const main = (item) => item.querySelector(`:scope > [${SLOT}="main"]`);
+    const [link, freshLink] = [main(el), main(fresh)];
+    link.innerHTML = freshLink.innerHTML;
+    const open = el.hasAttribute(OPEN_ATTR) ? el.lastElementChild : null;
+    for (const child of [...el.children]) if (child !== link && child !== open) child.remove();
+    const children = [...fresh.children];
+    const at2 = children.indexOf(freshLink);
+    link.before(...children.slice(0, at2));
+    link.after(...children.slice(at2 + 1));
+  }
   class BarPanel {
     /**
      * @param {object} options
@@ -83859,6 +85289,7 @@ ${hint}`;
       this.currentId = null;
       this.toldId = null;
       this.waitingId = null;
+      this.unaskedId = null;
       this.anchorId = null;
       this.loweredPx = 0;
       this.isTouched = false;
@@ -83887,6 +85318,9 @@ ${hint}`;
         const item = this.itemOf(event.target);
         if (!item) return;
         this.currentId = item.id;
+        if (this.unaskedId !== item.id || !event.target.matches("[data-bar-focus]")) {
+          this.unaskedId = null;
+        }
         this._setTabStop();
         if (this.waitingId !== item.id) this._tell(item);
       });
@@ -83913,6 +85347,11 @@ ${hint}`;
       this.currentId = null;
       this.toldId = null;
       this.waitingId = null;
+      this.unaskedId = null;
+    }
+    /** Whether the reader was put on the current item without having done anything. */
+    isUnasked() {
+      return this.unaskedId !== null && this.unaskedId === this.currentId;
     }
     /**
      * Show these items, changing only what differs. The current item stays where it is on the
@@ -83937,6 +85376,7 @@ ${hint}`;
       const focused = this.hasFocus() ? document.activeElement : null;
       const isHeld = isReaderHere || Boolean(focused) || this.anchorId !== null || this.el.matches(":hover") && !this.isTouched;
       const before = this.items;
+      const beforeId = this.currentId;
       const isRemoval = byReader && !refit && this.nodes.has(this.currentId);
       const goneTop = isRemoval ? this._rowTop(this.currentId) : null;
       const anchors = byReader ? [] : this._anchors();
@@ -83968,6 +85408,24 @@ ${hint}`;
       this._setTabStop();
       const isLost = focused && (!this.el.contains(focused) || focused.closest("[hidden]"));
       if (byReader || isLost) this.focus(void 0, { isWaiting: true });
+      if (isLost && !byReader && !fold2 && this.currentId !== beforeId)
+        this.unaskedId = this.currentId;
+    }
+    /**
+     * Give an item the id it has in the next `draw`: it is the same post, now in another group. It
+     * keeps its element, with the focus and what is open in it, and its place on the screen.
+     * @param {string} id
+     * @param {string} nextId
+     */
+    rename(id2, nextId) {
+      this.nodes.get(nextId)?.el.remove();
+      const { el } = this.nodes.get(id2);
+      this.nodes.delete(id2);
+      this.nodes.set(nextId, { el, html: null });
+      this.items = this.items.filter((item) => item.id !== nextId).map((item) => item.id === id2 ? { ...item, id: nextId } : item);
+      for (const name of ["currentId", "toldId", "waitingId", "unaskedId", "anchorId"]) {
+        if (this[name] === id2) this[name] = nextId;
+      }
     }
     /**
      * Give an item the focus and bring it into view; the panel itself if there is none.
@@ -83981,6 +85439,7 @@ ${hint}`;
       const el = this.nodes.get(id2)?.el;
       const item = this.items.find((other) => other.id === id2);
       this.waitingId = isWaiting && item && this.toldId !== id2 ? id2 : null;
+      if (!isWaiting) this.unaskedId = null;
       (el?.querySelector("[data-bar-focus]") ?? this.el).focus({ preventScroll: true });
       if (item) this._tell(item);
       if (el && atTop) this.list.scrollTop += this._topOf(el);
@@ -84095,6 +85554,9 @@ ${hint}`;
         if (!node) {
           node = { el: parse(html), html };
           this.nodes.set(id2, node);
+        } else if (node.html === null) {
+          rebuild(node.el, parse(html));
+          node.html = html;
         } else if (node.html !== html) {
           update(node.el, parse(html));
           node.html = html;
@@ -84188,7 +85650,7 @@ ${hint}`;
     const count2 = summarize(groups).count || rows;
     return `Cleared ${count2} ${count2 === 1 ? "item" : "items"}`;
   }
-  function clearGroups(groups, { watchService: watchService2, topicService: topicService2, pendingClears, forgetRead, onUndone }) {
+  function clearGroups(groups, { watchService: watchService2, topicService: topicService2, newsService: newsService2, isAll = false, pendingClears, forgetRead, onUndone }) {
     const ofKind = (kind) => groups.filter((group) => group.kind === kind);
     const select = (kind, nameOf2) => new Map(ofKind(kind).map((group) => [groupId(group), new Set(group.rows.map(nameOf2))]));
     const threads = select("thread", (row2) => row2.key);
@@ -84196,11 +85658,23 @@ ${hint}`;
     const trends = new Set(
       ofKind("trending").flatMap(({ rows }) => rows.map(({ trend }) => trend.topicId))
     );
+    const news = groups.flatMap(({ rows }) => rows.filter((row2) => row2.newsId));
+    const newsPosts = news.flatMap(({ uri: uri2 }) => uri2 || []);
     const wasRead = forgetRead(new Set([...topics.values()].flatMap((uris) => [...uris])));
     const holds = [];
-    if (threads.size > 0) holds.push(watchService2.holdDismissal(threads));
+    if (threads.size > 0 || newsPosts.length > 0) {
+      holds.push(watchService2.holdDismissal(threads, newsPosts));
+    }
     if (topics.size > 0) holds.push(topicService2.holdSeen(topics));
     if (trends.size > 0) holds.push(topicService2.holdAnnounced(trends));
+    if (news.length > 0 || isAll) {
+      holds.push(
+        newsService2.hold(
+          news.map(({ newsId }) => newsId),
+          { isAll }
+        )
+      );
+    }
     const entry = pendingClears.add(Object.assign({}, ...holds.map((hold) => hold.pending)), SHOW_MS$1);
     let isLeaving = false;
     const toast = showMuteToast({
@@ -94495,6 +95969,10 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
   const HIDE_MS = 250;
   const GAP_PX = 4;
   const MARGIN_PX = 8;
+  function postOf(item) {
+    if (item?.row) return item.row.uri;
+    return item?.id === item?.group.key ? item?.group.postUri : void 0;
+  }
   class HoverPost {
     /**
      * @param {object} options
@@ -94681,7 +96159,7 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
     _onMove(target2) {
       if (this.isHeld()) return;
       const item = this.itemOf(target2);
-      if (!item?.row?.uri || this.isOpen(item)) {
+      if (!postOf(item) || this.isOpen(item)) {
         if (this.item || this.nextId !== null) this._hideSoon();
       } else if (item.id === this.item?.id) {
         this._wait();
@@ -94702,7 +96180,7 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       this._wait();
       this._empty();
       this.item = item;
-      const html = await this.load(item.row.uri);
+      const html = await this.load(postOf(item));
       if (this.item !== item || this.isOpen(item) || !this._row()) return;
       if (html) {
         showRenderedPost(this.el, html);
@@ -94746,8 +96224,8 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       lastAt = timers.now();
       announce(`${current2} new`);
     };
-    return (count2) => {
-      const isRise = current2 !== null && count2 > current2;
+    return (count2, { isLoading = false } = {}) => {
+      const isRise = current2 !== null && count2 > current2 && !isLoading;
       if (before !== null) before = Math.min(before, count2);
       if (isRise && before === null) {
         before = current2;
@@ -94882,6 +96360,10 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
     setStyle(name) {
       this.el.setAttribute("data-button-style", name);
     }
+    /** Order the buttons anew at the next `draw`, by what is newest, unless one has the focus. */
+    forgetOrder() {
+      if (!this.el.contains(document.activeElement)) this.groups = [];
+    }
     /** Take all buttons away. */
     clear() {
       this.draw([], null);
@@ -94935,11 +96417,14 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
   const NARROW = "(max-width: 800px)";
   const isTextField = (el) => Boolean(el?.matches("input, textarea") || el?.isContentEditable);
   const hasModifier = (event) => event.ctrlKey || event.metaKey || event.shiftKey || event.altKey;
+  const ROW_KEYS = /* @__PURE__ */ new Set(["Enter", "x", "l", "p", "P", "w", "W", "M"]);
   const isThreadHeading = (item) => item?.group.kind === "thread" && item.id === item.group.key;
   class NotificationBar {
     constructor() {
       this.watchService = null;
       this.topicService = null;
+      this.newsService = null;
+      this.isLoadingNews = false;
       this.uiManager = null;
       this.storage = null;
       this.pendingClears = null;
@@ -94981,6 +96466,7 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
      * @param {object} options
      * @param {object} options.watchService
      * @param {object} options.topicService
+     * @param {object} options.newsService
      * @param {object} options.uiManager the UIManager, initialized
      * @param {() => object} options.storage gives the tab's sessionStorage; it may throw
      * @param {object} options.pendingClears PendingClears, started
@@ -94995,6 +96481,7 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
     init({
       watchService: watchService2,
       topicService: topicService2,
+      newsService: newsService2,
       uiManager: uiManager2,
       storage,
       pendingClears,
@@ -95007,6 +96494,7 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
     }) {
       this.watchService = watchService2;
       this.topicService = topicService2;
+      this.newsService = newsService2;
       this.uiManager = uiManager2;
       this.storage = storage;
       this.pendingClears = pendingClears;
@@ -95070,14 +96558,18 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
         if (this.isOpen && !this.panel.hasFocus()) this._enter();
         else this.toggle();
       });
-      for (const type of [WATCH_CHANGED_EVENT, TOPICS_CHANGED_EVENT]) {
+      for (const type of [WATCH_CHANGED_EVENT, TOPICS_CHANGED_EVENT, NEWS_CHANGED_EVENT]) {
         document.addEventListener(type, () => this._scheduleRender());
       }
+      newsService2.ready.then(() => {
+        this.isLoadingNews = true;
+        this._scheduleRender();
+      });
       if (this._wasOpen()) this.open({ focus: false });
       else this._render();
     }
     /**
-     * Open the panel, with every topic collapsed and all else expanded.
+     * Open the panel, with all as it starts (see `startsCollapsed`).
      * @param {object} [options]
      * @param {boolean} [options.focus] give its first heading the keyboard focus
      */
@@ -95171,7 +96663,7 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
     _read(item) {
       const { group, row: row2 } = item;
       const reading = new OpenPost(item, () => {
-        if (this.reading === reading) this.panel.contentChanged(item.id);
+        if (this.reading === reading) this.panel.contentChanged(reading.id);
       });
       this.reading = reading;
       this.panel.open(item.id, reading.el);
@@ -95226,13 +96718,15 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
     }
     /** Read what is new; what is turned off in the settings is left out. */
     _readGroups() {
-      const { watchService: watchService2, topicService: topicService2 } = this;
+      const { watchService: watchService2, topicService: topicService2, newsService: newsService2 } = this;
       const hasTopics = topicService2.isEnabled();
       const announced = hasTopics ? topicService2.getAnnounced(this.watchedTrends) : [];
       const groups = buildGroups({
         watches: watchService2.isEnabled() ? watchService2.getWatches() : [],
         topics: hasTopics ? topicService2.getTopics() : [],
         announced,
+        news: newsService2.getNews(),
+        subjectOf: (uri2) => newsService2.subjectOf(uri2),
         nowMs: Date.now(),
         postOptions: topicService2.postOptions(),
         readTopicRows: this.readTopicRows
@@ -95243,11 +96737,11 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       this.order = extendOrder(this.order ?? [], shownKeys(arranged));
       return arranged;
     }
-    /** Whether the rows of a thread or topic (its key), or below a reply (its id), are listed. */
+    /** Whether the rows of a group (its key), or below a reply (its id), are listed. */
     _setFold(id2, isExpanded) {
-      const isTopic = id2.startsWith("topic:");
-      const changed = isTopic ? this.expanded : this.collapsed;
-      if (isExpanded === isTopic) changed.add(id2);
+      const isLate = startsCollapsed(id2);
+      const changed = isLate ? this.expanded : this.collapsed;
+      if (isExpanded === isLate) changed.add(id2);
       else changed.delete(id2);
     }
     /**
@@ -95306,11 +96800,11 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
     }
     /** Go on listing the rows listed now, also where others have come in or moved up between them. */
     _makeRoom(groups) {
-      const listed = new Set(this.panel.items.map((item) => item.id));
+      const listed2 = new Set(this.panel.items.map((item) => item.id));
       for (const group of groups) {
         const count2 = this.shown.get(group.key) ?? ROWS_PER_PAGE;
         const rows = visibleRows(group, this);
-        const needed = rows.findLastIndex(({ row: row2 }) => listed.has(rowId(group, row2))) + 1;
+        const needed = rows.findLastIndex(({ row: row2 }) => listed2.has(rowId(group, row2))) + 1;
         if (needed > count2) this.shown.set(group.key, needed);
       }
     }
@@ -95322,14 +96816,24 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
     _render(options) {
       if (this.renderFrame !== null) window.cancelAnimationFrame(this.renderFrame);
       this.renderFrame = null;
+      if (this.isLoadingNews) this._forgetOrder();
       this.groups = this._readGroups();
       this._renderSummary();
+      this.isLoadingNews = false;
       if (this.isOpen) this._renderPanel(options);
       if (this._isTaskbar()) {
         this.tasks.setStyle(this.getButtonStyle());
         this.tasks.draw(this.groups, this._currentKey());
       } else this.tasks.clear();
       this.groupOrder = extendOrder(this.groupOrder, this._groupKeys());
+    }
+    /**
+     * Put what the page load brings late in its place, not after what was there a moment before, unless
+     * the reader is in the list already.
+     */
+    _forgetOrder() {
+      this.tasks.forgetOrder();
+      if (!this.panel.hasFocus() && !this.panel.el.matches(":hover")) this.order = null;
     }
     /** The groups the arrow keys with Shift go through: those with a button, or all that are listed. */
     _groupKeys() {
@@ -95352,7 +96856,36 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
     _isTaskbar() {
       return this.getNewsStyle() === "Buttons";
     }
+    /**
+     * A post can move from one group to another, as when the check of a thread finds a reply that
+     * Bluesky told of before. The reader goes with it, if they are on it or have it open.
+     */
+    _followMoved() {
+      const { panel, groups } = this;
+      const ids = new Set(groups.flatMap((group) => group.rows.map((row2) => rowId(group, row2))));
+      for (const id2 of /* @__PURE__ */ new Set([panel.currentId, this.reading?.id])) {
+        const uri2 = panel.items.find((item) => item.id === id2)?.row?.uri;
+        if (!uri2 || ids.has(id2)) continue;
+        const group = groups.find(({ rows }) => rows.some((row3) => row3.uri === uri2));
+        if (!group) continue;
+        const row2 = group.rows.find((other) => other.uri === uri2);
+        this._listRow(group, row2);
+        panel.rename(id2, rowId(group, row2));
+        if (this.reading?.id === id2) this.reading.id = rowId(group, row2);
+      }
+    }
+    /** See to it that a row is listed: open what it is below, and go on as far as it. */
+    _listRow(group, row2) {
+      this._setFold(group.key, true);
+      const byKey = new Map(group.rows.map((other) => [other.key, other]));
+      for (let above = byKey.get(row2.above); above; above = byKey.get(above.above)) {
+        this._setFold(rowId(group, above), true);
+      }
+      const needed = visibleRows(group, this).findIndex((visible) => visible.row === row2) + 1;
+      if (needed > (this.shown.get(group.key) ?? ROWS_PER_PAGE)) this.shown.set(group.key, needed);
+    }
     _renderPanel(options) {
+      if (!options?.byReader) this._followMoved();
       const { expanded, collapsed, shown } = this;
       const readingId = this.reading?.id;
       const isReaderHere = isRepostMenuOpenFrom(this.panel.el) || this.panel.el.contains(watchMenuAnchor()) || this.hoverPost.isHeld();
@@ -95374,7 +96907,7 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       const hasNews = count2 > 0;
       if (hasNews !== this.newsShown) this.uiManager.showPageName(!hasNews);
       this.newsShown = hasNews;
-      this.noteCount(count2);
+      this.noteCount(count2, { isLoading: this.isLoadingNews });
     }
     _onKeydown(event) {
       if (!this.isOpen || isUserTyping() || isModalOpen()) return;
@@ -95426,6 +96959,10 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       event.preventDefault();
       this.hoverPost.hide();
       if (["Enter", "Escape"].includes(event.key)) ignoreHeldKey(event.key);
+      if (panel.isUnasked() && ROW_KEYS.has(event.key)) {
+        if (isPress) panel.focus();
+        return;
+      }
       actions[event.key]();
     }
     /**
@@ -95471,7 +97008,8 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       const { item, info, button: button2 } = this._bellOfRow();
       this._toggleTrend(item);
       if (info) pressBell(info, button2);
-      if (item?.id === item?.group.key) this._stopWatching(item);
+      if (item && !item.row && ["thread", "topic"].includes(item.group.kind))
+        this._stopWatching(item);
     }
     /** Stop watching the thread or topic of a heading, which can be undone. */
     _stopWatching({ group }) {
@@ -95600,10 +97138,10 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       }
       const action = event.target.closest("[data-bar-action]")?.getAttribute("data-bar-action");
       const item = this.panel.itemOf(event.target);
-      if (action === "clear-all") this._clear(this.groups);
+      if (action === "clear-all") this._clear(this.groups, { isAll: true });
       else if (action === "clear" || action === "remove") this._remove(item);
       else if (action === "fold") this._fold(item, !item.isExpanded);
-      else if (action === "toggle") this._toggleTopic(item);
+      else if (action === "toggle") this._toggleGroup(item);
       else if (action === "more") this._showMore(item.group);
       else if (action === "watch") this._toggleTrend(item);
       else if (action === "unwatch") this._stopWatching(item);
@@ -95645,7 +97183,9 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       }
       const { group, row: row2 } = item;
       const id2 = groupId(group);
-      if (group.kind === "topic") {
+      if (row2.newsId) {
+        this.newsService.clear([row2.newsId]);
+      } else if (group.kind === "topic") {
         this._forgetRead(/* @__PURE__ */ new Set([row2.uri]));
         this.topicService.markListed(id2, [row2.uri]);
       } else if (row2.trend) {
@@ -95655,12 +97195,18 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       }
       this._render({ byReader: true });
     }
-    _clear(groups) {
-      if (groups.length === 0) return;
-      const { watchService: watchService2, topicService: topicService2, pendingClears, readTopicRows } = this;
+    /**
+     * Clear groups, with Undo.
+     * @param {object[]} groups Group[]
+     * @param {{isAll?: boolean}} [options] isAll: it is everything there is
+     */
+    _clear(groups, { isAll = false } = {}) {
+      const { watchService: watchService2, topicService: topicService2, newsService: newsService2, pendingClears, readTopicRows } = this;
       this.clearing = clearGroups(groups, {
         watchService: watchService2,
         topicService: topicService2,
+        newsService: newsService2,
+        isAll,
         pendingClears,
         forgetRead: (uris) => this._forgetRead(uris),
         onUndone: (readRows) => {
@@ -95683,8 +97229,8 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       this.clearing?.save();
       this.clearing = null;
     }
-    /** A press on a topic's heading, which goes there too. */
-    _toggleTopic(item) {
+    /** A press on the heading of a group without a page, which goes there too. */
+    _toggleGroup(item) {
       this._fold(item, !item.isExpanded);
       this.panel.focus(item.id);
     }
@@ -95720,6 +97266,11 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
         return;
       }
       if (row2?.trend) this.topicService.dismissAnnounced(/* @__PURE__ */ new Set([row2.trend.topicId]));
+      if (link.matches("[data-bar-focus]")) {
+        const followed = row2 ? [row2] : group.kind === "likes" ? group.rows : [];
+        const ids = followed.filter(({ uri: uri2 }) => !uri2).flatMap(({ newsId }) => newsId ?? []);
+        if (ids.length > 0) this.newsService.clear(ids);
+      }
       this._save();
       setTimeout(() => this.close({ restoreFocus: false }), 0);
     }
@@ -95752,8 +97303,8 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
         { keys: ["k", "\u2191"], description: "Previous row" },
         { keys: ["\u2192"], description: "Expand, or go to the first row below" },
         { keys: ["\u2190"], description: "Collapse, or go to the row above it" },
-        { keys: ["Shift+\u2192", "Shift+\u2190"], description: "Next/previous thread or topic" },
-        { keys: ["Enter"], description: "Open thread or reply / expand topic" },
+        { keys: ["Shift+\u2192", "Shift+\u2190"], description: "Next/previous group" },
+        { keys: ["Enter"], description: "Open thread, reply or profile / expand group" },
         { keys: ["l"], description: "Like/Unlike the open post" },
         { keys: ["p"], description: "The open post's repost menu" },
         { keys: ["P"], description: "Repost the open post immediately" },
@@ -97200,7 +98751,11 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       else delete seen[postId];
     }
     stateManager2.updateState({ seen, lastUpdated: now });
+    notePostsRead(changes);
+  }
+  function notePostsRead(changes) {
     watchService.notePostsRead(changes);
+    newsService.notePostsRead(changes);
   }
   function markPostsRead(stateManager2, changes) {
     savePostsRead(stateManager2, changes);
@@ -99992,9 +101547,9 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       const nowMs = this._now();
       this._update(async (store) => {
         const wanted = trends.filter((trend) => this._isWanted(trend.topicId));
-        const listed = noteListed([...this._topics.values()], wanted, nowMs);
-        listed.forEach((topic) => this._topics.set(topic.topicId, topic));
-        await store.put(listed);
+        const listed2 = noteListed([...this._topics.values()], wanted, nowMs);
+        listed2.forEach((topic) => this._topics.set(topic.topicId, topic));
+        await store.put(listed2);
         if (this._store !== store) return;
         await this._prune(store);
       });
@@ -100914,15 +102469,7 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
           autoScroll: false,
           // We handle scrolling ourselves
           onSelect: (item, index2) => {
-            $(this.selectedItem).addClass("item-selection-child-focused");
-            $(this.selectedItem).removeClass("item-selection-active");
-            if (this._threadIndex != null) {
-              const threadPost = this.getThreadNavList().getSelectedItem();
-              if (threadPost) {
-                $(threadPost).addClass("reply-selection-child-focused");
-                $(threadPost).removeClass("reply-selection-active");
-              }
-            }
+            this.giveRingToSidecar();
             this.scrollSidecarToReply(item);
           }
         });
@@ -101256,47 +102803,57 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       return this.getSidecarReplies().eq(index2);
     }
     get selectedReply() {
-      if (this._replyIndex == null) return $();
+      if (this.replyIndex == null) return $();
       return $(this.getSidecarNavList().getSelectedItem());
     }
+    /**
+     * The reply focused in the sidecar, or null, also while there is no room for the sidecar: the
+     * keys then act on the post. `_replyIndex` keeps the reply for when it is back.
+     */
     get replyIndex() {
-      return this._replyIndex;
+      return this.isSidecarWithoutRoom() ? null : this._replyIndex;
+    }
+    /** Whether the fixed sidecar is on, but hidden as it doesn't fit above the status bar's list. */
+    isSidecarWithoutRoom() {
+      return this.isFixedSidecar() && $("#fixed-sidecar-panel").is(".visible.no-room");
+    }
+    /** The selection ring goes from the post, and the post of its thread, to a sidecar reply. */
+    giveRingToSidecar() {
+      if (this.isSidecarWithoutRoom()) return;
+      $(this.selectedItem).addClass("item-selection-child-focused");
+      $(this.selectedItem).removeClass("item-selection-active");
+      if (this._threadIndex == null) return;
+      const threadPost = this.getThreadNavList().getSelectedItem();
+      $(threadPost).addClass("reply-selection-child-focused").removeClass("reply-selection-active");
+    }
+    /** The selection ring goes back to the post, or on a post of its thread to that one. */
+    takeRingFromSidecar() {
+      if (this._threadIndex == null) {
+        $(this.selectedItem).addClass("item-selection-active");
+        $(this.selectedItem).removeClass("item-selection-child-focused");
+        return;
+      }
+      const threadPost = this.getThreadNavList().getSelectedItem();
+      $(threadPost).addClass("reply-selection-active").removeClass("reply-selection-child-focused");
     }
     set replyIndex(value) {
       const replies = this.getSidecarReplies();
       if (value == null) {
         if (this._replyIndex != null) {
           this.getSidecarNavList().clearSelection();
-          if (this._threadIndex == null) {
-            $(this.selectedItem).addClass("item-selection-active");
-            $(this.selectedItem).removeClass("item-selection-child-focused");
-          } else {
-            const threadPost = this.getThreadNavList().getSelectedItem();
-            if (threadPost) {
-              $(threadPost).addClass("reply-selection-active");
-              $(threadPost).removeClass("reply-selection-child-focused");
-            }
-          }
+          this.takeRingFromSidecar();
         }
         this._replyIndex = null;
         return;
       }
-      if (value < 0 || value >= replies.length) {
+      if (value < 0 || value >= replies.length || this.isSidecarWithoutRoom()) {
         return;
       }
       const navList = this.getSidecarNavList();
       const wasNull = this._replyIndex == null;
       if (wasNull) {
         navList.reset();
-        $(this.selectedItem).addClass("item-selection-child-focused");
-        $(this.selectedItem).removeClass("item-selection-active");
-        if (this._threadIndex != null) {
-          const threadPost = this.getThreadNavList().getSelectedItem();
-          if (threadPost) {
-            $(threadPost).addClass("reply-selection-child-focused");
-            $(threadPost).removeClass("reply-selection-active");
-          }
-        }
+        this.giveRingToSidecar();
         if (value > 0) {
           navList.jumpTo(value);
         } else {
@@ -101443,15 +103000,18 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       if (!this.config.get("showReplySidecar")) return false;
       if (this.isFixedSidecar()) {
         const panel = $("#fixed-sidecar-panel");
-        if (!panel.hasClass("visible")) return false;
+        if (!panel.is(".visible:not(.no-room)")) return false;
       }
       const replies = this.getSidecarReplies();
       return replies.length > 0;
     }
     /**
      * Scroll to a reply within the sidecar, handling both inline and fixed sidecar modes
+     * @param {HTMLElement} replyElement
+     * @param {object} [options]
+     * @param {boolean} [options.isInstant] whatever the smooth scrolling setting, in the fixed sidecar
      */
-    scrollSidecarToReply(replyElement) {
+    scrollSidecarToReply(replyElement, { isInstant = false } = {}) {
       if (this.isFixedSidecar() && $("#fixed-sidecar-panel").hasClass("visible")) {
         const container = $("#fixed-sidecar-panel .fixed-sidecar-panel-content")[0];
         if (container && replyElement) {
@@ -101468,7 +103028,7 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
           if (Math.abs(delta) >= 1) {
             container.scrollBy({
               top: delta,
-              behavior: this.config.get("enableSmoothScrolling") ? "smooth" : "instant"
+              behavior: !isInstant && this.config.get("enableSmoothScrolling") ? "smooth" : "instant"
             });
           }
         }
@@ -101585,13 +103145,31 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
         e2.stopPropagation();
         await this.openFixedSidecarPanel();
       });
-      $(window).off(`resize.${ns2}`);
-      $(window).on(`resize.${ns2}`, () => {
-        if (!this.isCurrentHandler()) return;
-        if ($("#fixed-sidecar-panel").hasClass("visible")) {
-          this.positionFixedSidecarPanel();
-        }
-      });
+    }
+    /**
+     * Where the status bar begins, or the list open above it, in px from the top of the window. The
+     * sidecar is in the body, and so would be on top of both.
+     */
+    getBarTop() {
+      const parts = [
+        document.querySelector(constants.BAR_ROW_SELECTOR),
+        document.getElementById(PANEL_ID)
+      ];
+      const shown = parts.filter((el) => el?.getClientRects().length);
+      return Math.min(window.innerHeight, ...shown.map((el) => el.getBoundingClientRect().top));
+    }
+    /**
+     * How much of the focused reply shows in the fixed sidecar: 2 for all of it, 1 for a part of it,
+     * and 0 for nothing or without one
+     */
+    focusedReplyInView() {
+      const content = $("#fixed-sidecar-panel .fixed-sidecar-panel-content")[0];
+      const reply = this.selectedReply[0];
+      if (!content?.contains(reply)) return 0;
+      const { top, bottom } = content.getBoundingClientRect();
+      const rect = reply.getBoundingClientRect();
+      if (rect.height === 0 || rect.bottom <= top || rect.top >= bottom) return 0;
+      return rect.top >= top - 1 && rect.bottom <= bottom + 1 ? 2 : 1;
     }
     /**
      * Position the fixed sidecar panel next to the feed container
@@ -101599,6 +103177,7 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
     positionFixedSidecarPanel() {
       const panel = $("#fixed-sidecar-panel");
       if (!panel.length) return;
+      const inViewBefore = this.focusedReplyInView();
       const minPanelWidth = 250;
       const selectedThread = this.selectedItem?.closest?.(".thread")?.[0];
       const candidates = [
@@ -101630,13 +103209,21 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
         width: `${fallbackWidth}px`
       };
       this.placeFixedSidecarPanel(panel, feedContainer, rightAligned, { gap, edgeMargin, minPanelWidth, maxPanelWidth });
-      let maxHeight = Math.max(120, window.innerHeight - top - edgeMargin);
-      const bar = document.getElementById(PANEL_ID)?.getBoundingClientRect();
-      const { offsetLeft, offsetWidth } = panel[0];
-      if (bar?.height && offsetLeft < bar.right && offsetLeft + offsetWidth > bar.left) {
-        maxHeight = Math.max(0, Math.min(maxHeight, bar.top - top - 8));
+      const room = this.getBarTop() - top - 8;
+      const borders = panel[0].offsetHeight - panel[0].clientHeight;
+      const hasRoom = room >= panel.find(".fixed-sidecar-panel-header").outerHeight() + borders;
+      if (panel.hasClass("no-room") === hasRoom) {
+        panel.toggleClass("no-room", !hasRoom);
+        if (this._replyIndex != null) {
+          if (hasRoom) this.giveRingToSidecar();
+          else this.takeRingFromSidecar();
+        }
       }
-      panel.css("max-height", `${maxHeight}px`);
+      if (!hasRoom) return;
+      panel.css("max-height", `${room}px`);
+      if (this.focusedReplyInView() < inViewBefore) {
+        this.scrollSidecarToReply(this.selectedReply[0], { isInstant: true });
+      }
     }
     /**
      * Put the fixed sidecar panel beside the feed column, or at the window's right edge without
@@ -101677,7 +103264,7 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
         connector.removeClass("visible");
         return;
       }
-      if (!panel.hasClass("visible") || panel[0].getClientRects().length === 0) {
+      if (!panel.is(".visible:not(.no-room)") || panel[0].getClientRects().length === 0) {
         connector.removeClass("visible");
         return;
       }
@@ -101715,8 +103302,9 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       } else {
         path = `M ${startX} ${startY} C ${midX} ${startY}, ${midX} ${endY}, ${endX} ${endY}`;
       }
+      const height = this.getBarTop();
       connector.attr("width", window.innerWidth);
-      connector.attr("height", window.innerHeight);
+      connector.attr("height", height);
       connector.css({
         position: "fixed",
         top: 0,
@@ -101763,10 +103351,12 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
         $("body").append(toggle);
       }
       const rect = $item[0].getBoundingClientRect();
-      window.scrollY || document.documentElement.scrollTop;
+      const barTop = this.getBarTop();
+      const isBehindBar = rect.top >= barTop;
+      const lowest = isBehindBar ? window.innerHeight : barTop - toggle[0].offsetHeight - 8;
       toggle.css({
         position: "fixed",
-        top: `${rect.top + 8}px`,
+        top: `${isBehindBar ? lowest : Math.min(rect.top + 8, lowest)}px`,
         left: `${rect.right + 8}px`,
         right: "auto"
       });
@@ -102142,7 +103732,7 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
     }
     /** While a sidecar reply has the focus, the thread's selected post shows no ring. */
     yieldThreadRingToSidecar() {
-      if (this._replyIndex == null) return;
+      if (this.replyIndex == null) return;
       this.selectedPost.addClass("reply-selection-child-focused").removeClass("reply-selection-active");
     }
     /**
@@ -104389,7 +105979,7 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
         if (this._seenBatchChanged) {
           this.state.stateManager.updateState({ seen, lastUpdated: (/* @__PURE__ */ new Date()).toISOString() });
         }
-        watchService.notePostsRead(marks);
+        notePostsRead(marks);
       }
     }
     markVisibleRead() {
@@ -105016,7 +106606,7 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       }
       let $searchContext;
       let isSidecarContext = false;
-      if (this._replyIndex != null && this.selectedReply.length) {
+      if (this.replyIndex != null && this.selectedReply.length) {
         $searchContext = this.selectedReply;
         isSidecarContext = true;
       } else if (this._threadIndex != null) {
@@ -105031,7 +106621,7 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
         allProfileLinks = $searchContext.find('a[href*="/profile/"]');
       }
       let profileLink;
-      if (this._replyIndex != null || allProfileLinks.length <= 1) {
+      if (this.replyIndex != null || allProfileLinks.length <= 1) {
         profileLink = allProfileLinks.first()[0];
       } else {
         const avatarLink = allProfileLinks.filter((i2, el) => $(el).find("img").length > 0).first()[0];
@@ -107200,10 +108790,10 @@ ${rule}`;
     /** The bell of a post, which is an item or one the script rendered, and its WatchInfo. */
     bellOf(target2) {
       const el = target2[0];
-      const isItem = el === this.selectedItem[0];
-      const button2 = isItem ? findWatchButton(el) : el.querySelector(`.${WATCH_BUTTON_CLASS}`);
+      const isItem2 = el === this.selectedItem[0];
+      const button2 = isItem2 ? findWatchButton(el) : el.querySelector(`.${WATCH_BUTTON_CLASS}`);
       const fromBell = button2 ? watchInfoFromButton(button2) : null;
-      const info = isItem ? this.watchInfoForItem(target2) || fromBell : fromBell || this.watchInfoForItem(target2);
+      const info = isItem2 ? this.watchInfoForItem(target2) || fromBell : fromBell || this.watchInfoForItem(target2);
       return { button: button2, info };
     }
     /** `w`: do what the focused post's bell does. */
@@ -107529,7 +109119,7 @@ ${rule}`;
     }
     applySelectionStyling(element, selected) {
       if (selected) {
-        const childFocused = this._threadIndex != null || this._replyIndex != null;
+        const childFocused = this._threadIndex != null || this.replyIndex != null;
         if (childFocused) {
           $(element).addClass("item-selection-child-focused");
           $(element).removeClass("item-selection-active");
@@ -113660,10 +115250,10 @@ ${rule}`;
       }
       return newReplyKeys(Object.values(batches)).filter((key) => key !== urlPostId && !onPage.has(key) && !this.isReplyRead(key)).map((key) => replies.get(key)).filter((reply) => reply && postPathOfUri(reply.uri));
     }
-    /** Whether the sidecar can show new replies here (turned on, and the window is wide enough). */
+    /** Whether the sidecar can show new replies here (turned on, and there is room for it). */
     canShowNewRepliesInSidecar() {
       return Boolean(
-        this.api && this.selectedItem?.length && this.shouldShowSidecar(this.selectedItem)
+        this.api && this.selectedItem?.length && this.shouldShowSidecar(this.selectedItem) && !this.isSidecarWithoutRoom()
       );
     }
     /**
@@ -113678,8 +115268,8 @@ ${rule}`;
         if (threads.has(watchedId)) continue;
         const uri2 = atUriForWatch(watchService.getWatch(watchedId) || {});
         if (!uri2) continue;
-        const listed = new Set(batch.replies.map((reply) => reply.rkey));
-        const entry = { promise: null, thread: null, keys: null, listed };
+        const listed2 = new Set(batch.replies.map((reply) => reply.rkey));
+        const entry = { promise: null, thread: null, keys: null, listed: listed2 };
         threads.set(watchedId, entry);
         entry.promise = this.api.getThread(uri2, { depth: THREAD_DEPTH, parentHeight: 0 }).then((thread) => {
           if (!thread?.post) return;
@@ -114694,7 +116284,7 @@ ${rule}`;
   const strings = (value) => Array.isArray(value) ? value.filter((item) => typeof item === "string") : [];
   function checked(stored) {
     if (typeof stored?.id !== "string" || !Number.isFinite(stored.dueAt)) return null;
-    const { watches, announced } = stored;
+    const { watches, announced, news } = stored;
     const reposts = isObject(watches?.reposts) ? Object.entries(watches.reposts) : [];
     return {
       id: stored.id,
@@ -114708,13 +116298,21 @@ ${rule}`;
       topics: strings(stored.topics),
       announced: (Array.isArray(announced) ? announced : []).filter(
         (topic) => typeof topic?.topicId === "string" && typeof topic.at === "string"
-      )
+      ),
+      ...typeof news?.did === "string" && {
+        news: {
+          did: news.did,
+          ids: strings(news.ids),
+          ...timeOf$3(news.seenUntil) > 0 && { seenUntil: news.seenUntil }
+        }
+      }
     };
   }
   class PendingClears {
     constructor() {
       this.watchService = null;
       this.topicService = null;
+      this.newsService = null;
       this.timers = null;
       this.getValue = null;
       this.setValue = null;
@@ -114729,6 +116327,7 @@ ${rule}`;
      * @param {(key: string, value: string) => void} options.setValue GM_setValue
      * @param {object} options.watchService
      * @param {object} options.topicService
+     * @param {object} options.newsService
      * @param {object} [options.timers]
      * @param {object} [options.visibility]
      */
@@ -114737,6 +116336,7 @@ ${rule}`;
       setValue,
       watchService: watchService2,
       topicService: topicService2,
+      newsService: newsService2,
       timers = REAL_TIMERS,
       visibility = REAL_VISIBILITY
     }) {
@@ -114744,6 +116344,7 @@ ${rule}`;
       this.setValue = setValue;
       this.watchService = watchService2;
       this.topicService = topicService2;
+      this.newsService = newsService2;
       this.timers = timers;
       visibility.onChange(() => {
         if (!visibility.isHidden()) this._check();
@@ -114752,8 +116353,8 @@ ${rule}`;
     }
     /**
      * Store what a hold covers, so that it is applied even if this tab goes away.
-     * @param {{watches?: object, topics?: string[], announced?: object[]}} covered the `pending` of
-     *   the services' holds
+     * @param {{watches?: object, topics?: string[], announced?: object[], news?: object}} covered the
+     *   `pending` of the services' holds
      * @param {number} undoMs how long Undo is offered
      * @returns {{closesIn: (ms: number|null) => void, undo: () => boolean, remove: () => void,
      *   release: () => void}} `closesIn`: how long the message will stay from now on, null while it
@@ -114825,10 +116426,11 @@ ${rule}`;
       if (gone.length > 0) this._remove(gone.map(({ id: id2 }) => id2));
     }
     /** @returns {boolean} whether it worked; if not, a later check tries again */
-    _apply({ watches, topics, announced }) {
+    _apply({ watches, topics, announced, news }) {
       try {
         this.watchService.applyPending(watches);
         this.topicService.applyPending({ topics, announced });
+        if (news) this.newsService.applyPending(news);
         return true;
       } catch (error) {
         console.warn("Saving what was cleared in the notification bar failed:", error);
@@ -116584,6 +118186,8 @@ ${rule}`;
       this.limitTopicId = null;
       this.trendsNoted = false;
       this.refusedMute = null;
+      this.onShownChange = () => {
+      };
       this._onWatchChanged = () => this._scheduleRender();
       this._onTagsChanged = () => {
         if (this.active && this.panelEl) this._updateNumbers();
@@ -116618,6 +118222,15 @@ ${rule}`;
       this._onDocKeydown = (event) => {
         if (event.key === "Enter" || event.key === " ") this._maybeLeaveForBlueskyTab(event);
       };
+    }
+    /**
+     * Whether the tab is what the notifications page shows, or will be in a moment, in place of
+     * Bluesky's list.
+     */
+    isShown() {
+      if (!this.started) return false;
+      const isAddressed = this._onNotificationsPage() && window.location.hash === WATCHED_HASH;
+      return this.active || this.pendingOpen || isAddressed;
     }
     /** Start watching for the notifications screen and listening for open requests. */
     start() {
@@ -116710,6 +118323,7 @@ ${rule}`;
           this.pendingOpen = false;
           this.pendingTarget = null;
           this._clearPendingTimer();
+          this.onShownChange();
           return;
         }
         this._ensure();
@@ -116742,6 +118356,7 @@ ${rule}`;
       if (window.location.hash !== WATCHED_HASH) {
         window.history.replaceState(window.history.state, "", WATCHED_TAB_URL);
       }
+      this.onShownChange();
     }
     /** Restore Bluesky's own view and drop the #watched hash. */
     deactivate() {
@@ -116760,6 +118375,7 @@ ${rule}`;
         const { pathname, search } = window.location;
         window.history.replaceState(window.history.state, "", pathname + search);
       }
+      this.onShownChange();
     }
     /** Redraw the tab's count pill and, if open, the list. */
     render() {
@@ -117448,6 +119064,37 @@ ${rule}`;
       for (const badge of document.querySelectorAll(`.${NAV_BADGE_CLASS}`)) badge.remove();
     };
   }
+  const CHANNEL = "NOTIFS_BROADCAST_CHANNEL";
+  const MAX_COUNT = 30;
+  function connectBlueskyUnread({ onAllSeen }) {
+    let channel;
+    try {
+      channel = new window.BroadcastChannel(CHANNEL);
+    } catch {
+      return { show: () => {
+      } };
+    }
+    channel.addEventListener("message", ({ data }) => {
+      if (data?.event === "") onAllSeen();
+    });
+    return {
+      show: (count2) => {
+        const event = count2 >= MAX_COUNT ? `${MAX_COUNT}+` : count2 > 0 ? String(count2) : "";
+        channel.postMessage({ event });
+      }
+    };
+  }
+  function watchNotificationsPage({ watchedTab, onPage }) {
+    const update2 = () => {
+      if (window.location.pathname !== "/notifications") onPage(null);
+      else if (watchedTab.isShown()) onPage("watched");
+      else if (document.querySelector(NOTIF_SELECTORS.screen)) onPage("list");
+    };
+    watchedTab.onShownChange = update2;
+    waitForElement$3(NOTIF_SELECTORS.screen, update2);
+    update2();
+    return update2;
+  }
   function toReply(id2, result) {
     if (result && typeof result.error === "string") return { id: id2, error: result.error };
     if (result && typeof result.body === "string") return { id: id2, body: result.body };
@@ -117804,26 +119451,29 @@ ${rule}`;
     }
     function refreshLayoutDependents() {
       uiManager?.placeBar();
-      if (!handlers) return;
-      for (const handler of Object.values(handlers)) {
-        if (!(handler instanceof ItemHandler) || !handler.isCurrentHandler()) continue;
-        if ($("#fixed-sidecar-panel").hasClass("visible")) {
-          handler.positionFixedSidecarPanel?.();
-          handler.updateSidecarConnector?.();
-        }
-        if ($("#fixed-sidecar-toggle").hasClass("visible")) {
-          handler.positionFixedSidecarToggle?.();
-        }
-        handler.updateScrollPosition?.();
-      }
+      placeSidecar();
+      scheduleMap();
     }
-    document.addEventListener(BAR_CHANGED_EVENT, () => {
-      const handler = Object.values(handlers ?? {}).find(
-        (h2) => h2 instanceof ItemHandler && h2.isCurrentHandler()
-      );
-      if (!handler || !$("#fixed-sidecar-panel").hasClass("visible")) return;
-      handler.positionFixedSidecarPanel();
-      handler.updateSidecarConnector();
+    const currentItemHandler = () => Object.values(handlers ?? {}).find((h2) => h2 instanceof ItemHandler && h2.isCurrentHandler());
+    function placeSidecar() {
+      const handler = currentItemHandler();
+      if (!handler) return;
+      if ($("#fixed-sidecar-panel").hasClass("visible")) {
+        handler.positionFixedSidecarPanel();
+        handler.updateSidecarConnector();
+      }
+      if ($("#fixed-sidecar-toggle").hasClass("visible")) handler.positionFixedSidecarToggle();
+    }
+    let mapFrame = null;
+    function scheduleMap() {
+      mapFrame ??= window.requestAnimationFrame(() => {
+        mapFrame = null;
+        currentItemHandler()?.updateScrollPosition?.();
+      });
+    }
+    document.addEventListener(BAR_CHANGED_EVENT, ({ detail }) => {
+      placeSidecar();
+      if (detail?.isMoved) scheduleMap();
     });
     function watchIntervalMs(config2) {
       const minutes = Number(config2.get("watchCheckInterval")) || 3;
@@ -117855,10 +119505,26 @@ ${rule}`;
       return { get: (key) => stored[key] ?? config.defaults[key] };
     }
     const storedTopicSettings = () => topicSettings(storedConfig());
+    function storedNewsSettings() {
+      const stored = storedConfig();
+      return {
+        repliesOn: Boolean(stored.get("newsReplies")),
+        likesOn: Boolean(stored.get("newsLikes")),
+        toastsOn: Boolean(stored.get("toastNotifications"))
+      };
+    }
     let watchedTab = null;
     function syncWatchedTab() {
       if (config.get("watchThreads") || config.get("trendingTopics")) watchedTab?.start();
       else watchedTab?.stop();
+    }
+    let updateNotificationsPage = null;
+    function pageAccountDid() {
+      try {
+        return bskyAccountDid(window.localStorage.getItem("BSKY_STORAGE"));
+      } catch {
+        return null;
+      }
     }
     let stopWatchBadge = null;
     function syncWatchBadge() {
@@ -117903,6 +119569,7 @@ ${rule}`;
         follow: watchFollow(config)
       });
       document.dispatchEvent(new window.CustomEvent(WATCH_CHANGED_EVENT));
+      newsService.applyConfig();
       topicService.applyConfig(topicSettings(config));
       tagService.applyConfig(tagSettings(config));
       syncWatchedTab();
@@ -118052,29 +119719,21 @@ ${rule}`;
         styleEl.textContent = "";
       }
     }
-    const seenNotifications = /* @__PURE__ */ new Set();
     let toastContainer = null;
-    let topicToastsOnly = false;
-    let notificationPollInterval = null;
-    let toastApi = null;
-    let lastSeenAt = null;
+    let noWatchToasts = false;
     function initToastNotifications(api) {
       if (!config.get("toastNotifications")) {
         return;
       }
-      toastApi = api;
       createToastContainer();
-      if (toastApi) {
-        startNotificationPolling();
-        if (config.get("toastTestMode")) {
-          setTimeout(() => {
-            fetchAndShowTestNotification();
-          }, 2e3);
-        }
+      if (api && config.get("toastTestMode")) {
+        setTimeout(() => {
+          fetchAndShowTestNotification();
+        }, 2e3);
       }
     }
-    function createToastContainer({ topicsOnly = false } = {}) {
-      topicToastsOnly = topicsOnly;
+    function createToastContainer({ withoutWatches = false } = {}) {
+      noWatchToasts = withoutWatches;
       if (toastContainer) {
         toastContainer.remove();
       }
@@ -118088,28 +119747,11 @@ ${rule}`;
     function dismissOldestToast() {
       if (!toastContainer) return;
       const $oldest = toastContainer.find(".bsky-nav-toast").first();
-      if ($oldest.length) {
-        removeToast($oldest, true);
-      }
+      if ($oldest.length) removeToast($oldest);
     }
-    function isWatchToast(toastEl) {
-      return ["watch", "topic"].includes(toastEl?.getAttribute("data-toast-kind"));
-    }
-    async function dismissAllToasts() {
+    function dismissAllToasts() {
       if (!toastContainer) return;
-      const toasts = toastContainer.find(".bsky-nav-toast").toArray();
-      toasts.forEach((toast) => {
-        removeToast($(toast), false);
-      });
-      const onlyWatchToasts = toasts.length > 0 && toasts.every(isWatchToast);
-      if (toastApi && !onlyWatchToasts) {
-        try {
-          await toastApi.markNotificationsSeen();
-          lastSeenAt = /* @__PURE__ */ new Date();
-        } catch (err) {
-          console.error("Failed to mark all notifications as seen:", err);
-        }
-      }
+      toastContainer.find(".bsky-nav-toast").each((_2, toast) => removeToast($(toast)));
     }
     function setupToastKeyboardHandler() {
       $(document).on("keydown.toastDismiss", (e2) => {
@@ -118123,98 +119765,9 @@ ${rule}`;
         }
       });
     }
-    function parseApiNotification(apiNotification) {
-      const notification = {
-        id: apiNotification.uri || apiNotification.cid || Date.now().toString(),
-        indexedAt: apiNotification.indexedAt
-      };
-      const author = apiNotification.author;
-      if (author) {
-        notification.author = author.displayName || author.handle;
-        notification.handle = author.handle;
-        notification.avatar = author.avatar || "";
-      }
-      const reason = apiNotification.reason;
-      switch (reason) {
-        case "like":
-          notification.type = "like";
-          notification.action = "liked your post";
-          break;
-        case "like-via-repost":
-          notification.type = "like";
-          notification.action = "liked your repost";
-          break;
-        case "repost":
-          notification.type = "repost";
-          notification.action = "reposted your post";
-          break;
-        case "repost-via-repost":
-          notification.type = "repost";
-          notification.action = "reposted your repost";
-          break;
-        case "reply":
-          notification.type = "reply";
-          notification.action = "replied to your post";
-          break;
-        case "follow":
-          notification.type = "follow";
-          notification.action = "followed you";
-          break;
-        case "quote":
-          notification.type = "quote";
-          notification.action = "quoted your post";
-          break;
-        case "mention":
-          notification.type = "mention";
-          notification.action = "mentioned you";
-          break;
-        case "starterpack-joined":
-          notification.type = "follow";
-          notification.action = "joined your starter pack";
-          break;
-        default:
-          return null;
-      }
-      if (apiNotification.record?.text) {
-        notification.preview = apiNotification.record.text.substring(0, 100);
-      }
-      if (!notification.preview && apiNotification.reasonSubject) {
-        notification.subjectUri = apiNotification.reasonSubject;
-      }
-      if (apiNotification.indexedAt) {
-        const date = new Date(apiNotification.indexedAt);
-        const now = /* @__PURE__ */ new Date();
-        const diffMs = now - date;
-        const diffMins = Math.floor(diffMs / 6e4);
-        const diffHours = Math.floor(diffMs / 36e5);
-        const diffDays = Math.floor(diffMs / 864e5);
-        if (diffMins < 1) {
-          notification.time = "now";
-        } else if (diffMins < 60) {
-          notification.time = `${diffMins}m`;
-        } else if (diffHours < 24) {
-          notification.time = `${diffHours}h`;
-        } else {
-          notification.time = `${diffDays}d`;
-        }
-      }
-      if (apiNotification.reasonSubject) {
-        const parts = apiNotification.reasonSubject.split("/");
-        const postId = parts[parts.length - 1];
-        const did2 = parts[2];
-        notification.url = `/profile/${did2}/post/${postId}`;
-      } else if (apiNotification.uri && reason !== "follow") {
-        const parts = apiNotification.uri.split("/");
-        const postId = parts[parts.length - 1];
-        notification.url = `/profile/${notification.handle}/post/${postId}`;
-      } else if (reason === "follow") {
-        notification.url = `/profile/${notification.handle}`;
-      }
-      return notification;
-    }
     function showToast2(notification) {
       if (!toastContainer || !notification) return;
-      if (topicToastsOnly && notification.kind !== "topic") return;
+      if (noWatchToasts && notification.kind === "watch") return;
       const iconSvgs = {
         like: '<svg fill="none" viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M12.489 21.372c8.528-4.78 10.626-10.47 9.022-14.47-.779-1.941-2.414-3.333-4.342-3.763-1.697-.378-3.552.003-5.169 1.287-1.617-1.284-3.472-1.665-5.17-1.287-1.927.43-3.562 1.822-4.34 3.764-1.605 4 .493 9.69 9.021 14.47a1 1 0 0 0 .978 0Z"></path></svg>',
         repost: '<svg fill="none" viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M17.957 2.293a1 1 0 1 0-1.414 1.414L17.836 5H6a3 3 0 0 0-3 3v3a1 1 0 1 0 2 0V8a1 1 0 0 1 1-1h11.836l-1.293 1.293a1 1 0 0 0 1.414 1.414l2.47-2.47a1.75 1.75 0 0 0 0-2.474l-2.47-2.47ZM20 12a1 1 0 0 1 1 1v3a3 3 0 0 1-3 3H6.164l1.293 1.293a1 1 0 1 1-1.414 1.414l-2.47-2.47a1.75 1.75 0 0 1 0-2.474l2.47-2.47a1 1 0 0 1 1.414 1.414L6.164 17H18a1 1 0 0 0 1-1v-3a1 1 0 0 1 1-1Z"></path></svg>',
@@ -118230,7 +119783,7 @@ ${rule}`;
       const duration = durationSeconds === Infinity ? null : durationSeconds * 1e3;
       const esc = escapeHtml;
       const $toast = $(`
-      <div class="bsky-nav-toast" data-indexed-at="${esc(notification.indexedAt)}" data-toast-kind="${esc(notification.kind || "")}">
+      <div class="bsky-nav-toast" data-toast-kind="${esc(notification.kind || "")}">
         <div class="bsky-nav-toast-icon ${esc(notification.type)}">
           ${iconSvgs[notification.type] || ""}
         </div>
@@ -118254,146 +119807,31 @@ ${rule}`;
           } else {
             window.location.href = "/notifications";
           }
-          removeToast($toast, true);
+          removeToast($toast);
         }
       });
       $toast.find(".bsky-nav-toast-close").on("click", (e2) => {
         e2.stopPropagation();
-        removeToast($toast, true);
+        removeToast($toast);
       });
       toastContainer.append($toast);
       setTimeout(() => $toast.addClass("visible"), 10);
       if (duration !== null) {
-        setTimeout(() => removeToast($toast, false), duration);
+        setTimeout(() => removeToast($toast), duration);
       }
     }
-    function removeToast($toast, markAsRead = false) {
-      if (markAsRead && toastApi && !isWatchToast($toast[0])) {
-        const toastEl = $toast[0];
-        const indexedAt = toastEl?.getAttribute("data-indexed-at");
-        if (indexedAt && indexedAt.length > 0) {
-          markNotificationsSeenUpTo(indexedAt);
-        }
-      }
+    function removeToast($toast) {
       $toast.removeClass("visible");
       setTimeout(() => $toast.remove(), 300);
     }
-    async function markNotificationsSeenUpTo(indexedAt) {
-      if (!toastApi) return;
-      if (!indexedAt || typeof indexedAt !== "string") {
-        console.warn("markNotificationsSeenUpTo: invalid indexedAt:", indexedAt);
-        return;
-      }
-      try {
-        const notifDate = new Date(indexedAt);
-        notifDate.setMilliseconds(notifDate.getMilliseconds() + 1);
-        const seenAt = notifDate.toISOString();
-        await toastApi.markNotificationsSeen(seenAt);
-        const notificationDate = new Date(indexedAt);
-        if (!lastSeenAt || notificationDate > lastSeenAt) {
-          lastSeenAt = notificationDate;
-        }
-        updateNotificationBadge();
-      } catch (error) {
-        console.warn("Failed to mark notification as read:", error);
-      }
-    }
-    function updateNotificationBadge() {
-      const notifLink = $('a[aria-label="Notifications"]');
-      if (!notifLink.length) return;
-      const badge = notifLink.find('div[aria-label*="unread"]');
-      if (!badge.length) return;
-      const ariaLabel = badge.attr("aria-label") || "";
-      const match2 = ariaLabel.match(/(\d+)\s+unread/);
-      if (!match2) return;
-      const currentCount = parseInt(match2[1], 10);
-      const newCount = Math.max(0, currentCount - 1);
-      if (newCount === 0) {
-        badge.remove();
-      } else {
-        badge.text(newCount);
-        badge.attr("aria-label", `${newCount} unread item${newCount === 1 ? "" : "s"}`);
-      }
-    }
-    function startNotificationPolling() {
-      if (notificationPollInterval) {
-        clearInterval(notificationPollInterval);
-      }
-      const pollIntervalMs = 3e4;
-      fetchNotifications();
-      notificationPollInterval = setInterval(() => {
-        if (config.get("toastNotifications") && toastApi) {
-          fetchNotifications();
-        }
-      }, pollIntervalMs);
-    }
-    async function fetchNotifications() {
-      if (!toastApi) return;
-      try {
-        if (!toastApi.agent.session) {
-          await toastApi.login();
-        }
-        const result = await toastApi.getNotifications(20);
-        const notifications = result.notifications || [];
-        if (result.seenAt) {
-          lastSeenAt = new Date(result.seenAt);
-        }
-        for (const apiNotification of notifications) {
-          const notification = parseApiNotification(apiNotification);
-          if (!notification) continue;
-          if (seenNotifications.has(notification.id)) {
-            continue;
-          }
-          seenNotifications.add(notification.id);
-          if (lastSeenAt && notification.indexedAt) {
-            const notificationDate = new Date(notification.indexedAt);
-            if (notificationDate <= lastSeenAt) {
-              continue;
-            }
-          }
-          if (!notification.preview && notification.subjectUri) {
-            try {
-              const thread = await toastApi.getThread(notification.subjectUri);
-              if (thread?.post?.record?.text) {
-                notification.preview = thread.post.record.text.substring(0, 100);
-              }
-            } catch (err) {
-              console.warn("Failed to fetch post for notification preview:", err);
-            }
-          }
-          showToast2(notification);
-        }
-        if (seenNotifications.size > 1e3) {
-          const iterator = seenNotifications.values();
-          for (let i2 = 0; i2 < 500; i2++) {
-            seenNotifications.delete(iterator.next().value);
-          }
-        }
-      } catch (error) {
-        if (error.message?.includes("NetworkError")) {
-          console.warn("Notification fetch failed (network error), will retry");
-        } else {
-          console.error("Failed to fetch notifications:", error);
-        }
-      }
+    function showNewsToasts(toasts) {
+      if (!toastContainer) createToastContainer({ withoutWatches: true });
+      for (const { item, subject } of toasts) showToast2(buildNewsToast(item, subject, Date.now()));
     }
     async function fetchAndShowTestNotification() {
-      if (!toastApi) {
-        return;
-      }
       try {
-        if (!toastApi.agent.session) {
-          await toastApi.login();
-        }
-        const result = await toastApi.getNotifications(1);
-        const notifications = result.notifications || [];
-        if (notifications.length > 0) {
-          const notification = parseApiNotification(notifications[0]);
-          if (notification) {
-            seenNotifications.clear();
-            showToast2(notification);
-          }
-        }
+        const latest2 = await newsService.fetchLatest();
+        if (latest2) showNewsToasts([latest2]);
       } catch (error) {
         console.error("Toast test: Failed to fetch notification:", error);
       }
@@ -118445,6 +119883,7 @@ ${rule}`;
         follow: watchFollow(config),
         selfDid: () => api?.agent?.session?.did ?? null,
         readTimeOf: (postId) => state.seen?.[postId],
+        wasToasted: (uri2) => newsService.wasToasted(uri2),
         // Clicking a watch toast opens the thread, which clears no replies or quotes
         showToasts: (toasts) => {
           if (!storedConfig().get("watchToasts")) return;
@@ -118458,7 +119897,27 @@ ${rule}`;
             });
           }
         },
-        notify: () => document.dispatchEvent(new window.CustomEvent(WATCH_CHANGED_EVENT))
+        notify: () => {
+          newsService.noteWatches();
+          document.dispatchEvent(new window.CustomEvent(WATCH_CHANGED_EVENT));
+        }
+      });
+      const blueskyUnread = connectBlueskyUnread({ onAllSeen: () => newsService.noteAllSeen() });
+      newsService.init({
+        ...storage,
+        listValues: GM_listValues,
+        api,
+        getSettings: storedNewsSettings,
+        readTimeOf: (postId) => state.seen?.[postId],
+        takenPosts: (posts) => watchService.takenPosts(posts),
+        listedUnwatched: () => watchService.listedUnwatched(),
+        dismissPosts: (uris) => watchService.dismissPosts(uris),
+        isPageAccount: (did2) => pageAccountDid() === did2,
+        showUnread: (count2, did2) => {
+          if (pageAccountDid() === did2) blueskyUnread.show(count2);
+        },
+        showToasts: showNewsToasts,
+        notify: () => document.dispatchEvent(new window.CustomEvent(NEWS_CHANGED_EVENT))
       });
       removeLegacySeenBatches(() => window.localStorage);
       watchService.startSync().catch((error) => {
@@ -118478,7 +119937,7 @@ ${rule}`;
         areTagsOn: () => tagService.areBadgesOn(),
         // Clicking a topic toast opens its topic in the Watched tab, or the trending list
         showToasts: (toasts) => {
-          if (!toastContainer) createToastContainer({ topicsOnly: true });
+          if (!toastContainer) createToastContainer({ withoutWatches: true });
           for (const t2 of toasts) {
             const detail = t2.openTopicId ? { topicId: t2.openTopicId } : { section: "trending" };
             showToast2({
@@ -118496,7 +119955,7 @@ ${rule}`;
         console.error("Failed to sync watched and muted topics:", error);
       });
       const pendingClears = new PendingClears();
-      pendingClears.start({ ...storage, watchService, topicService });
+      pendingClears.start({ ...storage, watchService, topicService, newsService });
       const postFacts2 = new PostFacts({
         api: api ?? publicApi,
         timers: storage.timers,
@@ -118515,6 +119974,10 @@ ${rule}`;
       document.addEventListener(TOPICS_CHANGED_EVENT, () => tagService.topicsChanged());
       watchedTab = new WatchedTab({ service: watchService, topics: topicService, config });
       syncWatchedTab();
+      updateNotificationsPage = watchNotificationsPage({
+        watchedTab,
+        onPage: (page) => newsService.setNotificationsPage(page)
+      });
       syncWatchBadge();
       syncTimestampAge();
       setInterval(refreshTimestampAgesIfOn, 6e4);
@@ -118564,6 +120027,7 @@ ${rule}`;
         new NotificationBar().init({
           watchService,
           topicService,
+          newsService,
           uiManager,
           storage: () => window.sessionStorage,
           pendingClears,
@@ -118666,7 +120130,7 @@ ${rule}`;
       const stylesheet = `
 
         /* Feed itmes may be sorted, so we hide them visually and show them later */
-        div[data-testid$="FeedPage"] ${constants.FEED_ITEM_SELECTOR} {
+        div[data-testid$="FeedPage"] ${constants.FEED_LINK_SELECTOR} {
             opacity: 0%;
         }
 
@@ -118865,6 +120329,7 @@ ${rule}`;
         if (urlChanged) {
           const watchedPostId = postIdFromPath(window.location.pathname);
           if (watchedPostId) watchService.markRepostsSeen(watchedPostId);
+          updateNotificationsPage?.();
         }
         let matched = false;
         for (const [name, handler] of Object.entries(handlers)) {

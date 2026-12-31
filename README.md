@@ -41,8 +41,9 @@ Features
 - Additional functionality (`(*)` = requires AT protocol agent, see below):
     - **toast notifications**: popup alerts for new likes, reposts, replies,
       follows, quotes, and mentions (*)
-    - **notification bar**: new replies in watched threads and new posts in watched topics stay in
-      the status bar until you've read or dismissed them, and open in place (`b`)
+    - **notification bar**: new replies in watched threads, new posts in watched topics, and likes,
+      reposts, follows and replies to you (*) stay in the status bar until you've read or dismissed
+      them, and open in place (`b`)
     - automatic "unrolling" of threads (*)
     - show replies in a "sidecar" next to each post (*) - inline or fixed panel mode
     - **fixed sidecar panel**: persistent side panel with keyboard/hover navigation,
@@ -247,11 +248,15 @@ all of its replies on every device.
 
 ### What's new in the status bar
 
-The bar at the bottom of every page says how many items are new in the threads and topics you watch,
-and shows the newest one. A topic counts as one item, however many posts it has. Click that text, or
+The bar at the bottom of every page says how many items are new, in the threads and topics you watch
+and among your Bluesky notifications, and shows the newest one. A topic counts as one item, however
+many posts it has. Click that text, or
 press `b`, to open the list above the bar; do the same again, or press `Esc`, to close it. Opening
 it marks nothing read, and the page behind stays where it is. After a click elsewhere on the page,
 `b` goes back to the open list.
+
+In a window more than 800 pixels wide the bar and its list start at the left edge of the feed and end
+at the right edge of the window. The fixed sidecar panel ends above them.
 
 - **Threads** (🧵) list their new replies, then quotes and reposts, 10 at first, with a button for
   more. A reply is indented below the one it answers, and the conversation with the newest reply comes
@@ -265,8 +270,18 @@ it marks nothing read, and the page behind stays where it is. After a click else
   on; together they count as one item. On a row the bell, or `w`, watches the topic; 🚫, or `M`,
   mutes it, with **Undo**; and `×`, or `x`, only takes the row away. `Enter` or a click opens the
   topic's page. The heading opens the trending list.
+- **Likes and reposts** are listed by post, and **new followers** together. Each of these groups
+  counts as one item and starts closed, showing only names. Rest the mouse on the heading of a liked
+  post to see the post, or click it to go there. Open the group with the arrow, or `→`, for a row per
+  person, which leads to their profile.
+- **Replies, mentions and quotes** of your posts are together in one group. You read and answer them
+  like the replies in a thread. One in a thread you watch is listed only there.
 
-To see each thread and topic without opening the list, set **Status bar news** (Settings >
+The last two are your own Bluesky notifications and need an app password. Each can be turned off in
+Settings > Notifications: **Likes, reposts and follows in What's new** and **Replies, mentions and
+quotes in What's new**.
+
+To see each thread, topic and other group without opening the list, set **Status bar news** (Settings >
 Notifications) to **Buttons**. The bar then has a button for each one with something new, with its
 count. A click opens the list there, and a click on the pressed button closes it. New buttons come in
 at the left. What doesn't fit is behind **+2** (or however many there are). **Button style**
@@ -276,7 +291,7 @@ Click a row, or move to it with `j` / `k` or the arrow keys, to read the whole p
 with its media and its reply, repost and like buttons. **Open**, or `Enter`, goes to the post's own
 page. `←` hides what is below a reply, thread or topic, and `→` shows it. With nothing to hide `←`
 goes to the reply above, or the heading, and with nothing to show `→` goes to the first row below.
-`Shift+→` and `Shift+←` go to the next and previous thread or topic, without marking anything read. `l` likes it, `p` opens its repost menu and `P` reposts it, as in a feed. While you are in the list, the feed's shortcuts are off.
+`Shift+→` and `Shift+←` go to the next and previous group, without marking anything read. `l` likes it, `p` opens its repost menu and `P` reposts it, as in a feed. While you are in the list, the feed's shortcuts are off.
 
 Rest the mouse on a row to see its whole post above it, without marking it read. Move onto the post
 to use its links and buttons, open its images, or play its video there.
@@ -296,6 +311,9 @@ What else clears an item depends on what it is:
 - A **topic post** is no longer new once you have read it here or the Watched tab has shown it.
   Reading it in a feed doesn't count. It stays, dimmed, until you close the list.
 - A **repost** clears when you open the watched post's page.
+- A **like, repost or new follower** clears when you go to that person's profile or the liked post
+  from the list, or when you open Bluesky's own list on the Notifications page, here or on another
+  device. Opening the Watched tab there clears nothing.
 - A **new trending topic** clears when you watch, mute or open it, when you open the trending list,
   or after 24 hours. One you watch stays, dimmed, until you close the list.
 
@@ -304,9 +322,12 @@ A post deleted in the meantime says so when you come to it, and clears.
 The bell on the heading of a thread or topic does the same as `w` there. A right-click or long press
 on a thread's opens its watch menu, as `W` does.
 
-**Mark all** clears a thread or topic, or everything with the one at the top. It shows a message
+**Mark all** clears one group, or everything with the one at the top. It shows a message
 with **Undo** for 10 seconds, longer while you point at it. Closing the tab before that doesn't lose
 it: the script finishes the job in another Bluesky tab, or the next time you open one.
+
+The **Mark all** at the top also marks your notifications as seen on Bluesky, once **Undo** is gone, so
+Bluesky's own badge goes away on all your devices. Nothing else in the list or the toasts does that.
 
 With **Toast notifications** off, or only **Toasts for watched threads and topics** below it, new
 replies and topics still collect here. The gear at the right
@@ -603,9 +624,9 @@ These work while the list is open and has the keyboard focus.
  | k or ↑       | previous row (opens the post and marks it read)    |
  | →            | expand, or go to the first row below               |
  | ←            | collapse, or go to the reply above or the heading  |
- | Shift+→ / ←  | next / previous thread or topic                    |
- | Enter        | open the thread or post, or expand a topic         |
- | x            | remove the row, or clear a whole thread or topic   |
+ | Shift+→ / ←  | next / previous group                              |
+ | Enter        | open the thread, post or profile, or expand a group|
+ | x            | remove the row, or clear a whole group             |
  | w            | replies to the row's reply off/on; on a thread's   |
  |              | or topic's heading, stop watching it; on a new     |
  |              | trending topic, watch it or stop                   |
@@ -786,15 +807,23 @@ on Bluesky. Requires the AT Protocol agent to be configured.
 - Configurable display duration (2-15 seconds)
 - Position options: Top Right, Top Left, Bottom Right, Bottom Left
 - Click any toast to go to the notifications page
-- Close button or `x` hotkey to dismiss (marks notification as read)
+- Close button or `x` hotkey to dismiss the oldest, `X` to dismiss all. This only hides toasts: your
+  notifications stay unread on Bluesky
+- Each notification gets one toast, not another after a reload or in a second tab
 - Shows post content preview for likes and reposts
-- Polls for new notifications every 30 seconds
+- Checks for new notifications every 30 seconds while a Bluesky tab is visible, once for all tabs
 - Test mode to verify toasts are working
 
 **Configuration:**
 Enable in Settings → Notifications. **Toasts for watched threads and topics** turns off only
-those, and leaves likes, follows and the rest. Test mode shows your most recent
-notification on page load to verify the feature is working.
+those, and leaves likes, follows and the rest. A reply in a watched
+thread gets one toast, not one for each. Test mode shows your most recent notification on page load to verify the
+feature is working.
+
+**Replies, mentions and quotes in What's new** and **Likes, reposts and follows in What's new**
+(both on by default) choose which of these the list in the status bar takes in, with toasts on or
+off. With both and the toasts off, the script doesn't ask Bluesky for notifications at all. What it
+has seen is kept in this browser for 7 days and isn't synced.
 
 
 Author Timeouts

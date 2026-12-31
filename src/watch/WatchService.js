@@ -35,6 +35,7 @@ import {
   mergeWatchMaps,
   setWatchKinds,
   markRepostsSeen,
+  takenPosts,
 } from './watchRecords.js';
 import {
   ENGAGEMENT_KINDS,
@@ -149,6 +150,7 @@ export class WatchService {
     this.showToasts = () => {};
     this.selfDid = () => null;
     this.readTimeOf = () => undefined;
+    this.wasToasted = () => false;
     this.notify = () => {};
     this.createPoller = (opts) => new WatchPoller(opts);
     this.now = () => Date.now();
@@ -180,6 +182,8 @@ export class WatchService {
    * @param {() => string|null} [options.selfDid]
    * @param {(postId: string) => string|undefined} [options.readTimeOf] when the script's read
    *   state says a post was read, if it does
+   * @param {(uri: string) => boolean} [options.wasToasted] whether a reply or quote had a toast as one
+   *   of Bluesky's own notifications, or was cleared as one
    * @param {() => void} [options.notify] dispatches WATCH_CHANGED_EVENT
    * @param {(opts: object) => object} [options.createPoller] defaults to `new WatchPoller`
    * @param {() => number} [options.now]
@@ -195,6 +199,7 @@ export class WatchService {
     showToasts,
     selfDid,
     readTimeOf,
+    wasToasted,
     notify,
     createPoller,
     now,
@@ -209,6 +214,7 @@ export class WatchService {
     if (showToasts) this.showToasts = showToasts;
     if (selfDid) this.selfDid = selfDid;
     if (readTimeOf) this.readTimeOf = readTimeOf;
+    if (wasToasted) this.wasToasted = wasToasted;
     if (notify) this.notify = notify;
     if (createPoller) this.createPoller = createPoller;
     if (now) this.now = now;
@@ -282,6 +288,25 @@ export class WatchService {
    */
   newReplyBatches() {
     return this.enabled ? newReplyBatches(this._shown(), this.now()) : {};
+  }
+
+  /**
+   * Which of these posts are a watch's news, so that Bluesky's own notifications of them are no
+   * other news (see `takenPosts` in watchRecords.js). None while disabled.
+   * @param {{uri: string, at: string}[]} posts
+   * @returns {Set<string>} their URIs
+   */
+  takenPosts(posts) {
+    // As stored: another tab may have found them
+    return this.enabled ? takenPosts(this.store.load(), posts) : new Set();
+  }
+
+  /**
+   * While watching is turned off: the posts the stored watches list, which show nowhere then.
+   * @returns {Set<string>|null} their URIs; null while it is on
+   */
+  listedUnwatched() {
+    return this.enabled || !this.store ? null : this._storedPosts();
   }
 
   /** What a new watch reports: replies, plus reposts / quotes when their settings are on. */
@@ -527,15 +552,26 @@ export class WatchService {
   }
 
   /**
+   * Take posts out of every watch that lists them as a reply or quote, also while watching is turned
+   * off, with one save at most.
+   * @param {string[]} uris
+   */
+  dismissPosts(uris) {
+    const listed = this._storedPosts();
+    if (uris.some((uri) => listed.has(uri))) this._dismissResolved(this._resolve(new Map(), uris));
+  }
+
+  /**
    * Hide entries from the page while Undo is offered. Nothing is saved until `commit`, which
    * saves before it returns, so that it works while the page is being left. Only the entries
    * named now are covered, also by `*`: a reply found later is shown.
    * @param {Map<string, Set<string>>} selection as for `dismiss`
+   * @param {string[]} [uris] posts to hide too, also if a watch only finds them later
    * @returns {{commit: () => void, cancel: () => void, pending: object}} only the first call of
    *   either counts; `pending` is what is held, for `applyPending` in any tab
    */
-  holdDismissal(selection) {
-    const hold = this._resolve(selection);
+  holdDismissal(selection, uris = []) {
+    const hold = this._resolve(selection, uris);
     this.holds = [...this.holds, hold];
     this.notify();
     const release = () => {
@@ -720,15 +756,16 @@ export class WatchService {
   }
 
   /**
-   * A round result without what was read or seen since its check: entries now read, held for
-   * Undo, in a branch turned off, too deep, or no longer listed. Ones the cap never let into the
-   * record are kept unless since read.
+   * A round result without what was read or seen since its check: entries now read, toasted
+   * as notifications, held for Undo, in a branch turned off, too deep, or no longer listed. Ones the
+   * cap never let into the record are kept unless since read.
    * @param {object} result
    * @returns {object}
    */
   _stillNews(result) {
     const current = unseenByKey(this._shown()[result.record.postId]);
     const isNews = (item) => {
+      if (item.uri && this.wasToasted(item.uri)) return false;
       const entry = current.get(itemKey(item));
       if (entry) return isUnread(entry);
       if (result.listed.has(itemKey(item))) return false;
@@ -809,12 +846,13 @@ export class WatchService {
    * What a selection names now. A post is named in every watch, as a reply and as a quote, as
    * reading it marks it everywhere; a repost only in its own watch.
    * @param {Map<string, Set<string>>} selection as for `dismiss`
+   * @param {string[]} [uris] posts named apart from any watch
    * @returns {{posts: Set<string>, reposts: Map<string, Set<string>>}} entry keys: those of
    *   replies and quotes, and those of reposts by watched post
    */
-  _resolve(selection) {
+  _resolve(selection, uris = []) {
     const shown = this._shown();
-    const posts = new Set();
+    const posts = new Set(uris.flatMap((uri) => [`reply:${uri}`, `quote:${uri}`]));
     const reposts = new Map();
     for (const [postId, keys] of selection) {
       const all = keys.has(ALL_ENTRIES) && isLive(shown[postId]) ? entryKeys(shown[postId]) : [];
@@ -932,6 +970,14 @@ export class WatchService {
   _unreadReplies() {
     const listed = liveWatches(this._shown()).flatMap((record) => record.unseen || []);
     return new Set(listed.filter(isUnread).map((entry) => entry.rkey));
+  }
+
+  /** The URIs of the replies and quotes that the watches list, as stored: another tab may have. */
+  _storedPosts() {
+    const listed = liveWatches(this.store.load()).flatMap((record) =>
+      markedEntries(withoutUnreported(record, placeIn(record)))
+    );
+    return new Set(listed.map(({ uri }) => uri));
   }
 
   /** The reply and quote entries for a post in live watches; none while disabled. */

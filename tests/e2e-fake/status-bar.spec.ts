@@ -61,15 +61,22 @@ const edges = (page: Page) =>
     [BAR, POST]
   );
 
-/** Wait until the bar is as wide as the column and right above or below it, and return its edges. */
+/**
+ * Wait until the bar starts where the column does and ends at the window's right edge, or where the
+ * column ends in a window of up to 800px, and return the column's edges.
+ */
 async function expectInLine(page: Page) {
   await expect
     .poll(async () => {
       const { column, bar } = await edges(page);
-      return Math.max(Math.abs(column[0] - bar[0]), Math.abs(column[1] - bar[1]));
+      const isWide = page.viewportSize()!.width > 800;
+      const right = isWide
+        ? await page.evaluate(() => document.documentElement.clientWidth)
+        : column[1];
+      return Math.max(Math.abs(column[0] - bar[0]), Math.abs(right - bar[1]));
     })
     .toBeLessThanOrEqual(2);
-  return (await edges(page)).bar;
+  return (await edges(page)).column;
 }
 
 test.describe('on every page', () => {
@@ -269,6 +276,10 @@ test.describe('in line with the center column', () => {
     expect(right - left).toBeCloseTo(600, 0);
     await page.setViewportSize({ width: 390, height: 800 });
     await expect.poll(async () => (await box(page.locator(BAR))).width).toBe(390);
+    // The last width at which it is no wider than the column
+    await page.setViewportSize({ width: 800, height: 800 });
+    await expectInLine(page);
+    expect((await box(page.locator(BAR))).width).toBeCloseTo(600, 0);
     await page.setViewportSize({ width: 1400, height: 800 });
     await expectInLine(page);
     await open(page, THREAD);
@@ -298,8 +309,12 @@ test.describe('in line with the center column', () => {
           const [left, right] = await expectInLine(page);
           expect(right - left).toBeCloseTo(750, 0);
           await page.locator('#narrowWidth').click();
-          await expect.poll(async () => (await box(page.locator(BAR))).width).toBeCloseTo(700, 0);
-          await expectInLine(page);
+          await expect
+            .poll(async () => {
+              const [newLeft, newRight] = await expectInLine(page);
+              return newRight - newLeft;
+            })
+            .toBeCloseTo(700, 0);
           await open(page, THREAD);
           await expectInLine(page);
         });
@@ -327,6 +342,522 @@ test.describe('in line with the center column', () => {
       expect(await errors.jsonValue()).toEqual([]);
       await open(page, THREAD);
       expect(await expectInLine(page)).toEqual(collapsed);
+    });
+  });
+});
+
+test.describe('wide on desktop', () => {
+  const PANEL = '#bsky-nav-bar-panel';
+  const RIGHT_COLUMN = 'div[style*="position: fixed"][style*="left: 50%"][style*="width: "]';
+  const sidecar = (page: Page) => page.locator('#fixed-sidecar-panel.visible');
+  const topOf = async (locator: Locator) => (await box(locator)).y;
+  const bottomOf = async (locator: Locator) => {
+    const { y, height } = await box(locator);
+    return y + height;
+  };
+
+  const [post] = world.refs().feed;
+  const id = post.split('/').pop()!;
+  const unseen = [...Array(20).keys()].map((i) => ({
+    uri: `at://did:plc:replier/app.bsky.feed.post/r${i}`,
+    rkey: `r${i}`,
+    authorDid: 'did:plc:replier',
+    authorHandle: 'replier.test',
+    authorName: 'Replier',
+    text: `Reply ${i}.`,
+    indexedAt: FAKE_NOW,
+  }));
+  const record = {
+    postId: id,
+    uri: post,
+    url: THREAD,
+    watchedAt: FAKE_NOW,
+    updatedAt: FAKE_NOW,
+    lastActivityAt: FAKE_NOW,
+    removedAt: null,
+    baselined: true,
+    known: unseen.map((reply) => reply.uri),
+    knownBefore: null,
+    unseen,
+  };
+  test.use({
+    gmValues: {
+      bluesky_navigator_watches: JSON.stringify({ version: 1, watches: { [id]: record } }),
+    },
+    settings: {
+      showReplySidecar: true,
+      fixedSidecar: 'Fixed',
+      hoverToFocus: false,
+      enableSmoothScrolling: true,
+    },
+  });
+
+  for (const width of [1000, 1280, 1920]) {
+    test(`at ${width}px from the column to the right edge, with the left nav clear`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 720 });
+      for (const pathname of ['/', THREAD, `/profile/${THREAD_AUTHOR}`, '/notifications']) {
+        await page.goto(`https://bsky.app${pathname}`);
+        await expect(page.locator(BAR)).toBeVisible();
+        const off = () =>
+          page.evaluate((selector) => {
+            const columns = document.querySelectorAll('main [style*="max-width: 600px"]');
+            const column = [...columns].find((el) => el.getBoundingClientRect().width > 0);
+            const { left, right } = document.querySelector(selector)!.getBoundingClientRect();
+            return [
+              Math.round(left - (column?.getBoundingClientRect().left ?? -1)),
+              Math.round(right - document.documentElement.clientWidth),
+            ];
+          }, BAR);
+        await expect.poll(off, pathname).toEqual([0, 0]);
+        const nav = await box(page.locator('nav[role="navigation"]').filter({ visible: true }));
+        expect(nav.x + nav.width).toBeLessThanOrEqual((await box(page.locator(BAR))).x + 1);
+      }
+    });
+  }
+
+  /** Focus the last reply in the sidecar, which has more of them than it has room for. */
+  async function toLastReply(page: Page) {
+    const feed = new FeedPage(page);
+    await expect.poll(selectedNumber(feed)).toBe(1);
+    const replies = sidecar(page).locator('.sidecar-post');
+    await expect(replies).toHaveCount(8);
+    await feed.pressKey('ArrowRight');
+    await expect(replies.first()).toHaveClass(/reply-selection-active/);
+    await feed.pressKey('End');
+    await expect(replies.last()).toHaveClass(/reply-selection-active/);
+    return replies.last();
+  }
+
+  /** How far above the bar, or its open list, the sidecar ends. */
+  const gapTo = (page: Page, selector: string) => async () =>
+    (await topOf(page.locator(selector))) - (await bottomOf(sidecar(page)));
+  /** How far the reply is out of the part of the sidecar that shows. */
+  const hiddenPart = (page: Page, reply: Locator) => async () => {
+    const content = sidecar(page).locator('.fixed-sidecar-panel-content');
+    return Math.max(
+      (await topOf(content)) - (await topOf(reply)),
+      (await bottomOf(reply)) - (await bottomOf(content))
+    );
+  };
+
+  // Beside the feed, and over it where there is no room
+  for (const [name, width] of [
+    ['beside the feed', 1280],
+    ['over the feed', 900],
+  ] as const) {
+    test(`the sidecar ${name} ends above the bar, its focused reply in view`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 700 });
+      const reply = await toLastReply(page);
+      await expect(page.locator(`${BAR} ${MAP} .feed-map-segment`)).toHaveCount(POSTS);
+      await expect.poll(gapTo(page, BAR)).toBeCloseTo(8, 0);
+      await expect.poll(hiddenPart(page, reply)).toBeLessThanOrEqual(1);
+
+      await page.keyboard.press('b');
+      await expect(page.locator(PANEL)).toBeVisible();
+      expect((await box(page.locator(PANEL))).width).toBe((await box(page.locator(BAR))).width);
+      await expect.poll(gapTo(page, PANEL)).toBeCloseTo(8, 0);
+      await expect.poll(hiddenPart(page, reply)).toBeLessThanOrEqual(1);
+      await page.keyboard.press('Escape');
+      await expect(page.locator(PANEL)).toBeHidden();
+      await expect.poll(gapTo(page, BAR)).toBeCloseTo(8, 0);
+      await expect.poll(hiddenPart(page, reply)).toBeLessThanOrEqual(1);
+
+      await page.setViewportSize({ width, height: 600 });
+      await expect.poll(gapTo(page, BAR)).toBeCloseTo(8, 0);
+      await expect.poll(hiddenPart(page, reply)).toBeLessThanOrEqual(1);
+    });
+  }
+
+  test('the sidecar follows as the feed map leaves the bar and comes back', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 600 });
+    await toLastReply(page);
+    await expect.poll(gapTo(page, BAR)).toBeCloseTo(8, 0);
+    const { height } = await box(page.locator(BAR));
+    await page.locator(GEAR).click();
+    await page.locator('.config-modal').getByText('Feed Map', { exact: true }).first().click();
+    const position = page.locator('.config-modal [name="feedMapPosition"]');
+    await position.selectOption('Hidden');
+    await expect.poll(async () => (await box(page.locator(BAR))).height).toBeLessThan(height);
+    await expect.poll(gapTo(page, BAR)).toBeCloseTo(8, 0);
+    await position.selectOption('Bottom status bar');
+    await expect
+      .poll(async () => (await box(page.locator(BAR))).height)
+      .toBeGreaterThan(height - 2);
+    await expect.poll(gapTo(page, BAR)).toBeCloseTo(8, 0);
+  });
+
+  test('a reply the reader has scrolled away from stays away', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 600 });
+    const reply = await toLastReply(page);
+    await expect.poll(hiddenPart(page, reply)).toBeLessThanOrEqual(1);
+    const content = sidecar(page).locator('.fixed-sidecar-panel-content');
+    await content.evaluate((el) => el.scrollTo({ top: 0, behavior: 'instant' }));
+    await page.keyboard.press('b');
+    await expect.poll(gapTo(page, PANEL)).toBeCloseTo(8, 0);
+    expect(await content.evaluate((el) => el.scrollTop)).toBe(0);
+  });
+
+  test("the sidecar's line and button are never over the bar", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 600 });
+    await expect.poll(selectedNumber(new FeedPage(page))).toBe(1);
+    await expect(sidecar(page)).toBeVisible();
+    const line = page.locator('#fixed-sidecar-connector.visible');
+    await expect
+      .poll(async () => (await bottomOf(line)) - (await topOf(page.locator(BAR))))
+      .toBeLessThanOrEqual(1);
+    await page.keyboard.press('b');
+    await expect
+      .poll(async () => (await bottomOf(line)) - (await topOf(page.locator(PANEL))))
+      .toBeLessThanOrEqual(1);
+    await page.keyboard.press('Escape');
+
+    await sidecar(page).locator('.fixed-sidecar-panel-close').click();
+    const button = page.locator('#fixed-sidecar-toggle.visible');
+    await expect(button).toBeVisible();
+    /** Scroll until the selected post begins this far above the bar. */
+    const put = (above: number) =>
+      page.evaluate(
+        ([selector, px]) => {
+          const post = document.querySelector('.item-selection-active')!;
+          const bar = document.querySelector(selector as string)!;
+          const top = bar.getBoundingClientRect().top - (px as number);
+          // Room to scroll up, as if there were posts before it
+          document.querySelector<HTMLElement>('main')!.style.paddingTop = '900px';
+          window.scrollBy({
+            top: post.getBoundingClientRect().top - top,
+            behavior: 'instant',
+          });
+        },
+        [BAR, above] as const
+      );
+    await put(20);
+    await expect
+      .poll(async () => (await topOf(page.locator(BAR))) - (await bottomOf(button)))
+      .toBeCloseTo(8, 0);
+    await expect(button).toBeInViewport({ ratio: 1 });
+    // Behind the bar, its button shows no more than it does
+    await put(-10);
+    await expect(button).not.toBeInViewport();
+  });
+
+  test.describe("Bluesky's right column", () => {
+    const FEEDS = [
+      'Kettles',
+      'Herons',
+      'Sourdough',
+      'Tide tables',
+      'Night trains',
+      'Moss',
+      'Lighthouses',
+      'Chess',
+      'Pottery',
+      'Comets',
+    ];
+    const FEED_URI = 'at://did:plc:qrz3lhbyuxbeilrc6nekdqme/app.bsky.feed.generator/';
+    test.use({
+      world: worldBuilder()
+        .withAccounts()
+        .withFeed(POSTS)
+        .withReplies(0, 8)
+        .withTrends(FEEDS.map((name, i) => ({ id: `t${i}`, name, posts: 0 }))),
+    });
+
+    const column = (page: Page) => page.locator(RIGHT_COLUMN).filter({ hasText: 'Privacy' });
+    const feed = (page: Page, name: string) =>
+      column(page).locator(`[role="link"][aria-label="${name}"]`);
+
+    type Answer = { preferences: { $type: string; items: object[] }[] };
+    /** Open Home with these feeds pinned after Following, and Bluesky's own trending topics on. */
+    async function openWithFeeds(page: Page) {
+      const change = async (method: string, edit: (answer: Answer) => object) => {
+        const isIt = (url: string) => url.includes(`/xrpc/${method}`);
+        const [response] = await Promise.all([
+          page.waitForResponse((r) => isIt(r.url()) && r.request().method() === 'GET'),
+          page.reload(),
+        ]);
+        const json = edit(await response.json());
+        const headers = await response.allHeaders();
+        // That of the answer before the edit
+        delete headers['content-length'];
+        await page.route(
+          (url) => isIt(url.href),
+          (route) =>
+            route.request().method() === 'GET' ? route.fulfill({ json, headers }) : route.fallback()
+        );
+      };
+
+      await change('app.bsky.actor.getPreferences', ({ preferences }) => {
+        const saved = preferences.find(({ $type }) => $type.endsWith('#savedFeedsPrefV2'))!;
+        const pins = FEEDS.map((_, i) => ({
+          // bsky.app takes only an id of 13 such letters
+          id: `3kkkkkkkkkkk${'abcdefghij'[i]}`,
+          type: 'feed',
+          value: `${FEED_URI}t${i}`,
+          pinned: true,
+        }));
+        saved.items.push(...pins);
+        return { preferences };
+      });
+      await change('app.bsky.unspecced.getConfig', (config) => ({
+        ...config,
+        topicsEnabled: true,
+      }));
+      // bsky.app keeps the pinned feeds it knew, and wouldn't ask for them
+      await page.addInitScript(async () => {
+        const stored = JSON.parse(localStorage.getItem('BSKY_STORAGE')!);
+        localStorage.setItem(
+          'BSKY_STORAGE',
+          JSON.stringify({ ...stored, trendingDisabled: false })
+        );
+        for (const { name } of await indexedDB.databases()) {
+          if (name!.startsWith('react-query-cache')) indexedDB.deleteDatabase(name!);
+        }
+      });
+      await page.reload();
+      await expect(feed(page, 'Comets')).toBeVisible();
+      await expect(column(page).getByText('Trending', { exact: true })).toBeAttached();
+      await expect.poll(selectedNumber(new FeedPage(page))).toBe(1);
+    }
+
+    const over = (page: Page, selector: string) => async () =>
+      (await bottomOf(column(page))) - (await topOf(page.locator(selector)));
+    /** Whether a click at the middle of the column, this far below the top of `selector`, is for it. */
+    const isOnTop = (page: Page, selector: string, below: number) =>
+      column(page).evaluate(
+        (el, [target, px]) => {
+          const { left, width } = el.getBoundingClientRect();
+          const bar = document.querySelector(target as string)!;
+          const y = bar.getBoundingClientRect().top + (px as number);
+          return bar.contains(document.elementFromPoint(left + width / 2, y));
+        },
+        [selector, below] as const
+      );
+
+    for (const height of [720, 420]) {
+      test(`shows its feeds as Bluesky does and scrolls as a whole, ${height}px high`, async ({
+        page,
+      }) => {
+        await page.setViewportSize({ width: 1280, height });
+        await openWithFeeds(page);
+        await page.locator('.fixed-sidecar-panel-close').click();
+        // "More feeds" is a link that the script's styles for posts leave alone
+        const own = await box(column(page).locator('[aria-label="More feeds"]'));
+        for (const name of ['Following', ...FEEDS]) {
+          const row = await box(feed(page, name));
+          expect(row.height, name).toBeCloseTo(own.height, 0);
+          expect(row.x, name).toBeCloseTo(own.x, 0);
+          const icon = await box(feed(page, name).locator('> div').first());
+          expect(icon.width, name).toBeCloseTo(20, 0);
+        }
+
+        for (const selector of [BAR, PANEL]) {
+          if (selector === PANEL) await page.keyboard.press('b');
+          await expect(page.locator(selector)).toBeVisible();
+          await expect.poll(over(page, selector)).toBeLessThanOrEqual(0.5);
+          for (const below of [5, 40]) expect(await isOnTop(page, selector, below)).toBe(true);
+          const last = column(page).getByText('Privacy');
+          await column(page).evaluate((el) => el.scrollTo(0, el.scrollHeight));
+          expect(await bottomOf(last)).toBeLessThanOrEqual(await topOf(page.locator(selector)));
+          await expect(last).toBeInViewport({ ratio: 1 });
+          await column(page).evaluate((el) => el.scrollTo(0, 0));
+          await expect(column(page).getByPlaceholder('Search')).toBeInViewport({ ratio: 1 });
+        }
+      });
+    }
+
+    test("the search's suggestions are not cut off by it", async ({ page }) => {
+      await page.setViewportSize({ width: 1280, height: 320 });
+      await openWithFeeds(page);
+      await page.locator('.fixed-sidecar-panel-close').click();
+      await page.keyboard.press('b');
+      await expect(page.locator(PANEL)).toBeVisible();
+      await column(page).getByPlaceholder('Search').fill('orla');
+      const option = page.getByRole('option').filter({ hasText: '@orla.test' });
+      await expect(option).toBeVisible();
+      // Below the end of the column, over the list
+      expect(await bottomOf(option)).toBeGreaterThan(await bottomOf(column(page)));
+      const isShown = await option.evaluate((el) => {
+        const { left, top, width, height } = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+      });
+      expect(isShown).toBe(true);
+    });
+  });
+
+  test('in a very low window the sidecar goes while the list is open, and comes back', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 600 });
+    const reply = await toLastReply(page);
+    await expect.poll(hiddenPart(page, reply)).toBeLessThanOrEqual(1);
+    await page.setViewportSize({ width: 1280, height: 300 });
+    await expect.poll(gapTo(page, BAR)).toBeCloseTo(8, 0);
+    const panel = page.locator('#fixed-sidecar-panel');
+    const line = page.locator('#fixed-sidecar-connector');
+    const content = panel.locator('.fixed-sidecar-panel-content');
+    const scrolled = () => content.evaluate((el) => el.scrollTop);
+    const before = await scrolled();
+    expect(before).toBeGreaterThan(0);
+    await page.keyboard.press('b');
+    await expect(page.locator(PANEL)).toBeVisible();
+    await expect(panel).toBeHidden();
+    await expect(line).toBeHidden();
+    await page.keyboard.press('Escape');
+    await expect(panel).toBeVisible();
+    await expect(line).toBeVisible();
+    await expect.poll(gapTo(page, BAR)).toBeCloseTo(8, 0);
+    expect(await scrolled()).toBe(before);
+    await expect(reply).toHaveClass(/reply-selection-active/);
+  });
+
+  for (const isInSidecar of [false, true]) {
+    const name = isInSidecar ? 'with a reply focused in it before' : 'with the post focused';
+    test(`keys pass by a sidecar that has no room, ${name}`, async ({ page }) => {
+      const feed = new FeedPage(page);
+      await page.setViewportSize({ width: 1280, height: 300 });
+      await expect.poll(selectedNumber(feed)).toBe(1);
+      const panel = page.locator('#fixed-sidecar-panel');
+      const reply = panel.locator('.sidecar-post').first();
+      await expect(reply).toBeVisible();
+      const focused = panel.locator('.reply-selection-active');
+      if (isInSidecar) {
+        await feed.pressKey('ArrowRight');
+        await expect(focused).toHaveCount(1);
+      }
+      const post = shownPosts(page).first();
+      await page.keyboard.press('b');
+      await expect(panel).toBeHidden();
+      // Out of the list, which takes all keys while it has the focus
+      await page.mouse.click(60, 100);
+      await expect(page.locator(PANEL)).toBeVisible();
+      await expect(post).toHaveClass(/item-selection-active/);
+
+      await page.keyboard.press('ArrowRight');
+      await expect(post).toHaveClass(/item-selection-active/);
+      await page.keyboard.press('l');
+      await expect(post.getByTestId('likeBtn')).toHaveAttribute('aria-label', /^Unlike/);
+      await expect(panel.locator('[aria-pressed="true"][aria-label*="ike"]')).toHaveCount(0);
+
+      await page.keyboard.press('b');
+      await page.keyboard.press('Escape');
+      await expect(page.locator(PANEL)).toBeHidden();
+      await expect(reply).toBeVisible();
+      await expect(focused).toHaveCount(isInSidecar ? 1 : 0);
+      await expect(post).toHaveClass(
+        isInSidecar ? /item-selection-child-focused/ : /item-selection-active/
+      );
+      // Now they are for the sidecar again
+      await feed.pressKey('ArrowRight');
+      await feed.pressKey('j');
+      await expect(panel.locator('.sidecar-post').nth(1)).toHaveClass(/reply-selection-active/);
+    });
+  }
+
+  test('the sidecar goes as soon as not all of its header fits', async ({ page }) => {
+    await expect.poll(selectedNumber(new FeedPage(page))).toBe(1);
+    await expect(sidecar(page)).toBeVisible();
+    await page.keyboard.press('b');
+    await expect(page.locator(PANEL)).toBeVisible();
+    const seen = new Set<boolean>();
+    // A pixel of the window is about half a pixel of room
+    for (let height = 350; height >= 310; height -= 1) {
+      await page.setViewportSize({ width: 1280, height });
+      const cutOff = await page.evaluate(async () => {
+        for (let i = 0; i < 3; i++) await new Promise((done) => requestAnimationFrame(done));
+        const panel = document.querySelector('#fixed-sidecar-panel')!;
+        if (getComputedStyle(panel).visibility === 'hidden') return null;
+        const header = panel.querySelector('.fixed-sidecar-panel-header')!;
+        const inside = panel.getBoundingClientRect().top + panel.clientTop + panel.clientHeight;
+        return header.getBoundingClientRect().bottom - inside;
+      });
+      seen.add(cutOff === null);
+      if (cutOff !== null) expect(cutOff, `${height}px`).toBeLessThanOrEqual(0.6);
+    }
+    expect([...seen]).toEqual([false, true]);
+  });
+
+  test('the first frame with the open list has the sidecar above it', async ({ page }) => {
+    await expect.poll(selectedNumber(new FeedPage(page))).toBe(1);
+    await expect.poll(gapTo(page, BAR)).toBeCloseTo(8, 0);
+    const first = await page.evaluateHandle((selector) => {
+      const panel = document.querySelector(selector)!;
+      const gaps: number[] = [];
+      // Called after the script's own observer of the list, and before the frame is drawn
+      new ResizeObserver(() => {
+        const { top, height } = panel.getBoundingClientRect();
+        const { bottom } = document.querySelector('#fixed-sidecar-panel')!.getBoundingClientRect();
+        if (height > 0) gaps.push(top - bottom);
+      }).observe(panel);
+      return gaps;
+    }, PANEL);
+    await page.keyboard.press('b');
+    await expect.poll(async () => (await first.jsonValue()).length).toBeGreaterThan(0);
+    expect((await first.jsonValue())[0]).toBeCloseTo(8, 0);
+  });
+
+  test('a post opened in the list, or shown for the mouse, is no wider than on Home', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1920, height: 900 });
+    await expect.poll(selectedNumber(new FeedPage(page))).toBe(1);
+    await page.keyboard.press('b');
+    await page.keyboard.press('j');
+    const opened = page.locator('.bsky-nav-bar-post');
+    await expect(opened).toBeVisible();
+    expect((await box(opened)).width).toBeLessThanOrEqual(600);
+    await page.locator(`${PANEL} [data-bar-focus]`).nth(4).hover();
+    await page.clock.runFor(400);
+    const hovered = page.locator('.bsky-nav-bar-hover-post');
+    await expect(hovered).toBeVisible();
+    expect((await box(hovered)).width).toBeLessThanOrEqual(600);
+  });
+
+  test.describe('with the feed map magnified', () => {
+    test.use({ settings: { feedMapStyle: 'Advanced', feedMapZoomEnabled: true, feedMapZoom: 5 } });
+
+    test('the map is drawn once a frame, however often the bar moves', async ({ page }) => {
+      const drawing = page.locator(`${BAR} .feed-map-connector-svg`);
+      await expect(drawing).toBeVisible();
+      const times = await drawing.evaluate(async (svg) => {
+        const frame = () => new Promise((done) => requestAnimationFrame(done));
+        // Written once each time it is drawn, which goes through every post
+        const observer = new MutationObserver(() => {});
+        observer.observe(svg, { attributeFilter: ['viewBox'] });
+        await frame();
+        observer.takeRecords();
+        for (let i = 0; i < 3; i++) {
+          document.dispatchEvent(
+            new CustomEvent('bsky-nav-bar-changed', { detail: { isMoved: true } })
+          );
+        }
+        const atOnce = observer.takeRecords().length;
+        let later = 0;
+        new MutationObserver((records) => (later += records.length)).observe(svg, {
+          attributeFilter: ['viewBox'],
+        });
+        await frame();
+        await frame();
+        return [atOnce, later];
+      });
+      expect(times).toEqual([0, 1]);
+    });
+
+    test('the map is drawn anew as the bar gets wider', async ({ page }) => {
+      const drawing = page.locator(`${BAR} .feed-map-connector-svg`);
+      await expect(drawing).toBeVisible();
+      /** By how much what was drawn is narrower than the place for it. */
+      const missing = () =>
+        drawing.evaluate((el) => {
+          const [, , width] = el.getAttribute('viewBox')!.split(' ').map(Number);
+          return Math.round(el.getBoundingClientRect().width - width);
+        });
+      await expect.poll(missing).toBe(0);
+      const { width } = await box(drawing);
+      await page.setViewportSize({ width: 1700, height: 720 });
+      await expect.poll(async () => (await box(drawing)).width).toBeGreaterThan(width + 100);
+      await expect.poll(missing).toBe(0);
     });
   });
 });

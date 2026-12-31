@@ -1,5 +1,5 @@
-// Keeps the status bar in line with Bluesky's center column, publishes the bar's height and keeps
-// that much room at the end of the page
+// Keeps the status bar in line with Bluesky's center column, on desktop from there to the window's
+// right edge, publishes the bar's height and keeps that much room at the end of the page
 
 import constants from '../constants.js';
 import { waitForElement } from '../utils.js';
@@ -8,7 +8,12 @@ import { LAYOUT_CHANGED_EVENT, visibleCenterColumn } from './LeftSidebar.js';
 const HEIGHT_VAR = '--bsky-nav-bar-height';
 /** The room kept free for the bar at the end of the page (see `keepPageEnd`). */
 const PAGE_END_VAR = '--bsky-nav-page-end';
-/** Dispatched on `document` when the bar has moved, or the panel in it has another height. */
+/** Up to here the bar is no wider than the column. */
+const NARROW_QUERY = '(max-width: 800px)';
+/**
+ * Dispatched on `document` when the bar or the column has moved, with `detail.isMoved`, or when the
+ * bar or the panel in it has another height.
+ */
 export const BAR_CHANGED_EVENT = 'bsky-nav-bar-changed';
 
 /**
@@ -46,8 +51,9 @@ function keepPageEnd() {
 }
 
 /**
- * Give the bar the left edge and width of the center column on the page shown. It is full width,
- * as in the stylesheet, on Messages and where there is no such column.
+ * Give the bar the left edge of the center column on the page shown. It goes on to the right edge of
+ * the window, as in the stylesheet, but has the column's width in narrow windows. It is full width
+ * on Messages and where there is no such column.
  * @param {HTMLElement} bar
  * @param {HTMLElement} summary - the part of the bar whose height counts
  * @returns {{schedule: () => void, stop: () => void}} `schedule` is for changes that nothing here
@@ -56,6 +62,7 @@ function keepPageEnd() {
 export function followCenterColumn(bar, summary) {
   let frame = null;
   let column = null;
+  let lastEdges = '';
 
   const place = () => {
     frame = null;
@@ -67,11 +74,17 @@ export function followCenterColumn(bar, summary) {
       column = shown;
     }
     const rect = column?.getBoundingClientRect();
-    const [left, width] = rect ? [`${rect.left}px`, `${rect.width}px`] : ['', ''];
-    if (bar.style.left === left && bar.style.width === width) return;
-    bar.style.left = left;
-    bar.style.width = width;
-    document.dispatchEvent(new window.CustomEvent(BAR_CHANGED_EVENT));
+    bar.style.left = rect ? `${rect.left}px` : '';
+    const isNarrow = window.matchMedia(NARROW_QUERY).matches;
+    bar.style.width = rect && isNarrow ? `${rect.width}px` : '';
+    // The column can get wider, or the window wider or higher, with the bar's left edge staying
+    const own = bar.getBoundingClientRect();
+    const edges = [own.left, own.right, own.bottom, rect?.right].join();
+    if (edges === lastEdges) return;
+    lastEdges = edges;
+    document.dispatchEvent(
+      new window.CustomEvent(BAR_CHANGED_EVENT, { detail: { isMoved: true } })
+    );
   };
 
   const schedule = () => {
@@ -86,6 +99,7 @@ export function followCenterColumn(bar, summary) {
     const height = summary.getBoundingClientRect().height;
     document.documentElement.style.setProperty(HEIGHT_VAR, `${height}px`);
     pageEnd.setHeight(height);
+    document.dispatchEvent(new window.CustomEvent(BAR_CHANGED_EVENT));
   });
   heightObserver.observe(summary);
 

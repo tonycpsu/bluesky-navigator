@@ -701,27 +701,29 @@ test.describe('beside the fixed replies sidecar', () => {
     });
   }
 
-  test.describe('that is clear of it', () => {
+  test.describe('that is clear of the column', () => {
     test.use({ settings });
 
-    test('it goes along as the window changes, and keeps its height', async ({ page }) => {
+    test('it ends above the panel too, and gets its height back', async ({ page }) => {
       // At first the column is where it was in the smaller window
       await page.setViewportSize({ width: 1400, height: 800 });
       await ready(page);
       await expect(sidecar(page)).toBeVisible();
+      const bar = page.locator('#bsky-navigator-global-statusbar');
+      const beside = async () => (await boxOf(sidecar(page))).x - (await boxOf(bar)).x;
+      await expect.poll(beside).toBeGreaterThanOrEqual(600);
+      const room = () => sidecar(page).evaluate((el) => parseFloat(el.style.maxHeight));
+      /** How far above the bar or the panel its lowest place is. */
+      const gap = async (above: Locator) =>
+        (await boxOf(above)).y - (await boxOf(sidecar(page))).y - (await room());
+      await expect.poll(() => gap(bar)).toBeCloseTo(8, 0);
+      const closed = await room();
       await press(page, 'b');
-      await expect
-        .poll(async () => {
-          const panel = await boxOf(panelOf(page));
-          return (await boxOf(sidecar(page))).x - (panel.x + panel.width);
-        })
-        .toBeGreaterThanOrEqual(0);
-      const style = () => sidecar(page).evaluate((el) => el.style.maxHeight);
-      const open = await style();
+      await expect.poll(() => gap(panelOf(page))).toBeCloseTo(8, 0);
+      expect(await beside()).toBeGreaterThanOrEqual(600);
       await press(page, 'b');
       await expect(panelOf(page)).toBeHidden();
-      await drawn(page);
-      expect(await style()).toBe(open);
+      await expect.poll(room).toBe(closed);
     });
   });
 });

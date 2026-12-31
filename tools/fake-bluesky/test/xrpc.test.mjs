@@ -435,8 +435,50 @@ test('notifications come from the world and updateSeen marks them read', () => {
   assert.equal(grouped.groups.length, 1);
   assert.equal(grouped.groups[0].count, 2);
   assert.ok(grouped.relatedViews.some((v) => v.uri === mine));
-  assert.equal(post('app.bsky.notification.updateSeen', { seenAt: 'x' }).status, 200);
+  const seenAt = '2026-06-01T15:30:00.001Z';
+  assert.equal(post('app.bsky.notification.updateSeen', { seenAt }).status, 200);
   assert.equal(call('app.bsky.notification.getUnreadCount').json.count, 0);
+});
+
+test('notifications can be asked for by reason', () => {
+  const { world, call } = setup();
+  const before = world.notifications.length;
+  for (const [i, reason] of ['like', 'reply', 'quote'].entries()) {
+    const indexedAt = `2026-06-02T1${i}:00:00.000Z`;
+    world.notifications.push({ uri: `at://x/y/${i}`, author: 'orla.test', reason, indexedAt });
+  }
+  const reasonsFor = (reasons) =>
+    call('app.bsky.notification.listNotifications', { reasons }).json.notifications.map(
+      (n) => n.reason
+    );
+  assert.deepEqual(reasonsFor(['reply', 'quote']), ['quote', 'reply']);
+  assert.deepEqual(reasonsFor('quote'), ['quote']);
+  assert.equal(reasonsFor(undefined).length, before + 3);
+});
+
+test('updateSeen marks what is older than its time', () => {
+  const { world, call, post } = setup();
+  const times = ['2026-06-01T15:00:00.000Z', '2026-06-01T16:00:00.000Z'];
+  world.notifications.push(
+    ...times.map((indexedAt, i) => ({
+      uri: `at://x/app.bsky.graph.follow/${i}`,
+      author: 'orla.test',
+      reason: 'follow',
+      indexedAt,
+    }))
+  );
+  const readOf = () =>
+    call('app.bsky.notification.listNotifications').json.notifications.map((n) => n.isRead);
+  assert.equal(call('app.bsky.notification.listNotifications').json.seenAt, undefined);
+  post('app.bsky.notification.updateSeen', { seenAt: times[0] });
+  assert.equal(call('app.bsky.notification.listNotifications').json.seenAt, times[0]);
+  assert.deepEqual(readOf(), [false, false]);
+  post('app.bsky.notification.updateSeen', { seenAt: times[1] });
+  assert.deepEqual(readOf(), [false, true]);
+  post('app.bsky.notification.updateSeen', { seenAt: '2026-06-01T16:00:00.001Z' });
+  assert.deepEqual(readOf(), [true, true]);
+  assert.equal(post('app.bsky.notification.updateSeen', { seenAt: 'x' }).status, 400);
+  assert.equal(post('app.bsky.notification.updateSeen', {}).status, 400);
 });
 
 test('profile, search and post reads', () => {

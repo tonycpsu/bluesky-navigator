@@ -433,3 +433,120 @@ test('"Show more" counts only rows that are not hidden', () => {
   );
   assert.ok(closed.at(-1).html.includes('Show 4 more'));
 });
+
+const person = (n, extra) =>
+  row(n, { key: `like:${n}`, kind: 'like', uri: '', snippet: '', label: 'Liked', ...extra });
+const likes = (list, extra) =>
+  group(list, {
+    ...{ key: 'likes:p1', kind: 'likes', title: '3 likes', snippet: 'My words' },
+    ...{ names: '@dan · @erin', time: '2m' },
+    ...extra,
+  });
+const followers = (extra) =>
+  group([person(1, { kind: 'follow', label: '' })], {
+    ...{ key: 'followers', kind: 'followers', title: '1 new follower', snippet: '' },
+    ...{ names: '@ines', time: '2m', href: '#' },
+    ...extra,
+  });
+const answers = (list, extra) =>
+  group(list, {
+    ...{ key: 'answers', kind: 'answers', title: '2 replies and mentions', snippet: '' },
+    ...{ names: '@gita · @hugo', time: '5m', href: '#' },
+    ...extra,
+  });
+
+test('a collapsed heading of likes or followers names the people, an expanded one lists them', () => {
+  const [closed, ...none] = items([likes([person(1), person(2)])]);
+  assert.deepEqual(none, []);
+  for (const text of ['3 likes', 'My words', '@dan · @erin', '2m']) {
+    assert.ok(closed.html.includes(text), text);
+  }
+  const open = items([likes([person(1), person(2)])], { expanded: new Set(['likes:p1']) });
+  assert.equal(open.length, 3);
+  assert.ok(open[0].html.includes('My words'));
+  assert.ok(!open[0].html.includes('@dan'));
+  assert.ok(items([followers()])[0].html.includes('@ines'));
+});
+
+test('only the heading of likes is a link, as the other groups have no page', () => {
+  const headingOf = (g) => items([g])[0].html;
+  assert.match(headingOf(likes([person(1)])), /<a [^>]*data-bar-focus/);
+  assert.match(headingOf(followers()), /<button [^>]*data-bar-focus[^>]*data-bar-action="toggle"/);
+  assert.match(
+    headingOf(answers([row(1)])),
+    /<button [^>]*data-bar-focus[^>]*data-bar-action="toggle"/
+  );
+});
+
+test('a person has a label and ×, and nothing that needs a post', () => {
+  const [, { html }] = items([likes([person(1)])], { expanded: new Set(['likes:p1']) });
+  assert.ok(html.includes('Liked'));
+  assert.ok(html.includes('data-bar-action="remove"'));
+  assert.ok(!html.includes('bsky-nav-watch-btn'));
+  assert.ok(!html.includes('data-bar-action="fold"'));
+});
+
+test('every answer has a bell, and a mention says what it is', () => {
+  const list = items([
+    answers([row(1), row(2, { kind: 'mention' }), row(3, { kind: 'quote', isRead: true })]),
+  ]);
+  assert.ok(list[0].html.includes('2 new'), 'one of them is read');
+  for (const { html } of list.slice(1)) assert.ok(html.includes('class="bsky-nav-watch-btn'));
+  assert.ok(list[2].html.includes('Mentioned you'));
+  assert.ok(list[3].html.includes('Quoted'));
+  assert.ok(!items([answers([row(1)])])[0].html.includes('1 new'));
+});
+
+test('the newest item says what somebody did', () => {
+  const summaryOf = (newest) =>
+    toggleLabel({ count: 1, isOpen: false, groups: [], newest: { ...person(1), ...newest } });
+  assert.equal(
+    summaryOf({ action: 'liked your repost' }),
+    "What's new, 1 new, @bob.test liked your repost"
+  );
+  assert.equal(
+    summaryOf({ kind: 'mention', snippet: 'hey', uri: 'at://x' }),
+    "What's new, 1 new, @bob.test mentioned you: “hey”"
+  );
+});
+
+test("the news' buttons have the words or names, the count, and all of it as a tooltip", () => {
+  const html = taskHtml(likes([person(1), person(2)]), { isCurrent: false });
+  assert.ok(html.includes('title="3 likes: My words"'), html);
+  assert.ok(html.includes('>My words<'));
+  assert.ok(html.includes('data-bar-slot="task-count">2<'));
+  assert.ok(taskHtml(likes([person(1)], { snippet: '' }), {}).includes('>@dan · @erin<'));
+  const followed = taskHtml(followers(), {});
+  assert.ok(followed.includes('title="1 new follower: @ines"'), followed);
+  assert.ok(followed.includes('>@ines<'));
+  const answered = taskHtml(answers([row(1), row(2, { isRead: true })]), {});
+  assert.ok(
+    answered.includes('aria-label="2 replies and mentions: @gita · @hugo: 1 new"'),
+    answered
+  );
+});
+
+test('names, labels and titles of news are escaped', () => {
+  for (const field of ['title', 'snippet', 'names', 'time']) {
+    assertEscaped(items([likes([person(1)], { [field]: HOSTILE })])[0].html);
+  }
+  for (const field of ['title', 'names']) {
+    assertEscaped(taskHtml(followers({ [field]: HOSTILE }), {}));
+    assertEscaped(items([followers({ [field]: HOSTILE })])[0].html);
+  }
+  const open = { expanded: new Set(['likes:p1']) };
+  assertEscaped(items([likes([person(1, { label: HOSTILE })])], open)[1].html);
+  const newest = person(1, { action: HOSTILE });
+  assertEscaped(summaryHtml({ count: 1, isOpen: false, groups: [], newest }));
+});
+
+test('the × of a like and of a repost by one person have names of their own', () => {
+  const rowsOfDan = ['liked your post', 'reposted your post'].map((action, i) =>
+    person(i, { name: 'Dan', action })
+  );
+  const list = items([likes(rowsOfDan)], { expanded: new Set(['likes:p1']) });
+  assert.deepEqual(
+    list.slice(1).map(({ html }) => /aria-label="(Remove[^"]*)"/.exec(html)[1]),
+    ['Remove: Dan, liked your post', 'Remove: Dan, reposted your post']
+  );
+});

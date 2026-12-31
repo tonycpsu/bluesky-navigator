@@ -1,4 +1,4 @@
-// The buttons of the status bar's taskbar, one for each thread or topic with news: their elements
+// The buttons of the status bar's taskbar, one for each group with news: their elements
 // and how many there is room for. What a press does is in NotificationBar.js.
 
 import { moreTasksHtml, taskHtml } from './barHtml.js';
@@ -65,6 +65,11 @@ export class TaskButtons {
   /** @param {string} name one of the `barButtonStyle` setting; style.css has them by this attribute */
   setStyle(name) {
     this.el.setAttribute('data-button-style', name);
+  }
+
+  /** Order the buttons anew at the next `draw`, by what is newest, unless one has the focus. */
+  forgetOrder() {
+    if (!this.el.contains(document.activeElement)) this.groups = [];
   }
 
   /** Take all buttons away. */

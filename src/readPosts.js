@@ -1,8 +1,9 @@
-// Marking posts read or unread: in the script's own read state, then in the watched threads that
-// list them.
+// Marking posts read or unread: in the script's own read state, then in what lists them, the watched
+// threads and Bluesky's notifications in the bar.
 
 /* global CustomEvent */
 
+import { newsService } from './news/NewsService.js';
 import { watchService } from './watch/WatchService.js';
 
 /** Dispatched on `document` once posts were marked outside the page: `{postIds}` in `detail`. */
@@ -23,8 +24,17 @@ export function savePostsRead(stateManager, changes) {
     else delete seen[postId];
   }
   stateManager.updateState({ seen, lastUpdated: now });
-  // The watch service looks at the read state too, so it is told after that is updated
+  notePostsRead(changes);
+}
+
+/**
+ * Tell the watched threads and Bluesky's notifications in the bar. They look at the read state too,
+ * so call it after that is updated.
+ * @param {Map<string, boolean>} changes
+ */
+export function notePostsRead(changes) {
   watchService.notePostsRead(changes);
+  newsService.notePostsRead(changes);
 }
 
 /**

@@ -18,6 +18,9 @@ function clearedMessage(groups) {
  * @param {object} options
  * @param {object} options.watchService
  * @param {object} options.topicService
+ * @param {object} options.newsService
+ * @param {boolean} [options.isAll] it is everything: Bluesky is then told too that its notifications
+ *   are seen
  * @param {object} options.pendingClears PendingClears
  * @param {(uris: Set<string>) => string[]} options.forgetRead takes topic posts out of those read in
  *   the bar, in every topic, and gives their rows
@@ -27,7 +30,7 @@ function clearedMessage(groups) {
  */
 export function clearGroups(
   groups,
-  { watchService, topicService, pendingClears, forgetRead, onUndone }
+  { watchService, topicService, newsService, isAll = false, pendingClears, forgetRead, onUndone }
 ) {
   const ofKind = (kind) => groups.filter((group) => group.kind === kind);
   const select = (kind, nameOf) =>
@@ -37,11 +40,24 @@ export function clearGroups(
   const trends = new Set(
     ofKind('trending').flatMap(({ rows }) => rows.map(({ trend }) => trend.topicId))
   );
+  const news = groups.flatMap(({ rows }) => rows.filter((row) => row.newsId));
+  // Those that are posts for the watches too, which may find them meanwhile
+  const newsPosts = news.flatMap(({ uri }) => uri || []);
   const wasRead = forgetRead(new Set([...topics.values()].flatMap((uris) => [...uris])));
   const holds = [];
-  if (threads.size > 0) holds.push(watchService.holdDismissal(threads));
+  if (threads.size > 0 || newsPosts.length > 0) {
+    holds.push(watchService.holdDismissal(threads, newsPosts));
+  }
   if (topics.size > 0) holds.push(topicService.holdSeen(topics));
   if (trends.size > 0) holds.push(topicService.holdAnnounced(trends));
+  if (news.length > 0 || isAll) {
+    holds.push(
+      newsService.hold(
+        news.map(({ newsId }) => newsId),
+        { isAll }
+      )
+    );
+  }
   const entry = pendingClears.add(Object.assign({}, ...holds.map((hold) => hold.pending)), SHOW_MS);
   let isLeaving = false;
   const toast = showMuteToast({

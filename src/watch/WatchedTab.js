@@ -171,6 +171,8 @@ export class WatchedTab {
     this.trendsNoted = false;
     // The row whose Mute button was just refused: { section, topicId }
     this.refusedMute = null;
+    /** Called when `isShown` may have changed. */
+    this.onShownChange = () => {};
 
     this._onWatchChanged = () => this._scheduleRender();
     this._onTagsChanged = () => {
@@ -208,6 +210,17 @@ export class WatchedTab {
     this._onDocKeydown = (event) => {
       if (event.key === 'Enter' || event.key === ' ') this._maybeLeaveForBlueskyTab(event);
     };
+  }
+
+  /**
+   * Whether the tab is what the notifications page shows, or will be in a moment, in place of
+   * Bluesky's list.
+   */
+  isShown() {
+    if (!this.started) return false;
+    // After Back the address is there first
+    const isAddressed = this._onNotificationsPage() && window.location.hash === WATCHED_HASH;
+    return this.active || this.pendingOpen || isAddressed;
   }
 
   /** Start watching for the notifications screen and listening for open requests. */
@@ -307,6 +320,7 @@ export class WatchedTab {
         this.pendingOpen = false;
         this.pendingTarget = null;
         this._clearPendingTimer();
+        this.onShownChange();
         return;
       }
       this._ensure();
@@ -344,6 +358,7 @@ export class WatchedTab {
     if (window.location.hash !== WATCHED_HASH) {
       window.history.replaceState(window.history.state, '', WATCHED_TAB_URL);
     }
+    this.onShownChange();
   }
 
   /** Restore Bluesky's own view and drop the #watched hash. */
@@ -364,6 +379,7 @@ export class WatchedTab {
       const { pathname, search } = window.location;
       window.history.replaceState(window.history.state, '', pathname + search);
     }
+    this.onShownChange();
   }
 
   /** Redraw the tab's count pill and, if open, the list. */

@@ -56,6 +56,8 @@ test.describe('quick filter', () => {
     await applyFilter(feed, 'kestrel');
     await expect.poll(visible(feed)).toEqual(['kestrel']);
     await expect(pill(feed)).toContainText('kestrel');
+    const text = pill(feed).locator('.filter-pill-text');
+    expect(await text.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
     await expect(page.locator('mark.filter-highlight').first()).toHaveText(/kestrel/i);
 
     await pill(feed).locator('.filter-pill-clear').click();
@@ -63,6 +65,95 @@ test.describe('quick filter', () => {
     await expect(pill(feed)).toHaveCount(0);
     await expect(search(feed)).toHaveValue('');
     expect(fake.problems()).toEqual([]);
+  });
+
+  test("the links in Bluesky's right column are no posts, with and without a filter", async ({
+    page,
+  }) => {
+    const feed = new FeedPage(page);
+    await expect.poll(visible(feed)).toEqual(ALL);
+    const column = page
+      .locator('div[style*="position: fixed"][style*="left: 50%"][style*="width: "]')
+      .filter({ hasText: 'Privacy' });
+    await expect(column.locator('[role="link"][aria-label="Following"]')).toBeVisible();
+    /** The elements in the column, and it, that the script has marked in any way. */
+    const marked = () =>
+      column.evaluate((el) =>
+        [el, ...el.querySelectorAll('*')]
+          .filter(
+            ({ classList, attributes }) =>
+              [...classList].some((name) => /^(item|thread|filtered|bsky-)/.test(name)) ||
+              [...attributes].some(({ name }) => name.startsWith('data-bsky-'))
+          )
+          .map((marked) => marked.className)
+      );
+    const count = page.locator('#bsky-navigator-toolbar #itemCountStats');
+    const segments = page.locator('#feed-map-position-indicator .feed-map-segment');
+    await expect(count).toContainText(`1/${ALL.length} `);
+    await expect(segments).toHaveCount(ALL.length);
+    expect(await marked()).toEqual([]);
+
+    await applyFilter(feed, '@tobias');
+    await expect.poll(visible(feed)).toEqual([2, 5]);
+    await expect(count).toContainText('/2 ');
+    await expect(segments).toHaveCount(2);
+    expect(await marked()).toEqual([]);
+    await expect(column.locator('[role="link"][aria-label="Following"]')).toBeVisible();
+  });
+
+  // Bluesky's right column begins there and would take the clicks
+  test.describe('with long saved searches', () => {
+    const LONG = 'kestrel sourdough lighthouse kettle';
+    test.use({ settings: { savedSearches: JSON.stringify([LONG]) } });
+
+    for (const width of [1100, 1280, 1600]) {
+      test(`nothing in the toolbar reaches out of the feed's column at ${width}px`, async ({
+        page,
+      }) => {
+        const feed = new FeedPage(page);
+        await page.setViewportSize({ width, height: 720 });
+        await expect.poll(visible(feed)).toEqual(ALL);
+        const column = page.getByRole('combobox', { name: 'Search' });
+        await expect(column).toBeVisible();
+        /** What shows in the toolbar, by how far it reaches out of it or can't be clicked. */
+        const outside = (selector: string) =>
+          page.evaluate((shown) => {
+            const right = document
+              .querySelector('#bsky-navigator-toolbar')!
+              .getBoundingClientRect().right;
+            return [...document.querySelectorAll(shown)]
+              .map((el) => ({ el, box: el.getBoundingClientRect() }))
+              .filter(({ box }) => box.width > 0)
+              .filter(({ el, box }) => {
+                const y = box.top + box.height / 2;
+                const edges = [box.left + 3, box.right - 3];
+                const isHit = edges.every((x) => el.contains(document.elementFromPoint(x, y)));
+                return box.right > right + 0.5 || !isHit;
+              })
+              .map(({ el }) => el.id || el.className);
+          }, selector);
+        const parts =
+          '.toolbar-row > *, .search-wrapper > :not(.ui-autocomplete), .filter-pill-clear';
+        await expect.poll(() => outside(parts)).toEqual([]);
+
+        await page.locator('#saved-searches-btn').click();
+        const menu = page.locator('.search-wrapper .ui-autocomplete');
+        await expect(menu).toContainText(LONG);
+        expect(await outside('.search-wrapper .ui-autocomplete')).toEqual([]);
+        await page.keyboard.press('Escape');
+        await expect(menu).toBeHidden();
+
+        // As long as the pill gets
+        await applyFilter(feed, 'kestrel|sourdough|lighthouse|kettle');
+        await expect(pill(feed)).toBeVisible();
+        await expect.poll(() => outside(parts)).toEqual([]);
+        // Bluesky's column stays as it is while the filter is on
+        await expect(page.locator('[role="link"][aria-label="Following"]')).toBeVisible();
+        await column.click({ trial: true });
+        await pill(feed).locator('.filter-pill-clear').click();
+        await expect(pill(feed)).toHaveCount(0);
+      });
+    }
   });
 
   test('Alt+0 clears the filter', async ({ page }) => {

@@ -219,3 +219,15 @@ test('parseWatchRows keeps valid skipped replies only', () => {
   assert.equal('skipped' in map.p2, false);
   assert.equal('skipped' in map.p3, false);
 });
+
+test('parseWatchRows keeps valid times of the first check only', () => {
+  const quotes = { count: 0, known: [], unseen: [] };
+  const map = parseWatchRows([
+    record('p1', { baselinedAt: '2026-11-27T12:00:00Z', quotes: { ...quotes, baselinedAt: NOW } }),
+    record('p2', { baselinedAt: 'x', quotes: { ...quotes, baselinedAt: 5 } }),
+  ]);
+  assert.equal(map.p1.baselinedAt, NOW);
+  assert.equal(map.p1.quotes.baselinedAt, NOW);
+  assert.equal('baselinedAt' in map.p2, false);
+  assert.equal('baselinedAt' in map.p2.quotes, false);
+});

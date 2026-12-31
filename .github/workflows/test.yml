@@ -1,5 +1,5 @@
-# The PR check. Runs the fake-backed Playwright specs (tests/e2e-fake) against the fake Bluesky in
-# tools/fake-bluesky: no secrets, no Tampermonkey, no display server. The workflow name and the
+# The PR check. Runs the unit tests, and the fake-backed Playwright specs (tests/e2e-fake) against the
+# fake Bluesky in tools/fake-bluesky: no secrets, no Tampermonkey, no display server. The workflow name and the
 # pull_request trigger must stay: automerge.yml and walkthrough.yml key off "Playwright Tests".
 # The real-account smoke suite is in test-real.yml and is never a PR check.
 
@@ -18,6 +18,27 @@ permissions:
 # its own runner. Together they run every test once. To change the number of parts, change both
 # the matrix and the "/4" in that job's test step.
 jobs:
+  # The unit tests and the fake server's own. The required check "test" below reports this job's
+  # result too. The script brings its own Node: before 24.22 its test runner can hang
+  # (nodejs/node#62693).
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run unit tests
+        run: npm run test:unit
+
   # Fake Bluesky, Chromium. The required check "test" below reports this job's result.
   fake-chromium:
     runs-on: ubuntu-latest
@@ -57,26 +78,26 @@ jobs:
             tests/playwright-report/
           retention-days: 7
 
-  # Required check (branch protection requires the context "test"): passes only if every part of
-  # fake-chromium passed. always() matters: without it a failed part would leave this job skipped,
+  # Required check (branch protection requires the context "test"): passes only if the unit tests
+  # and every part of fake-chromium and fake-firefox passed. always() matters: without it a failed part would leave this job skipped,
   # and GitHub counts a skipped required check as passed.
   test:
     name: test
-    needs: fake-chromium
+    needs: [unit, fake-chromium, fake-firefox]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Check that every Chromium part passed
+      - name: Check that the unit tests and every browser part passed
         env:
-          RESULT: ${{ needs.fake-chromium.result }}
+          UNIT: ${{ needs.unit.result }}
+          CHROMIUM: ${{ needs.fake-chromium.result }}
+          FIREFOX: ${{ needs.fake-firefox.result }}
         run: |
-          echo "fake-chromium: $RESULT"
-          [ "$RESULT" = success ]
+          echo "unit: $UNIT, fake-chromium: $CHROMIUM, fake-firefox: $FIREFOX"
+          [ "$UNIT" = success ] && [ "$CHROMIUM" = success ] && [ "$FIREFOX" = success ]
 
-  # Advisory: the same specs in Firefox. continue-on-error is on the test step, not the job, so
-  # the job (and its check) reports success even when Firefox tests fail; auto-merge must not
-  # stall on an advisory job. The failed step stays visible and the artifacts are still uploaded.
+  # The same specs in Firefox. The required check "test" above reports this job's result too.
   fake-firefox:
     runs-on: ubuntu-latest
     strategy:
@@ -100,15 +121,13 @@ jobs:
         run: npx playwright install --with-deps firefox
 
       - name: Run fake-backed tests (Firefox)
-        id: firefox
-        continue-on-error: true
         run: npm run test:fake-firefox -- --shard=${{ matrix.shard }}/4
         env:
           CI: true
 
       - name: Upload test results
         uses: actions/upload-artifact@v7
-        if: steps.firefox.outcome == 'failure'
+        if: failure()
         with:
           name: playwright-results-fake-firefox-${{ matrix.shard }}
           path: |
@@ -118,8 +137,9 @@ jobs:
 
   # Advisory: the Chromium specs with bsky.app's beta channel on (FAKE_BETA_CHANNEL=1: demo.test
   # is a beta user and GrowthBook answers with the beta features). Catches bsky.app beta features
-  # that break the script before they reach everyone. Advisory like fake-firefox, and for the
-  # same reason: continue-on-error on the test step, so the job's check succeeds either way.
+  # that break the script before they reach everyone. Advisory: continue-on-error is on the test
+  # step, not the job, so the job (and its check) reports success even when tests fail; auto-merge
+  # must not stall on it. The failed step stays visible and the artifacts are still uploaded.
   test-beta:
     runs-on: ubuntu-latest
     strategy:

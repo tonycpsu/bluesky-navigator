@@ -848,9 +848,13 @@ export class FeedItemHandler extends ItemHandler {
       setupFeedMapHandlers(this, this.feedMap, this.feedMapZoom);
     }
 
-    this._toolbarRemovalObserver = waitForElement('#bsky-navigator-toolbar', null, (_div) => {
-      this.addToolbar(beforeDiv);
-    });
+    this.updateFilterPill();
+
+    // bsky.app draws the feed tabs anew when the window gets as narrow as a phone's or wide again,
+    // and the toolbar goes with the old ones. `beforeDiv` is one of those: find the new ones.
+    this._toolbarRemovalObserver = waitForElement('#bsky-navigator-toolbar', null, () =>
+      this.refreshToolbars()
+    );
   }
 
   refreshToolbars() {
@@ -1667,6 +1671,7 @@ export class FeedItemHandler extends ItemHandler {
     const existingPill = $('#bsky-navigator-filter-pill');
 
     if (!this.state.filter) {
+      this._announcedFilter = null;
       existingPill.remove();
       return;
     }
@@ -1687,7 +1692,12 @@ export class FeedItemHandler extends ItemHandler {
       $('.search-wrapper').after(pill);
     }
 
-    $('#bsky-navigator-filter-pill .filter-pill-text').text(this.state.filter);
+    const text = $('#bsky-navigator-filter-pill .filter-pill-text');
+    // Without a toolbar there is no pill yet (addToolbar), and a toolbar drawn anew says nothing new
+    if (!text.length) return;
+    text.text(this.state.filter);
+    if (this._announcedFilter === this.state.filter) return;
+    this._announcedFilter = this.state.filter;
     announceToScreenReader(`Filter active: ${this.state.filter}`);
   }
 

@@ -39,6 +39,22 @@ test.describe('toolbar', () => {
   });
 });
 
+test("a profile's toolbar survives a window as narrow as a phone", async ({ page }) => {
+  await expect(new FeedPage(page).toolbar).toBeVisible();
+  const post = page.locator('[data-testid^="feedItem-by-"]').first();
+  await post.locator('a[href^="/profile/"]:not([href*="/post/"])').first().click();
+  await expect(page).toHaveURL(/\/profile\/[^/]+$/);
+  const toolbar = page.locator('#bsky-navigator-toolbar');
+  for (const width of [1280, 390, 1280]) {
+    await page.setViewportSize({ width, height: 720 });
+    await expect(toolbar).toHaveCount(1);
+    await expect(toolbar).toBeVisible();
+  }
+  // Nor does Home's come back beside it
+  await page.clock.runFor(11_000);
+  await expect(toolbar).toHaveCount(1);
+});
+
 test.describe('status bar', () => {
   test('is visible, with the post counts in the toolbar', async ({ page }) => {
     const feed = new FeedPage(page);

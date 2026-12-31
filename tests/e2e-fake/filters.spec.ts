@@ -156,6 +156,39 @@ test.describe('quick filter', () => {
     }
   });
 
+  for (const text of ['kestrel', 'nothing says this']) {
+    test(`typing "${text}" leaves the page as wide as the window`, async ({ page }) => {
+      const feed = new FeedPage(page);
+      await feed.pressKey('/');
+      await page.keyboard.type(text);
+      // What jQuery UI tells screen readers about the suggestions
+      const told = page.locator('.ui-helper-hidden-accessible[role="status"]');
+      await expect(told).toHaveText(/result/);
+      const root = page.locator('html');
+      expect(await root.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+      const box = (await told.boundingBox())!;
+      expect(Math.max(box.width, box.height)).toBeLessThanOrEqual(1);
+    });
+  }
+
+  test('the toolbar and the filter survive a window as narrow as a phone', async ({ page }) => {
+    const feed = new FeedPage(page);
+    await applyFilter(feed, 'kestrel');
+    await expect.poll(visible(feed)).toEqual(['kestrel']);
+    for (const width of [390, 1280, 390, 1280]) {
+      await page.setViewportSize({ width, height: 720 });
+      await expect(page.locator('#bsky-navigator-toolbar')).toHaveCount(1);
+      await expect(search(feed)).toBeVisible();
+      await expect(search(feed)).toHaveValue('kestrel');
+      await expect(pill(feed)).toHaveCount(1);
+      await expect(page.locator('#itemCountStats')).toHaveCount(1);
+      await expect.poll(visible(feed)).toEqual(['kestrel']);
+    }
+    await expect(page.locator('#bsky-navigator-toolbar #itemCountStats')).toBeVisible();
+    await pill(feed).locator('.filter-pill-clear').click();
+    await expect.poll(visible(feed)).toEqual(ALL);
+  });
+
   test('Alt+0 clears the filter', async ({ page }) => {
     const feed = new FeedPage(page);
     await applyFilter(feed, 'kestrel');
@@ -226,10 +259,7 @@ test.describe('a filter already saved at startup', () => {
     await expect.poll(visible(feed)).toEqual(ALL);
   });
 
-  // Script bug: activate() restores the pill (FeedItemHandler.updateFilterPill) right after
-  // refreshToolbars(), before the toolbar's .search-wrapper exists, so `.after(pill)` has
-  // nothing to attach to and the pill never appears until the filter is changed.
-  test.fixme('shows the filter pill on load', async ({ page }) => {
+  test('shows the filter pill on load', async ({ page }) => {
     const feed = new FeedPage(page);
     await expect.poll(visible(feed)).toEqual([3, 6]);
     await expect(pill(feed)).toContainText('@pellmill');

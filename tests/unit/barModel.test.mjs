@@ -5,8 +5,10 @@ import {
   buildGroups,
   extendOrder,
   fitCount,
+  isGroupExpanded,
   rowId,
   shownKeys,
+  startsCollapsed,
   summarize,
   taskGroups,
 } from '../../src/bar/barModel.js';
@@ -603,4 +605,260 @@ test('extendOrder puts new keys after what they follow, past what is gone', () =
   assert.deepEqual(extendOrder(['a'], ['first', 'a']), ['first', 'a']);
   // What is shown in another order now has its places in that one
   assert.deepEqual(extendOrder(['a', 'b', 'gone', 'c'], ['a', 'c', 'b']), ['a', 'c', 'b', 'gone']);
+});
+
+const ME = 'did:plc:me';
+const postUri = (rkey, did = ME) => `at://${did}/app.bsky.feed.post/${rkey}`;
+const COLLECTIONS = { like: 'feed.like', repost: 'feed.repost', follow: 'graph.follow' };
+
+/** A NewsItem of somebody, as NewsService gives it. */
+function news(kind, who, minsAgo, extra = {}) {
+  const did = `did:plc:${who}`;
+  const rkey = extra.rkey ?? `${kind}${minsAgo}`;
+  const isPost = !COLLECTIONS[kind];
+  const uri = `at://${did}/app.bsky.${COLLECTIONS[kind] ?? 'feed.post'}/${rkey}`;
+  return {
+    id: uri,
+    reason: kind,
+    kind,
+    author: { did, handle: `${who}.test`, name: who.toUpperCase(), avatar: '' },
+    uri,
+    subjectUri: kind === 'follow' ? '' : postUri('mine'),
+    parentUri: '',
+    snippet: isPost ? `text ${rkey}` : '',
+    at: ago(minsAgo * MIN),
+    isRead: false,
+    isShown: true,
+    ...extra,
+  };
+}
+const view = (text, who = 'me') => ({
+  author: { did: `did:plc:${who}`, handle: `${who}.test` },
+  record: { text },
+});
+
+test('likes and reposts of one post are one group, which names each account once', () => {
+  const [group, ...rest] = build({
+    news: [
+      news('like', 'dan', 2),
+      news('repost', 'erin', 3),
+      news('repost', 'dan', 4),
+      news('like', 'finn', 5, { subjectUri: postUri('other') }),
+    ],
+    subjectOf: (uri) => (uri === postUri('mine') ? view('First\n words') : undefined),
+  });
+  assert.equal(rest.length, 1);
+  assert.equal(group.key, `likes:${postUri('mine')}`);
+  assert.equal(group.kind, 'likes');
+  assert.equal(group.title, '1 like and 2 reposts');
+  assert.equal(group.snippet, 'First words');
+  assert.equal(group.names, '@dan.test · @erin.test');
+  assert.equal(group.href, `/profile/${ME}/post/mine`);
+  assert.equal(group.postUri, postUri('mine'));
+  assert.equal(group.time, '2m');
+  assert.deepEqual(
+    group.rows.map((r) => [r.kind, r.name, r.label, r.href, r.uri, r.time, r.isRead]),
+    [
+      ['like', 'DAN', 'Liked', '/profile/dan.test', '', '2m', false],
+      ['repost', 'ERIN', 'Reposted', '/profile/erin.test', '', '3m', false],
+      ['repost', 'DAN', 'Reposted', '/profile/dan.test', '', '4m', false],
+    ]
+  );
+  assert.equal(group.rows[0].newsId, news('like', 'dan', 2).id);
+  assert.equal(rest[0].title, '1 like');
+  // Not known yet
+  assert.equal(rest[0].snippet, '');
+});
+
+test('titles count likes and reposts', () => {
+  const titleOf = (...kinds) =>
+    build({ news: kinds.map((kind, i) => news(kind, `a${i}`, i)) })[0].title;
+  assert.equal(titleOf('like', 'like', 'like'), '3 likes');
+  assert.equal(titleOf('like', 'repost', 'like'), '2 likes and 1 repost');
+  assert.equal(titleOf('repost'), '1 repost');
+  assert.equal(titleOf('follow'), '1 new follower');
+  assert.equal(titleOf('follow', 'follow'), '2 new followers');
+});
+
+test('a heading says that a liked post is deleted or has no text, and leads on', () => {
+  const groupOf = (subject) =>
+    build({ news: [news('like', 'dan', 1)], subjectOf: () => subject })[0];
+  assert.equal(groupOf(null).snippet, 'Deleted post');
+  assert.equal(groupOf(null).postUri, undefined);
+  assert.equal(groupOf(view(' ')).snippet, 'Post without text');
+});
+
+test("a like of the reader's repost names whose post it is, and never says it is theirs", () => {
+  const item = news('like', 'dan', 1, {
+    reason: 'like-via-repost',
+    subjectUri: postUri('theirs', 'did:plc:gita'),
+  });
+  const groups = build({
+    news: [
+      item,
+      news('repost', 'erin', 2, {
+        ...item,
+        ...news('repost', 'erin', 2),
+        reason: 'repost-via-repost',
+        subjectUri: item.subjectUri,
+      }),
+    ],
+    subjectOf: () => view('Their words', 'gita'),
+  });
+  assert.equal(groups[0].snippet, '@gita.test: Their words');
+  assert.deepEqual(
+    groups[0].rows.map((r) => [r.label, r.action]),
+    [
+      ['Liked your repost', 'liked your repost'],
+      ['Reposted your repost', 'reposted your repost'],
+    ]
+  );
+  assert.ok(!JSON.stringify(groups).includes('your post'));
+});
+
+test('a liked feed is no deleted post', () => {
+  const subjectUri = `at://${ME}/app.bsky.feed.generator/cats`;
+  const asked = [];
+  const [group] = build({
+    news: [news('like', 'dan', 1, { subjectUri })],
+    subjectOf: (uri) => asked.push(uri) && null,
+  });
+  assert.deepEqual(asked, []);
+  assert.equal(group.snippet, 'Your feed');
+  assert.equal(group.href, `/profile/${ME}/feed/cats`);
+  assert.equal(group.postUri, undefined);
+  assert.equal(group.rows[0].action, 'liked your feed');
+  const [none] = build({ news: [news('like', 'dan', 1, { subjectUri: '' })] });
+  assert.equal(none.href, '#');
+});
+
+test('new followers are one group, and one through a starter pack says so', () => {
+  const [group] = build({
+    news: [
+      news('follow', 'ines', 1),
+      news('follow', 'jo', 2, { reason: 'starterpack-joined' }),
+      news('follow', 'kim', 3, {
+        author: { did: 'did:plc:kim', handle: 'handle.invalid', name: '', avatar: '' },
+      }),
+    ],
+  });
+  assert.equal(group.key, 'followers');
+  assert.equal(group.title, '3 new followers');
+  assert.equal(group.names, '@ines.test · @jo.test · did:plc:kim');
+  assert.deepEqual(
+    group.rows.map((r) => [r.label, r.name, r.handle, r.href]),
+    [
+      ['', 'INES', '@ines.test', '/profile/ines.test'],
+      ['Joined your starter pack', 'JO', '@jo.test', '/profile/jo.test'],
+      ['', 'did:plc:kim', '', '/profile/did:plc:kim'],
+    ]
+  );
+});
+
+test('replies, mentions and quotes are one group of posts', () => {
+  const [group] = build({
+    news: [news('reply', 'gita', 5), news('mention', 'hugo', 9), news('quote', 'ines', 12)],
+  });
+  assert.equal(group.key, 'answers');
+  assert.equal(group.title, '3 replies, mentions and quotes');
+  assert.equal(group.names, '@gita.test · @hugo.test · @ines.test');
+  const [first] = group.rows;
+  assert.equal(first.key, `reply:${first.uri}`);
+  assert.equal(first.uri, 'at://did:plc:gita/app.bsky.feed.post/reply5');
+  assert.equal(first.rkey, 'reply5');
+  assert.equal(first.href, '/profile/gita.test/post/reply5');
+  assert.equal(first.snippet, 'text reply5');
+  assert.equal(first.newsId, first.uri);
+  assert.deepEqual(
+    group.rows.map((r) => [r.kind, r.above, r.depth]),
+    [
+      ['reply', null, 0],
+      ['mention', null, 0],
+      ['quote', null, 0],
+    ]
+  );
+});
+
+test('the title of the answers counts what is listed, until all of it is read', () => {
+  const titleOf = (...items) => build({ news: items })[0].title;
+  const read = { isRead: true };
+  assert.equal(titleOf(news('reply', 'a', 1)), '1 reply');
+  assert.equal(titleOf(news('mention', 'a', 1), news('mention', 'b', 2)), '2 mentions');
+  assert.equal(titleOf(news('reply', 'a', 1), news('quote', 'b', 2, read)), '2 replies and quotes');
+  assert.equal(
+    titleOf(news('reply', 'a', 1, read), news('quote', 'b', 2, read)),
+    'Replies and quotes'
+  );
+});
+
+test('an answer is below the one it answers, if that is listed', () => {
+  const top = news('reply', 'gita', 9, { rkey: 'top' });
+  const below = news('mention', 'hugo', 3, { rkey: 'below', parentUri: top.uri });
+  const third = news('reply', 'ines', 2, { rkey: 'third', parentUri: below.uri });
+  const other = news('reply', 'jo', 5, { rkey: 'other', parentUri: postUri('mine') });
+  const list = (items) => build({ news: items })[0].rows.map((r) => [r.rkey, r.depth, r.to]);
+  assert.deepEqual(list([third, below, other, top]), [
+    ['top', 0, ''],
+    ['below', 1, ''],
+    ['third', 2, ''],
+    ['other', 0, ''],
+  ]);
+  assert.deepEqual(list([third, other, top]), [
+    ['third', 0, ''],
+    ['other', 0, ''],
+    ['top', 0, ''],
+  ]);
+  // Posts that answer each other can't be real, but must not hang the page
+  assert.equal(list([{ ...top, parentUri: third.uri }, below, third]).length, 3);
+  // While the list is open a late one goes to its place
+  const keys = shownKeys(build({ news: [other, top] }));
+  const [group] = arrange(build({ news: [below, other, top] }), keys);
+  assert.deepEqual(rowUris(group), ['other', 'top', 'below']);
+});
+
+test('each answer counts, a post that was liked and the followers once each', () => {
+  const likes = Array.from({ length: 200 }, (_, i) => news('like', `a${i}`, i + 1));
+  const groups = build({
+    news: [
+      ...likes,
+      news('like', 'z', 1, { subjectUri: postUri('other') }),
+      news('follow', 'ines', 1),
+      news('follow', 'jo', 2),
+      news('reply', 'gita', 5),
+      news('mention', 'hugo', 9),
+      news('quote', 'kim', 9, { isRead: true }),
+    ],
+  });
+  assert.equal(groups.length, 4);
+  assert.equal(summarize(groups).count, 1 + 1 + 1 + 2);
+  const popular = groups.find((g) => g.key === `likes:${postUri('mine')}`);
+  assert.equal(popular.title, '200 likes');
+  assert.ok(popular.names.endsWith('@a19.test · 180 more'), popular.names);
+});
+
+test('likes and followers start collapsed, answers expanded', () => {
+  const folds = { expanded: new Set(), collapsed: new Set() };
+  const groups = build({
+    news: [news('like', 'dan', 1), news('follow', 'ines', 1), news('reply', 'gita', 5)],
+  });
+  const state = Object.fromEntries(groups.map((g) => [g.kind, isGroupExpanded(g, folds)]));
+  assert.deepEqual(state, { likes: false, followers: false, answers: true });
+  for (const { kind, key } of groups) assert.equal(startsCollapsed(key), kind !== 'answers');
+  for (const key of ['trending', 'thread:a']) assert.equal(startsCollapsed(key), false);
+  assert.equal(startsCollapsed('topic:a'), true);
+});
+
+test('an author without a usable name or handle has neither in a row', () => {
+  const answer = (author) =>
+    build({ news: [news('reply', 'dan', 1, { author: { did: 'did:plc:dan', ...author } })] })[0];
+  const blank = answer({ handle: 'dan.test', name: '  ', avatar: '' }).rows[0];
+  assert.deepEqual([blank.name, blank.handle], ['dan.test', '@dan.test']);
+  const invalid = answer({ handle: 'handle.invalid', name: 'Dan', avatar: '' });
+  assert.deepEqual([invalid.rows[0].name, invalid.rows[0].handle], ['Dan', '']);
+  assert.match(invalid.rows[0].href, /^\/profile\/did:plc:dan\/post\//);
+  const neither = answer({ handle: 'handle.invalid', name: ' ', avatar: '' });
+  assert.equal(neither.rows[0].name, 'did:plc:dan');
+  assert.equal(neither.names, 'did:plc:dan');
+  const liked = { author: { did: 'did:plc:dan', handle: 'handle.invalid', name: ' ' } };
+  assert.equal(build({ news: [news('like', 'dan', 1, liked)] })[0].rows[0].name, 'did:plc:dan');
 });

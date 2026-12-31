@@ -45,6 +45,18 @@ test('news there when the page loads is not said', () => {
   assert.deepEqual(said, []);
 });
 
+test('what the page load brings late is not said, but a rise waiting for its turn still is', () => {
+  const { note, said, advance } = setup();
+  note(2);
+  note(7, { isLoading: true });
+  advance(60_000);
+  assert.deepEqual(said, []);
+  note(8);
+  note(9, { isLoading: true });
+  advance(1);
+  assert.deepEqual(said, ['9 new']);
+});
+
 test('several rises within a few seconds are said together', () => {
   const { note, said, advance } = setup();
   note(0);

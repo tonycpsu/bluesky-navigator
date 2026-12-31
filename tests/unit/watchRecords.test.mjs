@@ -26,10 +26,11 @@ import {
   unseenTotal,
   unseenCountFor,
   sortForList,
+  takenPosts,
 } from '../../src/watch/watchRecords.js';
 import { setBranch } from '../../src/watch/branches.js';
 import { isReported, setDepth } from '../../src/watch/reach.js';
-import { unseenBreakdown } from '../../src/watch/engagement.js';
+import { applyEngagement, unseenBreakdown } from '../../src/watch/engagement.js';
 
 const NOW = '2026-11-27T12:00:00.000Z';
 const NOW_MS = Date.parse(NOW);
@@ -1127,4 +1128,102 @@ test('a stop wins over a watch that a device with its clock ahead began', () => 
   const stopped = removeWatch(live, NOW);
   assert.equal(isLive(mergeWatch(live, stopped)), false);
   assert.equal(isLive(mergeWatch(stopped, live)), false);
+});
+
+// Which posts belong to a watch, for Bluesky's own notifications of them
+
+const post = ({ uri, indexedAt }) => ({ uri, at: indexedAt });
+const quoteView = (n, indexedAt) => ({
+  uri: reply(n, indexedAt).uri,
+  author: { did: 'did:other', handle: 'someone.test' },
+  record: { text: `quote ${n}` },
+  indexedAt,
+});
+
+test('a watch has taken in what it lists, and what arrived since its first check', () => {
+  const [listed, dismissed, quote, oldQuote, other] = [1, 2, 3, 4, 5].map((n) =>
+    reply(n, before(1))
+  );
+  const record = live('p', {
+    baselinedAt: before(2),
+    known: [listed.uri, dismissed.uri],
+    unseen: [listed],
+    quotes: {
+      ...{ count: 2, baselinedAt: before(2) },
+      ...{ known: [quote.uri, oldQuote.uri], unseen: [quote] },
+    },
+  });
+  const posts = [listed, dismissed, quote, oldQuote, other].map(post);
+  assert.deepEqual(
+    takenPosts({ p: record }, posts),
+    new Set(posts.slice(0, 4).map(({ uri }) => uri))
+  );
+  assert.deepEqual(takenPosts({ p: removeWatch(record, NOW) }, posts), new Set());
+  assert.equal('taken' in removeWatch(record, NOW), false);
+  // Stored before the time of the first check was: only what is listed is sure
+  const older = { ...record };
+  delete older.baselinedAt;
+  older.quotes = { ...record.quotes, baselinedAt: undefined };
+  assert.deepEqual(takenPosts({ p: older }, posts), new Set([listed.uri, quote.uri]));
+});
+
+test('what a late first check finds is not taken in', () => {
+  const late = reply(1, before(2));
+  const created = live('p', { watchedAt: before(3), baselined: false });
+  const { record } = applyCheck(created, [late], { nowIso: before(1) });
+  assert.deepEqual(record.unseen, []);
+  assert.equal(record.baselinedAt, before(1));
+  assert.deepEqual(takenPosts({ p: record }, [post(late)]), new Set());
+
+  const quote = quoteView(2, before(2));
+  const engaged = applyEngagement(
+    record,
+    { quotes: { count: 1, listed: [quote], more: false } },
+    { nowIso: before(1) }
+  ).record;
+  assert.deepEqual(engaged.quotes.known, [quote.uri]);
+  assert.deepEqual(takenPosts({ p: engaged }, [post(quote)]), new Set());
+
+  const next = reply(3, before(0.5));
+  const found = applyCheck(engaged, [late, next], { nowIso: NOW }).record;
+  const seen = markWatchSeen(found, NOW);
+  assert.deepEqual(takenPosts({ p: seen }, [late, next].map(post)), new Set([next.uri]));
+});
+
+test('replies that only got skipped, or came while none were reported, are not taken in', () => {
+  const [skipped, silent] = [reply(1, before(1)), reply(2, before(2))];
+  const kinds = { replies: false, reposts: false, quotes: true };
+  const started = { watchedAt: before(3), baselinedAt: before(3) };
+  const records = {
+    p: live('p', { ...started, skipped: [{ uri: skipped.uri, indexedAt: before(1) }] }),
+    q: live('q', { ...started, known: [silent.uri], kinds, kindsUpdatedAt: before(3) }),
+  };
+  const posts = [skipped, silent].map(post);
+  assert.deepEqual(takenPosts(records, posts), new Set());
+  const on = setWatchKinds(records.q, { ...kinds, replies: true }, NOW);
+  assert.deepEqual(takenPosts({ q: on }, posts), new Set());
+  assert.deepEqual(takenPosts({ q: removeWatch(on, NOW) }, posts), new Set());
+});
+
+test('merge: the later first check counts, and none if a copy with one does not tell when', () => {
+  const quotes = (baselinedAt) => ({
+    ...{ count: 0, known: [], knownBefore: null, unseen: [] },
+    ...(baselinedAt && { baselinedAt }),
+  });
+  const copy = (at, more) =>
+    live('p', { ...(at && { baselinedAt: at }), quotes: quotes(at), ...more });
+  const [early, late, older] = [copy(before(3)), copy(before(1)), copy(null)];
+  const unchecked = live('p', { baselined: false });
+  const timesOf = (a, b) => {
+    const merged = mergeWatch(a, b);
+    return [merged.baselinedAt, merged.quotes.baselinedAt];
+  };
+  for (const [a, b, expected] of [
+    [early, late, before(1)],
+    [early, older, undefined],
+    [early, unchecked, before(3)],
+  ]) {
+    assert.deepEqual(timesOf(a, b), [expected, expected]);
+    assert.deepEqual(timesOf(b, a), [expected, expected]);
+  }
 });

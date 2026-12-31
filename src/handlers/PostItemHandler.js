@@ -467,10 +467,13 @@ export class PostItemHandler extends ItemHandler {
       .filter((reply) => reply && postPathOfUri(reply.uri));
   }
 
-  /** Whether the sidecar can show new replies here (turned on, and the window is wide enough). */
+  /** Whether the sidecar can show new replies here (turned on, and there is room for it). */
   canShowNewRepliesInSidecar() {
     return Boolean(
-      this.api && this.selectedItem?.length && this.shouldShowSidecar(this.selectedItem)
+      this.api &&
+        this.selectedItem?.length &&
+        this.shouldShowSidecar(this.selectedItem) &&
+        !this.isSidecarWithoutRoom()
     );
   }
 

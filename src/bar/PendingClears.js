@@ -3,6 +3,7 @@
 // written when the hold begins, and any tab applies what is in it once its time is up.
 
 import { REAL_TIMERS, REAL_VISIBILITY } from '../watch/pollerTools.js';
+import { timeOf } from '../watch/times.js';
 
 export const PENDING_CLEARS_GM_KEY = 'bluesky_navigator_pending_clears';
 /**
@@ -31,7 +32,7 @@ const strings = (value) =>
  */
 function checked(stored) {
   if (typeof stored?.id !== 'string' || !Number.isFinite(stored.dueAt)) return null;
-  const { watches, announced } = stored;
+  const { watches, announced, news } = stored;
   const reposts = isObject(watches?.reposts) ? Object.entries(watches.reposts) : [];
   return {
     id: stored.id,
@@ -46,6 +47,13 @@ function checked(stored) {
     announced: (Array.isArray(announced) ? announced : []).filter(
       (topic) => typeof topic?.topicId === 'string' && typeof topic.at === 'string'
     ),
+    ...(typeof news?.did === 'string' && {
+      news: {
+        did: news.did,
+        ids: strings(news.ids),
+        ...(timeOf(news.seenUntil) > 0 && { seenUntil: news.seenUntil }),
+      },
+    }),
   };
 }
 
@@ -53,6 +61,7 @@ export class PendingClears {
   constructor() {
     this.watchService = null;
     this.topicService = null;
+    this.newsService = null;
     this.timers = null;
     this.getValue = null;
     this.setValue = null;
@@ -69,6 +78,7 @@ export class PendingClears {
    * @param {(key: string, value: string) => void} options.setValue GM_setValue
    * @param {object} options.watchService
    * @param {object} options.topicService
+   * @param {object} options.newsService
    * @param {object} [options.timers]
    * @param {object} [options.visibility]
    */
@@ -77,6 +87,7 @@ export class PendingClears {
     setValue,
     watchService,
     topicService,
+    newsService,
     timers = REAL_TIMERS,
     visibility = REAL_VISIBILITY,
   }) {
@@ -84,6 +95,7 @@ export class PendingClears {
     this.setValue = setValue;
     this.watchService = watchService;
     this.topicService = topicService;
+    this.newsService = newsService;
     this.timers = timers;
     visibility.onChange(() => {
       if (!visibility.isHidden()) this._check();
@@ -93,8 +105,8 @@ export class PendingClears {
 
   /**
    * Store what a hold covers, so that it is applied even if this tab goes away.
-   * @param {{watches?: object, topics?: string[], announced?: object[]}} covered the `pending` of
-   *   the services' holds
+   * @param {{watches?: object, topics?: string[], announced?: object[], news?: object}} covered the
+   *   `pending` of the services' holds
    * @param {number} undoMs how long Undo is offered
    * @returns {{closesIn: (ms: number|null) => void, undo: () => boolean, remove: () => void,
    *   release: () => void}} `closesIn`: how long the message will stay from now on, null while it
@@ -176,10 +188,11 @@ export class PendingClears {
   }
 
   /** @returns {boolean} whether it worked; if not, a later check tries again */
-  _apply({ watches, topics, announced }) {
+  _apply({ watches, topics, announced, news }) {
     try {
       this.watchService.applyPending(watches);
       this.topicService.applyPending({ topics, announced });
+      if (news) this.newsService.applyPending(news);
       return true;
     } catch (error) {
       console.warn('Saving what was cleared in the notification bar failed:', error);

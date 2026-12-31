@@ -29,7 +29,7 @@ import {
 } from '../sidecarActions.js';
 import { sidecarTemplates } from '../renderPost.js';
 import { rememberPendingComposer, renderedPostLink } from '../pendingComposer.js';
-import { POSTS_READ_EVENT, savePostsRead } from '../readPosts.js';
+import { POSTS_READ_EVENT, notePostsRead, savePostsRead } from '../readPosts.js';
 import { planUnrolledPostScroll } from './unrollScroll.js';
 import {
   firstMediaOf,
@@ -63,7 +63,7 @@ import { JumpButton } from '../components/JumpButton.js';
 import { PANEL_ID } from '../bar/BarPanel.js';
 import { NavigableList } from '../utils/NavigableList.js';
 import { isDarkTheme, getThemeBackground } from '../theme.js';
-import { watchService, WATCH_CHANGED_EVENT } from '../watch/WatchService.js';
+import { WATCH_CHANGED_EVENT } from '../watch/WatchService.js';
 import {
   blockCounts,
   blockCountMatch,
@@ -642,17 +642,7 @@ export class ItemHandler extends Handler {
         selectedClass: 'reply-selection-active',
         autoScroll: false, // We handle scrolling ourselves
         onSelect: (item, index) => {
-          // Update parent item styling to show child is focused
-          $(this.selectedItem).addClass('item-selection-child-focused');
-          $(this.selectedItem).removeClass('item-selection-active');
-          // If we're on a thread post, also update its styling to show sidecar has focus
-          if (this._threadIndex != null) {
-            const threadPost = this.getThreadNavList().getSelectedItem();
-            if (threadPost) {
-              $(threadPost).addClass('reply-selection-child-focused');
-              $(threadPost).removeClass('reply-selection-active');
-            }
-          }
+          this.giveRingToSidecar();
           // Custom scroll handling
           this.scrollSidecarToReply(item);
         },
@@ -1084,12 +1074,42 @@ export class ItemHandler extends Handler {
   }
 
   get selectedReply() {
-    if (this._replyIndex == null) return $();
+    if (this.replyIndex == null) return $();
     return $(this.getSidecarNavList().getSelectedItem());
   }
 
+  /**
+   * The reply focused in the sidecar, or null, also while there is no room for the sidecar: the
+   * keys then act on the post. `_replyIndex` keeps the reply for when it is back.
+   */
   get replyIndex() {
-    return this._replyIndex;
+    return this.isSidecarWithoutRoom() ? null : this._replyIndex;
+  }
+
+  /** Whether the fixed sidecar is on, but hidden as it doesn't fit above the status bar's list. */
+  isSidecarWithoutRoom() {
+    return this.isFixedSidecar() && $('#fixed-sidecar-panel').is('.visible.no-room');
+  }
+
+  /** The selection ring goes from the post, and the post of its thread, to a sidecar reply. */
+  giveRingToSidecar() {
+    if (this.isSidecarWithoutRoom()) return;
+    $(this.selectedItem).addClass('item-selection-child-focused');
+    $(this.selectedItem).removeClass('item-selection-active');
+    if (this._threadIndex == null) return;
+    const threadPost = this.getThreadNavList().getSelectedItem();
+    $(threadPost).addClass('reply-selection-child-focused').removeClass('reply-selection-active');
+  }
+
+  /** The selection ring goes back to the post, or on a post of its thread to that one. */
+  takeRingFromSidecar() {
+    if (this._threadIndex == null) {
+      $(this.selectedItem).addClass('item-selection-active');
+      $(this.selectedItem).removeClass('item-selection-child-focused');
+      return;
+    }
+    const threadPost = this.getThreadNavList().getSelectedItem();
+    $(threadPost).addClass('reply-selection-active').removeClass('reply-selection-child-focused');
   }
 
   set replyIndex(value) {
@@ -1099,24 +1119,14 @@ export class ItemHandler extends Handler {
     if (value == null) {
       if (this._replyIndex != null) {
         this.getSidecarNavList().clearSelection();
-        if (this._threadIndex == null) {
-          $(this.selectedItem).addClass('item-selection-active');
-          $(this.selectedItem).removeClass('item-selection-child-focused');
-        } else {
-          // On a thread post: the ring goes back to it, not to the whole item
-          const threadPost = this.getThreadNavList().getSelectedItem();
-          if (threadPost) {
-            $(threadPost).addClass('reply-selection-active');
-            $(threadPost).removeClass('reply-selection-child-focused');
-          }
-        }
+        this.takeRingFromSidecar();
       }
       this._replyIndex = null;
       return;
     }
 
     // Bounds check
-    if (value < 0 || value >= replies.length) {
+    if (value < 0 || value >= replies.length || this.isSidecarWithoutRoom()) {
       return;
     }
 
@@ -1128,16 +1138,7 @@ export class ItemHandler extends Handler {
       // First activation - reset and jump to requested index
       navList.reset();
       // Apply parent styling immediately (onSelect may not fire for index 0)
-      $(this.selectedItem).addClass('item-selection-child-focused');
-      $(this.selectedItem).removeClass('item-selection-active');
-      // If we're on a thread post, also update its styling to show sidecar has focus
-      if (this._threadIndex != null) {
-        const threadPost = this.getThreadNavList().getSelectedItem();
-        if (threadPost) {
-          $(threadPost).addClass('reply-selection-child-focused');
-          $(threadPost).removeClass('reply-selection-active');
-        }
-      }
+      this.giveRingToSidecar();
       if (value > 0) {
         navList.jumpTo(value);
       } else {
@@ -1333,7 +1334,7 @@ export class ItemHandler extends Handler {
     // For fixed sidecar, check if panel is visible and has replies
     if (this.isFixedSidecar()) {
       const panel = $('#fixed-sidecar-panel');
-      if (!panel.hasClass('visible')) return false;
+      if (!panel.is('.visible:not(.no-room)')) return false;
     }
 
     // Check if there are any replies to navigate
@@ -1343,8 +1344,11 @@ export class ItemHandler extends Handler {
 
   /**
    * Scroll to a reply within the sidecar, handling both inline and fixed sidecar modes
+   * @param {HTMLElement} replyElement
+   * @param {object} [options]
+   * @param {boolean} [options.isInstant] whatever the smooth scrolling setting, in the fixed sidecar
    */
-  scrollSidecarToReply(replyElement) {
+  scrollSidecarToReply(replyElement, { isInstant = false } = {}) {
     if (this.isFixedSidecar() && $('#fixed-sidecar-panel').hasClass('visible')) {
       // For fixed sidecar, scroll within the panel container (not scrollIntoView, which
       // also scrolls the page and, for a reply taller than the panel, may show its bottom)
@@ -1366,7 +1370,8 @@ export class ItemHandler extends Handler {
         if (Math.abs(delta) >= 1) {
           container.scrollBy({
             top: delta,
-            behavior: this.config.get('enableSmoothScrolling') ? 'smooth' : 'instant',
+            behavior:
+              !isInstant && this.config.get('enableSmoothScrolling') ? 'smooth' : 'instant',
           });
         }
       }
@@ -1524,15 +1529,33 @@ export class ItemHandler extends Handler {
       e.stopPropagation();
       await this.openFixedSidecarPanel();
     });
+  }
 
-    // Update panel position on resize (toggle doesn't need repositioning - it's attached to item)
-    $(window).off(`resize.${ns}`);
-    $(window).on(`resize.${ns}`, () => {
-      if (!this.isCurrentHandler()) return;
-      if ($('#fixed-sidecar-panel').hasClass('visible')) {
-        this.positionFixedSidecarPanel();
-      }
-    });
+  /**
+   * Where the status bar begins, or the list open above it, in px from the top of the window. The
+   * sidecar is in the body, and so would be on top of both.
+   */
+  getBarTop() {
+    const parts = [
+      document.querySelector(constants.BAR_ROW_SELECTOR),
+      document.getElementById(PANEL_ID),
+    ];
+    const shown = parts.filter((el) => el?.getClientRects().length);
+    return Math.min(window.innerHeight, ...shown.map((el) => el.getBoundingClientRect().top));
+  }
+
+  /**
+   * How much of the focused reply shows in the fixed sidecar: 2 for all of it, 1 for a part of it,
+   * and 0 for nothing or without one
+   */
+  focusedReplyInView() {
+    const content = $('#fixed-sidecar-panel .fixed-sidecar-panel-content')[0];
+    const reply = this.selectedReply[0];
+    if (!content?.contains(reply)) return 0;
+    const { top, bottom } = content.getBoundingClientRect();
+    const rect = reply.getBoundingClientRect();
+    if (rect.height === 0 || rect.bottom <= top || rect.top >= bottom) return 0;
+    return rect.top >= top - 1 && rect.bottom <= bottom + 1 ? 2 : 1;
   }
 
   /**
@@ -1541,6 +1564,7 @@ export class ItemHandler extends Handler {
   positionFixedSidecarPanel() {
     const panel = $('#fixed-sidecar-panel');
     if (!panel.length) return;
+    const inViewBefore = this.focusedReplyInView();
     const minPanelWidth = 250;
 
     // Find the visible feed column to position next to. Screen-level wrappers
@@ -1584,17 +1608,26 @@ export class ItemHandler extends Handler {
 
     this.placeFixedSidecarPanel(panel, feedContainer, rightAligned, { gap, edgeMargin, minPanelWidth, maxPanelWidth });
 
-    // End the panel inside the window: the stylesheet's max-height assumes a short toolbar,
+    // End the panel above the status bar: the stylesheet's max-height assumes a short toolbar,
     // so a taller one (e.g. the feed map in it) would push the panel's bottom, and the
-    // replies scrolled to it, below the window
-    let maxHeight = Math.max(120, window.innerHeight - top - edgeMargin);
-    // Being in the body, it would cover the notification bar's open panel: end above it instead
-    const bar = document.getElementById(PANEL_ID)?.getBoundingClientRect();
-    const { offsetLeft, offsetWidth } = panel[0];
-    if (bar?.height && offsetLeft < bar.right && offsetLeft + offsetWidth > bar.left) {
-      maxHeight = Math.max(0, Math.min(maxHeight, bar.top - top - 8));
+    // replies scrolled to it, over the bar and below the window
+    const room = this.getBarTop() - top - 8;
+    const borders = panel[0].offsetHeight - panel[0].clientHeight;
+    const hasRoom = room >= panel.find('.fixed-sidecar-panel-header').outerHeight() + borders;
+    if (panel.hasClass('no-room') === hasRoom) {
+      panel.toggleClass('no-room', !hasRoom);
+      if (this._replyIndex != null) {
+        if (hasRoom) this.giveRingToSidecar();
+        else this.takeRingFromSidecar();
+      }
     }
-    panel.css('max-height', `${maxHeight}px`);
+    if (!hasRoom) return;
+    panel.css('max-height', `${room}px`);
+
+    // Less of the focused reply shows than before. One the reader has scrolled away from stays away.
+    if (this.focusedReplyInView() < inViewBefore) {
+      this.scrollSidecarToReply(this.selectedReply[0], { isInstant: true });
+    }
   }
 
   /**
@@ -1648,7 +1681,7 @@ export class ItemHandler extends Handler {
 
     // On mobile the panel keeps its .visible class but CSS hides it (display: none), so also
     // check that it takes up space; otherwise the line would point at nothing.
-    if (!panel.hasClass('visible') || panel[0].getClientRects().length === 0) {
+    if (!panel.is('.visible:not(.no-room)') || panel[0].getClientRects().length === 0) {
       connector.removeClass('visible');
       return;
     }
@@ -1710,9 +1743,11 @@ export class ItemHandler extends Handler {
       path = `M ${startX} ${startY} C ${midX} ${startY}, ${midX} ${endY}, ${endX} ${endY}`;
     }
 
-    // Update SVG size to cover the viewport
+    // Update SVG size to cover the viewport down to the status bar, which the line goes behind.
+    // Measured before anything is written, or the page would be laid out once more.
+    const height = this.getBarTop();
     connector.attr('width', window.innerWidth);
-    connector.attr('height', window.innerHeight);
+    connector.attr('height', height);
     connector.css({
       position: 'fixed',
       top: 0,
@@ -1771,11 +1806,14 @@ export class ItemHandler extends Handler {
 
     // Position the toggle next to the item using fixed positioning
     const rect = $item[0].getBoundingClientRect();
-    const scrollTop = window.scrollY || document.documentElement.scrollTop;
+    // It stays above the status bar while its post begins there, and goes below the window with it
+    const barTop = this.getBarTop();
+    const isBehindBar = rect.top >= barTop;
+    const lowest = isBehindBar ? window.innerHeight : barTop - toggle[0].offsetHeight - 8;
 
     toggle.css({
       position: 'fixed',
-      top: `${rect.top + 8}px`,
+      top: `${isBehindBar ? lowest : Math.min(rect.top + 8, lowest)}px`,
       left: `${rect.right + 8}px`,
       right: 'auto'
     });
@@ -2257,7 +2295,7 @@ export class ItemHandler extends Handler {
 
   /** While a sidecar reply has the focus, the thread's selected post shows no ring. */
   yieldThreadRingToSidecar() {
-    if (this._replyIndex == null) return;
+    if (this.replyIndex == null) return;
     this.selectedPost.addClass('reply-selection-child-focused').removeClass('reply-selection-active');
   }
 
@@ -5058,7 +5096,7 @@ export class ItemHandler extends Handler {
       if (this._seenBatchChanged) {
         this.state.stateManager.updateState({ seen, lastUpdated: new Date().toISOString() });
       }
-      watchService.notePostsRead(marks);
+      notePostsRead(marks);
     }
   }
 
@@ -5851,7 +5889,7 @@ export class ItemHandler extends Handler {
     let $searchContext;
     let isSidecarContext = false;
 
-    if (this._replyIndex != null && this.selectedReply.length) {
+    if (this.replyIndex != null && this.selectedReply.length) {
       // Sidecar navigation mode - use the selected reply
       $searchContext = this.selectedReply;
       isSidecarContext = true;
@@ -5879,7 +5917,7 @@ export class ItemHandler extends Handler {
     let profileLink;
 
     // For sidecar context or single link, just use the first profile link
-    if (this._replyIndex != null || allProfileLinks.length <= 1) {
+    if (this.replyIndex != null || allProfileLinks.length <= 1) {
       profileLink = allProfileLinks.first()[0];
     } else {
       // Multiple profile links - could be repost indicator, multiple author links, etc.
@@ -9091,7 +9129,7 @@ export class ItemHandler extends Handler {
   applySelectionStyling(element, selected) {
     if (selected) {
       // Check if we're in thread/sidecar navigation mode
-      const childFocused = this._threadIndex != null || this._replyIndex != null;
+      const childFocused = this._threadIndex != null || this.replyIndex != null;
       if (childFocused) {
         $(element).addClass('item-selection-child-focused');
         $(element).removeClass('item-selection-active');

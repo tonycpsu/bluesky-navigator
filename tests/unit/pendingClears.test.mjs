@@ -523,3 +523,20 @@ test('storage that fails breaks nothing, and is tried again', (t) => {
   timers.advance(MIN);
   assert.deepEqual(storedNews(tab), NONE);
 });
+
+test("Bluesky's notifications are kept with the rest and applied for their account", () => {
+  const applied = [];
+  const services = { newsService: { applyPending: (news) => applied.push(news) } };
+  const tab = makeTab({ services });
+  const other = makeTab({ values: tab.values, services });
+  const news = { did: 'did:plc:me', ids: ['at://x'], seenUntil: iso(T0) };
+  tab.clears.add({ news }, UNDO_MS);
+  tab.clears.add({ news: { did: 'did:plc:me', ids: ['at://y', 5], seenUntil: 'soon' } }, UNDO_MS);
+  tab.clears.add({ news: { ids: ['at://z'] } }, UNDO_MS);
+  tab.clears.add({ news }, UNDO_MS).undo();
+  other.timers.advance(DUE_MS);
+  other.setHidden(false);
+  assert.deepEqual(applied, [news, { did: 'did:plc:me', ids: ['at://y'] }]);
+  other.timers.advance(5 * MIN);
+  assert.equal(applied.length, 2);
+});

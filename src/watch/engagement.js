@@ -132,7 +132,12 @@ export function applyListing(kind, state, result, options) {
 
   if (!state) {
     const known = capKnown([...new Set(listed.map((item) => listedKey(kind, item)))]);
-    const baseline = { count, known, unseen: [] };
+    const baseline = {
+      count,
+      known,
+      unseen: [],
+      ...(kind === 'quotes' && { baselinedAt: nowIso }),
+    };
     if (kind === 'quotes') {
       // Quotes older than the last one listed were never seen; they predate the watch
       baseline.knownBefore = result?.more && listed.length > 0 ? listed[0].indexedAt || null : null;
@@ -207,6 +212,17 @@ export function applyEngagement(record, result, options) {
 }
 
 /**
+ * When the first checks of all these copies were through: before that one of them can know an item
+ * without having listed it.
+ * @param {{baselinedAt?: string}[]} copies records or their `quotes`, only checked ones
+ * @returns {string|undefined} undefined if one doesn't tell, as older versions don't
+ */
+export function mergeBaselinedAt(copies) {
+  if (copies.some((copy) => !copy.baselinedAt)) return undefined;
+  return copies.reduce((latest, copy) => laterOf(latest, copy.baselinedAt), undefined);
+}
+
+/**
  * Merge the copies of one kind's sub-record. An unseen item stays unless a copy knows it
  * without listing it as unseen (that copy marked it seen). An item listed by both keeps the
  * latest of each read mark.
@@ -244,6 +260,8 @@ export function mergeListing(kind, copies, newer) {
   };
   if (kind === 'quotes') {
     merged.knownBefore = states.reduce((t, s) => laterOf(t, s.knownBefore), null);
+    const baselinedAt = mergeBaselinedAt(states);
+    if (baselinedAt) merged.baselinedAt = baselinedAt;
   }
   return merged;
 }

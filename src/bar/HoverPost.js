@@ -1,6 +1,6 @@
-// The post of the row the mouse is on in the notification bar's panel, whole, right above the row:
-// as the replies sidecar shows it, with its links, media and buttons. Looking at it there doesn't
-// mark it read.
+// The post of the row the mouse is on in the notification bar's panel, or the one that a heading of
+// likes is about. It shows right above, whole, as in the replies sidecar, with its links, media and
+// buttons. Looking at it there doesn't mark it read.
 
 import { MediaViewer } from '../components/MediaViewer.js';
 import { VIDEO_LINK_SELECTOR, playVideo } from '../playVideo.js';
@@ -15,6 +15,12 @@ const HIDE_MS = 250;
 const GAP_PX = 4;
 /** The least distance from the edge of the window. */
 const MARGIN_PX = 8;
+
+/** The post to show for an item: a row's, or the one a heading is about, if it has one. */
+function postOf(item) {
+  if (item?.row) return item.row.uri;
+  return item?.id === item?.group.key ? item?.group.postUri : undefined;
+}
 
 export class HoverPost {
   /**
@@ -239,7 +245,7 @@ export class HoverPost {
   _onMove(target) {
     if (this.isHeld()) return;
     const item = this.itemOf(target);
-    if (!item?.row?.uri || this.isOpen(item)) {
+    if (!postOf(item) || this.isOpen(item)) {
       if (this.item || this.nextId !== null) this._hideSoon();
     } else if (item.id === this.item?.id) {
       this._wait();
@@ -264,7 +270,7 @@ export class HoverPost {
     this._wait();
     this._empty();
     this.item = item;
-    const html = await this.load(item.row.uri);
+    const html = await this.load(postOf(item));
     // The mouse has moved on, or the post was opened meanwhile
     if (this.item !== item || this.isOpen(item) || !this._row()) return;
     if (html) {

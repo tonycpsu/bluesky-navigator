@@ -60,6 +60,10 @@ import { WatchedTab } from './watch/WatchedTab.js';
 import { startWatchBadge } from './watch/watchBadge.js';
 import { safeAppPath } from './watch/watchedList.js';
 import { withTimeout } from './watch/pollerTools.js';
+import { NEWS_CHANGED_EVENT, newsService } from './news/NewsService.js';
+import { connectBlueskyUnread } from './news/blueskyUnread.js';
+import { buildNewsToast } from './news/newsToast.js';
+import { watchNotificationsPage } from './news/notificationsPage.js';
 import { markPostsRead } from './readPosts.js';
 import { injectFeatureOverride, VIRTUALIZATION_FEATURE } from './bskyFeatureOverride.js';
 import { injectPageHook } from './markdownLinks/pageHook.js';
@@ -68,7 +72,12 @@ import { rewriteApplyWrites } from './markdownLinks/rewrite.js';
 import { buildCard, CARD_WAIT_MS } from './markdownLinks/card.js';
 import { prepareThumb } from './markdownLinks/thumb.js';
 import { startMarkdownComposer } from './markdownLinks/composer.js';
-import { editorHasMedia, showMessageToast, startBackupPoster } from './markdownLinks/backupPost.js';
+import {
+  bskyAccountDid,
+  editorHasMedia,
+  showMessageToast,
+  startBackupPoster,
+} from './markdownLinks/backupPost.js';
 import { LoadMoreSentinelRegistry, pickLoadMoreTarget } from './loadMoreSentinels.js';
 import { bskyModalDialogFor } from './bskyDialog.js';
 
@@ -427,29 +436,41 @@ function startNavigator() {
    */
   function refreshLayoutDependents() {
     uiManager?.placeBar();
-    if (!handlers) return;
-    for (const handler of Object.values(handlers)) {
-      if (!(handler instanceof ItemHandler) || !handler.isCurrentHandler()) continue;
-      if ($('#fixed-sidecar-panel').hasClass('visible')) {
-        handler.positionFixedSidecarPanel?.();
-        handler.updateSidecarConnector?.();
-      }
-      if ($('#fixed-sidecar-toggle').hasClass('visible')) {
-        handler.positionFixedSidecarToggle?.();
-      }
-      // Feed map viewport indicator / zoom connector are drawn in pixels
-      handler.updateScrollPosition?.();
-    }
+    placeSidecar();
+    scheduleMap();
   }
 
-  /** End the fixed sidecar above the notification bar's panel as that opens, grows and closes. */
-  document.addEventListener(BAR_CHANGED_EVENT, () => {
-    const handler = Object.values(handlers ?? {}).find(
-      (h) => h instanceof ItemHandler && h.isCurrentHandler()
-    );
-    if (!handler || !$('#fixed-sidecar-panel').hasClass('visible')) return;
-    handler.positionFixedSidecarPanel();
-    handler.updateSidecarConnector();
+  const currentItemHandler = () =>
+    Object.values(handlers ?? {}).find((h) => h instanceof ItemHandler && h.isCurrentHandler());
+
+  /** Place the fixed sidecar, its line and its button, which end above the status bar's list. */
+  function placeSidecar() {
+    const handler = currentItemHandler();
+    if (!handler) return;
+    if ($('#fixed-sidecar-panel').hasClass('visible')) {
+      handler.positionFixedSidecarPanel();
+      handler.updateSidecarConnector();
+    }
+    if ($('#fixed-sidecar-toggle').hasClass('visible')) handler.positionFixedSidecarToggle();
+  }
+
+  let mapFrame = null;
+
+  /**
+   * Draw the feed map anew: its viewport indicator and zoom connector are drawn in pixels. That goes
+   * through every post, and a resize asks for it several times a frame.
+   */
+  function scheduleMap() {
+    mapFrame ??= window.requestAnimationFrame(() => {
+      mapFrame = null;
+      currentItemHandler()?.updateScrollPosition?.();
+    });
+  }
+
+  document.addEventListener(BAR_CHANGED_EVENT, ({ detail }) => {
+    // At once, or the sidecar would be over the opening list for a frame
+    placeSidecar();
+    if (detail?.isMoved) scheduleMap();
   });
 
   /**
@@ -499,6 +520,16 @@ function startNavigator() {
 
   const storedTopicSettings = () => topicSettings(storedConfig());
 
+  /** The settings the news service follows, as stored now. */
+  function storedNewsSettings() {
+    const stored = storedConfig();
+    return {
+      repliesOn: Boolean(stored.get('newsReplies')),
+      likesOn: Boolean(stored.get('newsLikes')),
+      toastsOn: Boolean(stored.get('toastNotifications')),
+    };
+  }
+
   // The Watched tab on /notifications; created in onStateInit
   let watchedTab = null;
 
@@ -506,6 +537,18 @@ function startNavigator() {
   function syncWatchedTab() {
     if (config.get('watchThreads') || config.get('trendingTopics')) watchedTab?.start();
     else watchedTab?.stop();
+  }
+
+  // Looks at what the Notifications page shows, for the news; set in onStateInit
+  let updateNotificationsPage = null;
+
+  /** The account bsky.app is signed in as, which can be another than the app password's. */
+  function pageAccountDid() {
+    try {
+      return bskyAccountDid(window.localStorage.getItem('BSKY_STORAGE'));
+    } catch {
+      return null;
+    }
   }
 
   // Stops the unseen-replies badge on the Notifications nav link, or null when it is off
@@ -564,6 +607,7 @@ function startNavigator() {
     });
     // Bells and the hide-read exemption follow the "Watch threads" setting on loaded items
     document.dispatchEvent(new window.CustomEvent(WATCH_CHANGED_EVENT));
+    newsService.applyConfig();
     topicService.applyConfig(topicSettings(config));
     tagService.applyConfig(tagSettings(config));
     syncWatchedTab();
@@ -755,48 +799,36 @@ function startNavigator() {
   // Toast Notifications
   // ==========================================================================
 
-  // Track seen notifications to avoid duplicates
-  const seenNotifications = new Set();
   let toastContainer = null;
-  // Whether the container was made for topic toasts in a tab that shows no others
-  let topicToastsOnly = false;
-  let notificationPollInterval = null;
-  let toastApi = null;
-  let lastSeenAt = null;
+  // Whether the container was made in a tab that loaded with toasts off: it shows none of watches
+  let noWatchToasts = false;
 
   /**
    * Initialize the toast notification system
-   * @param {BlueskyAPI} api - The API instance to use for fetching notifications
+   * @param {BlueskyAPI} api - The API instance the notifications come from
    */
   function initToastNotifications(api) {
     if (!config.get('toastNotifications')) {
       return;
     }
 
-    toastApi = api;
-
     // Create toast container
     createToastContainer();
 
-    // Only start polling if we have an API instance
-    if (toastApi) {
-      startNotificationPolling();
-
-      // In test mode, show the most recent notification after a short delay
-      if (config.get('toastTestMode')) {
-        setTimeout(() => {
-          fetchAndShowTestNotification();
-        }, 2000);
-      }
+    // In test mode, show the most recent notification after a short delay
+    if (api && config.get('toastTestMode')) {
+      setTimeout(() => {
+        fetchAndShowTestNotification();
+      }, 2000);
     }
   }
 
   /**
    * Create the toast container element
-   * @param {{topicsOnly?: boolean}} [options] - `topicsOnly`: show no other toasts in it
+   * @param {{withoutWatches?: boolean}} [options] - `withoutWatches`: show none of watched threads
    */
-  function createToastContainer({ topicsOnly = false } = {}) {
-    topicToastsOnly = topicsOnly;
+  function createToastContainer({ withoutWatches = false } = {}) {
+    noWatchToasts = withoutWatches;
     if (toastContainer) {
       toastContainer.remove();
     }
@@ -812,49 +844,19 @@ function startNavigator() {
     setupToastKeyboardHandler();
   }
 
-  /**
-   * Dismiss the oldest visible toast notification and mark it as read
-   */
+  // Dismissing toasts only hides them: what they tell stays in the notification bar
+
+  /** Dismiss the oldest visible toast notification */
   function dismissOldestToast() {
     if (!toastContainer) return;
     const $oldest = toastContainer.find('.bsky-nav-toast').first();
-    if ($oldest.length) {
-      removeToast($oldest, true);
-    }
+    if ($oldest.length) removeToast($oldest);
   }
 
-  /** Whether a toast is about a watched thread or a topic, not a Bluesky notification. */
-  function isWatchToast(toastEl) {
-    return ['watch', 'topic'].includes(toastEl?.getAttribute('data-toast-kind'));
-  }
-
-  /**
-   * Dismiss all visible toast notifications and mark ALL notifications as read at API level
-   */
-  async function dismissAllToasts() {
+  /** Dismiss all visible toast notifications */
+  function dismissAllToasts() {
     if (!toastContainer) return;
-
-    // Convert to array first since removeToast modifies the DOM
-    const toasts = toastContainer.find('.bsky-nav-toast').toArray();
-    toasts.forEach(toast => {
-      // Don't mark individually - we'll mark all at once below
-      removeToast($(toast), false);
-    });
-
-    // Watch toasts are not Bluesky notifications: if they were all that was showing,
-    // leave the notifications unread
-    const onlyWatchToasts = toasts.length > 0 && toasts.every(isWatchToast);
-
-    // Mark ALL notifications as read at API level (uses current timestamp)
-    if (toastApi && !onlyWatchToasts) {
-      try {
-        await toastApi.markNotificationsSeen();
-        // Update local lastSeenAt to current time
-        lastSeenAt = new Date();
-      } catch (err) {
-        console.error('Failed to mark all notifications as seen:', err);
-      }
-    }
+    toastContainer.find('.bsky-nav-toast').each((_, toast) => removeToast($(toast)));
   }
 
   /**
@@ -881,121 +883,11 @@ function startNavigator() {
   }
 
   /**
-   * Parse notification data from API response
-   */
-  function parseApiNotification(apiNotification) {
-    const notification = {
-      id: apiNotification.uri || apiNotification.cid || Date.now().toString(),
-      indexedAt: apiNotification.indexedAt,
-    };
-
-    // Extract author info
-    const author = apiNotification.author;
-    if (author) {
-      notification.author = author.displayName || author.handle;
-      notification.handle = author.handle;
-      notification.avatar = author.avatar || '';
-    }
-
-    // Map API reason to notification type
-    const reason = apiNotification.reason;
-    switch (reason) {
-      case 'like':
-        notification.type = 'like';
-        notification.action = 'liked your post';
-        break;
-      case 'like-via-repost':
-        notification.type = 'like';
-        notification.action = 'liked your repost';
-        break;
-      case 'repost':
-        notification.type = 'repost';
-        notification.action = 'reposted your post';
-        break;
-      case 'repost-via-repost':
-        notification.type = 'repost';
-        notification.action = 'reposted your repost';
-        break;
-      case 'reply':
-        notification.type = 'reply';
-        notification.action = 'replied to your post';
-        break;
-      case 'follow':
-        notification.type = 'follow';
-        notification.action = 'followed you';
-        break;
-      case 'quote':
-        notification.type = 'quote';
-        notification.action = 'quoted your post';
-        break;
-      case 'mention':
-        notification.type = 'mention';
-        notification.action = 'mentioned you';
-        break;
-      case 'starterpack-joined':
-        notification.type = 'follow';
-        notification.action = 'joined your starter pack';
-        break;
-      default:
-        return null; // Unknown notification type
-    }
-
-    // Extract preview text based on notification type
-    // For replies, quotes, mentions - the record contains the text
-    if (apiNotification.record?.text) {
-      notification.preview = apiNotification.record.text.substring(0, 100);
-    }
-    // For likes and reposts - store the subject URI so we can fetch it later
-    if (!notification.preview && apiNotification.reasonSubject) {
-      notification.subjectUri = apiNotification.reasonSubject;
-    }
-
-    // Format relative time
-    if (apiNotification.indexedAt) {
-      const date = new Date(apiNotification.indexedAt);
-      const now = new Date();
-      const diffMs = now - date;
-      const diffMins = Math.floor(diffMs / 60000);
-      const diffHours = Math.floor(diffMs / 3600000);
-      const diffDays = Math.floor(diffMs / 86400000);
-
-      if (diffMins < 1) {
-        notification.time = 'now';
-      } else if (diffMins < 60) {
-        notification.time = `${diffMins}m`;
-      } else if (diffHours < 24) {
-        notification.time = `${diffHours}h`;
-      } else {
-        notification.time = `${diffDays}d`;
-      }
-    }
-
-    // Build URL for navigation
-    if (apiNotification.reasonSubject) {
-      // For likes/reposts, link to the subject post
-      const parts = apiNotification.reasonSubject.split('/');
-      const postId = parts[parts.length - 1];
-      const did = parts[2];
-      notification.url = `/profile/${did}/post/${postId}`;
-    } else if (apiNotification.uri && reason !== 'follow') {
-      // For replies/quotes/mentions, link to the notification post
-      const parts = apiNotification.uri.split('/');
-      const postId = parts[parts.length - 1];
-      notification.url = `/profile/${notification.handle}/post/${postId}`;
-    } else if (reason === 'follow') {
-      // For follows, link to the profile
-      notification.url = `/profile/${notification.handle}`;
-    }
-
-    return notification;
-  }
-
-  /**
    * Show a toast notification
    */
   function showToast(notification) {
     if (!toastContainer || !notification) return;
-    if (topicToastsOnly && notification.kind !== 'topic') return;
+    if (noWatchToasts && notification.kind === 'watch') return;
 
     const iconSvgs = {
       like: '<svg fill="none" viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M12.489 21.372c8.528-4.78 10.626-10.47 9.022-14.47-.779-1.941-2.414-3.333-4.342-3.763-1.697-.378-3.552.003-5.169 1.287-1.617-1.284-3.472-1.665-5.17-1.287-1.927.43-3.562 1.822-4.34 3.764-1.605 4 .493 9.69 9.021 14.47a1 1 0 0 0 .978 0Z"></path></svg>',
@@ -1016,7 +908,7 @@ function startNavigator() {
 
     const esc = utils.escapeHtml;
     const $toast = $(`
-      <div class="bsky-nav-toast" data-indexed-at="${esc(notification.indexedAt)}" data-toast-kind="${esc(notification.kind || '')}">
+      <div class="bsky-nav-toast" data-toast-kind="${esc(notification.kind || '')}">
         <div class="bsky-nav-toast-icon ${esc(notification.type)}">
           ${iconSvgs[notification.type] || ''}
         </div>
@@ -1042,14 +934,13 @@ function startNavigator() {
         } else {
           window.location.href = '/notifications';
         }
-        removeToast($toast, true);
+        removeToast($toast);
       }
     });
 
-    // Close button - mark as read when explicitly dismissed
     $toast.find('.bsky-nav-toast-close').on('click', (e) => {
       e.stopPropagation();
-      removeToast($toast, true);
+      removeToast($toast);
     });
 
     toastContainer.append($toast);
@@ -1058,216 +949,34 @@ function startNavigator() {
     setTimeout(() => $toast.addClass('visible'), 10);
 
     // Auto-remove after duration (unless "Until dismissed")
-    // Don't mark as read on auto-timeout - user didn't interact with it
     if (duration !== null) {
-      setTimeout(() => removeToast($toast, false), duration);
+      setTimeout(() => removeToast($toast), duration);
     }
   }
 
   /**
    * Remove a toast with animation
    * @param {jQuery} $toast - The toast element to remove
-   * @param {boolean} markAsRead - Whether to mark notifications as read up to this toast's time
    */
-  function removeToast($toast, markAsRead = false) {
-    // Watch toasts are not Bluesky notifications, so they never mark those seen
-    if (markAsRead && toastApi && !isWatchToast($toast[0])) {
-      // Use native DOM to get the raw attribute value
-      const toastEl = $toast[0];
-      const indexedAt = toastEl?.getAttribute('data-indexed-at');
-      if (indexedAt && indexedAt.length > 0) {
-        // Mark notifications as seen up to this notification's time
-        markNotificationsSeenUpTo(indexedAt);
-      }
-    }
-
+  function removeToast($toast) {
     $toast.removeClass('visible');
     setTimeout(() => $toast.remove(), 300);
   }
 
-  /**
-   * Mark notifications as seen up to a specific timestamp
-   * @param {string} indexedAt - ISO timestamp to mark as seen up to
-   */
-  async function markNotificationsSeenUpTo(indexedAt) {
-    if (!toastApi) return;
-    if (!indexedAt || typeof indexedAt !== 'string') {
-      console.warn('markNotificationsSeenUpTo: invalid indexedAt:', indexedAt);
-      return;
-    }
-
-    try {
-      // Update the seenAt to slightly after the notification's timestamp
-      // to ensure this notification is marked as seen (API uses <= comparison)
-      const notifDate = new Date(indexedAt);
-      notifDate.setMilliseconds(notifDate.getMilliseconds() + 1);
-      const seenAt = notifDate.toISOString();
-      await toastApi.markNotificationsSeen(seenAt);
-
-      // Update local lastSeenAt so we don't re-show this notification
-      const notificationDate = new Date(indexedAt);
-      if (!lastSeenAt || notificationDate > lastSeenAt) {
-        lastSeenAt = notificationDate;
-      }
-
-      // Update the notification badge in the UI
-      updateNotificationBadge();
-    } catch (error) {
-      console.warn('Failed to mark notification as read:', error);
-    }
-  }
-
-  /**
-   * Update the notification badge count in the UI
-   */
-  function updateNotificationBadge() {
-    // Find the notifications link and its badge
-    const notifLink = $('a[aria-label="Notifications"]');
-    if (!notifLink.length) return;
-
-    const badge = notifLink.find('div[aria-label*="unread"]');
-    if (!badge.length) return;
-
-    // Get current count from aria-label (e.g., "2 unread items")
-    const ariaLabel = badge.attr('aria-label') || '';
-    const match = ariaLabel.match(/(\d+)\s+unread/);
-    if (!match) return;
-
-    const currentCount = parseInt(match[1], 10);
-    const newCount = Math.max(0, currentCount - 1);
-
-    if (newCount === 0) {
-      // Remove the badge entirely when count reaches 0
-      badge.remove();
-    } else {
-      // Update the count
-      badge.text(newCount);
-      badge.attr('aria-label', `${newCount} unread item${newCount === 1 ? '' : 's'}`);
-    }
-  }
-
-  /**
-   * Start polling for new notifications via API
-   */
-  function startNotificationPolling() {
-    if (notificationPollInterval) {
-      clearInterval(notificationPollInterval);
-    }
-
-    // Poll every 30 seconds
-    const pollIntervalMs = 30000;
-
-    // Initial fetch - show unread notifications as toasts
-    fetchNotifications();
-
-    // Start polling
-    notificationPollInterval = setInterval(() => {
-      if (config.get('toastNotifications') && toastApi) {
-        fetchNotifications();
-      }
-    }, pollIntervalMs);
-  }
-
-  /**
-   * Fetch notifications from the API and show toasts for unread ones
-   */
-  async function fetchNotifications() {
-    if (!toastApi) return;
-
-    try {
-      // Ensure we're logged in before fetching
-      if (!toastApi.agent.session) {
-        await toastApi.login();
-      }
-
-      const result = await toastApi.getNotifications(20);
-      const notifications = result.notifications || [];
-
-      // Update lastSeenAt from the API response
-      if (result.seenAt) {
-        lastSeenAt = new Date(result.seenAt);
-      }
-
-      for (const apiNotification of notifications) {
-        const notification = parseApiNotification(apiNotification);
-        if (!notification) continue;
-
-        // Skip if we've already seen this notification in this session
-        if (seenNotifications.has(notification.id)) {
-          continue;
-        }
-
-        // Mark as seen for this session
-        seenNotifications.add(notification.id);
-
-        // Only show toast if this notification is newer than API's last seen time
-        // (i.e., it's an unread notification)
-        if (lastSeenAt && notification.indexedAt) {
-          const notificationDate = new Date(notification.indexedAt);
-          if (notificationDate <= lastSeenAt) {
-            continue;
-          }
-        }
-
-        // Fetch post content for likes/reposts if we have a subject URI
-        if (!notification.preview && notification.subjectUri) {
-          try {
-            const thread = await toastApi.getThread(notification.subjectUri);
-            if (thread?.post?.record?.text) {
-              notification.preview = thread.post.record.text.substring(0, 100);
-            }
-          } catch (err) {
-            // Silently fail - we'll just show the notification without preview
-            console.warn('Failed to fetch post for notification preview:', err);
-          }
-        }
-
-        // Show the toast
-        showToast(notification);
-      }
-
-      // Limit the size of seenNotifications to prevent memory issues
-      if (seenNotifications.size > 1000) {
-        const iterator = seenNotifications.values();
-        for (let i = 0; i < 500; i++) {
-          seenNotifications.delete(iterator.next().value);
-        }
-      }
-    } catch (error) {
-      // Network errors are transient - don't spam the console
-      if (error.message?.includes('NetworkError')) {
-        console.warn('Notification fetch failed (network error), will retry');
-      } else {
-        console.error('Failed to fetch notifications:', error);
-      }
-    }
+  /** Show toasts for Bluesky's own notifications */
+  function showNewsToasts(toasts) {
+    // Toasts may have been turned on in another tab, after this one loaded without them
+    if (!toastContainer) createToastContainer({ withoutWatches: true });
+    for (const { item, subject } of toasts) showToast(buildNewsToast(item, subject, Date.now()));
   }
 
   /**
    * Fetch and show the most recent notification for testing
    */
   async function fetchAndShowTestNotification() {
-    if (!toastApi) {
-      return;
-    }
-
     try {
-      // Ensure we're logged in before fetching
-      if (!toastApi.agent.session) {
-        await toastApi.login();
-      }
-
-      const result = await toastApi.getNotifications(1);
-      const notifications = result.notifications || [];
-
-      if (notifications.length > 0) {
-        const notification = parseApiNotification(notifications[0]);
-        if (notification) {
-          // Clear the seen set so the test notification shows
-          seenNotifications.clear();
-          showToast(notification);
-        }
-      }
+      const latest = await newsService.fetchLatest();
+      if (latest) showNewsToasts([latest]);
     } catch (error) {
       console.error('Toast test: Failed to fetch notification:', error);
     }
@@ -1340,6 +1049,7 @@ function startNavigator() {
       follow: watchFollow(config),
       selfDid: () => api?.agent?.session?.did ?? null,
       readTimeOf: (postId) => state.seen?.[postId],
+      wasToasted: (uri) => newsService.wasToasted(uri),
       // Clicking a watch toast opens the thread, which clears no replies or quotes
       showToasts: (toasts) => {
         // As stored: another tab may have changed it
@@ -1355,7 +1065,28 @@ function startNavigator() {
           });
         }
       },
-      notify: () => document.dispatchEvent(new window.CustomEvent(WATCH_CHANGED_EVENT)),
+      notify: () => {
+        // Before the page draws what a watch has just taken in
+        newsService.noteWatches();
+        document.dispatchEvent(new window.CustomEvent(WATCH_CHANGED_EVENT));
+      },
+    });
+    const blueskyUnread = connectBlueskyUnread({ onAllSeen: () => newsService.noteAllSeen() });
+    newsService.init({
+      ...storage,
+      listValues: GM_listValues,
+      api,
+      getSettings: storedNewsSettings,
+      readTimeOf: (postId) => state.seen?.[postId],
+      takenPosts: (posts) => watchService.takenPosts(posts),
+      listedUnwatched: () => watchService.listedUnwatched(),
+      dismissPosts: (uris) => watchService.dismissPosts(uris),
+      isPageAccount: (did) => pageAccountDid() === did,
+      showUnread: (count, did) => {
+        if (pageAccountDid() === did) blueskyUnread.show(count);
+      },
+      showToasts: showNewsToasts,
+      notify: () => document.dispatchEvent(new window.CustomEvent(NEWS_CHANGED_EVENT)),
     });
     // New replies live in the watch record; older versions kept the ones just seen here
     removeLegacySeenBatches(() => window.localStorage);
@@ -1378,7 +1109,7 @@ function startNavigator() {
       // Clicking a topic toast opens its topic in the Watched tab, or the trending list
       showToasts: (toasts) => {
         // Toasts may have been turned on in another tab, after this one loaded without them
-        if (!toastContainer) createToastContainer({ topicsOnly: true });
+        if (!toastContainer) createToastContainer({ withoutWatches: true });
         for (const t of toasts) {
           const detail = t.openTopicId ? { topicId: t.openTopicId } : { section: 'trending' };
           showToast({
@@ -1397,7 +1128,7 @@ function startNavigator() {
       console.error('Failed to sync watched and muted topics:', error);
     });
     const pendingClears = new PendingClears();
-    pendingClears.start({ ...storage, watchService, topicService });
+    pendingClears.start({ ...storage, watchService, topicService, newsService });
     const postFacts = new PostFacts({
       api: api ?? publicApi,
       timers: storage.timers,
@@ -1416,6 +1147,10 @@ function startNavigator() {
     document.addEventListener(TOPICS_CHANGED_EVENT, () => tagService.topicsChanged());
     watchedTab = new WatchedTab({ service: watchService, topics: topicService, config });
     syncWatchedTab();
+    updateNotificationsPage = watchNotificationsPage({
+      watchedTab,
+      onPage: (page) => newsService.setNotificationsPage(page),
+    });
     syncWatchBadge();
     syncTimestampAge();
     // Ages advance while the page is open
@@ -1489,6 +1224,7 @@ function startNavigator() {
       new NotificationBar().init({
         watchService,
         topicService,
+        newsService,
         uiManager,
         storage: () => window.sessionStorage,
         pendingClears,
@@ -1611,7 +1347,7 @@ function startNavigator() {
     const stylesheet = `
 
         /* Feed itmes may be sorted, so we hide them visually and show them later */
-        div[data-testid$="FeedPage"] ${constants.FEED_ITEM_SELECTOR} {
+        div[data-testid$="FeedPage"] ${constants.FEED_LINK_SELECTOR} {
             opacity: 0%;
         }
 
@@ -1847,6 +1583,7 @@ function startNavigator() {
       if (urlChanged) {
         const watchedPostId = postIdFromPath(window.location.pathname);
         if (watchedPostId) watchService.markRepostsSeen(watchedPostId);
+        updateNotificationsPage?.();
       }
 
       let matched = false;

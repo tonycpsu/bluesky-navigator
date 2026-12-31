@@ -22,6 +22,7 @@ export class OpenPost {
    * @param {() => void} onResized called when an image has loaded, which can make it higher
    */
   constructor({ id, row }, onResized) {
+    /** Changes as its row moves to another group. */
     this.id = id;
     /** Settled once the post shows, or why it can't be. */
     this.loaded = null;

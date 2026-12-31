@@ -741,7 +741,10 @@ export function createFakeBluesky(world, options = {}) {
   }
 
   function listNotifications(params) {
-    const { slice, cursor } = paginate(sortedNotifications(), params, {
+    // One value comes as it is, several as an array
+    const reasons = params.reasons && [params.reasons].flat();
+    const listed = sortedNotifications().filter((n) => !reasons || reasons.includes(n.reason));
+    const { slice, cursor } = paginate(listed, params, {
       keyOf: (n) => n.uri,
       timeOf: (n) => n.indexedAt,
       fallback: 50,
@@ -757,9 +760,13 @@ export function createFakeBluesky(world, options = {}) {
     return ok({ count: world.notifications.filter((n) => !n.isRead).length });
   }
 
-  function updateSeen() {
-    seenAt = now();
-    for (const n of world.notifications) n.isRead = true;
+  function updateSeen(body) {
+    if (Number.isNaN(Date.parse(body?.seenAt))) throw bad('seenAt must be a valid datetime');
+    seenAt = body.seenAt;
+    // Only what is older, as bsky.app's source says of the real one
+    for (const n of world.notifications) {
+      if (Date.parse(n.indexedAt) < Date.parse(seenAt)) n.isRead = true;
+    }
     return ok({});
   }
 
@@ -1091,7 +1098,7 @@ export function createFakeBluesky(world, options = {}) {
     'app.bsky.notification.getGroupedNotifications': ({ params }) =>
       getGroupedNotifications(params),
     'app.bsky.notification.getUnreadCount': () => getUnreadCount(),
-    'app.bsky.notification.updateSeen': () => updateSeen(),
+    'app.bsky.notification.updateSeen': ({ body }) => updateSeen(body),
   };
 
   function handle(request) {

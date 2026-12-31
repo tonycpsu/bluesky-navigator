@@ -379,6 +379,10 @@ test('a topic watched or muted in another tab goes, and the reader is on the nex
   await storeElsewhere(page, TOPICS_KEY, { version: 1, topics: { comet: watchedTopic('comet') } });
   await expect(names(page)).toHaveText(['Bake off final', 'Rail strike']);
   await expect(mainOf(row(page, 'Bake off final'))).toBeFocused();
+  // The reader did nothing to get there, so the first key only goes to it
+  await press(page, 'w');
+  await page.clock.runFor(1000);
+  await expect(row(page, 'Bake off final')).not.toHaveClass(/bsky-nav-bar-read/);
   // Also one watched here
   await press(page, 'w');
   await expect(row(page, 'Bake off final')).toHaveClass(/bsky-nav-bar-read/);

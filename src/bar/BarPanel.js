@@ -37,6 +37,24 @@ export function update(el, fresh) {
   }
 }
 
+/**
+ * Make an item one of another kind, which can have other controls. Its link stays, for the focus, and
+ * so does what is open in it, as the last of all.
+ */
+function rebuild(el, fresh) {
+  update(el, fresh);
+  for (const { name, value } of fresh.attributes) el.setAttribute(name, value);
+  const main = (item) => item.querySelector(`:scope > [${SLOT}="main"]`);
+  const [link, freshLink] = [main(el), main(fresh)];
+  link.innerHTML = freshLink.innerHTML;
+  const open = el.hasAttribute(OPEN_ATTR) ? el.lastElementChild : null;
+  for (const child of [...el.children]) if (child !== link && child !== open) child.remove();
+  const children = [...fresh.children];
+  const at = children.indexOf(freshLink);
+  link.before(...children.slice(0, at));
+  link.after(...children.slice(at + 1));
+}
+
 export class BarPanel {
   /**
    * @param {object} options
@@ -56,6 +74,11 @@ export class BarPanel {
     this.toldId = null;
     /** The id of the item that waits with the focus for the reader to go to it, or null. */
     this.waitingId = null;
+    /**
+     * The id of the item the reader was put on without having done anything, as the one before went by
+     * itself, or null. They may not have noticed: the next key for a row only goes to it.
+     */
+    this.unaskedId = null;
     /** The id of the item the next `draw` leaves in its place, if not the current one. */
     this.anchorId = null;
     /** By how much `_holdScroll` has lowered the list since it was last fitted. */
@@ -89,6 +112,10 @@ export class BarPanel {
       const item = this.itemOf(event.target);
       if (!item) return;
       this.currentId = item.id;
+      // To another item, or to a button of this one
+      if (this.unaskedId !== item.id || !event.target.matches('[data-bar-focus]')) {
+        this.unaskedId = null;
+      }
       this._setTabStop();
       // Also as Tab goes through its controls, or the window gets the focus back
       if (this.waitingId !== item.id) this._tell(item);
@@ -120,6 +147,12 @@ export class BarPanel {
     this.currentId = null;
     this.toldId = null;
     this.waitingId = null;
+    this.unaskedId = null;
+  }
+
+  /** Whether the reader was put on the current item without having done anything. */
+  isUnasked() {
+    return this.unaskedId !== null && this.unaskedId === this.currentId;
   }
 
   /**
@@ -149,6 +182,7 @@ export class BarPanel {
       this.anchorId !== null ||
       (this.el.matches(':hover') && !this.isTouched);
     const before = this.items;
+    const beforeId = this.currentId;
     const isRemoval = byReader && !refit && this.nodes.has(this.currentId);
     const goneTop = isRemoval ? this._rowTop(this.currentId) : null;
     const anchors = byReader ? [] : this._anchors();
@@ -184,6 +218,28 @@ export class BarPanel {
     // A hidden element is still the active one until the browser has drawn the page
     const isLost = focused && (!this.el.contains(focused) || focused.closest('[hidden]'));
     if (byReader || isLost) this.focus(undefined, { isWaiting: true });
+    // Collapsing what the item was below is the reader's doing too
+    if (isLost && !byReader && !fold && this.currentId !== beforeId)
+      this.unaskedId = this.currentId;
+  }
+
+  /**
+   * Give an item the id it has in the next `draw`: it is the same post, now in another group. It
+   * keeps its element, with the focus and what is open in it, and its place on the screen.
+   * @param {string} id
+   * @param {string} nextId
+   */
+  rename(id, nextId) {
+    this.nodes.get(nextId)?.el.remove();
+    const { el } = this.nodes.get(id);
+    this.nodes.delete(id);
+    this.nodes.set(nextId, { el, html: null });
+    this.items = this.items
+      .filter((item) => item.id !== nextId)
+      .map((item) => (item.id === id ? { ...item, id: nextId } : item));
+    for (const name of ['currentId', 'toldId', 'waitingId', 'unaskedId', 'anchorId']) {
+      if (this[name] === id) this[name] = nextId;
+    }
   }
 
   /**
@@ -199,6 +255,7 @@ export class BarPanel {
     const item = this.items.find((other) => other.id === id);
     // An open one stays open
     this.waitingId = isWaiting && item && this.toldId !== id ? id : null;
+    if (!isWaiting) this.unaskedId = null;
     // Bluesky's page must not scroll along
     (el?.querySelector('[data-bar-focus]') ?? this.el).focus({ preventScroll: true });
     // Having the focus already, it wouldn't be told of
@@ -331,6 +388,9 @@ export class BarPanel {
       if (!node) {
         node = { el: parse(html), html };
         this.nodes.set(id, node);
+      } else if (node.html === null) {
+        rebuild(node.el, parse(html));
+        node.html = html;
       } else if (node.html !== html) {
         update(node.el, parse(html));
         node.html = html;

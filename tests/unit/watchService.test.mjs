@@ -1522,3 +1522,78 @@ test('undoing a stop leaves a watch started meanwhile alone', () => {
   assert.equal(undo(), true);
   assert.deepEqual(t.listed(), []);
 });
+
+test('takenPosts goes by what is stored, and not while disabled', () => {
+  const r1 = reply(1);
+  const t = setup({ initial: { p1: { ...baselined('p1'), known: [r1.uri], unseen: [r1] } } });
+  const posts = [r1, reply(2)].map(({ uri, indexedAt }) => ({ uri, at: indexedAt }));
+  assert.deepEqual(t.service.takenPosts(posts), new Set([r1.uri]));
+  t.service.holdDismissal(new Map([['p1', new Set(['*'])]]));
+  assert.deepEqual(t.service.takenPosts(posts), new Set([r1.uri]), 'also while held for Undo');
+  // Another tab's watch has found it
+  const r2 = reply(2);
+  t.store.save({ p2: { ...baselined('p2'), known: [r2.uri], unseen: [r2] } });
+  assert.deepEqual(t.service.takenPosts(posts), new Set([r2.uri]));
+  t.service.applyConfig({ enabled: false });
+  assert.deepEqual(t.service.takenPosts(posts), new Set());
+});
+
+test('a toast leaves out the replies and quotes that had one of their own', () => {
+  const t = setup({ initial: { p1: baselined('p1') } });
+  const toasted = new Set([reply(1).uri]);
+  t.service.wasToasted = (uri) => toasted.has(uri);
+  t.service.handleResult('p1', { status: 'ok', replies: [reply(1), reply(2)] });
+  t.service.handleRoundDone();
+  assert.deepEqual(
+    t.toasts.flat().map(({ replyUris }) => replyUris),
+    [[reply(2).uri]]
+  );
+  assert.equal(t.service.unseenCountFor('p1'), 2);
+  toasted.add(reply(3).uri);
+  t.service.handleResult('p1', { status: 'ok', replies: [reply(1), reply(2), reply(3)] });
+  t.service.handleRoundDone();
+  assert.equal(t.toasts.length, 1, 'none if nothing is left');
+});
+
+test('a hold covers posts of the news too, also once a watch finds them', () => {
+  const t = setupRead({ a: unreadWatch('a', 1) });
+  const { uri } = reply(2);
+  const hold = t.service.holdDismissal(new Map(), [uri]);
+  t.service.handleResult('a', { status: 'ok', replies: [reply(1), reply(2)] });
+  assert.deepEqual(unseenKeys(t.service.getWatch('a')), ['r1']);
+  assert.deepEqual(hold.pending.watches.posts, [`reply:${uri}`, `quote:${uri}`]);
+  hold.commit();
+  assert.deepEqual(unseenKeys(t.store.load().a), ['r1']);
+});
+
+test('posts dismissed in the news leave the watches that list them', () => {
+  const t = setupRead({ a: unreadWatch('a', 1, 2) });
+  t.service.dismissPosts([reply(9).uri]);
+  assert.equal(t.store.saves, 0);
+  t.service.dismissPosts([reply(1).uri]);
+  assert.deepEqual(unseenKeys(t.store.load().a), ['r2']);
+  t.service.dismissPosts([reply(1).uri]);
+  assert.equal(t.store.saves, 1);
+});
+
+test('a reply the news have cleared gets no toast from the watch', () => {
+  const t = setupRead({ a: unreadWatch('a', 1) });
+  const cleared = reply(2).uri;
+  t.service.wasToasted = (uri) => uri === cleared;
+  const { notify } = t.service;
+  t.service.notify = () => {
+    t.service.dismissPosts([cleared]);
+    notify();
+  };
+  t.service.handleResult('a', { status: 'ok', replies: [reply(1), reply(2)] });
+  t.service.handleRoundDone();
+  assert.deepEqual(unseenKeys(t.store.load().a), ['r1']);
+  assert.deepEqual(t.toasts, []);
+});
+
+test('with watching off it tells what the watches list', () => {
+  const t = setupRead({ a: unreadWatch('a', 1, 2) });
+  assert.equal(t.service.listedUnwatched(), null);
+  t.service.applyConfig({ enabled: false });
+  assert.deepEqual([...t.service.listedUnwatched()], [reply(1).uri, reply(2).uri]);
+});

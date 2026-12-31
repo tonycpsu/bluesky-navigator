@@ -15,14 +15,21 @@ export const ROWS_PER_PAGE = 10;
 /** The last level that is indented; as deep as style.css goes. */
 const MAX_LEVEL = 4;
 
-const KIND_LABELS = { quote: 'Quoted', repost: 'Reposted' };
+const KIND_LABELS = { quote: 'Quoted', repost: 'Reposted', mention: 'Mentioned you' };
+
+/** The groups without a page of their own: a press on the heading opens and closes them. */
+const TOGGLE_KINDS = new Set(['topic', 'followers', 'answers']);
+/** The groups whose title has the number. */
+const COUNTED_IN_TITLE = new Set(['trending', 'likes', 'followers']);
 
 const span = (name, text) =>
   `<span class="bsky-nav-bar-${name}" data-bar-slot="${name}">${escapeHtml(text)}</span>`;
 
 /** What is new in a group, or '' if all of it is read. */
 function newsText({ kind, unread, rows }) {
-  if (kind === 'trending' || unread === 0) return '';
+  if (COUNTED_IN_TITLE.has(kind) || unread === 0) return '';
+  // So has this one's, until some are read
+  if (kind === 'answers') return unread < rows.length ? `${unread} new` : '';
   if (kind === 'topic') return `${unread} new ${unread === 1 ? 'post' : 'posts'}`;
   const count = (rowKind) => rows.filter((row) => row.kind === rowKind && !row.isRead).length;
   return activitySummary({
@@ -41,7 +48,9 @@ const hiddenText = (parts, unread) =>
 /** What the heading of a collapsed group says: with all of it new, no more than otherwise. */
 function collapsedText(group) {
   const { kind, rows, unread } = group;
-  if (kind === 'trending' || unread === rows.length) return newsText(group);
+  if (COUNTED_IN_TITLE.has(kind) || kind === 'answers' || unread === rows.length) {
+    return newsText(group);
+  }
   if (kind === 'topic') return hiddenText([plural(rows.length, 'post', 'posts')], unread);
   const parts = [
     ['reply', 'reply', 'replies'],
@@ -69,8 +78,8 @@ const arrowHtml = (label, isExpanded) =>
 
 /** A thread's title is short to the eye and in words for screen readers. */
 function titleHtml({ kind, title, by }) {
-  if (kind === 'trending') {
-    const icon = `<span class="bsky-nav-bar-title-icon" aria-hidden="true">${TRENDING_SVG}</span>`;
+  if (TITLE_ICONS[kind]) {
+    const icon = `<span class="bsky-nav-bar-title-icon" aria-hidden="true">${TITLE_ICONS[kind]}</span>`;
     return `<span class="bsky-nav-bar-title">${icon}<span data-bar-slot="title">${escapeHtml(title)}</span></span>`;
   }
   if (kind !== 'thread') return span('title', title);
@@ -80,8 +89,12 @@ function titleHtml({ kind, title, by }) {
   );
 }
 
+/** Marks a group of reposts alone, whose icon is another. */
+const kindClass = ({ kind, rows }) =>
+  kind === 'likes' && rows.every((row) => row.kind === 'repost') ? ' bsky-nav-bar-reposts' : '';
+
 function headingHtml(group, isExpanded) {
-  const { key, kind, title, name, snippet, href, bell } = group;
+  const { key, kind, title, name, snippet, href, bell, names, time } = group;
   const watched = {
     // Without a slot, as those of the rows
     thread: () => bellHtml(bell ?? { postId: '' }, 'bsky-nav-bar-bell', { isOwn: true }),
@@ -90,17 +103,27 @@ function headingHtml(group, isExpanded) {
   };
   const count = isExpanded === false ? collapsedText(group) : newsText(group);
   // The rows name the topics themselves
-  const names = kind === 'trending' && isExpanded ? '' : snippet;
-  const text = `${titleHtml(group)}${span('group-count', count)}${span('group-snippet', names)}`;
+  const words = kind === 'trending' && isExpanded ? '' : snippet;
+  const isClosed = isExpanded === false;
+  const who =
+    names === undefined
+      ? ''
+      : `<span class="bsky-nav-bar-who">${span('names', isClosed ? names : '')}${span('time', isClosed ? time : '')}</span>`;
+  const text =
+    `${titleHtml(group)}${span('group-count', count)}` +
+    `${kind === 'followers' || kind === 'answers' ? '' : span('group-snippet', words)}${who}`;
+  // Of two posts with as many likes each, their words tell which it is
+  const label = kind === 'likes' ? titleAndNames(group) : title;
+  const isToggle = TOGGLE_KINDS.has(kind);
   const main = `class="bsky-nav-bar-main" data-bar-slot="main" data-bar-focus tabindex="-1"${expandedAttr(isExpanded)}`;
   const link = `<a ${main} href="${escapeHtml(href)}">${text}</a>`;
   const toggle = `<button type="button" ${main} data-bar-action="toggle">${text}</button>`;
   return `
-    <li class="bsky-nav-bar-group" data-bar-key="${escapeHtml(key)}">
-      ${kind === 'topic' ? '' : arrowHtml(`What is new: ${title}`, isExpanded)}
-      <h3 class="bsky-nav-bar-heading">${kind === 'topic' ? toggle : link}</h3>
+    <li class="bsky-nav-bar-group bsky-nav-bar-group-${kind}${kindClass(group)}" data-bar-key="${escapeHtml(key)}">
+      ${isToggle ? '' : arrowHtml(`What is new: ${label}`, isExpanded)}
+      <h3 class="bsky-nav-bar-heading">${isToggle ? toggle : link}</h3>
       ${watched[kind]?.() ?? ''}
-      <button type="button" class="bsky-nav-bar-clear" data-bar-slot="clear" data-bar-action="clear" tabindex="-1" aria-label="Mark all: ${escapeHtml(title)}">Mark all</button>
+      <button type="button" class="bsky-nav-bar-clear" data-bar-slot="clear" data-bar-action="clear" tabindex="-1" aria-label="Mark all: ${escapeHtml(label)}">Mark all</button>
     </li>`;
 }
 
@@ -150,32 +173,38 @@ function trendHtml(group, { row }) {
 function rowHtml(group, visible, isReading) {
   if (visible.row.kind === 'trend') return trendHtml(group, visible);
   const { row, isExpanded, below } = visible;
-  const { kind, href, name, handle, snippet, time, to = '', depth = 0 } = row;
+  const { kind, href, name, handle, snippet, time, to = '', depth = 0, label, action } = row;
   // One more than the last, for the line about `to`: there it is no further out than the row
   const level = Math.min(depth, MAX_LEVEL) + 1;
   // Reading a post marks it read at once, which shows only when the reader has left it
   const isRead = row.isRead && !isReading;
-  const kindLabel = KIND_LABELS[kind];
+  // Of somebody who liked, reposted or followed there is no post
+  const isPerson = label !== undefined;
+  // One person can have liked and reposted the post
+  const removed = isPerson && action ? `${name}, ${action}` : name;
+  const kindLabel = label ?? KIND_LABELS[kind];
+  // What answers the reader is what a watched thread lists as replies, also a mention or quote
+  const isAnswer = kind === 'reply' || group.kind === 'answers';
   // Without a slot: it is brought up to date with the page's other bells
-  const bell = kind === 'reply' ? bellHtml(rowBellInfo(row), 'bsky-nav-bar-bell') : '';
-  const arrow = kind === 'reply' ? arrowHtml(`Replies to ${name}`, isExpanded) : '';
+  const bell = isAnswer ? bellHtml(rowBellInfo(row), 'bsky-nav-bar-bell') : '';
+  const arrow = isAnswer ? arrowHtml(`Replies to ${name}`, isExpanded) : '';
   const hidden =
     isExpanded === false ? hiddenText([plural(below.count, 'reply', 'replies')], below.unread) : '';
   return `
-    <li class="bsky-nav-bar-item bsky-nav-bar-level-${level}${isRead ? ' bsky-nav-bar-read' : ''}" data-bar-key="${escapeHtml(rowId(group, row))}">
+    <li class="bsky-nav-bar-item bsky-nav-bar-level-${level}${isPerson ? ' bsky-nav-bar-person' : ''}${group.kind === 'answers' ? ' bsky-nav-bar-answer' : ''}${isRead ? ' bsky-nav-bar-read' : ''}" data-bar-key="${escapeHtml(rowId(group, row))}">
       <span class="bsky-nav-bar-to" aria-hidden="true" data-bar-slot="to">${to && `↳ to ${escapeHtml(to)}`}</span>
       ${arrow}
       <a class="bsky-nav-bar-main" data-bar-slot="main" data-bar-focus tabindex="-1"${expandedAttr(isExpanded)} href="${escapeHtml(href)}">
         <span class="sr-only" data-bar-slot="read">${escapeHtml(rowNote(isRead, to))}</span>
         ${span('name', name)}
         ${span('handle', handle)}
-        ${kindLabel ? `<span class="bsky-nav-watched-kind">${kindLabel}</span>` : ''}
+        ${kindLabel ? `<span class="bsky-nav-watched-kind">${escapeHtml(kindLabel)}</span>` : ''}
         ${span('snippet', snippet)}
-        ${kind === 'reply' ? span('below', hidden) : ''}
+        ${isAnswer ? span('below', hidden) : ''}
         ${span('time', time)}
       </a>
       ${bell}
-      <button type="button" class="bsky-nav-bar-remove" data-bar-slot="remove" data-bar-action="remove" tabindex="-1" title="Remove" aria-label="Remove: ${escapeHtml(name)}">×</button>
+      <button type="button" class="bsky-nav-bar-remove" data-bar-slot="remove" data-bar-action="remove" tabindex="-1" title="Remove" aria-label="Remove: ${escapeHtml(removed)}">×</button>
     </li>`;
 }
 
@@ -255,8 +284,10 @@ function newestText(newest, groups) {
     return trending ? titleAndNames(trending) : '';
   }
   const who = newest.handle || newest.name;
+  if (newest.action) return `${who} ${newest.action}`;
   if (newest.kind === 'repost') return `${who} reposted`;
-  return newest.snippet ? `${who}: “${newest.snippet}”` : who;
+  const said = newest.kind === 'mention' ? `${who} mentioned you` : who;
+  return newest.snippet ? `${said}: “${newest.snippet}”` : said;
 }
 
 /**
@@ -290,28 +321,51 @@ export function summaryHtml({ count, newest, groups, isOpen, isTaskbar }) {
 
 const TRENDING_SVG =
   '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8M15 7h6v6"/></svg>';
-const TASK_ICONS = { thread: FILLED_BELL_SVG, topic: '#', trending: TRENDING_SVG };
+const iconSvg = (path, attrs = '') =>
+  `<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"${attrs}><path d="${path}"/></svg>`;
+// Both, as a group can get its first like later: style.css shows one of them
+const LIKES_SVG =
+  iconSvg(
+    'M20.8 4.6a5.5 5.5 0 0 0-7.8 0l-1 1-1-1a5.5 5.5 0 0 0-7.8 7.8l8.8 8.8 8.8-8.8a5.5 5.5 0 0 0 0-7.8z',
+    ' class="bsky-nav-bar-like-icon"'
+  ) +
+  iconSvg(
+    'M17 1l4 4-4 4M3 11V9a4 4 0 0 1 4-4h14M7 23l-4-4 4-4M21 13v2a4 4 0 0 1-4 4H3',
+    ' class="bsky-nav-bar-repost-icon"'
+  );
+const FOLLOWERS_SVG = iconSvg(
+  'M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M8.5 3a4 4 0 1 1 0 8 4 4 0 0 1 0-8M20 8v6M23 11h-6'
+);
+const ANSWERS_SVG = iconSvg('M9 14L4 9l5-5M20 20v-7a4 4 0 0 0-4-4H4');
+const TITLE_ICONS = {
+  trending: TRENDING_SVG,
+  likes: LIKES_SVG,
+  followers: FOLLOWERS_SVG,
+  answers: ANSWERS_SVG,
+};
+const TASK_ICONS = { ...TITLE_ICONS, thread: FILLED_BELL_SVG, topic: '#' };
 
 /**
- * A group's button in the taskbar. The trending one has the names of the topics.
+ * A group's button in the taskbar. The trending one has the names of the topics, one of likes the
+ * post's words, and those of followers and answers the people.
  * @param {object} group Group with unread items
  * @param {object} options
  * @param {boolean} options.isCurrent whether the reader is in it in the open panel
  * @returns {string}
  */
 export function taskHtml(group, { isCurrent }) {
-  const { key, kind, title, name, by, snippet, unread } = group;
-  const isTrending = kind === 'trending';
-  const fullTitle = isTrending ? titleAndNames(group) : title;
+  const { key, kind, title, name, by, snippet, names, unread } = group;
+  const words = snippet || names;
+  const fullTitle = TITLE_ICONS[kind] ? titleAndNames({ title, snippet: words }) : title;
   const shownTitle = kind === 'thread' ? `🧵 ${by}` : fullTitle;
   const [label, tooltip] = [fullTitle, shownTitle].map((text) =>
     escapeHtml([text, newsText(group)].filter(Boolean).join(': '))
   );
   const icon = TASK_ICONS[kind];
   // Of a link the little room there is goes to what tells it apart
-  const text = (name || snippet || shownTitle).replace(/^https?:\/\/(www\.)?(?=\S)/i, '');
+  const text = (name || words || shownTitle).replace(/^https?:\/\/(www\.)?(?=\S)/i, '');
   return (
-    `<button type="button" class="bsky-nav-bar-task" data-bar-task="${escapeHtml(key)}"` +
+    `<button type="button" class="bsky-nav-bar-task${kindClass(group)}" data-bar-task="${escapeHtml(key)}"` +
     ` title="${tooltip}" aria-label="${label}"${isCurrent ? ' aria-current="true"' : ''}>` +
     `<span class="bsky-nav-bar-task-icon" aria-hidden="true">${icon}</span>` +
     span('task-text', text) +

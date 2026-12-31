@@ -357,6 +357,29 @@ test.describe('the buttons', () => {
     });
   });
 
+  test.describe('with many threads', () => {
+    test.use({
+      gmValues: watches(
+        ...Array.from({ length: 10 }, (_, n) => watch(n, `Thread ${n}`, FIRST.unseen))
+      ),
+    });
+
+    test('a wide window has room for more than the column would', async ({ page }) => {
+      // The bar is as wide as the column here
+      await page.setViewportSize({ width: 790, height: 720 });
+      await ready(page);
+      await expect(more(page)).toBeVisible();
+      const narrow = await tasks(page).count();
+      await page.setViewportSize({ width: 1280, height: 720 });
+      await expect.poll(() => tasks(page).count()).toBeGreaterThanOrEqual(narrow + 3);
+      await page.setViewportSize({ width: 1920, height: 720 });
+      await expect(tasks(page)).toHaveCount(10);
+      await expect(more(page)).toHaveCount(0);
+      const gear = await boxOf(page.locator(`${BAR} #globalPreferencesIndicator`));
+      expect(1920 - (gear.x + gear.width)).toBeLessThanOrEqual(16);
+    });
+  });
+
   test('they follow the width of the bar', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 720 });
     await ready(page);

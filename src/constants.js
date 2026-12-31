@@ -86,7 +86,14 @@ const constants = {
   get FEED_CONTAINER_SELECTOR() {
     return `${constants.HOME_SCREEN_SELECTOR} div[data-testid$="FeedPage"] div[style*="removed-body-scroll-bar-size"] > div`;
   },
-  FEED_ITEM_SELECTOR: 'div:not(.css-175oi2r) > div[tabindex="0"][role="link"]:not(.r-1awozwy)',
+  // What bsky.app's posts in a feed are, and other links too, such as the feeds in its right column
+  FEED_LINK_SELECTOR: 'div:not(.css-175oi2r) > div[tabindex="0"][role="link"]:not(.r-1awozwy)',
+  // The posts: those of them in bsky.app's main area. `main` can't come first, as this is also
+  // searched for inside elements and put after other selectors; and jQuery, which matches lists of
+  // elements itself, has no `:is()`.
+  get FEED_ITEM_SELECTOR() {
+    return `${constants.FEED_LINK_SELECTOR}:not(:not(${constants.MAIN_SELECTOR} *))`;
+  },
   LEFT_SIDEBAR_SELECTOR: 'nav[role="navigation"]',
   // The desktop left nav column only. Bluesky positions it with `left: 50%` plus
   // `translateX(-300px) translateX(-100%)`; the bottom tab bar (also

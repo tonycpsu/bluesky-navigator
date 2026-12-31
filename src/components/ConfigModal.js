@@ -368,6 +368,18 @@ const CONFIG_SCHEMA = {
         help: 'Show most recent notification as new (for testing)',
         showWhen: { toastNotifications: true },
       },
+      newsReplies: {
+        label: "Replies, mentions and quotes in What's new",
+        type: 'checkbox',
+        default: true,
+        help: 'List those of your own posts in the status bar until you have read or dismissed them (needs the app-password login)',
+      },
+      newsLikes: {
+        label: "Likes, reposts and follows in What's new",
+        type: 'checkbox',
+        default: true,
+        help: 'List them in the status bar until you dismiss them or have seen them on Bluesky (needs the app-password login)',
+      },
       barNews: {
         label: 'Status bar news',
         type: 'select',

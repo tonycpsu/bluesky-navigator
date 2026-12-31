@@ -305,7 +305,9 @@ html[data-bsky-nav-theme="dark"] {
 
 
 /* Screen reader only utility class */
-.sr-only {
+.sr-only,
+/* What jQuery UI tells screen readers about the filter's suggestions, at the end of the page */
+.ui-helper-hidden-accessible {
   position: absolute;
   width: 1px;
   height: 1px;

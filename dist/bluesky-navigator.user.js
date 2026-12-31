@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        bluesky-navigator
 // @description Adds Vim-like navigation, read/unread post-tracking, and other features to Bluesky
-// @version     1.0.101+737.31f77b84
+// @version     1.0.102+738.388c9251
 // @author      https://bsky.app/profile/tonyc.org
 // @namespace   https://tonyc.org/
 // @match       https://bsky.app/*
@@ -56365,7 +56365,9 @@ html[data-bsky-nav-theme="dark"] {
 
 
 /* Screen reader only utility class */
-.sr-only {
+.sr-only,
+/* What jQuery UI tells screen readers about the filter's suggestions, at the end of the page */
+.ui-helper-hidden-accessible {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -111482,9 +111484,12 @@ ${rule}`;
         $(this.toolbarDiv).append(this.feedMapWrapper);
         setupFeedMapHandlers(this, this.feedMap, this.feedMapZoom);
       }
-      this._toolbarRemovalObserver = waitForElement$1("#bsky-navigator-toolbar", null, (_div) => {
-        this.addToolbar(beforeDiv);
-      });
+      this.updateFilterPill();
+      this._toolbarRemovalObserver = waitForElement$1(
+        "#bsky-navigator-toolbar",
+        null,
+        () => this.refreshToolbars()
+      );
     }
     refreshToolbars() {
       if (this._toolbarObserver) {
@@ -112108,6 +112113,7 @@ ${rule}`;
     updateFilterPill() {
       const existingPill = $("#bsky-navigator-filter-pill");
       if (!this.state.filter) {
+        this._announcedFilter = null;
         existingPill.remove();
         return;
       }
@@ -112125,7 +112131,11 @@ ${rule}`;
         });
         $(".search-wrapper").after(pill);
       }
-      $("#bsky-navigator-filter-pill .filter-pill-text").text(this.state.filter);
+      const text = $("#bsky-navigator-filter-pill .filter-pill-text");
+      if (!text.length) return;
+      text.text(this.state.filter);
+      if (this._announcedFilter === this.state.filter) return;
+      this._announcedFilter = this.state.filter;
       announceToScreenReader(`Filter active: ${this.state.filter}`);
     }
     clearFilter() {

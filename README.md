@@ -122,7 +122,7 @@ A map of the whole feed, with a segment per post shaded by engagement, a tooltip
 click to jump to a post, and a zoomed view around your selection. Uses **Style** set to Advanced,
 **Heatmap mode** set to Raw Engagement, and **Enable zoom view** (Feed Map settings; the defaults
 are Basic, None and off), with **Position** set to Top toolbar. It also uses **Show replies sidecar** (Threads & Sidecar
-settings, off by default); `t` shows the replies sidecar for the selected post. The sidecar needs
+settings, off by default); `t` (`T` with the **Topics bar** on) shows the replies sidecar for the selected post. The sidecar needs
 an App Password (AT Protocol settings); the feed map doesn't.
 
 [▶ Watch the clip](https://tonycpsu.github.io/bluesky-navigator/#feed-map)
@@ -163,7 +163,7 @@ In reader view, `c` / `C` copy just the post nearest the top of the window.
 Filter posts as you type with `/`, add an author to a rule category with `+`, show only the
 posts matching a rule with `Alt+1` to `Alt+9` (hide them with `Alt+Shift+` the number), and clear
 the filter with `Alt+0`. Uses **Color-code rule matches** (Rules settings) and **Show replies sidecar** (Threads &
-Sidecar settings), both off by default; `t` hides the replies sidecar. The sidecar needs an App
+Sidecar settings), both off by default; `t` (`T` with the **Topics bar** on) hides the replies sidecar. The sidecar needs an App
 Password (AT Protocol settings); filters and rules don't.
 
 [▶ Watch the clip](https://tonycpsu.github.io/bluesky-navigator/#filters)
@@ -236,7 +236,7 @@ too. The oldest is focused, a short message says how many there are, and `]` / `
 page leaves out some nested replies (by default it shows one response to each nested reply): the
 message says how many of the new ones aren't on the page. With **Show replies sidecar** on, `]` /
 `[` go through those in the sidecar, one conversation at a time, without leaving the page (showing
-the sidecar again if `t` hid it). With it off, or in a window too narrow for it, `]` past the last
+the sidecar again if `t` or `T` hid it). With it off, or in a window too narrow for it, `]` past the last
 one shown opens the rest, each on its own page.
 
 What you've read syncs with the watch when remote state sync is on, so a reply read on one device
@@ -267,8 +267,9 @@ at the right edge of the window. The fixed sidecar panel ends above them.
 - **Topics** open and close with a click or `Enter`. Their new posts show up here once their digest
   is due (see [below](#watching-trending-topics)), not as each one is found.
 - **New trending topics** have a row each under one heading, if **Alert on new trending topics** is
-  on; together they count as one item. On a row the bell, or `w`, watches the topic; 🚫, or `M`,
-  mutes it, with **Undo**; and `×`, or `x`, only takes the row away. `Enter` or a click opens the
+  on; together they count as one item. With the **Topics bar** on (below), only those that match your
+  keywords or categories are listed. On a row the bell, or `w`, watches the topic; 🚫, or `M`,
+  mutes it, with **Undo**; and `×`, or `x`, dismisses it, also from the topics bar. `Enter` or a click opens the
   topic's page. The heading opens the trending list.
 - **Likes and reposts** are listed by post, and **new followers** together. Each of these groups
   counts as one item and starts closed, showing only names. Rest the mouse on the heading of a liked
@@ -286,6 +287,30 @@ Notifications) to **Buttons**. The bar then has a button for each one with somet
 count. A click opens the list there, and a click on the pressed button closes it. New buttons come in
 at the left. What doesn't fit is behind **+2** (or however many there are). **Button style**
 chooses their look: soft pills, underlined tabs, outlined chips or Windows 95.
+
+**Topics bar** (Settings > Topics, off by default) adds a second line to the bar that shows
+what is trending, one topic after the other: its name in bold and its description. The topics you
+haven't seen on the trending list come first, marked **new**, and muted ones are left out. Each stays
+for 5 seconds (**Seconds per topic**, 2 to 60), and longer if its description has to scroll to its
+end. The line waits while the mouse is over it. With reduced
+motion on nothing rolls or scrolls, and a long description is in the tooltip.
+
+**Topics bar position** puts the line at the bottom, in the status bar (the default), or at the top, in
+the toolbar below the feed map, where its list opens downward. Pages without a toolbar, such as a post
+or Notifications, always have it in the status bar.
+
+Click the line, or press `t`, to open the list of all these topics, on the one shown;
+the same again, or `Esc`, closes it. There a click or `Enter` opens a topic's page, and the bell (`w`)
+and 🚫 (`M`) watch and mute it. `×` (`x`) dismisses it: it goes from the topics bar and from What's new
+for as long as it trends, and can come back only after 7 days off the trending list. That mutes
+nothing, ends no watch, and leaves it under **Trending now** in the Watched tab. What's new closes as the list opens, and the other way round. Once the list
+closes, its topics are no longer **new**. While the topics bar is on, the sidecar's key is `T`.
+
+At the right end of the line are the bell, which watches the topic shown, 🚫, which mutes it, with
+**Undo**, and, in wide windows, `×`. With a mouse they show while it is over the line, and the bell of a watched topic
+always does. With the topics bar on, the list and the count of what's new leave out new topics that
+don't match your **Topic keywords** or **Topic categories**: those are only in the topics bar. Turn it
+off and those you haven't seen in its list are back. Toasts stay the same.
 
 Click a row, or move to it with `j` / `k` or the arrow keys, to read the whole post right there,
 with its media and its reply, repost and like buttons. **Open**, or `Enter`, goes to the post's own
@@ -314,7 +339,7 @@ What else clears an item depends on what it is:
 - A **like, repost or new follower** clears when you go to that person's profile or the liked post
   from the list, or when you open Bluesky's own list on the Notifications page, here or on another
   device. Opening the Watched tab there clears nothing.
-- A **new trending topic** clears when you watch, mute or open it, when you open the trending list,
+- A **new trending topic** clears when you watch, mute, dismiss or open it, when you open the trending list,
   or after 24 hours. One you watch stays, dimmed, until you close the list.
 
 A post deleted in the meantime says so when you come to it, and clears.
@@ -369,7 +394,8 @@ default) tells you when a topic new to the list matches **Topic keywords** (whol
 in its name or description) or **Topic categories**, both comma-separated; more than three matches
 at once share one toast, and the other new topics are collected into one toast an hour. With
 **Toast notifications** off there are no toasts, but new topics and new posts in watched ones still
-show in the [status bar](#whats-new-in-the-status-bar). Topics are checked every 10 minutes while a
+show in the [status bar](#whats-new-in-the-status-bar). With the **Topics bar** on, its list has only
+the matching new topics. Topics are checked every 10 minutes while a
 Bluesky tab is visible, and watched topics sync between devices when remote state sync is on. No
 App Password is needed, but without one (AT Protocol settings), posts by accounts you've muted or
 blocked can't be left out, and each search for more posts finds only the newest 100; with one that
@@ -560,7 +586,8 @@ post, or profile).
  | Alt+C        | capture a clean whole thread                       |
  | v            | open full-screen post view with sidecar            |
  | V            | open reader mode (full thread)                     |
- | t            | show or hide sidecar                               |
+ | T            | show or hide sidecar; also t with the Topics bar   |
+ |              | off                                                |
 
 ### Feed Controls
 
@@ -611,6 +638,7 @@ post, or profile).
  | Alt+.        | open Bluesky Navigator config panel                |
  | x            | dismiss oldest toast notification                  |
  | b            | go to what's new in the status bar, or close it    |
+ | t            | with the Topics bar on: go to its list, or close it|
  | ?            | show keyboard shortcuts help                       |
  | Esc          | close overlay/modal                                |
 
@@ -626,7 +654,8 @@ These work while the list is open and has the keyboard focus.
  | ←            | collapse, or go to the reply above or the heading  |
  | Shift+→ / ←  | next / previous group                              |
  | Enter        | open the thread, post or profile, or expand a group|
- | x            | remove the row, or clear a whole group             |
+ | x            | remove the row (dismiss a trending topic), or clear|
+ |              | a whole group                                      |
  | w            | replies to the row's reply off/on; on a thread's   |
  |              | or topic's heading, stop watching it; on a new     |
  |              | trending topic, watch it or stop                   |
@@ -634,6 +663,9 @@ These work while the list is open and has the keyboard focus.
  | W            | watch menu of the row's post, or of the thread     |
  | Alt+w        | open the Watched tab (Option+w)                    |
  | b or Esc     | close the list                                     |
+
+In the list of the topics bar `j` / `k` and the arrows, `Enter`, `w`, `M`, `x` and `Alt+w` do the same, and
+`t` or `Esc` closes it.
 
 Dynamic Post Filtering
 ----------------------

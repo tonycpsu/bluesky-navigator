@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   addAnnounced,
   currentAnnounced,
+  markMatches,
   withoutEntries,
 } from '../../src/topics/announcedTopics.js';
 
@@ -79,4 +80,22 @@ test('withoutEntries keeps a topic announced again since', () => {
   const now = [entry('b'), entry('c'), entry('a', T0 + HOUR)];
   assert.deepEqual(withoutEntries(now, before), [entry('c'), entry('a', T0 + HOUR)]);
   assert.deepEqual(withoutEntries(now, []), now);
+});
+
+test('a match is marked, and stays one however often it is announced', () => {
+  const others = addAnnounced(null, [trend('a'), trend('b')], T0);
+  assert.equal(JSON.stringify(others).includes('isMatch'), false);
+  const match = { ...entry('a', T0 + HOUR), isMatch: true };
+  const both = addAnnounced(others, [trend('a', { isMatch: true })], T0 + HOUR);
+  assert.deepEqual(both.topics, [entry('b'), match]);
+  const again = addAnnounced(both, [trend('a')], T0 + 2 * HOUR);
+  assert.deepEqual(again.topics[1], { ...match, at: iso(T0 + 2 * HOUR) });
+});
+
+test('markMatches marks those that match only now, as the same entries', () => {
+  const topics = [entry('a'), entry('b')];
+  const marked = markMatches(topics, new Set(['b', 'gone']));
+  assert.deepEqual(marked, [entry('a'), { ...entry('b'), isMatch: true }]);
+  assert.deepEqual(withoutEntries(marked, topics), []);
+  assert.equal(markMatches(marked, new Set(['b'])), null);
 });

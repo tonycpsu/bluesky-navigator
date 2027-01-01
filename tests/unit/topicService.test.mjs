@@ -2646,7 +2646,8 @@ test('topics taken for toasts are announced, with what the bar shows of them', a
   const tab = await withAnnounced();
   assert.deepEqual(authors(tab), ['Bridge closed', '1 new trending topic']);
   const [m, y] = tab.service.getAnnounced();
-  assert.deepEqual(Object.keys(m).sort(), ['at', 'category', 'link', 'name', 'topicId']);
+  assert.deepEqual(Object.keys(m).sort(), ['at', 'category', 'isMatch', 'link', 'name', 'topicId']);
+  assert.equal(y.isMatch, undefined);
   assert.deepEqual([m.topicId, m.name, m.link], ['m', 'Bridge closed', '/topic/m']);
   assert.equal(y.topicId, 'y');
   assert.ok(Date.parse(m.at) > T0 + 55 * MIN && Date.parse(m.at) <= tab.timers.now());
@@ -2705,6 +2706,159 @@ test('one watched is kept if asked for, but not once it is muted or dismissed', 
   tab.service.dismissAnnounced(new Set(['m', 'gone']));
   assert.deepEqual(kept('m'), ['y']);
   assert.deepEqual(storedAnnounced(tab), ['y']);
+});
+
+test('with matchesOnly the others are left out, and back once it is off', async () => {
+  const tab = await withAnnounced({ matchesOnly: true });
+  assert.deepEqual(authors(tab), ['Bridge closed', '1 new trending topic'], 'toasts stay the same');
+  assert.deepEqual(announcedIds(tab), ['m']);
+  // Closing the list and "Mark all" take nothing that isn't listed
+  tab.service.settleAnnounced();
+  tab.service.holdAnnounced(new Set(announcedIds(tab))).commit();
+  assert.deepEqual(announcedIds(tab), []);
+  tab.configure({ matchesOnly: false });
+  assert.deepEqual(announcedIds(tab), ['y']);
+});
+
+test('with matchesOnly a watched topic is kept only if it is a match', async () => {
+  const tab = await withAnnounced({ matchesOnly: true });
+  for (const id of ['m', 'y']) tab.service.watch(trend(id));
+  assert.deepEqual(
+    tab.service.getAnnounced(new Set(['m', 'y'])).map((t) => t.topicId),
+    ['m']
+  );
+});
+
+test('an announced topic that matches later becomes a match, without another toast', async () => {
+  const tab = await withAnnounced({ matchesOnly: true });
+  const toasts = tab.toasts.length;
+  tab.trends = tab.trends.map((t) =>
+    t.topicId === 'y' ? { ...t, description: 'A bridge is closed' } : t
+  );
+  await tab.timers.advance(11 * MIN);
+  assert.deepEqual(announcedIds(tab).sort(), ['m', 'y']);
+  assert.equal(tab.toasts.length, toasts);
+});
+
+test('topics listed in the topics bar are new no longer, and only the matches stay announced', async () => {
+  const tab = await withAnnounced({ matchesOnly: true });
+  assert.equal(tab.service.isNewSinceOpened('y'), true);
+  const { changes } = tab;
+  tab.service.topicsListed(['x', 'y', 'm']);
+  assert.equal(tab.changes, changes + 1);
+  for (const id of ['y', 'm']) assert.equal(tab.service.isNewSinceOpened(id), false);
+  assert.deepEqual(announcedIds(tab), ['m']);
+  tab.configure({ matchesOnly: false });
+  assert.deepEqual(announcedIds(tab), ['m'], 'the other one counts as seen');
+
+  // What comes later is new, also after a reload and after a long while
+  tab.trends = [...tab.trends, trend('z', 4)];
+  await tab.timers.advance(11 * MIN);
+  for (const wait of [0, 2 * HOUR]) {
+    await tab.timers.advance(wait);
+    const reloaded = makeTab({ timers: tab.timers, values: tab.values, alertsOn: true });
+    assert.equal(reloaded.service.isNewSinceOpened('y'), false);
+    assert.equal(reloaded.service.isNewSinceOpened('z'), true);
+  }
+});
+
+test('a topic seen in the list before its digest has its toast, but is not announced', async () => {
+  const tab = makeTab({ alertsOn: true, trends: [trend('x')] });
+  await tab.timers.advance(5 * MIN);
+  tab.trends = [trend('x'), trend('y', 2)];
+  await tab.timers.advance(10 * MIN);
+  assert.equal(tab.service.isNewSinceOpened('y'), true);
+  tab.service.topicsListed(['x', 'y']);
+  tab.trends = [...tab.trends, trend('z', 3)];
+  await tab.timers.advance(2 * HOUR);
+  assert.deepEqual(announcedIds(tab), ['z']);
+  assert.ok(authors(tab).length > 0);
+});
+
+test('a visit to the trending list after that keeps what the topics bar had listed', async () => {
+  const tab = await withAnnounced();
+  tab.service.topicsListed(['y']);
+  tab.service.trendsOpened();
+  assert.equal(tab.service.isNewSinceOpened('y'), false);
+  assert.deepEqual(announcedIds(tab), []);
+});
+
+// Dismissed topics
+
+const DISMISSED_KEY = 'bluesky_navigator_topic_dismissed';
+
+test('a dismissed topic is announced no longer, in any tab, and its watch goes on', async () => {
+  const tab = await withAnnounced();
+  const two = makeTab({ timers: tab.timers, values: tab.values, alertsOn: true });
+  tab.service.watch(trend('m'));
+  const { changes } = tab;
+  tab.service.dismissTopic('m');
+  assert.equal(tab.changes, changes + 1);
+  assert.deepEqual(
+    tab.service.getAnnounced(new Set(['m'])).map((t) => t.topicId),
+    ['y'],
+    'not even kept as watched'
+  );
+  assert.equal(tab.service.isWatched('m'), true);
+  assert.equal(tab.service.isMuted('m'), false);
+  tab.service.unwatch('m');
+  assert.deepEqual(announcedIds(tab), ['y']);
+  assert.equal(two.service.isDismissed('m'), true);
+  two.service.dismissTopic('y');
+  assert.deepEqual([tab, two].map(announcedIds), [[], []]);
+  assert.equal(tab.service.isDismissed('m'), true, 'the other tab keeps what this one stored');
+});
+
+test('clearing, opening and listing topics dismiss none', async () => {
+  const tab = await withAnnounced();
+  tab.service.holdAnnounced(new Set(['y'])).commit();
+  tab.service.topicsListed(['m', 'y']);
+  tab.service.dismissAnnounced(new Set(['m']));
+  tab.service.trendsOpened();
+  assert.equal(tab.values[DISMISSED_KEY], undefined);
+});
+
+test('a second tab redraws once a topic is dismissed in the first', async () => {
+  const tab = await withAnnounced();
+  const two = makeTab({ timers: tab.timers, values: tab.values, trends: tab.trends });
+  await tab.timers.advance(2 * MIN);
+  const { changes } = two;
+  tab.service.dismissTopic('x');
+  await tab.timers.advance(MIN);
+  assert.ok(two.changes > changes);
+});
+
+test('a topic dismissed while it waits has no toast and is not announced', async () => {
+  const filters = { keywords: ['bridge'], categories: [] };
+  const tab = makeTab({ alertsOn: true, filters, trends: [trend('x')] });
+  await tab.timers.advance(5 * MIN);
+  tab.trends = [trend('x'), trend('y', 2), trend('z', 3)];
+  await tab.timers.advance(10 * MIN);
+  tab.service.dismissTopic('y');
+  tab.service.dismissTopic('b');
+  // Once it is new on the list, as another tab had listed it before
+  tab.trends = [...tab.trends, trend('b', 4, { name: 'Bridge closed' })];
+  await tab.timers.advance(2 * HOUR);
+  assert.deepEqual(announcedIds(tab), ['z']);
+  assert.deepEqual(authors(tab), ['1 new trending topic']);
+});
+
+test('a dismissal lasts while the topic trends and for 7 days after that', async () => {
+  const DAY = 24 * HOUR;
+  const tab = makeTab({ trends: [trend('x'), trend('y', 2)] });
+  await tab.timers.advance(MIN);
+  tab.service.dismissTopic('y');
+  await tab.timers.advance(9 * DAY);
+  assert.equal(tab.service.isDismissed('y'), true);
+  tab.trends = [trend('x')];
+  await tab.timers.advance(6 * DAY);
+  assert.equal(tab.service.isDismissed('y'), true);
+  await tab.timers.advance(2 * DAY);
+  assert.equal(tab.service.isDismissed('y'), false);
+  tab.trends = [trend('x'), trend('y', 2)];
+  await tab.timers.advance(HOUR);
+  assert.equal(tab.service.isDismissed('y'), false);
+  assert.deepEqual(JSON.parse(tab.values[DISMISSED_KEY]).topics, []);
 });
 
 test('no topic is announced while their alerts, or topics, are off', async () => {

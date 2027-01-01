@@ -149,25 +149,65 @@ function rowNote(isRead, to) {
   return isRead ? `Read, answer to ${to}` : `Answer to ${to}`;
 }
 
-/** A trending topic's row, with a bell and Mute of its own: those of posts are for threads. */
-function trendHtml(group, { row }) {
-  const { href, name, snippet, time, isRead: isWatched } = row;
-  const button = (slot, action, attrs, content) =>
-    `<button type="button" class="bsky-nav-bar-${slot}" data-bar-slot="${slot}" data-bar-action="${action}" tabindex="-1" ${attrs}>${content}</button>`;
-  const label = (text) => `aria-label="${escapeHtml(text)}"`;
-  // `aria-pressed` says whether it is watched, so the label stays the same
-  const watch = `title="${isWatched ? 'Stop watching' : 'Watch for new posts'}" aria-pressed="${isWatched}" ${label(`Watch ${name}`)}`;
+export const MUTE_ICON = '<span aria-hidden="true">🚫</span>';
+
+/** The attributes of a trending topic's bell, Mute and ×, here and in the topics bar. */
+export function trendButtonAttrs(name, isWatched) {
+  return {
+    // `aria-pressed` says whether it is watched, so the label stays the same
+    watch: {
+      title: isWatched ? 'Stop watching' : 'Watch for new posts',
+      'aria-pressed': String(isWatched),
+      'aria-label': `Watch ${name}`,
+    },
+    mute: { title: 'Mute topic', 'aria-label': `Mute topic: ${name}` },
+    remove: { title: 'Dismiss', 'aria-label': `Dismiss: ${name}` },
+  };
+}
+
+const attrsHtml = (attrs) =>
+  Object.entries(attrs)
+    .map(([name, value]) => `${name}="${escapeHtml(value)}"`)
+    .join(' ');
+
+/**
+ * A trending topic's row, with a bell, Mute and × of its own: those of posts are for threads.
+ * @param {object} topic raw texts, but `afterName` and `time`, which are markup
+ * @returns {string}
+ */
+export function trendItemHtml(topic) {
+  const { id, className, href, name, snippet, isWatched } = topic;
+  const { afterName = '', time = '' } = topic;
+  const { watch, mute, remove } = trendButtonAttrs(name, isWatched);
   return `
-    <li class="bsky-nav-bar-item bsky-nav-bar-trend${isWatched ? ' bsky-nav-bar-read' : ''}" data-bar-key="${escapeHtml(rowId(group, row))}">
+    <li class="bsky-nav-bar-item bsky-nav-bar-trend${className ? ` ${className}` : ''}" data-bar-key="${escapeHtml(id)}">
       <a class="bsky-nav-bar-main" data-bar-slot="main" data-bar-focus tabindex="-1" href="${escapeHtml(href)}">
         ${span('name', name)}
+        ${afterName}
         ${span('snippet', snippet)}
-        ${span('time', time)}
+        ${time}
       </a>
-      ${button('watch', 'watch', watch, BELL_SVG)}
-      ${button('mute', 'mute', `title="Mute topic" ${label(`Mute topic: ${name}`)}`, '<span aria-hidden="true">🚫</span>')}
-      ${button('remove', 'remove', `title="Ignore" ${label(`Ignore: ${name}`)}`, '×')}
+      ${trendButton('watch', attrsHtml(watch), BELL_SVG)}
+      ${trendButton('mute', attrsHtml(mute), MUTE_ICON)}
+      ${trendButton('remove', attrsHtml(remove), '×')}
     </li>`;
+}
+
+const trendButton = (action, attrs, content) =>
+  `<button type="button" class="bsky-nav-bar-${action}" data-bar-slot="${action}" data-bar-action="${action}" tabindex="-1" ${attrs}>${content}</button>`;
+
+/** The row of a new trending topic, which is dimmed once it is watched. */
+function trendHtml(group, { row }) {
+  const { href, name, snippet, time, isRead: isWatched } = row;
+  return trendItemHtml({
+    id: rowId(group, row),
+    className: isWatched ? 'bsky-nav-bar-read' : '',
+    href,
+    name,
+    snippet,
+    isWatched,
+    time: span('time', time),
+  });
 }
 
 function rowHtml(group, visible, isReading) {
@@ -265,14 +305,27 @@ export function openPostHtml({ snippet, href, name }) {
     </div>`;
 }
 
-/** Everything in the panel but its items. */
-export const PANEL_HTML = `
+/**
+ * Everything in a panel but its items.
+ * @param {{title: string, button?: string, empty: string}} parts `button` is markup, the others text;
+ *   `empty` shows while there are no items
+ * @returns {string}
+ */
+export const panelHtml = ({ title, button = '', empty }) => `
   <div class="bsky-nav-bar-top">
-    <h2 class="bsky-nav-bar-panel-title">What's new</h2>
-    <button type="button" class="bsky-nav-bar-clear" data-bar-action="clear-all" aria-label="Mark all: everything">Mark all</button>
+    <h2 class="bsky-nav-bar-panel-title">${escapeHtml(title)}</h2>
+    ${button}
   </div>
   <ul class="bsky-nav-bar-list"></ul>
-  <p class="bsky-nav-bar-empty">Nothing new</p>`;
+  <p class="bsky-nav-bar-empty">${escapeHtml(empty)}</p>`;
+
+/** The panel of What's new. */
+export const PANEL_HTML = panelHtml({
+  title: "What's new",
+  button:
+    '<button type="button" class="bsky-nav-bar-clear" data-bar-action="clear-all" aria-label="Mark all: everything">Mark all</button>',
+  empty: 'Nothing new',
+});
 
 /** "2 new trending topics: One · Another" */
 const titleAndNames = ({ title, snippet }) => [title, snippet].filter(Boolean).join(': ');
@@ -319,7 +372,7 @@ export function summaryHtml({ count, newest, groups, isOpen, isTaskbar }) {
   return `<span class="bsky-nav-bar-count">${count} new</span> <span class="bsky-nav-bar-newest">${escapeHtml(news)}</span>`;
 }
 
-const TRENDING_SVG =
+export const TRENDING_SVG =
   '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8M15 7h6v6"/></svg>';
 const iconSvg = (path, attrs = '') =>
   `<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"${attrs}><path d="${path}"/></svg>`;

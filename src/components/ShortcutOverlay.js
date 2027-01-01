@@ -1,5 +1,6 @@
 // ShortcutOverlay.js - Keyboard shortcuts help modal
 
+import { hasTopicsBar } from '../bar/tickerTopics.js';
 import { announceToScreenReader, escapeHtml, getAnimationDuration } from '../utils.js';
 
 /**
@@ -7,6 +8,7 @@ import { announceToScreenReader, escapeHtml, getAnimationDuration } from '../uti
  * Each category can specify which contexts it applies to:
  * - contexts: ['feed', 'post', 'profile'] = show in these contexts
  * - contexts: null or undefined = show in all contexts (global)
+ * A category or shortcut with `when(config)` shows only if the settings say so.
  */
 const SHORTCUTS = {
   'Global Navigation': {
@@ -25,6 +27,7 @@ const SHORTCUTS = {
       { keys: ['Alt+B'], description: 'Collapse/expand left sidebar' },
       { keys: ['Alt+w'], description: 'Watched threads' },
       { keys: ['b'], description: "Go to what's new in the status bar, or close it" },
+      { keys: ['t'], description: 'Go to the list of trending topics, or close it', when: hasTopicsBar },
     ],
   },
   "What's New (in the status bar)": {
@@ -42,6 +45,7 @@ const SHORTCUTS = {
       { keys: ['x'], description: 'Remove row, or mark all of a group' },
       { keys: ['W'], description: 'Watch menu of the reply, or the thread' },
       { keys: ['w', 'M'], description: 'Watch / mute the new trending topic' },
+      { keys: ['x'], description: 'Dismiss the new trending topic' },
       { keys: ['b', 'Esc'], description: 'Close' },
     ],
   },
@@ -93,7 +97,8 @@ const SHORTCUTS = {
       { keys: ['Alt+C'], description: 'Clean screenshot of the whole thread' },
       { keys: ['v'], description: 'Full-screen post view' },
       { keys: ['V'], description: 'Reader mode (thread)' },
-      { keys: ['t'], description: 'Show or hide sidecar' },
+      { keys: ['t', 'T'], description: 'Show or hide sidecar', when: (config) => !hasTopicsBar(config) },
+      { keys: ['T'], description: 'Show or hide sidecar', when: hasTopicsBar },
       { keys: ['a'], description: 'Show author hover card' },
       { keys: ['A'], description: 'Open author profile' },
     ],
@@ -115,6 +120,19 @@ const SHORTCUTS = {
       { keys: ['"'], description: 'Toggle hide read' },
       { keys: [','], description: 'Refresh items' },
       { keys: ['.'], description: 'Toggle read status' },
+    ],
+  },
+  'Trending Topics (in the status bar)': {
+    contexts: null, // The bar is on every page
+    when: hasTopicsBar,
+    shortcuts: [
+      { keys: ['j', '↓'], description: 'Next topic' },
+      { keys: ['k', '↑'], description: 'Previous topic' },
+      { keys: ['Enter'], description: "Open the topic's page" },
+      { keys: ['w'], description: 'Watch the topic, or stop' },
+      { keys: ['M'], description: 'Mute the topic' },
+      { keys: ['x'], description: 'Dismiss the topic' },
+      { keys: ['t', 'Esc'], description: 'Close the list' },
     ],
   },
   'Trending Topics': {
@@ -314,6 +332,7 @@ export class ShortcutOverlay {
    * Check if a category should be shown for the current context
    */
   shouldShowCategory(category) {
+    if (category.when && !category.when(this.config)) return false;
     const contexts = category.contexts;
     // null/undefined means show in all contexts
     if (!contexts) return true;
@@ -331,7 +350,7 @@ export class ShortcutOverlay {
         <div class="shortcut-category">
           <h3 class="shortcut-category-title">${name}</h3>
           <dl class="shortcut-list">
-            ${category.shortcuts.map((s) => this.renderShortcut(s)).join('')}
+            ${category.shortcuts.filter(({ when }) => !when || when(this.config)).map((s) => this.renderShortcut(s)).join('')}
           </dl>
         </div>
       `)

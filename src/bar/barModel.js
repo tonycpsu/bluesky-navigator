@@ -220,17 +220,21 @@ function topicGroup(record, nowMs, postOptions, read) {
   );
 }
 
+/** What is shown of a trending topic, and where its page is. */
+export function trendFields({ topicId, name, description, category, link }) {
+  const isOurs = safeAppPath(link) !== '#';
+  return {
+    name: textOf(name) || topicId,
+    text: textOf(description) || textOf(category),
+    href: safeAppPath(isOurs ? link : `/profile/${TRENDING_DID}/feed/${topicId}`),
+  };
+}
+
 /** The row of a trending topic. There is no post to read; it is no longer new once it is watched. */
 function trendRow(trend, isWatched, nowMs) {
-  const { topicId, link, at } = trend;
-  const isOurs = safeAppPath(link) !== '#';
-  const fields = {
-    url: isOurs ? link : `/profile/${TRENDING_DID}/feed/${topicId}`,
-    name: textOf(trend.name) || topicId,
-    snippet: textOf(trend.description) || textOf(trend.category),
-    at,
-    isRead: isWatched,
-  };
+  const { topicId, at } = trend;
+  const { name, text, href } = trendFields(trend);
+  const fields = { url: href, name, snippet: text, at, isRead: isWatched };
   return { ...row(`trend:${topicId}`, 'trend', fields, nowMs), trend };
 }
 

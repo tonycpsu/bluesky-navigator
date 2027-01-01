@@ -9,8 +9,10 @@ import {
   addAnnounced,
   announcedList,
   currentAnnounced,
+  markMatches,
   withoutEntries,
 } from './announcedTopics.js';
+import { addDismissed, currentDismissed, noteDismissed } from './dismissedTopics.js';
 import { createTabClaim } from './tabClaim.js';
 import { matchToasts, newTopicsToast, topicDigestToast } from './topicCopy.js';
 import { TOPIC_MUTES_GM_KEY } from './topicMuteRemote.js';
@@ -33,6 +35,7 @@ import {
   hidePostsBy,
   isDue,
   isLiveTopic,
+  laterOf,
   markPostsSeen,
   markReported,
   mergeTopicMaps,
@@ -41,7 +44,13 @@ import {
   unreported,
 } from './topicRecords.js';
 import { TOPIC_WATCHES_GM_KEY } from './topicRemote.js';
-import { holdMatches, noteTrends, takeHeldMatches, takeHourlyDigest } from './topicTrends.js';
+import {
+  holdMatches,
+  matchesFilters,
+  noteTrends,
+  takeHeldMatches,
+  takeHourlyDigest,
+} from './topicTrends.js';
 
 /** Dispatched on `document` when the watched or muted topics, the trends or the status change. */
 export const TOPICS_CHANGED_EVENT = 'bsky-nav-topics-changed';
@@ -54,6 +63,8 @@ const MEMORY_GM_KEY = 'bluesky_navigator_topic_memory';
 const OPENED_GM_KEY = 'bluesky_navigator_topic_opened';
 /** GM storage key for the new topics announced in the last day (see `addAnnounced`). */
 const ANNOUNCED_GM_KEY = 'bluesky_navigator_topic_announced';
+/** GM storage key for the topics the reader has dismissed (see `addDismissed`). */
+const DISMISSED_GM_KEY = 'bluesky_navigator_topic_dismissed';
 /** GM storage key for the claim of the tab about to take the held matches. */
 const MATCHES_CLAIM_GM_KEY = 'bluesky_navigator_topic_matches_claim';
 /** GM storage key for the claim of the tab about to report what is due. */
@@ -91,6 +102,8 @@ export class TopicService {
     // Whether topics are on by the settings this tab loaded or saved
     this.tabEnabled = false;
     this.alertsOn = false;
+    // Whether `getAnnounced` gives only the topics that matched the filters
+    this.matchesOnly = false;
     this.filters = NO_FILTERS;
     this.toastsOn = false;
     // Whether to search for more posts on the watched topics, and for replies to theirs
@@ -146,13 +159,15 @@ export class TopicService {
    * @param {object} options.source from `createTopicSource`
    * @param {boolean} options.enabled
    * @param {boolean} options.alertsOn whether to alert about new trending topics
+   * @param {boolean} [options.matchesOnly] whether `getAnnounced` gives only those that matched the
+   *   filters, as the others are shown elsewhere
    * @param {{keywords: string[], categories: string[]}} options.filters
    * @param {boolean} options.toastsOn
    * @param {boolean} [options.searchOn] whether to search for posts that quote a watched topic's
    *   posts or share its links
    * @param {boolean} [options.repliesOn] whether to search for replies to a watched topic's posts
    * @param {() => {enabled: boolean, alertsOn: boolean, filters: object, toastsOn: boolean,
-   *   searchOn?: boolean, repliesOn?: boolean}} options.getSettings the same settings as stored
+   *   matchesOnly?: boolean, searchOn?: boolean, repliesOn?: boolean}} options.getSettings the same settings as stored
    *   now, which another tab may have saved
    * @param {() => string[]} [options.getTagReads] the ids of the topics to read for tags after the
    *   watched ones, in order (see `TopicPoller`); none while nothing is collected
@@ -172,6 +187,7 @@ export class TopicService {
     source,
     enabled,
     alertsOn,
+    matchesOnly = false,
     filters,
     toastsOn,
     searchOn = false,
@@ -252,7 +268,7 @@ export class TopicService {
       timers,
       visibility,
     });
-    this.applyConfig({ enabled, alertsOn, filters, toastsOn, searchOn, repliesOn });
+    this.applyConfig({ enabled, alertsOn, matchesOnly, filters, toastsOn, searchOn, repliesOn });
     if (!visibility.isHidden()) this._scheduleCatchUp();
   }
 
@@ -332,7 +348,8 @@ export class TopicService {
 
   /**
    * The new trending topics announced in the last 24 hours, by any tab, that the reader hasn't
-   * looked at, dismissed, watched or muted since. None while alerts for new topics are off.
+   * looked at, dismissed, watched or muted since. None while alerts for new topics are off. With
+   * `matchesOnly` the others are left out here, but stay stored for when that is off.
    * @param {Set<string>} [keptIds] topics to give also if they are watched
    * @returns {object[]} as from `currentAnnounced`
    */
@@ -340,10 +357,11 @@ export class TopicService {
     if (!this.enabled || !this.alertsOn) return [];
     this._refresh();
     const held = this.holds.flatMap(({ announced }) => announced ?? []);
-    const excluded = [...this._watchedOrMutedIds()].filter(
-      (id) => !keptIds.has(id) || this.isMuted(id)
+    const excluded = [...this._unwantedIds()].filter(
+      (id) => !keptIds.has(id) || this.isMuted(id) || this.isDismissed(id)
     );
-    return withoutEntries(this._storedAnnounced(new Set(excluded)), held);
+    const listed = withoutEntries(this._storedAnnounced(new Set(excluded)), held);
+    return this.matchesOnly ? listed.filter((t) => t.isMatch) : listed;
   }
 
   /**
@@ -546,9 +564,25 @@ export class TopicService {
     if (this._dropAnnounced(entries)) this._changed();
   }
 
+  /** Whether the reader has dismissed a topic that trends, or did in the last 7 days. */
+  isDismissed(topicId) {
+    return this._dismissedIds().includes(topicId);
+  }
+
+  /**
+   * Take a topic out of the topics bar and the announced topics as long as it trends. It isn't
+   * muted, and a watch on it goes on.
+   * @param {string} topicId
+   */
+  dismissTopic(topicId) {
+    this._write(DISMISSED_GM_KEY, addDismissed(this._read(DISMISSED_GM_KEY), topicId, this.now()));
+    this._dropAnnounced(this._storedAnnounced().filter((t) => t.topicId === topicId));
+    this._changed();
+  }
+
   /** Drop the announced topics that are watched or muted: ending that later is no news of them. */
   settleAnnounced() {
-    this.dismissAnnounced(new Set(this._watchedOrMutedIds()));
+    this.dismissAnnounced(this._unwantedIds());
   }
 
   /**
@@ -558,9 +592,41 @@ export class TopicService {
    */
   trendsOpened() {
     this.visitBoundary = this._nextVisitBoundary();
-    const visit = { boundary: this.visitBoundary, lastOpenedAt: this._nowIso() };
+    const { listedAt } = this._read(OPENED_GM_KEY) ?? {};
+    const visit = { boundary: this.visitBoundary, lastOpenedAt: this._nowIso(), listedAt };
     this._write(OPENED_GM_KEY, visit);
     this.dismissAnnounced();
+  }
+
+  /**
+   * Note that the reader has seen these topics in the list of the topics bar: they are new no longer,
+   * and neither are those that first appeared before the latest of them. The announced ones are news
+   * no longer either, now or with a later digest, except for the matches.
+   * @param {string[]} topicIds
+   */
+  topicsListed(topicIds) {
+    const { ids } = this._remembered();
+    const at = topicIds.reduce((latest, id) => laterOf(latest, ids[id]?.firstSeenAt), null);
+    if (at) {
+      const visit = this._read(OPENED_GM_KEY);
+      this.visitBoundary = laterOf(this.visitBoundary, at);
+      // The time of the topics, not now: others may have come since the list was drawn
+      this._write(OPENED_GM_KEY, {
+        boundary: laterOf(visit?.boundary, at),
+        lastOpenedAt: laterOf(visit?.lastOpenedAt, at),
+        listedAt: laterOf(visit?.listedAt, at),
+      });
+    }
+    const listed = new Set(topicIds);
+    this._dropAnnounced(this._storedAnnounced().filter((t) => listed.has(t.topicId) && !t.isMatch));
+    this._changed();
+  }
+
+  /** Whether the list of the topics bar has shown a topic, or one that first appeared after it. */
+  _wasListed(topicId) {
+    const { ids } = this._remembered();
+    const listedMs = Date.parse(this._read(OPENED_GM_KEY)?.listedAt);
+    return Date.parse(ids[topicId]?.firstSeenAt) <= listedMs;
   }
 
   // Poller callbacks. They can still come after topics are turned off, here or in another tab,
@@ -581,14 +647,18 @@ export class TopicService {
     this._write(TRENDING_GM_KEY, { ...this._trending(), trends });
     this._tell(this.trendsListeners, trends);
     this._refresh();
+    const trendingIds = new Set(trends.map((t) => t.topicId));
+    const dismissed = noteDismissed(this._read(DISMISSED_GM_KEY), trendingIds, this.now());
+    if (dismissed) this._write(DISMISSED_GM_KEY, dismissed);
     const { memory, matches } = noteTrends(this._read(MEMORY_GM_KEY), trends, {
       nowMs: this.now(),
       filters: this.filters,
-      excludedIds: this._watchedOrMutedIds(),
+      excludedIds: this._unwantedIds(),
       alertsOn: this.alertsOn,
     });
     // Stored first, so that matches found while the page is hidden are shown later
     if (memory) this._write(MEMORY_GM_KEY, holdMatches(memory, matches, this.now()));
+    this._markLateMatches(trends);
     this._changed();
     this._showMatches();
   }
@@ -667,7 +737,7 @@ export class TopicService {
       if (!this._canReport() || !this.alertsOn) return null;
       const before = this._read(MEMORY_GM_KEY);
       this._refresh();
-      const excludedIds = this._watchedOrMutedIds();
+      const excludedIds = this._unwantedIds();
       const taken = takeHeldMatches(before, { nowMs: this.now(), excludedIds });
       return taken.memory === before ? null : taken;
     };
@@ -676,7 +746,7 @@ export class TopicService {
     const taken = take();
     if (!taken) return [];
     this._write(MEMORY_GM_KEY, taken.memory);
-    this._announce(taken.matches);
+    this._announce(taken.matches.map((trend) => ({ ...trend, isMatch: true })));
     return taken.matches;
   }
 
@@ -852,7 +922,7 @@ export class TopicService {
     const digest = this._newTopicsDigest();
     if (!digest || digest.topics.length === 0) return null;
     this._write(MEMORY_GM_KEY, digest.memory);
-    this._announce(digest.topics);
+    this._announce(digest.topics.filter((t) => t.isMatch || !this._wasListed(t.topicId)));
     return newTopicsToast(digest.topics, this.now());
   }
 
@@ -873,6 +943,15 @@ export class TopicService {
     return true;
   }
 
+  /** Mark the announced topics that match the filters now. */
+  _markLateMatches(trends) {
+    if (!this.alertsOn) return;
+    const matching = trends.filter((trend) => matchesFilters(trend, this.filters));
+    const matchIds = new Set(matching.map((t) => t.topicId));
+    const marked = markMatches(this._storedAnnounced(), matchIds);
+    if (marked) this._write(ANNOUNCED_GM_KEY, announcedList(marked));
+  }
+
   /** Add new topics to the announced ones. */
   _announce(trends) {
     if (trends.length === 0) return;
@@ -889,7 +968,7 @@ export class TopicService {
     if (!before || !this._canReport() || !this.alertsOn) return null;
     // A topic may have been muted in another tab while this one waited to alert
     this._refresh();
-    const digest = takeHourlyDigest(before, this.now(), this._watchedOrMutedIds());
+    const digest = takeHourlyDigest(before, this.now(), this._unwantedIds());
     return digest.memory === before ? null : digest;
   }
 
@@ -929,9 +1008,10 @@ export class TopicService {
   }
 
   /** Take on settings, starting or stopping the checks. */
-  _applySettings({ enabled, alertsOn, filters, toastsOn, searchOn, repliesOn }) {
+  _applySettings({ enabled, alertsOn, matchesOnly, filters, toastsOn, searchOn, repliesOn }) {
     this.enabled = this.tabEnabled && Boolean(enabled);
     this.alertsOn = Boolean(alertsOn);
+    this.matchesOnly = Boolean(matchesOnly);
     this.filters = filters ?? NO_FILTERS;
     this.toastsOn = Boolean(toastsOn);
     this.searchOn = Boolean(searchOn);
@@ -969,7 +1049,13 @@ export class TopicService {
   }
 
   _storedTexts() {
-    const keys = [TOPIC_WATCHES_GM_KEY, TOPIC_MUTES_GM_KEY, TRENDING_GM_KEY, ANNOUNCED_GM_KEY];
+    const keys = [
+      TOPIC_WATCHES_GM_KEY,
+      TOPIC_MUTES_GM_KEY,
+      TRENDING_GM_KEY,
+      ANNOUNCED_GM_KEY,
+      DISMISSED_GM_KEY,
+    ];
     return keys.map((key) => this.getValue(key, null));
   }
 
@@ -1097,9 +1183,14 @@ export class TopicService {
     return Object.values(this.map).filter(isLiveTopic);
   }
 
-  /** The topics that are never announced as new. */
-  _watchedOrMutedIds() {
-    return new Set([...this._liveTopics(), ...liveMutes(this.mutes)].map((r) => r.topicId));
+  _dismissedIds() {
+    return currentDismissed(this._read(DISMISSED_GM_KEY), this.now()).map((t) => t.topicId);
+  }
+
+  /** The topics that are never announced as new: those watched, muted or dismissed. */
+  _unwantedIds() {
+    const records = [...this._liveTopics(), ...liveMutes(this.mutes)];
+    return new Set([...records.map((r) => r.topicId), ...this._dismissedIds()]);
   }
 
   _nowIso() {

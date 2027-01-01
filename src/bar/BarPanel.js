@@ -1,12 +1,16 @@
-// The list in the notification bar's panel: its elements, the keyboard focus in it and what stays
-// in place as it changes. What is listed, and what the keys and buttons do, is in
-// NotificationBar.js.
+// The list in a panel above the status bar, What's new or the topics: its elements, the keyboard focus
+// in it and what stays in place as it changes. What is listed, and what the keys and buttons do, is in
+// NotificationBar.js and TopicsList.js. Only one of the two is open at a time.
 
 import { BAR_CHANGED_EVENT } from '../components/followCenterColumn.js';
-import { PANEL_HTML } from './barHtml.js';
 
-export const PANEL_ID = 'bsky-nav-bar-panel';
-/** The panel's height, 0 while it is closed: messages at the bottom of the page go above it. */
+const PANEL_CLASS = 'bsky-nav-bar-panel';
+const TOP_CLASS = 'bsky-nav-bar-panel-top';
+/** The open panel, if it stands on the status bar. */
+export const BOTTOM_PANEL_SELECTOR = `.${PANEL_CLASS}:not([hidden], .${TOP_CLASS})`;
+/** The open panel, if it hangs from the toolbar at the top of the page. */
+export const TOP_PANEL_SELECTOR = `.${TOP_CLASS}:not([hidden])`;
+/** The height of the first, 0 while there is none: messages at the bottom of the page go above it. */
 const HEIGHT_VAR = '--bsky-nav-bar-panel-height';
 const SLOT = 'data-bar-slot';
 const FOCUSABLE = 'a, button:not([data-bar-action="fold"])';
@@ -58,12 +62,15 @@ function rebuild(el, fresh) {
 export class BarPanel {
   /**
    * @param {object} options
+   * @param {string} options.id the element's
+   * @param {string} options.label what screen readers call it
+   * @param {string} options.html as from `panelHtml`
    * @param {(item: object, how: {isWaiting: boolean}) => void} options.onCurrent called when
    *   another item gets the focus. `isWaiting`: the reader didn't go to it, but was put there, as
    *   the one before is gone; called again without it once they do
    * @param {() => void} options.onLeave called when the focus has left the panel
    */
-  constructor({ onCurrent, onLeave }) {
+  constructor({ id, label, html, onCurrent, onLeave }) {
     this.onCurrent = onCurrent;
     /** The items shown, as `barItems` gives them, and the element and markup of each by id. */
     this.items = [];
@@ -83,22 +90,26 @@ export class BarPanel {
     this.anchorId = null;
     /** By how much `_holdScroll` has lowered the list since it was last fitted. */
     this.loweredPx = 0;
+    /** Whether it hangs from the toolbar: its height then moves no row (see `setTop`). */
+    this.isTop = false;
     /** Whether the last pointer that came was a finger: its tap leaves `:hover` behind. */
     this.isTouched = false;
 
     this.el = document.createElement('section');
-    this.el.id = PANEL_ID;
-    this.el.className = 'bsky-nav-bar-panel';
+    this.el.id = id;
+    this.el.className = PANEL_CLASS;
     this.el.hidden = true;
-    this.el.setAttribute('aria-label', "What's new");
+    this.el.setAttribute('aria-label', label);
     // The focus lands here when there is no item left
     this.el.tabIndex = -1;
-    this.el.innerHTML = PANEL_HTML;
+    this.el.innerHTML = html;
     this.top = this.el.querySelector('.bsky-nav-bar-top');
     this.list = this.el.querySelector('.bsky-nav-bar-list');
     this.empty = this.el.querySelector('.bsky-nav-bar-empty');
     new window.ResizeObserver(() => {
-      document.documentElement.style.setProperty(HEIGHT_VAR, `${this.el.offsetHeight}px`);
+      // As one panel takes the place of the other, both tell of it, in any order
+      const height = document.querySelector(BOTTOM_PANEL_SELECTOR)?.offsetHeight ?? 0;
+      document.documentElement.style.setProperty(HEIGHT_VAR, `${height}px`);
       document.dispatchEvent(new window.CustomEvent(BAR_CHANGED_EVENT));
     }).observe(this.el);
     this.el.addEventListener('pointerenter', (event) => {
@@ -120,6 +131,13 @@ export class BarPanel {
       // Also as Tab goes through its controls, or the window gets the focus back
       if (this.waitingId !== item.id) this._tell(item);
     });
+  }
+
+  /** Say whether it hangs from the toolbar at the top, not stands on the status bar. */
+  setTop(isTop) {
+    this.isTop = isTop;
+    this.el.classList.toggle(TOP_CLASS, isTop);
+    if (!isTop) this.el.style.maxHeight = '';
   }
 
   /** Whether the keyboard focus is in the panel. */
@@ -440,8 +458,8 @@ export class BarPanel {
    * Leave the first of these that is left where it was on the screen, by scrolling. With `isExact`
    * also where the list can't be scrolled so far. The panel stands on the bar: as rows above go, the
    * list gets lower, so that its top comes down, and higher again as they come back; with `grows` it
-   * also gets higher for a line that has come above the row. With `isFixed` it does neither. If too
-   * little follows, there is room below.
+   * also gets higher for a line that has come above the row. With `isFixed`, and where the panel hangs
+   * from the toolbar, it does neither. If too little follows, there is room below.
    */
   _holdScroll(anchors, { isExact, grows = false, isFixed = false }) {
     const { list } = this;
@@ -453,7 +471,7 @@ export class BarPanel {
     let target = list.scrollTop + moved;
     if (isExact) {
       const room = grows ? Math.max(moved, 0) : this.loweredPx;
-      const byPx = isFixed ? 0 : target < 0 ? target : Math.min(target, room);
+      const byPx = isFixed || this.isTop ? 0 : target < 0 ? target : Math.min(target, room);
       if (byPx !== 0) target -= this._changeHeight(byPx);
       // Not `scrollHeight`, which is no less than the list's own height
       const end = list.lastElementChild.getBoundingClientRect().bottom + list.scrollTop;

@@ -29,8 +29,9 @@ default 5, and should never cycle to next if it's still scrolling a long descrip
 - **Line:** the trending icon, the name in bold, the description. Without a description, the
   category; with neither, the name alone. The name and "new" stay in place while the description
   scrolls; a name over half the line is cut, with all of it in the tooltip. **(call)**
-- **Timing:** a topic stays for the set seconds. If its description doesn't fit: wait 1 s, scroll once to the
-  end at 40 px/s, wait 1 s. The next topic comes when both the seconds and the scrolling are done.
+- **Timing:** a topic stays for the set seconds. If its description doesn't fit: wait 2 s
+  plus 50 ms per character of the name (5 s at most), scroll once to the
+  end at 40 px/s, wait 2.5 s. The next topic comes when both the seconds and the scrolling are done.
   It rolls up into view from below, as the one before leaves at the top.
 - **One topic:** no rolling. A long text scrolls again each time its seconds are over, from the start.
   **(call)**

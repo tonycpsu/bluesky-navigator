@@ -111,6 +111,7 @@ class UIManager {
               <div id="globalPreferencesIndicator" class="toolbar-icon" title="Settings"><img class="indicator-image preferences-icon-overlay" src="${icons.preferencesOutline}"/></div>
             </div>
           </div>
+          <div class="bsky-nav-topics-place"><div class="bsky-nav-bar-topics" hidden></div></div>
         </div>
       </div>
     `);
@@ -121,6 +122,7 @@ class UIManager {
       tasks: find('.bsky-nav-bar-tasks'),
       info: find('.bsky-nav-bar-info'),
       controls: find('.bsky-nav-bar-controls'),
+      topics: find('.bsky-nav-bar-topics'),
     };
     this.pageName = find('.bsky-nav-bar-page-name');
     this.statusBar.find('#globalPreferencesIndicator').on('click', () => this.config.open());

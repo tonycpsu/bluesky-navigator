@@ -320,3 +320,23 @@ test('memory without held matches, or with malformed ones, has none to take', ()
   }
   assert.deepEqual(take(null), { memory: null, matches: [] });
 });
+
+test('a pending topic that matches by then, or once did, is marked until the digest', () => {
+  const found = note(baseline(), [trend('a', { name: 'Iran a' })]);
+  const held = holdMatches(found.memory, found.matches, T0);
+  const late = take(held, { nowMs: T0 + DAY + MIN }).memory;
+  const waiting = note(late, [trend('a'), trend('b'), trend('c')], { nowMs: T0 + DAY + 2 * MIN });
+  const renamed = [trend('a'), trend('b', { name: 'Iran b' }), trend('c')];
+  const { memory, matches } = note(waiting.memory, renamed, { nowMs: T0 + DAY + 12 * MIN });
+  // No alert of their own: they are not new any more
+  assert.deepEqual(matches, []);
+  const { topics } = takeHourlyDigest(memory, T0 + DAY + 70 * MIN);
+  assert.deepEqual(
+    topics.map((t) => [t.topicId, Boolean(t.isMatch)]),
+    [
+      ['a', true],
+      ['b', true],
+      ['c', false],
+    ]
+  );
+});

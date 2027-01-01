@@ -127,9 +127,9 @@ export function matchesFilters(trend, { keywords = [], categories = [] } = {}) {
  * @param {object[]} trends Trend[]
  * @param {{nowMs: number, filters: {keywords: string[], categories: string[]},
  *   excludedIds: Set<string>, alertsOn: boolean}} options `excludedIds` are topics never to alert
- *   about: the watched and the muted ones
+ *   about: the watched, muted and dismissed ones
  * @returns {{memory: object|null|undefined, matches: object[]}} `matches` are the new topics
- *   to alert about now; other new ones wait in `memory.pending`
+ *   to alert about now; other new ones wait in `memory.pending`, with `isMatch` once they match
  */
 export function noteTrends(memory, trends, { nowMs, filters, excludedIds, alertsOn }) {
   const known = isMemory(memory)
@@ -149,7 +149,10 @@ export function noteTrends(memory, trends, { nowMs, filters, excludedIds, alerts
     const { topicId } = trend;
     const isNew = !Object.hasOwn(ids, topicId);
     ids[topicId] = { firstSeenAt: ids[topicId]?.firstSeenAt ?? nowIso, lastSeenAt: nowIso };
-    if (pending.has(topicId)) pending.set(topicId, pendingEntry(trend, nowMs));
+    if (pending.has(topicId)) {
+      const isMatch = pending.get(topicId).isMatch || matchesFilters(trend, filters);
+      pending.set(topicId, pendingEntry(isMatch ? { ...trend, isMatch } : trend, nowMs));
+    }
     if (first || !isNew || !alertsOn || excludedIds.has(topicId)) continue;
     if (matchesFilters(trend, filters)) {
       matches.push(trend);
@@ -184,7 +187,8 @@ export function holdMatches(memory, matches, nowMs) {
 }
 
 /**
- * Take the matches being held. Those held for over 24 hours join the pending topics instead.
+ * Take the matches being held. Those held for over 24 hours join the pending topics instead, and
+ * stay marked as matches there.
  * @param {object|null|undefined} memory as from `noteTrends`
  * @param {{nowMs: number, excludedIds: Set<string>}} options `excludedIds` are topics to leave out
  * @returns {{memory: object|null|undefined, matches: object[]}} the same memory if none are held
@@ -194,7 +198,9 @@ export function takeHeldMatches(memory, { nowMs, excludedIds }) {
   if (held.length === 0) return { memory, matches: [] };
   const wanted = held.filter(({ trend }) => !excludedIds.has(trend.topicId));
   const isFresh = ({ at }) => nowMs - Date.parse(at) <= HELD_TTL_MS;
-  const expired = wanted.filter((h) => !isFresh(h)).map(({ trend }) => pendingEntry(trend, nowMs));
+  const expired = wanted
+    .filter((h) => !isFresh(h))
+    .map(({ trend }) => pendingEntry({ ...trend, isMatch: true }, nowMs));
   return {
     memory: { ...memory, pending: [...memory.pending, ...expired], held: [] },
     matches: wanted.filter(isFresh).map(({ trend }) => trend),

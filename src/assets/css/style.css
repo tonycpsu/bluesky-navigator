@@ -7718,6 +7718,155 @@ html:is([data-bsky-nav-theme="dim"], [data-bsky-nav-theme="dark"]) .bsky-nav-bar
     inset -1px -1px 0 var(--bsky-nav-task-light);
 }
 
+/* The topics bar (src/bar/TopicTicker.js): one trending topic at a time, in a line below the row */
+/* What of it moves between the status bar and the toolbar (TopicsBarPlace.js), with the list. In the
+   toolbar it is below all else, also a feed map that is added later. */
+.bsky-nav-topics-place {
+  order: 1000;
+}
+
+div#bsky-navigator-toolbar > .bsky-nav-topics-place {
+  position: relative;
+  width: 100%;
+  font-family: var(--bsky-nav-font-family);
+}
+
+/* The link, and the bell, Mute and × of the topic beside it */
+.bsky-nav-bar-topics {
+  padding-right: 8px;
+  display: flex;
+  align-items: center;
+  border-top: 1px solid var(--bsky-nav-border);
+}
+
+.bsky-nav-bar-topics[hidden] {
+  display: none;
+}
+
+/* They keep their room, so that nothing moves as they come with the mouse or the focus */
+@media (hover: hover) and (min-width: 801px) {
+  .bsky-nav-bar-topics:not(:hover, :focus-within) > button:not([aria-pressed="true"]) {
+    opacity: 0;
+  }
+}
+
+/* On narrow screens the description needs its room, and the list has it */
+@media only screen and (max-width: 800px) {
+  .bsky-nav-bar-topics > .bsky-nav-bar-remove {
+    display: none;
+  }
+}
+
+.bsky-nav-bar-topic {
+  box-sizing: border-box;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 12px;
+  color: var(--bsky-nav-text);
+  font-size: var(--bsky-nav-font-sm);
+  line-height: 26px;
+  text-decoration: none;
+}
+
+.bsky-nav-bar-topic:hover {
+  background-color: var(--bsky-nav-bg-subtle);
+}
+
+.bsky-nav-bar-topic:focus-visible {
+  outline: var(--bsky-nav-ring-width) solid var(--bsky-nav-accent);
+  outline-offset: -2px;
+}
+
+.bsky-nav-bar-topic-icon {
+  display: flex;
+  flex: none;
+  color: var(--bsky-nav-text-medium);
+}
+
+.bsky-nav-bar-topic-view {
+  position: relative;
+  flex: 1;
+  height: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.bsky-nav-bar-topic-item {
+  display: flex;
+  height: 100%;
+  white-space: nowrap;
+}
+
+/* The one that leaves, over the one that comes */
+.bsky-nav-bar-topic-leaving {
+  position: absolute;
+  inset: 0;
+}
+
+/* The name stays in place while the description scrolls, and leaves room for it */
+.bsky-nav-bar-topic-name {
+  flex: none;
+  max-width: 50%;
+  overflow: hidden;
+  font-weight: 700;
+  text-overflow: ellipsis;
+}
+
+.bsky-nav-bar-topic-item:has(.bsky-nav-bar-topic-description:empty) .bsky-nav-bar-topic-name {
+  flex: 0 1 auto;
+  max-width: none;
+}
+
+.bsky-nav-bar-topic-new {
+  flex: none;
+  margin-left: 4px;
+  color: var(--bsky-nav-link);
+  font-size: var(--bsky-nav-font-xs);
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.bsky-nav-bar-topic-new:empty {
+  display: none;
+}
+
+.bsky-nav-bar-topic-clip {
+  flex: 1;
+  min-width: 0;
+  margin-left: 8px;
+  overflow: hidden;
+}
+
+.bsky-nav-bar-topic-description:empty,
+.bsky-nav-bar-topic-clip:has(> :empty) {
+  display: none;
+}
+
+/* As wide as it is long: TopicTicker.js compares it with its place */
+.bsky-nav-bar-topic-description {
+  display: block;
+  width: max-content;
+  color: var(--bsky-nav-text-medium);
+}
+
+.bsky-nav-bar-topics-still .bsky-nav-bar-topic-description {
+  width: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* High enough to tap */
+@media only screen and (max-width: 800px) {
+  .bsky-nav-bar-topic {
+    height: 40px;
+    line-height: 40px;
+  }
+}
+
 .bsky-nav-bar-panel {
   box-sizing: border-box;
   position: absolute;
@@ -7734,6 +7883,16 @@ html:is([data-bsky-nav-theme="dim"], [data-bsky-nav-theme="dark"]) .bsky-nav-bar
   box-shadow: 0 -4px 12px var(--bsky-nav-shadow-color);
   font-size: var(--bsky-nav-font-sm);
   line-height: 1.4;
+}
+
+/* The list of topics below the toolbar. TopicsList.js ends it above the status bar. */
+.bsky-nav-bar-panel.bsky-nav-bar-panel-top {
+  top: 100%;
+  bottom: auto;
+  z-index: 1;
+  border-bottom: 1px solid var(--bsky-nav-border);
+  border-radius: 0 0 var(--bsky-nav-radius-md) var(--bsky-nav-radius-md);
+  box-shadow: 0 4px 12px var(--bsky-nav-shadow-color);
 }
 
 .bsky-nav-bar-panel:focus {
@@ -8039,6 +8198,15 @@ button.bsky-nav-bar-main[aria-expanded="true"]::before {
 .bsky-nav-bar-trend .bsky-nav-bar-name {
   flex: 0 1 auto;
   max-width: none;
+}
+
+/* In the list of topics "new" says it */
+.bsky-nav-bar-listed-topic .bsky-nav-bar-main::before {
+  display: none;
+}
+
+.bsky-nav-bar-listed-topic .bsky-nav-bar-topic-new {
+  margin-left: 0;
 }
 
 .bsky-nav-bar-title-icon svg {

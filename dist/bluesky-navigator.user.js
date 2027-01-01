@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        bluesky-navigator
 // @description Adds Vim-like navigation, read/unread post-tracking, and other features to Bluesky
-// @version     1.0.104+740.76af2b8f
+// @version     1.0.105+741.52ead1ba
 // @author      https://bsky.app/profile/tonyc.org
 // @namespace   https://tonyc.org/
 // @match       https://bsky.app/*
@@ -53058,11 +53058,35 @@
           default: true,
           help: "List trending topics in the Watched tab on Notifications, where you can watch them for new posts"
         },
+        topicsBar: {
+          label: "Topics bar",
+          type: "checkbox",
+          default: false,
+          help: "Show the trending topics you have not muted one after the other in a line of their own, the new ones first. Click it or press t for the list of them (T then shows or hides the sidecar). What's new then lists only the new topics that match your keywords or categories",
+          showWhen: { trendingTopics: true }
+        },
+        topicsBarPosition: {
+          label: "Topics bar position",
+          type: "select",
+          options: ["Top toolbar", "Bottom status bar"],
+          default: "Bottom status bar",
+          help: "Where to show the topics bar. At the top it is below the feed map, if that is there too. Pages without a toolbar have it in the status bar",
+          showWhen: { trendingTopics: true, topicsBar: true }
+        },
+        topicsBarSeconds: {
+          label: "Seconds per topic",
+          type: "number",
+          default: 5,
+          min: 2,
+          max: 60,
+          help: "How long the topics bar shows each topic. A long description always scrolls to its end first",
+          showWhen: { trendingTopics: true, topicsBar: true }
+        },
         topicAlerts: {
           label: "Alert on new trending topics",
           type: "checkbox",
           default: false,
-          help: "Tell you in the status bar when a new topic matches the keywords or categories below, and once an hour about the other new topics. With Toast notifications on, also in a toast",
+          help: "Tell you in the status bar when a new topic matches the keywords or categories below, and once an hour about the other new topics (with the Topics bar on, those are only in that). With Toast notifications on, also in a toast",
           showWhen: { trendingTopics: true }
         },
         topicKeywords: {
@@ -63778,6 +63802,155 @@ html:is([data-bsky-nav-theme="dim"], [data-bsky-nav-theme="dark"]) .bsky-nav-bar
     inset -1px -1px 0 var(--bsky-nav-task-light);
 }
 
+/* The topics bar (src/bar/TopicTicker.js): one trending topic at a time, in a line below the row */
+/* What of it moves between the status bar and the toolbar (TopicsBarPlace.js), with the list. In the
+   toolbar it is below all else, also a feed map that is added later. */
+.bsky-nav-topics-place {
+  order: 1000;
+}
+
+div#bsky-navigator-toolbar > .bsky-nav-topics-place {
+  position: relative;
+  width: 100%;
+  font-family: var(--bsky-nav-font-family);
+}
+
+/* The link, and the bell, Mute and \xD7 of the topic beside it */
+.bsky-nav-bar-topics {
+  padding-right: 8px;
+  display: flex;
+  align-items: center;
+  border-top: 1px solid var(--bsky-nav-border);
+}
+
+.bsky-nav-bar-topics[hidden] {
+  display: none;
+}
+
+/* They keep their room, so that nothing moves as they come with the mouse or the focus */
+@media (hover: hover) and (min-width: 801px) {
+  .bsky-nav-bar-topics:not(:hover, :focus-within) > button:not([aria-pressed="true"]) {
+    opacity: 0;
+  }
+}
+
+/* On narrow screens the description needs its room, and the list has it */
+@media only screen and (max-width: 800px) {
+  .bsky-nav-bar-topics > .bsky-nav-bar-remove {
+    display: none;
+  }
+}
+
+.bsky-nav-bar-topic {
+  box-sizing: border-box;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 12px;
+  color: var(--bsky-nav-text);
+  font-size: var(--bsky-nav-font-sm);
+  line-height: 26px;
+  text-decoration: none;
+}
+
+.bsky-nav-bar-topic:hover {
+  background-color: var(--bsky-nav-bg-subtle);
+}
+
+.bsky-nav-bar-topic:focus-visible {
+  outline: var(--bsky-nav-ring-width) solid var(--bsky-nav-accent);
+  outline-offset: -2px;
+}
+
+.bsky-nav-bar-topic-icon {
+  display: flex;
+  flex: none;
+  color: var(--bsky-nav-text-medium);
+}
+
+.bsky-nav-bar-topic-view {
+  position: relative;
+  flex: 1;
+  height: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.bsky-nav-bar-topic-item {
+  display: flex;
+  height: 100%;
+  white-space: nowrap;
+}
+
+/* The one that leaves, over the one that comes */
+.bsky-nav-bar-topic-leaving {
+  position: absolute;
+  inset: 0;
+}
+
+/* The name stays in place while the description scrolls, and leaves room for it */
+.bsky-nav-bar-topic-name {
+  flex: none;
+  max-width: 50%;
+  overflow: hidden;
+  font-weight: 700;
+  text-overflow: ellipsis;
+}
+
+.bsky-nav-bar-topic-item:has(.bsky-nav-bar-topic-description:empty) .bsky-nav-bar-topic-name {
+  flex: 0 1 auto;
+  max-width: none;
+}
+
+.bsky-nav-bar-topic-new {
+  flex: none;
+  margin-left: 4px;
+  color: var(--bsky-nav-link);
+  font-size: var(--bsky-nav-font-xs);
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.bsky-nav-bar-topic-new:empty {
+  display: none;
+}
+
+.bsky-nav-bar-topic-clip {
+  flex: 1;
+  min-width: 0;
+  margin-left: 8px;
+  overflow: hidden;
+}
+
+.bsky-nav-bar-topic-description:empty,
+.bsky-nav-bar-topic-clip:has(> :empty) {
+  display: none;
+}
+
+/* As wide as it is long: TopicTicker.js compares it with its place */
+.bsky-nav-bar-topic-description {
+  display: block;
+  width: max-content;
+  color: var(--bsky-nav-text-medium);
+}
+
+.bsky-nav-bar-topics-still .bsky-nav-bar-topic-description {
+  width: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* High enough to tap */
+@media only screen and (max-width: 800px) {
+  .bsky-nav-bar-topic {
+    height: 40px;
+    line-height: 40px;
+  }
+}
+
 .bsky-nav-bar-panel {
   box-sizing: border-box;
   position: absolute;
@@ -63794,6 +63967,16 @@ html:is([data-bsky-nav-theme="dim"], [data-bsky-nav-theme="dark"]) .bsky-nav-bar
   box-shadow: 0 -4px 12px var(--bsky-nav-shadow-color);
   font-size: var(--bsky-nav-font-sm);
   line-height: 1.4;
+}
+
+/* The list of topics below the toolbar. TopicsList.js ends it above the status bar. */
+.bsky-nav-bar-panel.bsky-nav-bar-panel-top {
+  top: 100%;
+  bottom: auto;
+  z-index: 1;
+  border-bottom: 1px solid var(--bsky-nav-border);
+  border-radius: 0 0 var(--bsky-nav-radius-md) var(--bsky-nav-radius-md);
+  box-shadow: 0 4px 12px var(--bsky-nav-shadow-color);
 }
 
 .bsky-nav-bar-panel:focus {
@@ -64099,6 +64282,15 @@ button.bsky-nav-bar-main[aria-expanded="true"]::before {
 .bsky-nav-bar-trend .bsky-nav-bar-name {
   flex: 0 1 auto;
   max-width: none;
+}
+
+/* In the list of topics "new" says it */
+.bsky-nav-bar-listed-topic .bsky-nav-bar-main::before {
+  display: none;
+}
+
+.bsky-nav-bar-listed-topic .bsky-nav-bar-topic-new {
+  margin-left: 0;
 }
 
 .bsky-nav-bar-title-icon svg {
@@ -69675,7 +69867,7 @@ ${piece.url}`;
     }
     return { take, isMine, read: read2 };
   }
-  const VERSION$2 = 1;
+  const VERSION$3 = 1;
   const NEWS_TTL_MS = 7 * 24 * 60 * 60 * 1e3;
   const MAX_NEWS = 200;
   const MAX_KEPT_ANSWERS = 100;
@@ -69718,11 +69910,11 @@ ${piece.url}`;
     };
   }
   function recordFrom(stored) {
-    const isKnown = stored?.version === VERSION$2 && Array.isArray(stored.items);
+    const isKnown = stored?.version === VERSION$3 && Array.isArray(stored.items);
     const { askedAt, seenAt, newestAt, partialAt, tellSeenAt, unlooked, from: from2, items } = isKnown ? stored : { items: [] };
     const isStarted = validTime(from2?.answers) && validTime(from2?.reactions);
     return {
-      version: VERSION$2,
+      version: VERSION$3,
       askedAt: validTime(askedAt),
       seenAt: validTime(seenAt),
       newestAt: validTime(newestAt),
@@ -69840,7 +70032,7 @@ ${piece.url}`;
     }
     const isKept = (item) => timeOf$3(item.at) > oldestMs && (isAnswer(item) || !isSeen(item));
     return {
-      version: VERSION$2,
+      version: VERSION$3,
       askedAt: isoOf$1(Math.max(askedAtMs, lastAskedMs)),
       seenAt,
       newestAt: isPartial || times.length === 0 ? record.newestAt : newestAt,
@@ -80372,17 +80564,17 @@ ${piece.url}`;
       else this._tick();
     }
   }
-  const VERSION$1 = 1;
+  const VERSION$2 = 1;
   const ANNOUNCED_TTL_MS = 24 * 60 * 60 * 1e3;
   const MAX_TEXT = 200;
   function announcedList(topics) {
-    return { version: VERSION$1, topics };
+    return { version: VERSION$2, topics };
   }
   function isAnnounced(t2) {
     return [t2?.topicId, t2?.name, t2?.link, t2?.at].every((value) => typeof value === "string");
   }
   function currentAnnounced(stored, nowMs, excludedIds = /* @__PURE__ */ new Set()) {
-    if (stored?.version !== VERSION$1 || !Array.isArray(stored.topics)) return [];
+    if (stored?.version !== VERSION$2 || !Array.isArray(stored.topics)) return [];
     return stored.topics.filter(
       (t2) => isAnnounced(t2) && nowMs - Date.parse(t2.at) < ANNOUNCED_TTL_MS && !excludedIds.has(t2.topicId)
     );
@@ -80393,16 +80585,43 @@ ${piece.url}`;
   const cut = (text) => Array.from(text).slice(0, MAX_TEXT).join("");
   function addAnnounced(stored, trends, nowMs) {
     const at2 = new Date(nowMs).toISOString();
+    const current2 = currentAnnounced(stored, nowMs);
+    const matchIds = new Set([...current2, ...trends].filter((t2) => t2.isMatch).map((t2) => t2.topicId));
     const added = trends.map(({ topicId, name, link, description, category }) => ({
       topicId,
       name,
       link: link ?? "",
       at: at2,
       ...description && { description: cut(description) },
-      ...category && { category: cut(category) }
+      ...category && { category: cut(category) },
+      ...matchIds.has(topicId) && { isMatch: true }
     }));
     const addedIds = new Set(added.map((t2) => t2.topicId));
-    return announcedList([...currentAnnounced(stored, nowMs, addedIds), ...added]);
+    return announcedList([...current2.filter((t2) => !addedIds.has(t2.topicId)), ...added]);
+  }
+  function markMatches(topics, matchIds) {
+    const isLate = (t2) => !t2.isMatch && matchIds.has(t2.topicId);
+    if (!topics.some(isLate)) return null;
+    return topics.map((t2) => isLate(t2) ? { ...t2, isMatch: true } : t2);
+  }
+  const VERSION$1 = 1;
+  const OFF_LIST_MS = 7 * 24 * 60 * 60 * 1e3;
+  const isEntry = (t2) => typeof t2?.topicId === "string" && Number.isFinite(Date.parse(t2?.at));
+  const entriesOf = (stored) => stored?.version === VERSION$1 && Array.isArray(stored.topics) ? stored.topics : [];
+  function currentDismissed(stored, nowMs) {
+    return entriesOf(stored).filter((t2) => isEntry(t2) && nowMs - Date.parse(t2.at) < OFF_LIST_MS);
+  }
+  function addDismissed(stored, topicId, nowMs) {
+    const others = currentDismissed(stored, nowMs).filter((t2) => t2.topicId !== topicId);
+    return { version: VERSION$1, topics: [...others, { topicId, at: new Date(nowMs).toISOString() }] };
+  }
+  function noteDismissed(stored, trendingIds, nowMs) {
+    const current2 = currentDismissed(stored, nowMs);
+    const isSame = current2.length === entriesOf(stored).length;
+    if (isSame && !current2.some((t2) => trendingIds.has(t2.topicId))) return null;
+    const at2 = new Date(nowMs).toISOString();
+    const topics = current2.map((t2) => trendingIds.has(t2.topicId) ? { ...t2, at: at2 } : t2);
+    return { version: VERSION$1, topics };
   }
   const DIGEST_TOPICS = 3;
   const HOURLY_NAMES = 5;
@@ -80946,7 +81165,10 @@ ${piece.url}`;
       const { topicId } = trend;
       const isNew = !Object.hasOwn(ids, topicId);
       ids[topicId] = { firstSeenAt: ids[topicId]?.firstSeenAt ?? nowIso, lastSeenAt: nowIso };
-      if (pending2.has(topicId)) pending2.set(topicId, pendingEntry(trend, nowMs));
+      if (pending2.has(topicId)) {
+        const isMatch = pending2.get(topicId).isMatch || matchesFilters(trend, filters);
+        pending2.set(topicId, pendingEntry(isMatch ? { ...trend, isMatch } : trend, nowMs));
+      }
       if (first || !isNew || !alertsOn || excludedIds.has(topicId)) continue;
       if (matchesFilters(trend, filters)) {
         matches.push(trend);
@@ -80975,7 +81197,7 @@ ${piece.url}`;
     if (held.length === 0) return { memory, matches: [] };
     const wanted = held.filter(({ trend }) => !excludedIds.has(trend.topicId));
     const isFresh = ({ at: at2 }) => nowMs - Date.parse(at2) <= HELD_TTL_MS;
-    const expired = wanted.filter((h2) => !isFresh(h2)).map(({ trend }) => pendingEntry(trend, nowMs));
+    const expired = wanted.filter((h2) => !isFresh(h2)).map(({ trend }) => pendingEntry({ ...trend, isMatch: true }, nowMs));
     return {
       memory: { ...memory, pending: [...memory.pending, ...expired], held: [] },
       matches: wanted.filter(isFresh).map(({ trend }) => trend)
@@ -81000,6 +81222,7 @@ ${piece.url}`;
   const MEMORY_GM_KEY = "bluesky_navigator_topic_memory";
   const OPENED_GM_KEY = "bluesky_navigator_topic_opened";
   const ANNOUNCED_GM_KEY = "bluesky_navigator_topic_announced";
+  const DISMISSED_GM_KEY = "bluesky_navigator_topic_dismissed";
   const MATCHES_CLAIM_GM_KEY = "bluesky_navigator_topic_matches_claim";
   const ALERT_CLAIM_GM_KEY = "bluesky_navigator_topic_alert_claim";
   const TRENDING_VERSION = 1;
@@ -81019,6 +81242,7 @@ ${piece.url}`;
       this.enabled = false;
       this.tabEnabled = false;
       this.alertsOn = false;
+      this.matchesOnly = false;
       this.filters = NO_FILTERS;
       this.toastsOn = false;
       this.searchOn = false;
@@ -81056,13 +81280,15 @@ ${piece.url}`;
      * @param {object} options.source from `createTopicSource`
      * @param {boolean} options.enabled
      * @param {boolean} options.alertsOn whether to alert about new trending topics
+     * @param {boolean} [options.matchesOnly] whether `getAnnounced` gives only those that matched the
+     *   filters, as the others are shown elsewhere
      * @param {{keywords: string[], categories: string[]}} options.filters
      * @param {boolean} options.toastsOn
      * @param {boolean} [options.searchOn] whether to search for posts that quote a watched topic's
      *   posts or share its links
      * @param {boolean} [options.repliesOn] whether to search for replies to a watched topic's posts
      * @param {() => {enabled: boolean, alertsOn: boolean, filters: object, toastsOn: boolean,
-     *   searchOn?: boolean, repliesOn?: boolean}} options.getSettings the same settings as stored
+     *   matchesOnly?: boolean, searchOn?: boolean, repliesOn?: boolean}} options.getSettings the same settings as stored
      *   now, which another tab may have saved
      * @param {() => string[]} [options.getTagReads] the ids of the topics to read for tags after the
      *   watched ones, in order (see `TopicPoller`); none while nothing is collected
@@ -81082,6 +81308,7 @@ ${piece.url}`;
       source,
       enabled,
       alertsOn,
+      matchesOnly = false,
       filters,
       toastsOn,
       searchOn = false,
@@ -81158,7 +81385,7 @@ ${piece.url}`;
         timers,
         visibility
       });
-      this.applyConfig({ enabled, alertsOn, filters, toastsOn, searchOn, repliesOn });
+      this.applyConfig({ enabled, alertsOn, matchesOnly, filters, toastsOn, searchOn, repliesOn });
       if (!visibility.isHidden()) this._scheduleCatchUp();
     }
     /** Apply settings loaded or saved by this tab, starting or stopping the checks. */
@@ -81226,7 +81453,8 @@ ${piece.url}`;
     }
     /**
      * The new trending topics announced in the last 24 hours, by any tab, that the reader hasn't
-     * looked at, dismissed, watched or muted since. None while alerts for new topics are off.
+     * looked at, dismissed, watched or muted since. None while alerts for new topics are off. With
+     * `matchesOnly` the others are left out here, but stay stored for when that is off.
      * @param {Set<string>} [keptIds] topics to give also if they are watched
      * @returns {object[]} as from `currentAnnounced`
      */
@@ -81234,10 +81462,11 @@ ${piece.url}`;
       if (!this.enabled || !this.alertsOn) return [];
       this._refresh();
       const held = this.holds.flatMap(({ announced }) => announced ?? []);
-      const excluded = [...this._watchedOrMutedIds()].filter(
-        (id2) => !keptIds.has(id2) || this.isMuted(id2)
+      const excluded = [...this._unwantedIds()].filter(
+        (id2) => !keptIds.has(id2) || this.isMuted(id2) || this.isDismissed(id2)
       );
-      return withoutEntries(this._storedAnnounced(new Set(excluded)), held);
+      const listed2 = withoutEntries(this._storedAnnounced(new Set(excluded)), held);
+      return this.matchesOnly ? listed2.filter((t2) => t2.isMatch) : listed2;
     }
     /**
      * Whether a topic first appeared after the last opening of the trending list before this
@@ -81418,9 +81647,23 @@ ${piece.url}`;
       const entries = this._storedAnnounced().filter((t2) => !topicIds || topicIds.has(t2.topicId));
       if (this._dropAnnounced(entries)) this._changed();
     }
+    /** Whether the reader has dismissed a topic that trends, or did in the last 7 days. */
+    isDismissed(topicId) {
+      return this._dismissedIds().includes(topicId);
+    }
+    /**
+     * Take a topic out of the topics bar and the announced topics as long as it trends. It isn't
+     * muted, and a watch on it goes on.
+     * @param {string} topicId
+     */
+    dismissTopic(topicId) {
+      this._write(DISMISSED_GM_KEY, addDismissed(this._read(DISMISSED_GM_KEY), topicId, this.now()));
+      this._dropAnnounced(this._storedAnnounced().filter((t2) => t2.topicId === topicId));
+      this._changed();
+    }
     /** Drop the announced topics that are watched or muted: ending that later is no news of them. */
     settleAnnounced() {
-      this.dismissAnnounced(new Set(this._watchedOrMutedIds()));
+      this.dismissAnnounced(this._unwantedIds());
     }
     /**
      * Note that the trending list was opened, fixing what is new for this visit. Going back to it
@@ -81429,9 +81672,38 @@ ${piece.url}`;
      */
     trendsOpened() {
       this.visitBoundary = this._nextVisitBoundary();
-      const visit = { boundary: this.visitBoundary, lastOpenedAt: this._nowIso() };
+      const { listedAt } = this._read(OPENED_GM_KEY) ?? {};
+      const visit = { boundary: this.visitBoundary, lastOpenedAt: this._nowIso(), listedAt };
       this._write(OPENED_GM_KEY, visit);
       this.dismissAnnounced();
+    }
+    /**
+     * Note that the reader has seen these topics in the list of the topics bar: they are new no longer,
+     * and neither are those that first appeared before the latest of them. The announced ones are news
+     * no longer either, now or with a later digest, except for the matches.
+     * @param {string[]} topicIds
+     */
+    topicsListed(topicIds) {
+      const { ids } = this._remembered();
+      const at2 = topicIds.reduce((latest2, id2) => laterOf$1(latest2, ids[id2]?.firstSeenAt), null);
+      if (at2) {
+        const visit = this._read(OPENED_GM_KEY);
+        this.visitBoundary = laterOf$1(this.visitBoundary, at2);
+        this._write(OPENED_GM_KEY, {
+          boundary: laterOf$1(visit?.boundary, at2),
+          lastOpenedAt: laterOf$1(visit?.lastOpenedAt, at2),
+          listedAt: laterOf$1(visit?.listedAt, at2)
+        });
+      }
+      const listed2 = new Set(topicIds);
+      this._dropAnnounced(this._storedAnnounced().filter((t2) => listed2.has(t2.topicId) && !t2.isMatch));
+      this._changed();
+    }
+    /** Whether the list of the topics bar has shown a topic, or one that first appeared after it. */
+    _wasListed(topicId) {
+      const { ids } = this._remembered();
+      const listedMs = Date.parse(this._read(OPENED_GM_KEY)?.listedAt);
+      return Date.parse(ids[topicId]?.firstSeenAt) <= listedMs;
     }
     // Poller callbacks. They can still come after topics are turned off, here or in another tab,
     // and do nothing then.
@@ -81449,13 +81721,17 @@ ${piece.url}`;
       this._write(TRENDING_GM_KEY, { ...this._trending(), trends });
       this._tell(this.trendsListeners, trends);
       this._refresh();
+      const trendingIds = new Set(trends.map((t2) => t2.topicId));
+      const dismissed = noteDismissed(this._read(DISMISSED_GM_KEY), trendingIds, this.now());
+      if (dismissed) this._write(DISMISSED_GM_KEY, dismissed);
       const { memory, matches } = noteTrends(this._read(MEMORY_GM_KEY), trends, {
         nowMs: this.now(),
         filters: this.filters,
-        excludedIds: this._watchedOrMutedIds(),
+        excludedIds: this._unwantedIds(),
         alertsOn: this.alertsOn
       });
       if (memory) this._write(MEMORY_GM_KEY, holdMatches(memory, matches, this.now()));
+      this._markLateMatches(trends);
       this._changed();
       this._showMatches();
     }
@@ -81519,7 +81795,7 @@ ${piece.url}`;
         if (!this._canReport() || !this.alertsOn) return null;
         const before = this._read(MEMORY_GM_KEY);
         this._refresh();
-        const excludedIds = this._watchedOrMutedIds();
+        const excludedIds = this._unwantedIds();
         const taken2 = takeHeldMatches(before, { nowMs: this.now(), excludedIds });
         return taken2.memory === before ? null : taken2;
       };
@@ -81527,7 +81803,7 @@ ${piece.url}`;
       const taken = take();
       if (!taken) return [];
       this._write(MEMORY_GM_KEY, taken.memory);
-      this._announce(taken.matches);
+      this._announce(taken.matches.map((trend) => ({ ...trend, isMatch: true })));
       return taken.matches;
     }
     /**
@@ -81683,7 +81959,7 @@ ${piece.url}`;
       const digest = this._newTopicsDigest();
       if (!digest || digest.topics.length === 0) return null;
       this._write(MEMORY_GM_KEY, digest.memory);
-      this._announce(digest.topics);
+      this._announce(digest.topics.filter((t2) => t2.isMatch || !this._wasListed(t2.topicId)));
       return newTopicsToast(digest.topics, this.now());
     }
     /** The announced topics as stored now, those held for Undo included. */
@@ -81701,6 +81977,14 @@ ${piece.url}`;
       this._write(ANNOUNCED_GM_KEY, announcedList(after));
       return true;
     }
+    /** Mark the announced topics that match the filters now. */
+    _markLateMatches(trends) {
+      if (!this.alertsOn) return;
+      const matching = trends.filter((trend) => matchesFilters(trend, this.filters));
+      const matchIds = new Set(matching.map((t2) => t2.topicId));
+      const marked = markMatches(this._storedAnnounced(), matchIds);
+      if (marked) this._write(ANNOUNCED_GM_KEY, announcedList(marked));
+    }
     /** Add new topics to the announced ones. */
     _announce(trends) {
       if (trends.length === 0) return;
@@ -81715,7 +81999,7 @@ ${piece.url}`;
       const before = this._read(MEMORY_GM_KEY);
       if (!before || !this._canReport() || !this.alertsOn) return null;
       this._refresh();
-      const digest = takeHourlyDigest(before, this.now(), this._watchedOrMutedIds());
+      const digest = takeHourlyDigest(before, this.now(), this._unwantedIds());
       return digest.memory === before ? null : digest;
     }
     // Internals
@@ -81749,9 +82033,10 @@ ${piece.url}`;
       this._addSync(this.muteStore);
     }
     /** Take on settings, starting or stopping the checks. */
-    _applySettings({ enabled, alertsOn, filters, toastsOn, searchOn, repliesOn }) {
+    _applySettings({ enabled, alertsOn, matchesOnly, filters, toastsOn, searchOn, repliesOn }) {
       this.enabled = this.tabEnabled && Boolean(enabled);
       this.alertsOn = Boolean(alertsOn);
+      this.matchesOnly = Boolean(matchesOnly);
       this.filters = filters ?? NO_FILTERS;
       this.toastsOn = Boolean(toastsOn);
       this.searchOn = Boolean(searchOn);
@@ -81785,7 +82070,13 @@ ${piece.url}`;
       }, CATCH_UP_MS);
     }
     _storedTexts() {
-      const keys = [TOPIC_WATCHES_GM_KEY, TOPIC_MUTES_GM_KEY, TRENDING_GM_KEY, ANNOUNCED_GM_KEY];
+      const keys = [
+        TOPIC_WATCHES_GM_KEY,
+        TOPIC_MUTES_GM_KEY,
+        TRENDING_GM_KEY,
+        ANNOUNCED_GM_KEY,
+        DISMISSED_GM_KEY
+      ];
       return keys.map((key) => this.getValue(key, null));
     }
     /** Whether what is stored has changed since the page was last told. */
@@ -81894,9 +82185,13 @@ ${piece.url}`;
     _liveTopics() {
       return Object.values(this.map).filter(isLiveTopic);
     }
-    /** The topics that are never announced as new. */
-    _watchedOrMutedIds() {
-      return new Set([...this._liveTopics(), ...liveMutes(this.mutes)].map((r2) => r2.topicId));
+    _dismissedIds() {
+      return currentDismissed(this._read(DISMISSED_GM_KEY), this.now()).map((t2) => t2.topicId);
+    }
+    /** The topics that are never announced as new: those watched, muted or dismissed. */
+    _unwantedIds() {
+      const records = [...this._liveTopics(), ...liveMutes(this.mutes)];
+      return /* @__PURE__ */ new Set([...records.map((r2) => r2.topicId), ...this._dismissedIds()]);
     }
     _nowIso() {
       return new Date(this.now()).toISOString();
@@ -84293,16 +84588,18 @@ ${hint}`;
       rows
     );
   }
-  function trendRow(trend, isWatched, nowMs) {
-    const { topicId, link, at: at2 } = trend;
+  function trendFields({ topicId, name, description, category, link }) {
     const isOurs = safeAppPath(link) !== "#";
-    const fields = {
-      url: isOurs ? link : `/profile/${TRENDING_DID}/feed/${topicId}`,
-      name: textOf(trend.name) || topicId,
-      snippet: textOf(trend.description) || textOf(trend.category),
-      at: at2,
-      isRead: isWatched
+    return {
+      name: textOf(name) || topicId,
+      text: textOf(description) || textOf(category),
+      href: safeAppPath(isOurs ? link : `/profile/${TRENDING_DID}/feed/${topicId}`)
     };
+  }
+  function trendRow(trend, isWatched, nowMs) {
+    const { topicId, at: at2 } = trend;
+    const { name, text, href } = trendFields(trend);
+    const fields = { url: href, name, snippet: text, at: at2, isRead: isWatched };
     return { ...row(`trend:${topicId}`, "trend", fields, nowMs), trend };
   }
   function trendingGroup(announced, watchedIds, nowMs) {
@@ -84639,22 +84936,49 @@ ${hint}`;
     if (!to) return isRead ? "Read" : "";
     return isRead ? `Read, answer to ${to}` : `Answer to ${to}`;
   }
-  function trendHtml(group, { row: row2 }) {
-    const { href, name, snippet, time, isRead: isWatched } = row2;
-    const button2 = (slot, action, attrs, content) => `<button type="button" class="bsky-nav-bar-${slot}" data-bar-slot="${slot}" data-bar-action="${action}" tabindex="-1" ${attrs}>${content}</button>`;
-    const label = (text) => `aria-label="${escapeHtml(text)}"`;
-    const watch = `title="${isWatched ? "Stop watching" : "Watch for new posts"}" aria-pressed="${isWatched}" ${label(`Watch ${name}`)}`;
+  const MUTE_ICON = '<span aria-hidden="true">\u{1F6AB}</span>';
+  function trendButtonAttrs(name, isWatched) {
+    return {
+      // `aria-pressed` says whether it is watched, so the label stays the same
+      watch: {
+        title: isWatched ? "Stop watching" : "Watch for new posts",
+        "aria-pressed": String(isWatched),
+        "aria-label": `Watch ${name}`
+      },
+      mute: { title: "Mute topic", "aria-label": `Mute topic: ${name}` },
+      remove: { title: "Dismiss", "aria-label": `Dismiss: ${name}` }
+    };
+  }
+  const attrsHtml = (attrs) => Object.entries(attrs).map(([name, value]) => `${name}="${escapeHtml(value)}"`).join(" ");
+  function trendItemHtml(topic) {
+    const { id: id2, className, href, name, snippet, isWatched } = topic;
+    const { afterName = "", time = "" } = topic;
+    const { watch, mute, remove } = trendButtonAttrs(name, isWatched);
     return `
-    <li class="bsky-nav-bar-item bsky-nav-bar-trend${isWatched ? " bsky-nav-bar-read" : ""}" data-bar-key="${escapeHtml(rowId(group, row2))}">
+    <li class="bsky-nav-bar-item bsky-nav-bar-trend${className ? ` ${className}` : ""}" data-bar-key="${escapeHtml(id2)}">
       <a class="bsky-nav-bar-main" data-bar-slot="main" data-bar-focus tabindex="-1" href="${escapeHtml(href)}">
         ${span("name", name)}
+        ${afterName}
         ${span("snippet", snippet)}
-        ${span("time", time)}
+        ${time}
       </a>
-      ${button2("watch", "watch", watch, BELL_SVG)}
-      ${button2("mute", "mute", `title="Mute topic" ${label(`Mute topic: ${name}`)}`, '<span aria-hidden="true">\u{1F6AB}</span>')}
-      ${button2("remove", "remove", `title="Ignore" ${label(`Ignore: ${name}`)}`, "\xD7")}
+      ${trendButton("watch", attrsHtml(watch), BELL_SVG)}
+      ${trendButton("mute", attrsHtml(mute), MUTE_ICON)}
+      ${trendButton("remove", attrsHtml(remove), "\xD7")}
     </li>`;
+  }
+  const trendButton = (action, attrs, content) => `<button type="button" class="bsky-nav-bar-${action}" data-bar-slot="${action}" data-bar-action="${action}" tabindex="-1" ${attrs}>${content}</button>`;
+  function trendHtml(group, { row: row2 }) {
+    const { href, name, snippet, time, isRead: isWatched } = row2;
+    return trendItemHtml({
+      id: rowId(group, row2),
+      className: isWatched ? "bsky-nav-bar-read" : "",
+      href,
+      name,
+      snippet,
+      isWatched,
+      time: span("time", time)
+    });
   }
   function rowHtml(group, visible, isReading) {
     if (visible.row.kind === "trend") return trendHtml(group, visible);
@@ -84723,13 +85047,18 @@ ${hint}`;
       <a class="bsky-nav-bar-post-open" href="${escapeHtml(href)}" aria-label="Open: ${escapeHtml(name)}">Open</a>
     </div>`;
   }
-  const PANEL_HTML = `
+  const panelHtml = ({ title, button: button2 = "", empty }) => `
   <div class="bsky-nav-bar-top">
-    <h2 class="bsky-nav-bar-panel-title">What's new</h2>
-    <button type="button" class="bsky-nav-bar-clear" data-bar-action="clear-all" aria-label="Mark all: everything">Mark all</button>
+    <h2 class="bsky-nav-bar-panel-title">${escapeHtml(title)}</h2>
+    ${button2}
   </div>
   <ul class="bsky-nav-bar-list"></ul>
-  <p class="bsky-nav-bar-empty">Nothing new</p>`;
+  <p class="bsky-nav-bar-empty">${escapeHtml(empty)}</p>`;
+  const PANEL_HTML = panelHtml({
+    title: "What's new",
+    button: '<button type="button" class="bsky-nav-bar-clear" data-bar-action="clear-all" aria-label="Mark all: everything">Mark all</button>',
+    empty: "Nothing new"
+  });
   const titleAndNames = ({ title, snippet }) => [title, snippet].filter(Boolean).join(": ");
   function newestText(newest, groups) {
     if (!newest) {
@@ -85238,7 +85567,10 @@ ${hint}`;
       }
     };
   }
-  const PANEL_ID = "bsky-nav-bar-panel";
+  const PANEL_CLASS$1 = "bsky-nav-bar-panel";
+  const TOP_CLASS = "bsky-nav-bar-panel-top";
+  const BOTTOM_PANEL_SELECTOR = `.${PANEL_CLASS$1}:not([hidden], .${TOP_CLASS})`;
+  const TOP_PANEL_SELECTOR = `.${TOP_CLASS}:not([hidden])`;
   const HEIGHT_VAR = "--bsky-nav-bar-panel-height";
   const SLOT = "data-bar-slot";
   const FOCUSABLE = 'a, button:not([data-bar-action="fold"])';
@@ -85279,12 +85611,15 @@ ${hint}`;
   class BarPanel {
     /**
      * @param {object} options
+     * @param {string} options.id the element's
+     * @param {string} options.label what screen readers call it
+     * @param {string} options.html as from `panelHtml`
      * @param {(item: object, how: {isWaiting: boolean}) => void} options.onCurrent called when
      *   another item gets the focus. `isWaiting`: the reader didn't go to it, but was put there, as
      *   the one before is gone; called again without it once they do
      * @param {() => void} options.onLeave called when the focus has left the panel
      */
-    constructor({ onCurrent, onLeave }) {
+    constructor({ id: id2, label, html, onCurrent, onLeave }) {
       this.onCurrent = onCurrent;
       this.items = [];
       this.nodes = /* @__PURE__ */ new Map();
@@ -85294,19 +85629,21 @@ ${hint}`;
       this.unaskedId = null;
       this.anchorId = null;
       this.loweredPx = 0;
+      this.isTop = false;
       this.isTouched = false;
       this.el = document.createElement("section");
-      this.el.id = PANEL_ID;
-      this.el.className = "bsky-nav-bar-panel";
+      this.el.id = id2;
+      this.el.className = PANEL_CLASS$1;
       this.el.hidden = true;
-      this.el.setAttribute("aria-label", "What's new");
+      this.el.setAttribute("aria-label", label);
       this.el.tabIndex = -1;
-      this.el.innerHTML = PANEL_HTML;
+      this.el.innerHTML = html;
       this.top = this.el.querySelector(".bsky-nav-bar-top");
       this.list = this.el.querySelector(".bsky-nav-bar-list");
       this.empty = this.el.querySelector(".bsky-nav-bar-empty");
       new window.ResizeObserver(() => {
-        document.documentElement.style.setProperty(HEIGHT_VAR, `${this.el.offsetHeight}px`);
+        const height = document.querySelector(BOTTOM_PANEL_SELECTOR)?.offsetHeight ?? 0;
+        document.documentElement.style.setProperty(HEIGHT_VAR, `${height}px`);
         document.dispatchEvent(new window.CustomEvent(BAR_CHANGED_EVENT));
       }).observe(this.el);
       this.el.addEventListener("pointerenter", (event) => {
@@ -85326,6 +85663,12 @@ ${hint}`;
         this._setTabStop();
         if (this.waitingId !== item.id) this._tell(item);
       });
+    }
+    /** Say whether it hangs from the toolbar at the top, not stands on the status bar. */
+    setTop(isTop) {
+      this.isTop = isTop;
+      this.el.classList.toggle(TOP_CLASS, isTop);
+      if (!isTop) this.el.style.maxHeight = "";
     }
     /** Whether the keyboard focus is in the panel. */
     hasFocus() {
@@ -85600,8 +85943,8 @@ ${hint}`;
      * Leave the first of these that is left where it was on the screen, by scrolling. With `isExact`
      * also where the list can't be scrolled so far. The panel stands on the bar: as rows above go, the
      * list gets lower, so that its top comes down, and higher again as they come back; with `grows` it
-     * also gets higher for a line that has come above the row. With `isFixed` it does neither. If too
-     * little follows, there is room below.
+     * also gets higher for a line that has come above the row. With `isFixed`, and where the panel hangs
+     * from the toolbar, it does neither. If too little follows, there is room below.
      */
     _holdScroll(anchors, { isExact, grows = false, isFixed = false }) {
       const { list } = this;
@@ -85613,7 +85956,7 @@ ${hint}`;
       let target2 = list.scrollTop + moved;
       if (isExact) {
         const room = grows ? Math.max(moved, 0) : this.loweredPx;
-        const byPx = isFixed ? 0 : target2 < 0 ? target2 : Math.min(target2, room);
+        const byPx = isFixed || this.isTop ? 0 : target2 < 0 ? target2 : Math.min(target2, room);
         if (byPx !== 0) target2 -= this._changeHeight(byPx);
         const end = list.lastElementChild.getBoundingClientRect().bottom + list.scrollTop;
         const below = target2 + list.getBoundingClientRect().bottom - end;
@@ -96236,6 +96579,49 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       current2 = count2;
     };
   }
+  const movingActions = (panel, event) => {
+    const isPress = !event.repeat;
+    return {
+      j: () => panel.move(1),
+      ArrowDown: () => panel.move(1),
+      k: () => panel.move(-1),
+      ArrowUp: () => panel.move(-1),
+      Home: () => panel.focus(panel.items[0]?.id),
+      End: () => panel.focus(panel.items.at(-1)?.id),
+      PageDown: () => panel.page(1),
+      PageUp: () => panel.page(-1),
+      Enter: () => isPress && document.activeElement.click(),
+      " ": () => {
+        if (!document.activeElement.matches("button")) panel.page(event.shiftKey ? -1 : 1);
+        else if (isPress) document.activeElement.click();
+      },
+      // Firefox searches in the page with these
+      "/": () => {
+      },
+      "'": () => {
+      }
+    };
+  };
+  function pressPanelKey(event, { panel, actions, rowKeys, onAltW, onAction }) {
+    if (event.ctrlKey || event.metaKey) return;
+    event.stopImmediatePropagation();
+    if (event.altKey) {
+      if (event.code !== "KeyW" || event.shiftKey || event.repeat) return;
+      event.preventDefault();
+      onAltW();
+      return;
+    }
+    const all = { ...movingActions(panel, event), ...actions };
+    if (!Object.hasOwn(all, event.key)) return;
+    event.preventDefault();
+    onAction?.();
+    if (["Enter", "Escape"].includes(event.key)) ignoreHeldKey(event.key);
+    if (panel.isUnasked() && rowKeys.has(event.key)) {
+      if (!event.repeat) panel.focus();
+      return;
+    }
+    all[event.key]();
+  }
   const AHEAD = 3;
   const LIMIT = 100;
   class PostLoader {
@@ -96412,7 +96798,737 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       }
     }
   }
+  const DEFAULT_SECONDS = 5;
+  const MIN_SECONDS = 2;
+  const MAX_SECONDS = 60;
+  function hasTopicsBar(config2) {
+    return Boolean(config2.get("topicsBar") && config2.get("trendingTopics"));
+  }
+  function tickerTopics(trends, { isHidden: isHidden2, isNew, isWatched }) {
+    return trends.filter(({ topicId }) => !isHidden2(topicId)).sort((a2, b2) => a2.rank - b2.rank).map((trend) => ({
+      topicId: trend.topicId,
+      ...trendFields(trend),
+      isNew: isNew(trend.topicId),
+      isWatched: isWatched(trend.topicId),
+      trend
+    })).sort((a2, b2) => b2.isNew - a2.isNew);
+  }
+  function nextTopicId(ids, currentId, previousIds = []) {
+    const at2 = ids.indexOf(currentId);
+    if (at2 >= 0) return ids[(at2 + 1) % ids.length];
+    const before = previousIds.indexOf(currentId);
+    const following = [...previousIds.slice(before + 1), ...previousIds.slice(0, before + 1)];
+    const left = before < 0 ? void 0 : following.find((id2) => ids.includes(id2));
+    return left ?? ids[0] ?? null;
+  }
+  function tickerSeconds(value) {
+    const seconds = Number(value) || DEFAULT_SECONDS;
+    return Math.min(MAX_SECONDS, Math.max(MIN_SECONDS, seconds));
+  }
+  const TOOLBAR_ID = "bsky-navigator-toolbar";
+  class TopicsBarPlace {
+    /**
+     * @param {HTMLElement} el what moves: the line, and its list, which opens from it
+     * @param {object} options
+     * @param {(how: {isTop: boolean, isOther: boolean}) => void} options.onMoved called after each
+     *   move. `isOther`: it has changed between the toolbar and the status bar
+     */
+    constructor(el, { onMoved }) {
+      this.el = el;
+      this.home = el.parentElement;
+      this.onMoved = onMoved;
+      this.isWanted = false;
+      this.isTop = false;
+      this.toolbar = null;
+      this.isDrawn = false;
+      this.mutations = new window.MutationObserver(() => this._place());
+      this.sizes = new window.ResizeObserver((entries) => {
+        const isDrawn = entries.at(-1).contentRect.width > 0;
+        if (isDrawn === this.isDrawn) return;
+        this.isDrawn = isDrawn;
+        window.requestAnimationFrame(() => this._place());
+      });
+    }
+    /** Say whether it goes to the top. */
+    setWanted(isWanted) {
+      if (isWanted !== this.isWanted) {
+        this.isWanted = isWanted;
+        if (isWanted) this.mutations.observe(document.body, { childList: true, subtree: true });
+        else this.mutations.disconnect();
+      }
+      this._place();
+    }
+    // Internals
+    /** The toolbar of the page shown, or null. This is asked for with every change of the page. */
+    _findToolbar() {
+      const toolbar = this.isWanted ? document.getElementById(TOOLBAR_ID) : null;
+      if (toolbar !== this.toolbar) {
+        this.sizes.disconnect();
+        this.toolbar = toolbar;
+        this.isDrawn = Boolean(toolbar);
+        if (toolbar) this.sizes.observe(toolbar);
+      }
+      return this.isDrawn ? toolbar : null;
+    }
+    _place() {
+      const { el } = this;
+      const toolbar = this._findToolbar();
+      const parent = toolbar ?? this.home;
+      if (el.parentElement === parent && (!toolbar || toolbar.lastElementChild === el)) return;
+      const isTop = Boolean(toolbar);
+      const isOther = isTop !== this.isTop;
+      const focused = el.contains(document.activeElement) ? document.activeElement : null;
+      this.isTop = isTop;
+      parent.append(el);
+      focused?.focus({ preventScroll: true });
+      this.onMoved({ isTop, isOther });
+    }
+  }
+  const GROUP = { key: "topics", kind: "topics" };
+  const topicItemId = (topicId) => `topic:${topicId}`;
+  function updateListed(listed2, topics, isWatched) {
+    const now = new Map(topics.map((topic) => [topic.topicId, topic]));
+    const listedIds = new Set(listed2.map(({ topicId }) => topicId));
+    return [
+      ...listed2.map((topic) => ({
+        ...now.get(topic.topicId) ?? { ...topic, isWatched: isWatched(topic.topicId) },
+        isNew: topic.isNew
+      })),
+      ...topics.filter(({ topicId }) => !listedIds.has(topicId))
+    ];
+  }
+  function topicItems(topics, isHidden2) {
+    return topics.filter(({ topicId }) => !isHidden2(topicId)).map((topic) => {
+      const id2 = topicItemId(topic.topicId);
+      return { id: id2, group: GROUP, row: { key: id2 }, topic, html: topicHtml(id2, topic) };
+    });
+  }
+  function topicHtml(id2, { name, text, href, isNew, isWatched }) {
+    const mark = isNew ? "new" : "";
+    return trendItemHtml({
+      id: id2,
+      className: "bsky-nav-bar-listed-topic",
+      href,
+      name,
+      snippet: text,
+      isWatched,
+      afterName: `<span class="bsky-nav-bar-topic-new" data-bar-slot="new">${escapeHtml(mark)}</span>`
+    });
+  }
+  const TOGGLE_TOPICS_EVENT = "bsky-nav-toggle-topics";
+  const LIST_ID = "bsky-nav-topics-list";
+  const MIN_ROOM = 200;
+  const ROW_KEYS$1 = /* @__PURE__ */ new Set(["Enter", "w", "M", "x"]);
+  const isBrowserClick = (event) => event.ctrlKey || event.metaKey || event.shiftKey || event.altKey;
+  class TopicsList {
+    /**
+     * @param {object} options
+     * @param {() => Element|null} options.closeOther closes What's new; gives what had the focus before
+     *   the reader went there, if they were in it
+     * @param {(isOpen: boolean) => void} options.onToggle
+     * @param {(event: MouseEvent, topic: object) => void} options.onFollow a click that opens the page
+     *   of a topic here
+     * @param {(topic: object) => void} options.onWatch
+     * @param {(topic: object) => boolean} options.onMute false if it can't be muted
+     * @param {(topic: object) => void} options.onDismiss
+     * @param {(topicIds: string[]) => void} options.onSeen called with all it listed as it closes
+     * @param {(element: Element|null) => void} options.giveFocusBack
+     * @param {() => {top: number, bottom: number}} options.getRoom where a list that opens downward may
+     *   be, in px from the top of the window
+     * @param {() => void} options.onOther `b`: go to What's new
+     * @param {() => void} options.onAltW
+     */
+    constructor(options) {
+      this.options = options;
+      this.isOpen = false;
+      this.returnFocus = null;
+      this.topics = [];
+      this.listed = [];
+      this.isHidden = () => false;
+      this.panel = new BarPanel({
+        id: LIST_ID,
+        label: "Trending topics",
+        html: panelHtml({ title: "Trending topics", empty: "No topics" }),
+        onCurrent: () => {
+        },
+        // It may keep a height it no longer needs only while the reader is in it
+        onLeave: () => window.requestAnimationFrame(() => this._draw())
+      });
+      const { el } = this.panel;
+      el.addEventListener("mousedown", (event) => {
+        if (this.panel.itemOf(event.target) && event.button === 0) event.preventDefault();
+      });
+      el.addEventListener("click", (event) => this._onClick(event));
+      window.addEventListener("keydown", (event) => this._onKeydown(event), true);
+      this.limitFrame = null;
+      const limit = () => {
+        if (!this.isOpen || !this.panel.isTop) return;
+        this.limitFrame ??= window.requestAnimationFrame(() => {
+          this.limitFrame = null;
+          if (this.isOpen && this.panel.isTop) this._limitHeight();
+        });
+      };
+      window.addEventListener("scroll", limit, { passive: true });
+      window.addEventListener("resize", limit);
+      document.addEventListener(BAR_CHANGED_EVENT, limit);
+      window.addEventListener("pagehide", () => {
+        if (this.isOpen) this._tellSeen();
+      });
+    }
+    /**
+     * Bring it up to date, or close it if nothing is left to list.
+     * @param {object} options
+     * @param {boolean} options.isOn whether there is a topics bar
+     * @param {object[]} options.topics as from `tickerTopics`
+     * @param {(topicId: string) => boolean} options.isHidden whether the reader has muted or
+     *   dismissed it
+     * @param {(topicId: string) => boolean} options.isWatched
+     */
+    update({ isOn, topics, isHidden: isHidden2, isWatched }) {
+      this.topics = topics;
+      this.isHidden = isHidden2;
+      if (!this.isOpen) return;
+      this.listed = updateListed(this.listed, topics, isWatched);
+      if (!isOn || this._isEmpty()) this.close();
+      else this._draw();
+    }
+    /** Say whether it opens downward. An open one closes, as the line has gone elsewhere. */
+    setTop(isTop) {
+      this.close();
+      this.panel.setTop(isTop);
+    }
+    /** Open it, on a topic. Without any topics it stays closed. */
+    open(topicId) {
+      if (this.isOpen || this.topics.length === 0) return;
+      const { activeElement } = document;
+      this.returnFocus = this.options.closeOther() ?? activeElement;
+      this.isOpen = true;
+      this.listed = this.topics;
+      if (this.panel.isTop) this._makeRoom();
+      this._draw();
+      const id2 = topicItemId(topicId);
+      this.panel.focus(this.panel.nodes.has(id2) ? id2 : this.panel.items[0]?.id);
+      this.options.onToggle(true);
+    }
+    /**
+     * @param {object} [options]
+     * @param {boolean} [options.restoreFocus] give the keyboard focus back to what had it before
+     * @returns {Element|null} what had it before, if it was in here
+     */
+    close({ restoreFocus: restoreFocus2 = true } = {}) {
+      if (!this.isOpen) return null;
+      this.isOpen = false;
+      const before = this.panel.hasFocus() ? this.returnFocus : null;
+      this.returnFocus = null;
+      if (this.panel.hasFocus()) document.activeElement.blur();
+      this.panel.hide();
+      this.options.onToggle(false);
+      this._tellSeen();
+      this.listed = [];
+      if (restoreFocus2) this.options.giveFocusBack(before);
+      return before;
+    }
+    /** `t`: as `b` for What's new. */
+    toggleByKey(topicId) {
+      if (!this.isOpen) this.open(topicId);
+      else if (this.panel.hasFocus()) this.close();
+      else {
+        this.returnFocus = document.activeElement;
+        this.panel.focus(this.panel.currentId ?? this.panel.items[0]?.id);
+      }
+    }
+    // Internals
+    /** End a list that opens downward above the status bar. */
+    _limitHeight() {
+      const { top, bottom } = this.options.getRoom();
+      this.panel.el.style.maxHeight = `${Math.max(0, bottom - top)}px`;
+    }
+    /** On a profile the toolbar can be far down, below the header: scroll the page on then. */
+    _makeRoom() {
+      const { top, bottom } = this.options.getRoom();
+      const missing = MIN_ROOM - (bottom - top);
+      if (missing > 0) window.scrollBy({ top: missing, behavior: "instant" });
+      this._limitHeight();
+    }
+    _isEmpty() {
+      return this.listed.every(({ topicId }) => this.isHidden(topicId));
+    }
+    _tellSeen() {
+      this.options.onSeen(this.listed.map(({ topicId }) => topicId));
+    }
+    /** `options` are those of `BarPanel.draw`. */
+    _draw(options) {
+      if (this.isOpen) this.panel.draw(topicItems(this.listed, this.isHidden), options);
+    }
+    _onKeydown(event) {
+      if (!this.isOpen || isUserTyping() || isModalOpen() || !this.panel.hasFocus()) return;
+      const { panel, options } = this;
+      const item = panel.itemOf(document.activeElement);
+      const onPress = (action) => () => !event.repeat && action();
+      pressPanelKey(event, {
+        panel,
+        rowKeys: ROW_KEYS$1,
+        onAltW: options.onAltW,
+        actions: {
+          w: onPress(() => this._watch(item)),
+          M: onPress(() => this._mute(item)),
+          x: onPress(() => this._dismiss(item)),
+          b: onPress(options.onOther),
+          t: onPress(() => this.close()),
+          Escape: () => this.close()
+        }
+      });
+    }
+    _onClick(event) {
+      const item = this.panel.itemOf(event.target);
+      if (!item) return;
+      const action = event.target.closest("[data-bar-action]")?.getAttribute("data-bar-action");
+      if (action === "watch") this._watch(item);
+      else if (action) {
+        if (event.detail > 1) return;
+        if (action === "mute") this._mute(item);
+        else this._dismiss(item);
+      } else if (!event.target.closest("a")) this.panel.focus(item.id);
+      else if (!isBrowserClick(event)) this.options.onFollow(event, item.topic);
+    }
+    /** The row stays where it is. */
+    _watch(item) {
+      if (!item) return;
+      this.panel.anchorId = item.id;
+      this.options.onWatch(item.topic);
+    }
+    _mute(item) {
+      if (item && this.options.onMute(item.topic)) this._goOnFrom(item);
+    }
+    _dismiss(item) {
+      if (!item) return;
+      this.options.onDismiss(item.topic);
+      this._goOnFrom(item);
+    }
+    /** The reader goes on to the row after one that is gone; without any it closes. */
+    _goOnFrom(item) {
+      this.panel.currentId = item.id;
+      if (this._isEmpty()) this.close();
+      else this._draw({ byReader: true });
+    }
+  }
+  class PausableTimer {
+    /**
+     * @param {{setTimeout: Function, clearTimeout: Function, now: () => number}} timers
+     * @param {() => void} onDone
+     */
+    constructor(timers, onDone) {
+      this.timers = timers;
+      this.onDone = onDone;
+      this.durationMs = 0;
+      this.elapsedMs = 0;
+      this.startedAt = null;
+      this.timeout = null;
+      this.isDone = false;
+    }
+    /** Begin anew, paused: `resume` makes it run. */
+    reset(durationMs) {
+      this.pause();
+      this.durationMs = durationMs;
+      this.elapsedMs = 0;
+      this.isDone = false;
+    }
+    /** Change how long it takes in all. One whose time was over goes on if that is longer. */
+    setDuration(durationMs) {
+      if (durationMs === this.durationMs) return;
+      const isRunning = this.timeout !== null;
+      this.pause();
+      this.durationMs = durationMs;
+      if (this.elapsedMs < durationMs) this.isDone = false;
+      if (isRunning) this.resume();
+    }
+    pause() {
+      if (this.timeout === null) return;
+      this.timers.clearTimeout(this.timeout);
+      this.timeout = null;
+      this.elapsedMs += Math.max(0, this.timers.now() - this.startedAt);
+    }
+    resume() {
+      if (this.isDone || this.timeout !== null) return;
+      this.startedAt = this.timers.now();
+      const leftMs = Math.max(0, this.durationMs - this.elapsedMs);
+      this.timeout = this.timers.setTimeout(() => {
+        this.timeout = null;
+        this.elapsedMs = this.durationMs;
+        this.isDone = true;
+        this.onDone();
+      }, leftMs);
+    }
+  }
+  const LINK_CLASS = "bsky-nav-bar-topic";
+  const TICKER_SELECTOR = `:is(.${LINK_CLASS}, .bsky-nav-bar-topics button)`;
+  const HINT_ID = "bsky-nav-bar-topic-hint";
+  const DESCRIPTION_CLASS = "bsky-nav-bar-topic-description";
+  const REDUCED_CLASS = "bsky-nav-bar-topics-still";
+  const SCROLL_PX_PER_MS = 40 / 1e3;
+  const EDGE_MS = 1e3;
+  const ROLL_MS = 300;
+  const DOUBLE_PRESS_MS = 500;
+  const CLICK_MS = 100;
+  class TopicTicker {
+    /**
+     * @param {HTMLElement} el the line, hidden while there are no topics
+     * @param {object} options
+     * @param {(topicId: string, how: {isTouch: boolean}) => void} options.onPress a click on the topic,
+     *   other than those of the browser, with Ctrl and the like
+     * @param {(topic: object) => void} options.onWatch a press on the bell, with the topic as from
+     *   `tickerTopics`
+     * @param {(topic: object) => void} options.onMute the same for Mute
+     * @param {(topic: object) => void} options.onDismiss the same for ×
+     * @param {() => void} options.onFocusLost called before the line goes with the focus in it
+     * @param {object} [options.timers]
+     */
+    constructor(el, { onPress, onWatch, onMute, onDismiss, onFocusLost, timers = REAL_TIMERS }) {
+      this.el = el;
+      this.onFocusLost = onFocusLost;
+      this.topics = [];
+      this.currentId = null;
+      this.seconds = 0;
+      this.isReduced = false;
+      this.overflow = 0;
+      this.scroll = null;
+      this.roll = null;
+      this.measureFrame = null;
+      this.pausedBy = /* @__PURE__ */ new Set();
+      this.pressed = null;
+      this.isTouch = false;
+      this.shownTimer = new PausableTimer(timers, () => this._advance());
+      this.edgeTimer = new PausableTimer(timers, () => {
+        if (this.scroll) this._advance();
+        else this._scrollFrom(0);
+      });
+      this._build({ onPress, onWatch, onMute, onDismiss });
+      this._watchPauses();
+      const observer = new window.ResizeObserver(() => {
+        this.measureFrame ??= window.requestAnimationFrame(() => {
+          this.measureFrame = null;
+          this._measure();
+        });
+      });
+      observer.observe(this.clip);
+      observer.observe(this.description);
+    }
+    /**
+     * Show these topics. The one shown stays, with its timing, as long as it is among them.
+     * @param {object} options
+     * @param {object[]} options.topics as from `tickerTopics`
+     * @param {number} options.seconds how long each is shown at least
+     * @param {boolean} options.isReduced whether nothing may move
+     */
+    update({ topics, seconds, isReduced }) {
+      const previousIds = this.topics.map(({ topicId }) => topicId);
+      const ids = topics.map(({ topicId }) => topicId);
+      this.topics = topics;
+      this.seconds = seconds;
+      this.isReduced = isReduced;
+      this.el.classList.toggle(REDUCED_CLASS, isReduced);
+      if (topics.length === 0) {
+        this._clear();
+        return;
+      }
+      this.el.hidden = false;
+      if (this.currentId === null) this._show(ids[0], { isRolling: false });
+      else if (!ids.includes(this.currentId)) {
+        this._show(nextTopicId(ids, this.currentId, previousIds));
+      } else {
+        this.shownTimer.setDuration(seconds * 1e3);
+        this._fill();
+        if (this.roll && isReduced) {
+          this._endRoll();
+          this._begin();
+        } else {
+          this._measure();
+          this._applyPause();
+        }
+      }
+    }
+    /** Hold the topic shown while the list is open, and say that it is. */
+    setListOpen(isOpen) {
+      this.link.setAttribute("aria-expanded", String(isOpen));
+      this._notePause("list", isOpen);
+    }
+    /**
+     * Go on after the line was moved in the page. That takes the mouse and the focus from it without a
+     * word, so neither may hold it any longer, unless they come back.
+     */
+    moved() {
+      this.pressed = null;
+      for (const reason of ["mouse", "press", "focus"]) this.pausedBy.delete(reason);
+      this._notePause("focus", this.el.contains(document.activeElement));
+    }
+    /** Give Mute the focus. @returns {boolean} false if the line is hidden */
+    focusMute() {
+      if (this.el.hidden) return false;
+      this.mute.focus({ preventScroll: true });
+      return true;
+    }
+    // Internals
+    _build({ onPress, onWatch, onMute, onDismiss }) {
+      const make = (tag, name, parent) => {
+        const node = document.createElement(tag);
+        node.className = name;
+        parent.append(node);
+        return node;
+      };
+      this.link = make("a", LINK_CLASS, this.el);
+      const icon = make("span", "bsky-nav-bar-topic-icon", this.link);
+      icon.setAttribute("aria-hidden", "true");
+      icon.innerHTML = TRENDING_SVG;
+      this.view = make("span", "bsky-nav-bar-topic-view", this.link);
+      this.item = make("span", "bsky-nav-bar-topic-item", this.view);
+      this.name = make("strong", "bsky-nav-bar-topic-name", this.item);
+      this.newMark = make("span", "bsky-nav-bar-topic-new", this.item);
+      this.clip = make("span", "bsky-nav-bar-topic-clip", this.item);
+      this.description = make("span", DESCRIPTION_CLASS, this.clip);
+      const makeButton = (name, icon2, onPress2) => {
+        const button2 = make("button", `bsky-nav-bar-${name}`, this.el);
+        button2.type = "button";
+        button2.innerHTML = icon2;
+        button2.addEventListener("click", (event) => {
+          const topic = event.detail > 0 && this.pressed || this._topic();
+          if (topic) onPress2(topic, event);
+        });
+        return button2;
+      };
+      this.watch = makeButton("watch", BELL_SVG, onWatch);
+      const once = (onPress2) => {
+        let pressedAt = -Infinity;
+        return (topic, event) => {
+          const isSecond = event.detail > 1 || event.timeStamp - pressedAt < DOUBLE_PRESS_MS;
+          if (event.detail > 0 && isSecond) return;
+          pressedAt = event.timeStamp;
+          onPress2(topic);
+        };
+      };
+      this.mute = makeButton("mute", MUTE_ICON, once(onMute));
+      this.remove = makeButton("remove", "\xD7", once(onDismiss));
+      this.el.addEventListener("mousedown", (event) => {
+        if (event.button === 0) event.preventDefault();
+      });
+      this.link.addEventListener("click", (event) => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        const topic = event.detail > 0 && this.pressed || this._topic();
+        onPress(topic.topicId, { isTouch: event.detail > 0 && this.isTouch });
+      });
+      const hint = make("span", "sr-only", this.el);
+      hint.id = HINT_ID;
+      hint.hidden = true;
+      hint.textContent = "Opens the list of trending topics";
+      this.link.setAttribute("aria-describedby", HINT_ID);
+      this.link.setAttribute("aria-controls", LIST_ID);
+      this.link.setAttribute("aria-expanded", "false");
+    }
+    _watchPauses() {
+      const { el } = this;
+      const note = (reason, isPaused) => this._notePause(reason, isPaused);
+      const onPointer = (isOver) => (event) => {
+        if (event.pointerType !== "touch") note("mouse", isOver);
+      };
+      el.addEventListener("pointerenter", onPointer(true));
+      el.addEventListener("pointerleave", onPointer(false));
+      el.addEventListener("focusin", () => note("focus", true));
+      el.addEventListener("focusout", (event) => note("focus", el.contains(event.relatedTarget)));
+      let release = null;
+      el.addEventListener("pointerdown", (event) => {
+        this.isTouch = event.pointerType === "touch";
+        clearTimeout(release);
+        this.pressed = this._topic();
+        note("press", true);
+      });
+      const endPress = () => {
+        if (!this.pausedBy.has("press")) return;
+        clearTimeout(release);
+        release = setTimeout(() => {
+          this.pressed = null;
+          note("press", false);
+        }, CLICK_MS);
+      };
+      window.addEventListener("pointerup", endPress, true);
+      window.addEventListener("pointercancel", endPress, true);
+      const noteHidden = () => note("hidden", document.hidden);
+      document.addEventListener("visibilitychange", noteHidden);
+      noteHidden();
+    }
+    _notePause(reason, isPaused) {
+      if (isPaused) this.pausedBy.add(reason);
+      else this.pausedBy.delete(reason);
+      this._applyPause();
+    }
+    _clear() {
+      this._stop();
+      this.currentId = null;
+      if (this.el.contains(document.activeElement)) this.onFocusLost();
+      this.el.hidden = true;
+      this.pausedBy.delete("mouse");
+      this.pausedBy.delete("focus");
+    }
+    /** End all that moves or waits. */
+    _stop() {
+      this._endRoll();
+      this.shownTimer.reset(this.seconds * 1e3);
+      this._resetScroll();
+    }
+    _resetScroll() {
+      this.scroll?.cancel();
+      this.scroll = null;
+      this.overflow = 0;
+      this.edgeTimer.reset(EDGE_MS);
+    }
+    /**
+     * Show a topic from its start. Nothing rolls while paused, as a topic can go at any time.
+     */
+    _show(topicId, { isRolling = this.pausedBy.size === 0 && !this.isReduced } = {}) {
+      this._endRoll();
+      const leaving = isRolling ? this._copyItem() : null;
+      this._stop();
+      this.currentId = topicId;
+      this._fill();
+      if (leaving) this._rollIn(leaving);
+      else this._begin();
+    }
+    /** A copy of the topic shown, scrolled as far as it is. */
+    _copyItem() {
+      const copy = this.item.cloneNode(true);
+      copy.setAttribute("aria-hidden", "true");
+      copy.classList.add("bsky-nav-bar-topic-leaving");
+      const { transform } = window.getComputedStyle(this.description);
+      copy.querySelector(`.${DESCRIPTION_CLASS}`).style.transform = transform;
+      return copy;
+    }
+    /** A roll ends also while paused: half a topic would be no use to the reader. */
+    _rollIn(leaving) {
+      this.view.append(leaving);
+      const move = (el, from2, to) => el.animate(
+        { transform: [`translateY(${from2})`, `translateY(${to})`] },
+        { duration: ROLL_MS, easing: "ease-in-out", fill: "both" }
+      );
+      const roll = {
+        leaving,
+        animations: [move(leaving, "0", "-100%"), move(this.item, "100%", "0")]
+      };
+      this.roll = roll;
+      roll.animations[1].onfinish = () => {
+        if (this.roll !== roll) return;
+        this._endRoll();
+        this._begin();
+      };
+    }
+    _endRoll() {
+      if (!this.roll) return;
+      for (const animation of this.roll.animations) animation.cancel();
+      this.roll.leaving.remove();
+      this.roll = null;
+    }
+    /** Start the time of the topic that is in place now. */
+    _begin() {
+      this.shownTimer.reset(this.seconds * 1e3);
+      this._resetScroll();
+      this._measure();
+      this._applyPause();
+    }
+    /** The topic shown, or undefined. */
+    _topic() {
+      return this.topics.find(({ topicId }) => topicId === this.currentId);
+    }
+    /** Bring the texts, the link and the buttons up to date. */
+    _fill() {
+      const topic = this._topic();
+      const set = (node, text) => {
+        if (node.textContent !== text) node.textContent = text;
+      };
+      set(this.name, topic.name);
+      set(this.newMark, topic.isNew ? " new" : "");
+      set(this.description, topic.text ? ` ${topic.text}` : "");
+      const setAttrs = (node, attrs) => {
+        for (const [name, value] of Object.entries(attrs)) {
+          if (node.getAttribute(name) !== value) node.setAttribute(name, value);
+        }
+      };
+      setAttrs(this.link, { href: topic.href });
+      const { watch, mute, remove } = trendButtonAttrs(topic.name, topic.isWatched);
+      setAttrs(this.watch, watch);
+      setAttrs(this.mute, mute);
+      setAttrs(this.remove, remove);
+    }
+    /** See how far the description reaches beyond its place now, and scroll as far as that takes. */
+    _measure() {
+      if (this.currentId === null || this.roll) return;
+      const { name, description, clip, item, link } = this;
+      const isLonger = (el) => el.scrollWidth > el.clientWidth;
+      const isCut = isLonger(name) || this.isReduced && isLonger(description);
+      if (isCut) link.title = item.textContent;
+      else link.removeAttribute("title");
+      const beyond = description.getBoundingClientRect().width - clip.getBoundingClientRect().width;
+      const overflow = this.isReduced || beyond < 0.5 ? 0 : Math.ceil(beyond);
+      if (overflow === this.overflow) return;
+      const isLongAlready = this.overflow > 0;
+      if (overflow === 0) {
+        this._resetScroll();
+        this._advance();
+        return;
+      }
+      this.overflow = overflow;
+      if (!isLongAlready) this._applyPause();
+      else if (this.scroll) this._scrollFrom(Number(this.scroll.currentTime));
+    }
+    /** Scroll to the end of the text, from where the scrolling is after `fromMs`. */
+    _scrollFrom(fromMs) {
+      this.scroll?.cancel();
+      this.edgeTimer.reset(EDGE_MS);
+      const duration = this.overflow / SCROLL_PX_PER_MS;
+      const scroll = this.description.animate(
+        { transform: ["translateX(0)", `translateX(-${this.overflow}px)`] },
+        { duration, fill: "forwards" }
+      );
+      scroll.currentTime = Math.min(fromMs, duration);
+      this.scroll = scroll;
+      scroll.onfinish = () => this._applyPause();
+      this._applyPause();
+    }
+    _isScrolled() {
+      return this.scroll?.playState === "finished";
+    }
+    /** Hold or go on with what the topic shown is at, by whether anything pauses it. */
+    _applyPause() {
+      if (this.currentId === null || this.roll) return;
+      const isPaused = this.pausedBy.size > 0;
+      const { scroll, shownTimer, edgeTimer } = this;
+      const isScrolled = this._isScrolled();
+      const isWaiting = this.overflow > 0 && (!scroll || isScrolled);
+      if (isPaused) {
+        shownTimer.pause();
+        edgeTimer.pause();
+        if (scroll && !isScrolled) scroll.pause();
+        return;
+      }
+      shownTimer.resume();
+      if (scroll?.playState === "paused") {
+        if (scroll.currentTime >= this.overflow / SCROLL_PX_PER_MS) scroll.finish();
+        else scroll.play();
+      }
+      if (isWaiting) edgeTimer.resume();
+      this._advance();
+    }
+    /** Go on to the next topic, once the time of this one is over and all of it was shown. */
+    _advance() {
+      const isRead = this.overflow === 0 || this._isScrolled() && this.edgeTimer.isDone;
+      if (this.roll || this.pausedBy.size > 0 || !this.shownTimer.isDone || !isRead) return;
+      const nextId = nextTopicId(
+        this.topics.map(({ topicId }) => topicId),
+        this.currentId
+      );
+      if (nextId === this.currentId) this._begin();
+      else this._show(nextId);
+    }
+  }
   const TOGGLE_BAR_EVENT = "bsky-nav-toggle-bar";
+  const PANEL_ID = "bsky-nav-bar-panel";
   const TOGGLE_CLASS = "bsky-nav-bar-toggle";
   const OPEN_KEY = "bsky-nav-bar-open";
   const TIMES_MS = 60 * 1e3;
@@ -96435,6 +97551,7 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       this.renderOptions = null;
       this.getNewsStyle = null;
       this.getButtonStyle = null;
+      this.getTopicsBar = null;
       this.loader = null;
       this.isOpen = false;
       this.expanded = /* @__PURE__ */ new Set();
@@ -96454,10 +97571,16 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       this.summary = "";
       this.newsShown = false;
       this.tasks = null;
+      this.ticker = null;
+      this.topicsList = null;
+      this.topicsPlace = null;
       this.groupOrder = [];
       this.isTouch = false;
       this.noteCount = createNewsAnnouncer({ announce: announceToScreenReader$2, timers: REAL_TIMERS });
       this.panel = new BarPanel({
+        id: PANEL_ID,
+        label: "What's new",
+        html: PANEL_HTML,
         onCurrent: (item, how) => this._onCurrent(item, how),
         // It may keep a height it no longer needs only while the reader is in it
         onLeave: () => this._scheduleRender()
@@ -96479,6 +97602,8 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
      * @param {() => object} options.renderOptions for `renderPostHtml`
      * @param {() => 'Summary'|'Buttons'} options.getNewsStyle how the row shows what is new
      * @param {() => string} options.getButtonStyle how those buttons look, as in the settings
+     * @param {() => {isOn: boolean, isTop: boolean, seconds: number, isReduced: boolean}}
+     *   options.getTopicsBar whether the trending topics have a line, whether it is in the toolbar, how long each is shown, and whether nothing may move
      */
     init({
       watchService: watchService2,
@@ -96492,7 +97617,8 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       canShow,
       renderOptions,
       getNewsStyle,
-      getButtonStyle
+      getButtonStyle,
+      getTopicsBar
     }) {
       this.watchService = watchService2;
       this.topicService = topicService2;
@@ -96505,6 +97631,7 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       this.renderOptions = renderOptions;
       this.getNewsStyle = getNewsStyle;
       this.getButtonStyle = getButtonStyle;
+      this.getTopicsBar = getTopicsBar;
       this.loader = new PostLoader({
         getPosts: async (uris) => {
           const posts = await getPosts(uris);
@@ -96524,14 +97651,65 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
         this._stopWatching(item);
         return true;
       });
-      guardButtonKeys(`.${TOGGLE_CLASS}, ${TASK_SELECTOR}`, { once: true });
+      guardButtonKeys(`.${TOGGLE_CLASS}, ${TASK_SELECTOR}, ${TICKER_SELECTOR}`, {
+        once: true
+      });
       uiManager2.setToggle(this.button);
-      const { news, tasks, info, controls } = uiManager2.getBarSections();
+      const { news, tasks, info, controls, topics } = uiManager2.getBarSections();
       this.tasks = new TaskButtons(tasks, {
         onPress: (key) => this._goToGroup(key),
         onMore: (key) => this._showGroup(key),
         onFocusLost: () => this.button.focus({ preventScroll: true })
       });
+      const summary = news.closest(".bsky-nav-bar-summary");
+      this.ticker = new TopicTicker(topics, {
+        onPress: (topicId, options) => this._toggleTopics(topicId, options),
+        onWatch: ({ trend, name }) => {
+          if (this._toggleWatch({ ...trend, name })) this._render();
+        },
+        onMute: ({ trend, name }) => this._muteTicked({ ...trend, name }),
+        onDismiss: (topic) => {
+          this._dismiss(topic);
+          this._render();
+        },
+        onFocusLost: () => this.button.focus({ preventScroll: true })
+      });
+      this.topicsList = new TopicsList({
+        closeOther: () => this.close({ restoreFocus: false }),
+        onToggle: (isOpen) => this.ticker.setListOpen(isOpen),
+        onFollow: (event, { trend }) => this._follow(event, { group: { kind: "trending" }, row: { trend } }),
+        onWatch: ({ trend, name }) => {
+          if (this._toggleWatch({ ...trend, name })) this._render();
+        },
+        onMute: ({ trend, name }) => this._mute({ ...trend, name }, () => {
+          if (this.topicsList.isOpen) this.topicsList.panel.focus(void 0, { isWaiting: true });
+          else this._giveFocusBack(this.ticker.link);
+        }),
+        onDismiss: (topic) => this._dismiss(topic),
+        onSeen: (topicIds) => {
+          topicService2.topicsListed(topicIds);
+          this._renderTopics();
+        },
+        giveFocusBack: (element) => this._giveFocusBack(element),
+        getRoom: () => ({
+          top: topics.getBoundingClientRect().bottom,
+          bottom: summary.getBoundingClientRect().top
+        }),
+        onOther: () => this.open(),
+        onAltW: () => this._openWatchedTab()
+      });
+      topics.after(this.topicsList.panel.el);
+      this.topicsPlace = new TopicsBarPlace(topics.parentElement, {
+        onMoved: ({ isTop, isOther }) => {
+          this.ticker.moved();
+          if (isOther) this.topicsList.setTop(isTop);
+        }
+      });
+      document.addEventListener(
+        TOGGLE_TOPICS_EVENT,
+        () => this.topicsList.toggleByKey(this.ticker.currentId)
+      );
+      window.matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", () => this._scheduleRender());
       news.addEventListener("click", () => this.toggle({ isTouch: this.isTouch }));
       for (const section of [news, tasks]) {
         section.addEventListener("mousedown", (event) => event.preventDefault());
@@ -96540,7 +97718,7 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
         });
         section.addEventListener("click", () => this.isTouch = false);
       }
-      news.closest(".bsky-nav-bar-summary").before(this.panel.el);
+      summary.before(this.panel.el);
       this.panel.el.addEventListener("mousedown", (event) => this._onMousedown(event));
       this.hoverPost = new HoverPost({
         panel: this.panel.el,
@@ -96577,9 +97755,10 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
      */
     open({ focus = true } = {}) {
       if (this.isOpen) return;
+      const { activeElement } = document;
+      this.returnFocus = this.topicsList.close({ restoreFocus: false }) ?? activeElement;
       this.isOpen = true;
       this._remember();
-      this.returnFocus = document.activeElement;
       this.timesTimer = window.setInterval(() => this._render(), TIMES_MS);
       this._render();
       if (focus) this.panel.focus(this.panel.items[0]?.id);
@@ -96588,9 +97767,10 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
      * Close the panel.
      * @param {object} [options]
      * @param {boolean} [options.restoreFocus] give the keyboard focus back to what had it before
+     * @returns {Element|null} what had it before, if it was in here
      */
     close({ restoreFocus: restoreFocus2 = true } = {}) {
-      if (!this.isOpen) return;
+      if (!this.isOpen) return null;
       this.isOpen = false;
       this._remember();
       window.clearInterval(this.timesTimer);
@@ -96610,10 +97790,9 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       this.hoverPost.hide();
       this.panel.hide();
       this._render();
-      if (!hadFocus || !restoreFocus2 || !returnFocus || returnFocus === document.body) return;
-      const isGoneTask = !returnFocus.isConnected && returnFocus.matches(TASK_SELECTOR);
-      const target2 = isGoneTask ? this.button : returnFocus;
-      if (target2.isConnected) target2.focus({ preventScroll: true });
+      if (!hadFocus) return null;
+      if (restoreFocus2) this._giveFocusBack(returnFocus);
+      return returnFocus;
     }
     /**
      * @param {object} [options]
@@ -96625,6 +97804,19 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       else this.close({ restoreFocus: !isTouch || !isTextField(this.returnFocus) });
     }
     // Internals
+    /** Give the focus back to what had it before a panel was opened. */
+    _giveFocusBack(element) {
+      if (!element || element === document.body) return;
+      if (element.isConnected) element.focus({ preventScroll: true });
+      const isOfBar = element.matches(`${TASK_SELECTOR}, ${TICKER_SELECTOR}`);
+      if (isOfBar && document.activeElement !== element) this.button.focus({ preventScroll: true });
+    }
+    /** A press on the line of topics, which opens their list on the one shown, or closes it. */
+    _toggleTopics(topicId, { isTouch }) {
+      const { topicsList } = this;
+      if (!topicsList.isOpen) topicsList.open(topicId);
+      else topicsList.close({ restoreFocus: !isTouch || !isTextField(topicsList.returnFocus) });
+    }
     /** Go back to the open panel, to where the reader was in it; that reads nothing more. */
     _enter() {
       this.returnFocus = document.activeElement;
@@ -96828,6 +98020,30 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
         this.tasks.draw(this.groups, this._currentKey());
       } else this.tasks.clear();
       this.groupOrder = extendOrder(this.groupOrder, this._groupKeys());
+      this._renderTopics();
+    }
+    /** The line of topics, and their list. */
+    _renderTopics() {
+      const { topicService: topicService2 } = this;
+      const { isOn, isTop, seconds, isReduced } = this.getTopicsBar();
+      const isHidden2 = (topicId) => topicService2.isMuted(topicId) || topicService2.isDismissed(topicId);
+      let topics = [];
+      if (isOn && topicService2.isEnabled()) {
+        topicService2.getMutes();
+        topics = tickerTopics(topicService2.getTrends(), {
+          isHidden: isHidden2,
+          isNew: (topicId) => topicService2.isNewSinceOpened(topicId),
+          isWatched: (topicId) => topicService2.isWatched(topicId)
+        });
+      }
+      this.topicsPlace.setWanted(isOn && isTop);
+      this.ticker.update({ topics, seconds, isReduced });
+      this.topicsList.update({
+        isOn,
+        topics,
+        isHidden: isHidden2,
+        isWatched: (topicId) => topicService2.isWatched(topicId)
+      });
     }
     /**
      * Put what the page load brings late in its place, not after what was there a moment before, unless
@@ -96916,56 +98132,29 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       if (watchMenuAnchor()) return;
       if (this.hoverPost.isPlaying() && this._onVideoKey(event)) return;
       if (!this.panel.hasFocus() && !this.hoverPost.hasFocus()) return;
-      if (event.ctrlKey || event.metaKey) return;
-      event.stopImmediatePropagation();
-      if (event.altKey) {
-        if (event.code !== "KeyW" || event.shiftKey || event.repeat) return;
-        event.preventDefault();
-        this._openWatchedTab();
-        return;
-      }
       const { panel } = this;
-      const isPress = !event.repeat;
-      const actions = {
-        j: () => panel.move(1),
-        ArrowDown: () => panel.move(1),
-        k: () => panel.move(-1),
-        ArrowUp: () => panel.move(-1),
-        ArrowRight: () => event.shiftKey ? this._moveGroup(1) : isPress && this._goIn(),
-        ArrowLeft: () => event.shiftKey ? this._moveGroup(-1) : isPress && this._goOut(),
-        Home: () => panel.focus(panel.items[0]?.id),
-        End: () => panel.focus(panel.items.at(-1)?.id),
-        PageDown: () => panel.page(1),
-        PageUp: () => panel.page(-1),
-        Enter: () => isPress && document.activeElement.click(),
-        " ": () => {
-          if (!document.activeElement.matches("button")) panel.page(event.shiftKey ? -1 : 1);
-          else if (isPress) document.activeElement.click();
-        },
-        x: () => isPress && this._remove(panel.itemOf(document.activeElement)),
-        l: () => isPress && this._pressAction("like"),
-        p: () => isPress && this._pressAction("repost", { menu: true }),
-        P: () => isPress && this._pressAction("repost"),
-        w: () => isPress && this._pressBell(),
-        W: () => isPress && this._openBellMenu(),
-        M: () => isPress && this._muteTrend(panel.itemOf(document.activeElement)),
-        b: () => isPress && this.close(),
-        Escape: () => this.close(),
-        // Firefox searches in the page with these
-        "/": () => {
-        },
-        "'": () => {
+      const onPress = (action) => () => !event.repeat && action();
+      pressPanelKey(event, {
+        panel,
+        rowKeys: ROW_KEYS,
+        onAltW: () => this._openWatchedTab(),
+        onAction: () => this.hoverPost.hide(),
+        actions: {
+          ArrowRight: () => event.shiftKey ? this._moveGroup(1) : !event.repeat && this._goIn(),
+          ArrowLeft: () => event.shiftKey ? this._moveGroup(-1) : !event.repeat && this._goOut(),
+          x: onPress(() => this._remove(panel.itemOf(document.activeElement))),
+          l: onPress(() => this._pressAction("like")),
+          p: onPress(() => this._pressAction("repost", { menu: true })),
+          P: onPress(() => this._pressAction("repost")),
+          w: onPress(() => this._pressBell()),
+          W: onPress(() => this._openBellMenu()),
+          M: onPress(() => this._muteTrend(panel.itemOf(document.activeElement))),
+          b: onPress(() => this.close()),
+          // Nothing without topics
+          t: onPress(() => this.topicsList.open(this.ticker.currentId)),
+          Escape: () => this.close()
         }
-      };
-      if (!Object.hasOwn(actions, event.key)) return;
-      event.preventDefault();
-      this.hoverPost.hide();
-      if (["Enter", "Escape"].includes(event.key)) ignoreHeldKey(event.key);
-      if (panel.isUnasked() && ROW_KEYS.has(event.key)) {
-        if (isPress) panel.focus();
-        return;
-      }
-      actions[event.key]();
+      });
     }
     /**
      * Like or repost the post the reader is on, as the feed's keys do; pressed while the post loads,
@@ -97046,45 +98235,68 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
     _toggleTrend(item) {
       const trend = item?.row?.trend;
       if (!trend) return;
+      if (!this._toggleWatch({ ...trend, name: item.row.name })) return;
+      this.panel.anchorId = item.id;
+      this._render();
+    }
+    /**
+     * Watch a trending topic, or stop that.
+     * @param {object} trend with the name that is shown
+     * @returns {boolean} false if it can't be watched, which a message says
+     */
+    _toggleWatch(trend) {
       const { topicService: topicService2, watchedTrends } = this;
-      const { topicId } = trend;
-      const { name } = item.row;
+      const { topicId, name } = trend;
       if (topicService2.isWatched(topicId)) {
         watchedTrends.delete(topicId);
         topicService2.unwatch(topicId);
         announceToScreenReader$2(`Stopped watching ${name}`);
       } else {
-        const result = topicService2.watch({ ...trend, name });
+        const result = topicService2.watch(trend);
         if (!result.ok) {
           const message2 = result.reason === "limit" ? LIMIT_MESSAGE : TOPICS_OFF_MESSAGE;
           showMessageToast(document, message2);
-          return;
+          return false;
         }
-        watchedTrends.add(topicId);
+        if (this.isOpen) watchedTrends.add(topicId);
         announceToScreenReader$2(`Watching ${name}`);
       }
-      this.panel.anchorId = item.id;
-      this._render();
+      return true;
     }
     /** Mute the trending topic of a row, which goes until Undo. */
     _muteTrend(item) {
       const trend = item?.row?.trend;
       if (!trend) return;
-      const result = muteTopic(
-        { ...trend, name: item.row.name },
-        {
-          onUndone: () => this._render({ refit: true }),
-          onFocusLost: () => {
-            if (this.isOpen) this.panel.focus(void 0, { isWaiting: true });
-          }
-        }
-      );
-      if (!result.ok) {
-        showMessageToast(document, result.message);
-        return;
-      }
+      const isMuted2 = this._mute({ ...trend, name: item.row.name }, () => {
+        if (this.isOpen) this.panel.focus(void 0, { isWaiting: true });
+      });
+      if (!isMuted2) return;
       this.panel.currentId = item.id;
       this._render({ byReader: true });
+    }
+    /** Dismiss a trending topic, here and in the topics bar. There is no Undo. */
+    _dismiss({ topicId, name }) {
+      this.topicService.dismissTopic(topicId);
+      announceToScreenReader$2(`Dismissed ${name}`);
+    }
+    /** Mute the topic in the topics bar. If that was the last one, the bar goes until Undo. */
+    _muteTicked(trend) {
+      const isMuted2 = this._mute(trend, () => {
+        if (!this.ticker.focusMute()) this.button.focus({ preventScroll: true });
+      });
+      if (isMuted2) this._render();
+    }
+    /**
+     * Mute a trending topic, with Undo.
+     * @param {object} trend with the name that is shown
+     * @param {() => void} onFocusLost as in `showMuteToast`
+     * @returns {boolean} false if it can't be muted, which a message says
+     */
+    _mute(trend, onFocusLost) {
+      const onUndone = () => this._render({ refit: true });
+      const result = muteTopic(trend, { onUndone, onFocusLost });
+      if (!result.ok) showMessageToast(document, result.message);
+      return result.ok;
     }
     /** `W`: the watch menu of the row's post, on a thread's heading that of the thread. */
     _openBellMenu() {
@@ -97141,8 +98353,9 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       const action = event.target.closest("[data-bar-action]")?.getAttribute("data-bar-action");
       const item = this.panel.itemOf(event.target);
       if (action === "clear-all") this._clear(this.groups, { isAll: true });
-      else if (action === "clear" || action === "remove") this._remove(item);
-      else if (action === "fold") this._fold(item, !item.isExpanded);
+      else if (action === "clear" || action === "remove") {
+        if (!item?.row?.trend || event.detail < 2) this._remove(item);
+      } else if (action === "fold") this._fold(item, !item.isExpanded);
       else if (action === "toggle") this._toggleGroup(item);
       else if (action === "more") this._showMore(item.group);
       else if (action === "watch") this._toggleTrend(item);
@@ -97191,7 +98404,7 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
         this._forgetRead(/* @__PURE__ */ new Set([row2.uri]));
         this.topicService.markListed(id2, [row2.uri]);
       } else if (row2.trend) {
-        this.topicService.dismissAnnounced(/* @__PURE__ */ new Set([row2.trend.topicId]));
+        this._dismiss({ topicId: row2.trend.topicId, name: row2.name });
       } else {
         this.watchService.dismiss(/* @__PURE__ */ new Map([[id2, /* @__PURE__ */ new Set([row2.key])]]));
       }
@@ -97251,8 +98464,13 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
     _openWatchedTab(detail) {
       if (!this.watchService.isEnabled() && !this.topicService.isEnabled()) return;
       this._save();
-      this.close({ restoreFocus: false });
+      this._closeAll();
       document.dispatchEvent(new window.CustomEvent(OPEN_WATCHED_TAB_EVENT, { detail }));
+    }
+    /** The reader goes to another page. */
+    _closeAll() {
+      this.close({ restoreFocus: false });
+      this.topicsList.close({ restoreFocus: false });
     }
     /** A link that opens here, not in a new tab, leaves the panel; other clicks are the browser's. */
     _follow(event, { group, row: row2 }) {
@@ -97274,7 +98492,7 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
         if (ids.length > 0) this.newsService.clear(ids);
       }
       this._save();
-      setTimeout(() => this.close({ restoreFocus: false }), 0);
+      setTimeout(() => this._closeAll(), 0);
     }
   }
   const SHORTCUTS = {
@@ -97294,7 +98512,8 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
         { keys: ["Alt+."], description: "Extension preferences" },
         { keys: ["Alt+B"], description: "Collapse/expand left sidebar" },
         { keys: ["Alt+w"], description: "Watched threads" },
-        { keys: ["b"], description: "Go to what's new in the status bar, or close it" }
+        { keys: ["b"], description: "Go to what's new in the status bar, or close it" },
+        { keys: ["t"], description: "Go to the list of trending topics, or close it", when: hasTopicsBar }
       ]
     },
     "What's New (in the status bar)": {
@@ -97313,6 +98532,7 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
         { keys: ["x"], description: "Remove row, or mark all of a group" },
         { keys: ["W"], description: "Watch menu of the reply, or the thread" },
         { keys: ["w", "M"], description: "Watch / mute the new trending topic" },
+        { keys: ["x"], description: "Dismiss the new trending topic" },
         { keys: ["b", "Esc"], description: "Close" }
       ]
     },
@@ -97366,7 +98586,8 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
         { keys: ["Alt+C"], description: "Clean screenshot of the whole thread" },
         { keys: ["v"], description: "Full-screen post view" },
         { keys: ["V"], description: "Reader mode (thread)" },
-        { keys: ["t"], description: "Show or hide sidecar" },
+        { keys: ["t", "T"], description: "Show or hide sidecar", when: (config2) => !hasTopicsBar(config2) },
+        { keys: ["T"], description: "Show or hide sidecar", when: hasTopicsBar },
         { keys: ["a"], description: "Show author hover card" },
         { keys: ["A"], description: "Open author profile" }
       ]
@@ -97390,6 +98611,20 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
         { keys: ['"'], description: "Toggle hide read" },
         { keys: [","], description: "Refresh items" },
         { keys: ["."], description: "Toggle read status" }
+      ]
+    },
+    "Trending Topics (in the status bar)": {
+      contexts: null,
+      // The bar is on every page
+      when: hasTopicsBar,
+      shortcuts: [
+        { keys: ["j", "\u2193"], description: "Next topic" },
+        { keys: ["k", "\u2191"], description: "Previous topic" },
+        { keys: ["Enter"], description: "Open the topic's page" },
+        { keys: ["w"], description: "Watch the topic, or stop" },
+        { keys: ["M"], description: "Mute the topic" },
+        { keys: ["x"], description: "Dismiss the topic" },
+        { keys: ["t", "Esc"], description: "Close the list" }
       ]
     },
     "Trending Topics": {
@@ -97553,6 +98788,7 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
      * Check if a category should be shown for the current context
      */
     shouldShowCategory(category) {
+      if (category.when && !category.when(this.config)) return false;
       const contexts = category.contexts;
       if (!contexts) return true;
       return contexts.includes(this.currentContext);
@@ -97565,7 +98801,7 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
         <div class="shortcut-category">
           <h3 class="shortcut-category-title">${name}</h3>
           <dl class="shortcut-list">
-            ${category.shortcuts.map((s2) => this.renderShortcut(s2)).join("")}
+            ${category.shortcuts.filter(({ when }) => !when || when(this.config)).map((s2) => this.renderShortcut(s2)).join("")}
           </dl>
         </div>
       `).join("");
@@ -97675,6 +98911,9 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
         } else if (event.key === "b" && !event.ctrlKey) {
           event.preventDefault();
           if (!event.repeat) document.dispatchEvent(new window.CustomEvent(TOGGLE_BAR_EVENT));
+        } else if (event.key === "t" && !event.ctrlKey && hasTopicsBar(this.config)) {
+          event.preventDefault();
+          if (!event.repeat) document.dispatchEvent(new window.CustomEvent(TOGGLE_TOPICS_EVENT));
         }
       }
     }
@@ -103155,7 +104394,7 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
     getBarTop() {
       const parts = [
         document.querySelector(constants.BAR_ROW_SELECTOR),
-        document.getElementById(PANEL_ID)
+        document.querySelector(BOTTOM_PANEL_SELECTOR)
       ];
       const shown = parts.filter((el) => el?.getClientRects().length);
       return Math.min(window.innerHeight, ...shown.map((el) => el.getBoundingClientRect().top));
@@ -103213,7 +104452,7 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       this.placeFixedSidecarPanel(panel, feedContainer, rightAligned, { gap, edgeMargin, minPanelWidth, maxPanelWidth });
       const room = this.getBarTop() - top - 8;
       const borders = panel[0].offsetHeight - panel[0].clientHeight;
-      const hasRoom = room >= panel.find(".fixed-sidecar-panel-header").outerHeight() + borders;
+      const hasRoom = room >= panel.find(".fixed-sidecar-panel-header").outerHeight() + borders && !this.isSidecarOverTopics(panel[0], edgeMargin);
       if (panel.hasClass("no-room") === hasRoom) {
         panel.toggleClass("no-room", !hasRoom);
         if (this._replyIndex != null) {
@@ -103226,6 +104465,18 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       if (this.focusedReplyInView() < inViewBefore) {
         this.scrollSidecarToReply(this.selectedReply[0], { isInstant: true });
       }
+    }
+    /**
+     * Whether the sidecar would be on top of the list of topics hanging from the toolbar: in the body, it
+     * covers all of the page. That is where there is no room for it beside the feed.
+     */
+    isSidecarOverTopics(panel, edgeMargin) {
+      const list = document.querySelector(TOP_PANEL_SELECTOR);
+      if (!list) return false;
+      const { left, width } = panel.style;
+      const start = parseFloat(left);
+      const from2 = Number.isNaN(start) ? window.innerWidth - edgeMargin - parseFloat(width) : start;
+      return from2 < list.getBoundingClientRect().right;
     }
     /**
      * Put the fixed sidecar panel beside the feed column, or at the window's right edge without
@@ -104296,6 +105547,8 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
           this.showReaderModeModal(item);
           break;
         case "t":
+        case "T":
+          if (event.key === "t" && hasTopicsBar(this.config)) return false;
           if (this.isFixedSidecar()) {
             this.toggleFixedSidecarPanel(item);
           } else {
@@ -116612,6 +117865,7 @@ ${rule}`;
               <div id="globalPreferencesIndicator" class="toolbar-icon" title="Settings"><img class="indicator-image preferences-icon-overlay" src="${icons.preferencesOutline}"/></div>
             </div>
           </div>
+          <div class="bsky-nav-topics-place"><div class="bsky-nav-bar-topics" hidden></div></div>
         </div>
       </div>
     `);
@@ -116621,7 +117875,8 @@ ${rule}`;
         news: find(".bsky-nav-bar-news"),
         tasks: find(".bsky-nav-bar-tasks"),
         info: find(".bsky-nav-bar-info"),
-        controls: find(".bsky-nav-bar-controls")
+        controls: find(".bsky-nav-bar-controls"),
+        topics: find(".bsky-nav-bar-topics")
       };
       this.pageName = find(".bsky-nav-bar-page-name");
       this.statusBar.find("#globalPreferencesIndicator").on("click", () => this.config.open());
@@ -119531,17 +120786,19 @@ ${rule}`;
     function watchFollow(config2) {
       return { reposts: !!config2.get("watchReposts"), quotes: !!config2.get("watchQuotes") };
     }
-    function topicSettings(config2) {
+    function topicSettings(settings) {
       return {
-        enabled: config2.get("trendingTopics"),
-        alertsOn: config2.get("topicAlerts"),
+        enabled: settings.get("trendingTopics"),
+        alertsOn: settings.get("topicAlerts"),
+        // The bar has the others. By this tab's own settings, as what is saved elsewhere brings no bar here
+        matchesOnly: hasTopicsBar(config),
         filters: {
-          keywords: parseFilterList(config2.get("topicKeywords")),
-          categories: parseFilterList(config2.get("topicCategories"))
+          keywords: parseFilterList(settings.get("topicKeywords")),
+          categories: parseFilterList(settings.get("topicCategories"))
         },
-        toastsOn: config2.get("toastNotifications") && config2.get("watchToasts"),
-        searchOn: config2.get("topicSearch"),
-        repliesOn: config2.get("topicReplies")
+        toastsOn: settings.get("toastNotifications") && settings.get("watchToasts"),
+        searchOn: settings.get("topicSearch"),
+        repliesOn: settings.get("topicReplies")
       };
     }
     function tagSettings(config2) {
@@ -120096,7 +121353,13 @@ ${rule}`;
             actionsDisabledReason: actionsDisabledReason(api)
           }),
           getNewsStyle: () => config.get("barNews"),
-          getButtonStyle: () => config.get("barButtonStyle")
+          getButtonStyle: () => config.get("barButtonStyle"),
+          getTopicsBar: () => ({
+            isOn: hasTopicsBar(config),
+            isTop: config.get("topicsBarPosition") === "Top toolbar",
+            seconds: tickerSeconds(config.get("topicsBarSeconds")),
+            isReduced: prefersReducedMotion(config)
+          })
         });
       });
       if (config.get("showDebuggingInfo")) {

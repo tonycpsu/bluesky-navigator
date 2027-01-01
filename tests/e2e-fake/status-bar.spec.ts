@@ -252,7 +252,8 @@ test.describe('on every page', () => {
       await page.keyboard.press('End');
       const more = page.getByRole('button', { name: 'Show 10 more' });
       await expect(more).toBeFocused();
-      const scrolled = () => page.locator('.bsky-nav-bar-list').evaluate((el) => el.scrollTop);
+      const scrolled = () =>
+        page.locator('#bsky-nav-bar-panel .bsky-nav-bar-list').evaluate((el) => el.scrollTop);
       const before = await scrolled();
       expect(before).toBeGreaterThan(0);
       await page.evaluate(() => {

@@ -22,6 +22,7 @@ import {
 
 import { NotificationBar } from './bar/NotificationBar.js';
 import { PendingClears } from './bar/PendingClears.js';
+import { hasTopicsBar, tickerSeconds } from './bar/tickerTopics.js';
 import UIManager from './components/UIManager.js';
 import DefaultUIAdapter from './components/ui-adapters/DefaultUIAdapter.js';
 import FeedUIAdapter from './components/ui-adapters/FeedUIAdapter.js';
@@ -487,18 +488,20 @@ function startNavigator() {
     return { reposts: !!config.get('watchReposts'), quotes: !!config.get('watchQuotes') };
   }
 
-  /** The settings the topic service follows, from `config` or anything else with its `get`. */
-  function topicSettings(config) {
+  /** The settings the topic service follows, from `settings` or anything else with its `get`. */
+  function topicSettings(settings) {
     return {
-      enabled: config.get('trendingTopics'),
-      alertsOn: config.get('topicAlerts'),
+      enabled: settings.get('trendingTopics'),
+      alertsOn: settings.get('topicAlerts'),
+      // The bar has the others. By this tab's own settings, as what is saved elsewhere brings no bar here
+      matchesOnly: hasTopicsBar(config),
       filters: {
-        keywords: parseFilterList(config.get('topicKeywords')),
-        categories: parseFilterList(config.get('topicCategories')),
+        keywords: parseFilterList(settings.get('topicKeywords')),
+        categories: parseFilterList(settings.get('topicCategories')),
       },
-      toastsOn: config.get('toastNotifications') && config.get('watchToasts'),
-      searchOn: config.get('topicSearch'),
-      repliesOn: config.get('topicReplies'),
+      toastsOn: settings.get('toastNotifications') && settings.get('watchToasts'),
+      searchOn: settings.get('topicSearch'),
+      repliesOn: settings.get('topicReplies'),
     };
   }
 
@@ -1245,6 +1248,12 @@ function startNavigator() {
         }),
         getNewsStyle: () => config.get('barNews'),
         getButtonStyle: () => config.get('barButtonStyle'),
+        getTopicsBar: () => ({
+          isOn: hasTopicsBar(config),
+          isTop: config.get('topicsBarPosition') === 'Top toolbar',
+          seconds: tickerSeconds(config.get('topicsBarSeconds')),
+          isReduced: utils.prefersReducedMotion(config),
+        }),
       });
     });
 

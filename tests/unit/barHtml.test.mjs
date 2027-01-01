@@ -200,7 +200,7 @@ test('a trend has a bell of its own and Mute, and says whether it is watched', (
       html.includes(`aria-label="Mute topic: Trend ${n}"><span aria-hidden="true">🚫</span>`),
       html
     );
-    assert.ok(html.includes(`aria-label="Ignore: Trend ${n}"`), html);
+    assert.ok(html.includes(`aria-label="Dismiss: Trend ${n}"`), html);
     assert.equal(html.includes('bsky-nav-bar-read"'), isWatched);
     // The bells of posts are brought up to date by that class
     assert.ok(!html.includes('bsky-nav-watch-btn'), html);

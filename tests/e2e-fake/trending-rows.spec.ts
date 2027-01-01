@@ -1,6 +1,6 @@
 /**
  * New trending topics as rows in What's new, against the fake Bluesky: what a row shows, and
- * watching, muting, ignoring and opening its topic. The announcing is in topic-watches.spec.ts and
+ * watching, muting, dismissing and opening its topic. The announcing is in topic-watches.spec.ts and
  * the list itself in notification-bar.spec.ts.
  *
  * The tests start from a watched thread with one new reply and three topics announced already.
@@ -136,8 +136,8 @@ const bellOf = (page: Page, name: string) =>
   row(page, name).getByRole('button', { name: `Watch ${name}` });
 const muteOf = (page: Page, name: string) =>
   row(page, name).getByRole('button', { name: `Mute topic: ${name}`, exact: true });
-const ignoreOf = (page: Page, name: string) =>
-  row(page, name).getByRole('button', { name: `Ignore: ${name}` });
+const dismissOf = (page: Page, name: string) =>
+  row(page, name).getByRole('button', { name: `Dismiss: ${name}` });
 const markAll = (page: Page) => heading(page).getByRole('button', { name: /^Mark all/ });
 const summary = (page: Page) => page.locator('.bsky-nav-bar-toggle');
 const message = (page: Page) => page.locator('.bsky-nav-mute-toast-message');
@@ -328,13 +328,13 @@ test('Undo of "Mark all" brings back the rows, but not one muted before it', asy
   expect(await isWatched(fake, 'bake')).toBe(true);
 });
 
-test('× and x only take the row away', async ({ page, fake }) => {
+test('× and x dismiss a topic, which leaves a watch on it alone', async ({ page, fake }) => {
   await openPanel(page);
-  const top = (await boxOf(ignoreOf(page, 'Comet'))).y;
-  await ignoreOf(page, 'Comet').click();
+  const top = (await boxOf(dismissOf(page, 'Comet'))).y;
+  await dismissOf(page, 'Comet').click();
   await expect(names(page)).toHaveText(['Bake off final', 'Rail strike']);
   await expect(mainOf(row(page, 'Bake off final'))).toBeFocused();
-  expect(Math.abs((await boxOf(ignoreOf(page, 'Bake off final'))).y - top)).toBeLessThan(1.5);
+  expect(Math.abs((await boxOf(dismissOf(page, 'Bake off final'))).y - top)).toBeLessThan(1.5);
   await expect(message(page)).toHaveCount(0);
   expect(await announcedIds(fake)).toEqual(['rail', 'bake']);
   await press(page, 'w');

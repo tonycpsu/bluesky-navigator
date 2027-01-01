@@ -1,6 +1,8 @@
 // Handler.js - Base handler class for keyboard input handling
 
 import { TOGGLE_BAR_EVENT } from '../bar/NotificationBar.js';
+import { hasTopicsBar } from '../bar/tickerTopics.js';
+import { TOGGLE_TOPICS_EVENT } from '../bar/TopicsList.js';
 import { ShortcutOverlay } from '../components/ShortcutOverlay.js';
 import { TOGGLE_LEFT_SIDEBAR_EVENT } from '../components/LeftSidebar.js';
 import { isUserTyping, isModalOpen } from '../utils.js';
@@ -112,6 +114,9 @@ export class Handler {
         event.preventDefault();
         // Held down, it would open and close the panel in turns
         if (!event.repeat) document.dispatchEvent(new window.CustomEvent(TOGGLE_BAR_EVENT));
+      } else if (event.key === 't' && !event.ctrlKey && hasTopicsBar(this.config)) {
+        event.preventDefault();
+        if (!event.repeat) document.dispatchEvent(new window.CustomEvent(TOGGLE_TOPICS_EVENT));
       }
     }
   }

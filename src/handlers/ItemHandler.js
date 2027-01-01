@@ -60,7 +60,8 @@ import { BottomSheet } from '../components/BottomSheet.js';
 import { PostViewModal } from '../components/PostViewModal.js';
 import { MediaViewer } from '../components/MediaViewer.js';
 import { JumpButton } from '../components/JumpButton.js';
-import { PANEL_ID } from '../bar/BarPanel.js';
+import { BOTTOM_PANEL_SELECTOR, TOP_PANEL_SELECTOR } from '../bar/BarPanel.js';
+import { hasTopicsBar } from '../bar/tickerTopics.js';
 import { NavigableList } from '../utils/NavigableList.js';
 import { isDarkTheme, getThemeBackground } from '../theme.js';
 import { WATCH_CHANGED_EVENT } from '../watch/WatchService.js';
@@ -1538,7 +1539,7 @@ export class ItemHandler extends Handler {
   getBarTop() {
     const parts = [
       document.querySelector(constants.BAR_ROW_SELECTOR),
-      document.getElementById(PANEL_ID),
+      document.querySelector(BOTTOM_PANEL_SELECTOR),
     ];
     const shown = parts.filter((el) => el?.getClientRects().length);
     return Math.min(window.innerHeight, ...shown.map((el) => el.getBoundingClientRect().top));
@@ -1613,7 +1614,9 @@ export class ItemHandler extends Handler {
     // replies scrolled to it, over the bar and below the window
     const room = this.getBarTop() - top - 8;
     const borders = panel[0].offsetHeight - panel[0].clientHeight;
-    const hasRoom = room >= panel.find('.fixed-sidecar-panel-header').outerHeight() + borders;
+    const hasRoom =
+      room >= panel.find('.fixed-sidecar-panel-header').outerHeight() + borders &&
+      !this.isSidecarOverTopics(panel[0], edgeMargin);
     if (panel.hasClass('no-room') === hasRoom) {
       panel.toggleClass('no-room', !hasRoom);
       if (this._replyIndex != null) {
@@ -1628,6 +1631,20 @@ export class ItemHandler extends Handler {
     if (this.focusedReplyInView() < inViewBefore) {
       this.scrollSidecarToReply(this.selectedReply[0], { isInstant: true });
     }
+  }
+
+  /**
+   * Whether the sidecar would be on top of the list of topics hanging from the toolbar: in the body, it
+   * covers all of the page. That is where there is no room for it beside the feed.
+   */
+  isSidecarOverTopics(panel, edgeMargin) {
+    const list = document.querySelector(TOP_PANEL_SELECTOR);
+    if (!list) return false;
+    // From its styles, as it has no place while it is hidden
+    const { left, width } = panel.style;
+    const start = parseFloat(left);
+    const from = Number.isNaN(start) ? window.innerWidth - edgeMargin - parseFloat(width) : start;
+    return from < list.getBoundingClientRect().right;
   }
 
   /**
@@ -3016,6 +3033,9 @@ export class ItemHandler extends Handler {
         break;
 
       case 't':
+      case 'T':
+        // The list of topics, on every page (Handler.js)
+        if (event.key === 't' && hasTopicsBar(this.config)) return false;
         if (this.isFixedSidecar()) {
           this.toggleFixedSidecarPanel(item);
         } else {

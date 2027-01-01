@@ -22,7 +22,8 @@ function isAnnounced(t) {
  * @param {number} nowMs
  * @param {Set<string>} [excludedIds] topics to leave out
  * @returns {{topicId: string, name: string, link: string, at: string, description?: string,
- *   category?: string}[]} oldest first
+ *   category?: string, isMatch?: true}[]} oldest first; `isMatch` if it matched the reader's keywords
+ *   or categories
  */
 export function currentAnnounced(stored, nowMs, excludedIds = new Set()) {
   if (stored?.version !== VERSION || !Array.isArray(stored.topics)) return [];
@@ -47,12 +48,14 @@ const cut = (text) => Array.from(text).slice(0, MAX_TEXT).join('');
 /**
  * Add topics announced now, dropping those that are too old.
  * @param {any} stored what is stored now, or nothing
- * @param {object[]} trends Trend[]
+ * @param {object[]} trends Trend[], with `isMatch` as in `currentAnnounced`
  * @param {number} nowMs
  * @returns {{version: number, topics: object[]}} what to store
  */
 export function addAnnounced(stored, trends, nowMs) {
   const at = new Date(nowMs).toISOString();
+  const current = currentAnnounced(stored, nowMs);
+  const matchIds = new Set([...current, ...trends].filter((t) => t.isMatch).map((t) => t.topicId));
   const added = trends.map(({ topicId, name, link, description, category }) => ({
     topicId,
     name,
@@ -60,7 +63,21 @@ export function addAnnounced(stored, trends, nowMs) {
     at,
     ...(description && { description: cut(description) }),
     ...(category && { category: cut(category) }),
+    ...(matchIds.has(topicId) && { isMatch: true }),
   }));
   const addedIds = new Set(added.map((t) => t.topicId));
-  return announcedList([...currentAnnounced(stored, nowMs, addedIds), ...added]);
+  return announcedList([...current.filter((t) => !addedIds.has(t.topicId)), ...added]);
+}
+
+/**
+ * Mark announced topics that match only now, as their description or the keywords have changed.
+ * They stay the same entries, announced when they were.
+ * @param {object[]} topics as from `currentAnnounced`
+ * @param {Set<string>} matchIds
+ * @returns {object[]|null} null if there is nothing to mark
+ */
+export function markMatches(topics, matchIds) {
+  const isLate = (t) => !t.isMatch && matchIds.has(t.topicId);
+  if (!topics.some(isLate)) return null;
+  return topics.map((t) => (isLate(t) ? { ...t, isMatch: true } : t));
 }

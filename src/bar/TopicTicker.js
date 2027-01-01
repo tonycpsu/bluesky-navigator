@@ -20,8 +20,12 @@ const DESCRIPTION_CLASS = 'bsky-nav-bar-topic-description';
 const REDUCED_CLASS = 'bsky-nav-bar-topics-still';
 
 const SCROLL_PX_PER_MS = 40 / 1000;
-/** The wait before a long text scrolls, and the one at its end. */
-const EDGE_MS = 1000;
+/** The wait before a long text scrolls: time to find the name and read it, by its length. */
+const START_MS = 2000;
+const START_MS_PER_CHARACTER = 50;
+const MAX_START_MS = 5000;
+/** The wait at the end of a long text. */
+const END_MS = 2500;
 const ROLL_MS = 300;
 /** A press this soon after one that took a topic away is the second of a double one, and was for the same topic. */
 const DOUBLE_PRESS_MS = 500;
@@ -261,7 +265,8 @@ export class TopicTicker {
     this.scroll?.cancel();
     this.scroll = null;
     this.overflow = 0;
-    this.edgeTimer.reset(EDGE_MS);
+    const nameMs = this.name.textContent.length * START_MS_PER_CHARACTER;
+    this.edgeTimer.reset(Math.min(START_MS + nameMs, MAX_START_MS));
   }
 
   /**
@@ -375,7 +380,7 @@ export class TopicTicker {
   /** Scroll to the end of the text, from where the scrolling is after `fromMs`. */
   _scrollFrom(fromMs) {
     this.scroll?.cancel();
-    this.edgeTimer.reset(EDGE_MS);
+    this.edgeTimer.reset(END_MS);
     const duration = this.overflow / SCROLL_PX_PER_MS;
     const scroll = this.description.animate(
       { transform: ['translateX(0)', `translateX(-${this.overflow}px)`] },

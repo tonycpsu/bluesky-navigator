@@ -196,17 +196,47 @@ test.describe('with a long description', () => {
     const last = long.at(-1)!;
     expect(Math.abs(last.beyond)).toBeLessThanOrEqual(1);
     expect(last.scrolled).toBeGreaterThan(20);
-    // It never went back, and both ends stood still for about a second
+    // It never went back, and its end stood still for about 2.5 seconds
     for (const [i, { scrolled: px }] of long.entries()) {
       if (i > 0) expect(px).toBeGreaterThanOrEqual(long[i - 1].scrolled - 0.1);
     }
     const atEnd = long.filter(({ beyond }) => beyond <= 1);
-    expect(last.ms - atEnd[0].ms).toBeGreaterThan(800);
+    expect(last.ms - atEnd[0].ms).toBeGreaterThan(2300);
     const moving = long.filter((f) => f.scrolled > 0.5 && f.beyond > 1);
     const speed =
       (moving.at(-1)!.scrolled - moving[0].scrolled) / (moving.at(-1)!.ms - moving[0].ms);
     expect(speed * 1000).toBeGreaterThan(36);
     expect(speed * 1000).toBeLessThan(44);
+  });
+
+  test.describe('after another topic', () => {
+    const longName = 'Regional elections in the north';
+    const gmValues = trending(
+      COMET,
+      { id: 'tide', name: 'Tide', description: LONG },
+      { id: 'vote', name: longName, description: LONG }
+    );
+    test.use({ gmValues });
+
+    test('it stands still until its name can be read, longer for a long name', async ({ page }) => {
+      test.slow();
+      await expect(nameOf(page)).toHaveText('Comet');
+      const stop = await record(page);
+      await expect(nameOf(page)).toHaveText('Tide');
+      await isScrolling(page);
+      await storeElsewhere(page, MUTES_KEY, mutesValue(['tide'], [], 9));
+      await expect(nameOf(page)).toHaveText(longName);
+      await expect(leaving(page)).toHaveCount(0);
+      await isScrolling(page);
+      const seen = await stop();
+      const stillMs = (name: string) => {
+        const still = seen.filter((f) => f.name === name && !f.isRolling && f.scrolled <= 0.5);
+        return still.at(-1)!.ms - still[0].ms;
+      };
+      expect(stillMs('Tide')).toBeGreaterThan(2000);
+      expect(stillMs('Tide')).toBeLessThan(3200);
+      expect(stillMs(longName)).toBeGreaterThan(3300);
+    });
   });
 
   test('its name stays in place while the description scrolls', async ({ page }) => {

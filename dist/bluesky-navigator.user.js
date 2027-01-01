@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        bluesky-navigator
 // @description Adds Vim-like navigation, read/unread post-tracking, and other features to Bluesky
-// @version     1.0.105+741.52ead1ba
+// @version     1.0.106+742.13005146
 // @author      https://bsky.app/profile/tonyc.org
 // @namespace   https://tonyc.org/
 // @match       https://bsky.app/*
@@ -97166,7 +97166,10 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
   const DESCRIPTION_CLASS = "bsky-nav-bar-topic-description";
   const REDUCED_CLASS = "bsky-nav-bar-topics-still";
   const SCROLL_PX_PER_MS = 40 / 1e3;
-  const EDGE_MS = 1e3;
+  const START_MS = 2e3;
+  const START_MS_PER_CHARACTER = 50;
+  const MAX_START_MS = 5e3;
+  const END_MS = 2500;
   const ROLL_MS = 300;
   const DOUBLE_PRESS_MS = 500;
   const CLICK_MS = 100;
@@ -97378,7 +97381,8 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       this.scroll?.cancel();
       this.scroll = null;
       this.overflow = 0;
-      this.edgeTimer.reset(EDGE_MS);
+      const nameMs = this.name.textContent.length * START_MS_PER_CHARACTER;
+      this.edgeTimer.reset(Math.min(START_MS + nameMs, MAX_START_MS));
     }
     /**
      * Show a topic from its start. Nothing rolls while paused, as a topic can go at any time.
@@ -97480,7 +97484,7 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
     /** Scroll to the end of the text, from where the scrolling is after `fromMs`. */
     _scrollFrom(fromMs) {
       this.scroll?.cancel();
-      this.edgeTimer.reset(EDGE_MS);
+      this.edgeTimer.reset(END_MS);
       const duration = this.overflow / SCROLL_PX_PER_MS;
       const scroll = this.description.animate(
         { transform: ["translateX(0)", `translateX(-${this.overflow}px)`] },

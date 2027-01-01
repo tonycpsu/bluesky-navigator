@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        bluesky-navigator
 // @description Adds Vim-like navigation, read/unread post-tracking, and other features to Bluesky
-// @version     1.0.103+739.d4822c42
+// @version     1.0.104+740.76af2b8f
 // @author      https://bsky.app/profile/tonyc.org
 // @namespace   https://tonyc.org/
 // @match       https://bsky.app/*
@@ -105328,7 +105328,31 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       }
       return this.captureScreenshot(item, { ...options, hide: unrolled });
     }
-    async captureScreenshot(item, options = {}) {
+    /**
+     * Copy an element as an image. Captures run one at a time: each changes the page while it runs
+     * and puts it back after, so an overlapping one would be drawn half changed (e.g. cut off at
+     * the fit-to-screen height). Asking again for one that is still to finish adds nothing.
+     */
+    captureScreenshot(item, options = {}) {
+      this._captures ??= [];
+      const clean2 = Boolean(options.clean);
+      const same = this._captures.find((c2) => c2.item === item && c2.clean === clean2);
+      if (same) return same.done;
+      const previous = this._captures.at(-1)?.done;
+      const capture = { item, clean: clean2 };
+      capture.done = (async () => {
+        try {
+          await previous?.catch(() => {
+          });
+          await this.renderScreenshot(item, options);
+        } finally {
+          this._captures = this._captures.filter((c2) => c2 !== capture);
+        }
+      })();
+      this._captures.push(capture);
+      return capture.done;
+    }
+    async renderScreenshot(item, options = {}) {
       const { clean: clean2 = false, pixelRatio = constants.CAPTURE_PIXEL_RATIO, hide = [] } = options;
       closeSidecarRepostMenu();
       item.classList.add(FIT_CAPTURE_CLASS);
@@ -105459,6 +105483,7 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
         const ageAttr = "data-bsky-nav-age-level";
         const removedAgeLevels = [];
         const removedClasses = [];
+        const shownItems = [];
         const hiddenElements = [];
         const unwrappedHighlights = [];
         if (clean2) {
@@ -105468,6 +105493,14 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
               if (el.classList.contains(cls)) {
                 removedClasses.push({ el, cls });
                 el.classList.remove(cls);
+                if (cls === "item") {
+                  shownItems.push({
+                    el,
+                    value: el.style.getPropertyValue("opacity"),
+                    priority: el.style.getPropertyPriority("opacity")
+                  });
+                  el.style.setProperty("opacity", "1", "important");
+                }
               }
             });
             if (el.hasAttribute(ageAttr)) {
@@ -105541,6 +105574,8 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
         const blob2 = await toBlob(item, {
           backgroundColor: getThemeBackground(),
           pixelRatio,
+          // The image is sized without the margin, which would push the bottom and right edges out
+          style: { margin: "0" },
           skipFonts: true,
           // Skip font processing to avoid issues
           filter: (node) => {
@@ -105554,6 +105589,10 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
         });
         if (clean2) {
           removedClasses.forEach(({ el, cls }) => el.classList.add(cls));
+          shownItems.forEach(({ el, value, priority }) => {
+            if (value) el.style.setProperty("opacity", value, priority);
+            else el.style.removeProperty("opacity");
+          });
           removedAgeLevels.forEach(({ el, value }) => el.setAttribute(ageAttr, value));
           hiddenElements.forEach((item2) => {
             if (item2.type === "inline-styles") {

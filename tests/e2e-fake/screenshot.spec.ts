@@ -130,6 +130,113 @@ const clipboardImageSize = (page: Page) =>
     return { width: bitmap.width, height: bitmap.height };
   });
 
+/** Colors of the clipboard image's pixels in the middle of its edges (Chromium only). */
+const clipboardEdgeColors = (page: Page) =>
+  page.evaluate(async () => {
+    const [item] = await navigator.clipboard.read();
+    const bitmap = await createImageBitmap(await item.getType('image/png'));
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+    const context = canvas.getContext('2d')!;
+    context.drawImage(bitmap, 0, 0);
+    const at = (x: number, y: number) => [...context.getImageData(x, y, 1, 1).data].join(',');
+    const [midX, midY] = [Math.floor(bitmap.width / 2), Math.floor(bitmap.height / 2)];
+    return {
+      top: at(midX, 1),
+      bottom: at(midX, bitmap.height - 2),
+      left: at(1, midY),
+      right: at(bitmap.width - 2, midY),
+    };
+  });
+
+test('the image holds the whole post: its selection ring shows on every edge', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(!canReadClipboard(browserName), 'reads the image back from the clipboard');
+  await new FeedPage(page).pressKey('c');
+  await expectCaptured(page, browserName, false);
+  const { top, bottom, left, right } = await clipboardEdgeColors(page);
+  // The ring is drawn just inside the post, in the accent color. The post's margin used to push
+  // it down and right, which cut off as much at the bottom and the right.
+  expect(top).toBe('16,133,254,255');
+  expect({ bottom, left, right }).toEqual({ bottom: top, left: top, right: top });
+});
+
+test.describe('with posts fit to the screen', () => {
+  const text = Array.from({ length: 20 }, (_, i) => `Line ${i + 1}`).join('\n');
+  test.use({
+    world: worldBuilder()
+      .withAccounts()
+      .withFeed(3)
+      .withImage(0, 'ridge-sunrise', { width: 1053, height: 1340 })
+      .withText(0, text),
+    settings: { fitPostsToScreen: true },
+  });
+
+  /** Make the post's images slow to fetch, and record the post's size at each capture. */
+  const slowCaptures = (page: Page) =>
+    page.locator('.item-selection-active').evaluate((item) => {
+      const w = window as any;
+      const pageFetch = window.fetch;
+      window.fetch = async (...args) => {
+        const url = args[0] instanceof Request ? args[0].url : String(args[0]);
+        if (url.includes('cdn.bsky.app')) await new Promise((r) => setTimeout(r, 1000));
+        return pageFetch(...args);
+      };
+      w.__captures = [];
+      w.__bskyNavCaptureHook = () =>
+        w.__captures.push({ height: item.clientHeight, content: item.scrollHeight });
+    });
+  const captures = (page: Page): Promise<{ height: number; content: number }[]> =>
+    page.evaluate(() => (window as any).__captures);
+
+  test('a capture started while another runs still gets the whole post', async ({ page }) => {
+    const feed = new FeedPage(page);
+    const capped = await feed.feedItems.first().evaluate((el) => el.clientHeight);
+    await slowCaptures(page);
+    await feed.pressKey('C');
+    await page.waitForTimeout(600);
+    await feed.pressKey('c');
+    await expect.poll(async () => (await captures(page)).length, { timeout: 10000 }).toBe(2);
+    for (const { height, content } of await captures(page)) {
+      expect(height).toBeGreaterThan(capped + 100);
+      expect(content).toBe(height);
+    }
+  });
+
+  test('pressing c again while it runs takes one screenshot', async ({ page }) => {
+    const feed = new FeedPage(page);
+    await slowCaptures(page);
+    await feed.pressKey('c');
+    await page.waitForTimeout(600);
+    await feed.pressKey('c');
+    await expect.poll(async () => (await captures(page)).length, { timeout: 10000 }).toBe(1);
+    await page.waitForTimeout(2500);
+    expect(await captures(page)).toHaveLength(1);
+  });
+});
+
+test.describe('a post quoting another', () => {
+  test.use({ world: worldBuilder().withAccounts().withFeed(3).withImage(0).withQuote(0) });
+
+  test('C keeps the quoted post', async ({ page, browserName }) => {
+    const item = page.locator('.item-selection-active');
+    await expect(item).toContainText('Quoting this');
+    const quote = item.locator('.item');
+    await expect(quote).toContainText('(post 1)');
+    await quote.evaluate((el) => {
+      const w = window as any;
+      w.__bskyNavCaptureHook = () => (w.__quoteOpacity = getComputedStyle(el).opacity);
+    });
+    const style = await quote.getAttribute('style');
+    await new FeedPage(page).pressKey('C');
+    await expectCaptured(page, browserName, true);
+    expect(await page.evaluate(() => (window as any).__quoteOpacity)).toBe('1');
+    await expect(quote).toHaveCSS('opacity', '1');
+    expect(await quote.getAttribute('style')).toBe(style);
+  });
+});
+
 test.describe(THREAD_DESCRIBE, () => {
   // Three posts by one author; another account replies to the first, the second has a photo.
   const world = worldBuilder()

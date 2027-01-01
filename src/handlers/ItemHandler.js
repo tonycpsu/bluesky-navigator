@@ -4292,7 +4292,31 @@ export class ItemHandler extends Handler {
     return this.captureScreenshot(item, { ...options, hide: unrolled });
   }
 
-  async captureScreenshot(item, options = {}) {
+  /**
+   * Copy an element as an image. Captures run one at a time: each changes the page while it runs
+   * and puts it back after, so an overlapping one would be drawn half changed (e.g. cut off at
+   * the fit-to-screen height). Asking again for one that is still to finish adds nothing.
+   */
+  captureScreenshot(item, options = {}) {
+    this._captures ??= [];
+    const clean = Boolean(options.clean);
+    const same = this._captures.find((c) => c.item === item && c.clean === clean);
+    if (same) return same.done;
+    const previous = this._captures.at(-1)?.done;
+    const capture = { item, clean };
+    capture.done = (async () => {
+      try {
+        await previous?.catch(() => {});
+        await this.renderScreenshot(item, options);
+      } finally {
+        this._captures = this._captures.filter((c) => c !== capture);
+      }
+    })();
+    this._captures.push(capture);
+    return capture.done;
+  }
+
+  async renderScreenshot(item, options = {}) {
     const { clean = false, pixelRatio = constants.CAPTURE_PIXEL_RATIO, hide = [] } = options;
     // No open footer menu in the image
     closeSidecarRepostMenu();
@@ -4445,6 +4469,7 @@ export class ItemHandler extends Handler {
       const ageAttr = 'data-bsky-nav-age-level';
       const removedAgeLevels = []; // Array of { el, value } pairs
       const removedClasses = []; // Array of { el, cls } pairs
+      const shownItems = []; // Array of { el, value, priority } of inline opacities
       const hiddenElements = [];
       const unwrappedHighlights = [];
       if (clean) {
@@ -4455,6 +4480,16 @@ export class ItemHandler extends Handler {
             if (el.classList.contains(cls)) {
               removedClasses.push({ el, cls });
               el.classList.remove(cls);
+              // Without the class, a quoted post falls back to the rule that hides the feed's
+              // posts until they are sorted
+              if (cls === 'item') {
+                shownItems.push({
+                  el,
+                  value: el.style.getPropertyValue('opacity'),
+                  priority: el.style.getPropertyPriority('opacity'),
+                });
+                el.style.setProperty('opacity', '1', 'important');
+              }
             }
           });
           if (el.hasAttribute(ageAttr)) {
@@ -4551,6 +4586,8 @@ export class ItemHandler extends Handler {
       const blob = await htmlToImage.toBlob(item, {
         backgroundColor: getThemeBackground(),
         pixelRatio,
+        // The image is sized without the margin, which would push the bottom and right edges out
+        style: { margin: '0' },
         skipFonts: true,  // Skip font processing to avoid issues
         filter: (node) => {
           // Skip script and style link elements
@@ -4569,6 +4606,10 @@ export class ItemHandler extends Handler {
       if (clean) {
         // Restore classes to their respective elements
         removedClasses.forEach(({ el, cls }) => el.classList.add(cls));
+        shownItems.forEach(({ el, value, priority }) => {
+          if (value) el.style.setProperty('opacity', value, priority);
+          else el.style.removeProperty('opacity');
+        });
         removedAgeLevels.forEach(({ el, value }) => el.setAttribute(ageAttr, value));
 
         // Restore hidden elements and inline styles

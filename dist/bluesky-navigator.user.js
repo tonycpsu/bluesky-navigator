@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        bluesky-navigator
 // @description Adds Vim-like navigation, read/unread post-tracking, and other features to Bluesky
-// @version     1.0.109+745.a00d1955
+// @version     1.0.110+746.5c594b49
 // @author      https://bsky.app/profile/tonyc.org
 // @namespace   https://tonyc.org/
 // @match       https://bsky.app/*
@@ -64021,12 +64021,98 @@ html.bsky-nav-bar-full-width .bsky-nav-left-nav-toggle {
 
 /* The second line, for the topic's posts (src/bar/PostLine.js). It keeps its height without any. */
 .bsky-nav-bar-topic-posts {
+  display: flex;
+  align-items: center;
   height: 26px;
+}
+
+.bsky-nav-bar-topic-post-row {
+  flex: 1;
+  min-width: 0;
 }
 
 .bsky-nav-bar-topic-posts[hidden],
 .bsky-nav-bar-topic-post[hidden] {
   display: none;
+}
+
+/* Where the reader is among the topics and the posts (src/bar/PositionMarks.js) */
+.bsky-nav-bar-marks {
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+  align-items: center;
+  margin: 0 8px;
+  color: var(--bsky-nav-text-medium);
+  font-size: var(--bsky-nav-font-xs);
+  pointer-events: none;
+}
+
+.bsky-nav-bar-marks[hidden] {
+  display: none;
+}
+
+.bsky-nav-bar-marks-list {
+  display: flex;
+  align-items: center;
+}
+
+.bsky-nav-bar-marks-number {
+  display: none;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.bsky-nav-bar-mark {
+  box-sizing: border-box;
+  background-color: var(--bsky-nav-text-low);
+}
+
+.bsky-nav-bar-marks-bars .bsky-nav-bar-mark {
+  width: 2px;
+  height: 6px;
+  margin-left: 3px;
+}
+
+/* Wider into its gap, so that nothing moves */
+.bsky-nav-bar-marks-bars .bsky-nav-bar-mark[data-current] {
+  width: 3px;
+  height: 14px;
+  margin-left: 2px;
+  background-color: var(--bsky-nav-accent);
+}
+
+/* With the room of the most there can be: topics have fewer posts at times */
+.bsky-nav-bar-marks-dots {
+  width: calc(var(--bsky-nav-marks-room) * 10px);
+}
+
+.bsky-nav-bar-marks-dots .bsky-nav-bar-mark {
+  width: 6px;
+  height: 6px;
+  margin-left: 4px;
+  border: 1px solid var(--bsky-nav-text-low);
+  border-radius: 50%;
+  background-color: transparent;
+}
+
+.bsky-nav-bar-marks-dots .bsky-nav-bar-mark[data-current] {
+  border-color: var(--bsky-nav-accent);
+  background-color: var(--bsky-nav-accent);
+}
+
+@media only screen and (max-width: 800px) {
+  .bsky-nav-bar-marks-bars .bsky-nav-bar-marks-list {
+    display: none;
+  }
+
+  .bsky-nav-bar-marks-number {
+    display: block;
+  }
+
+  .bsky-nav-bar-marks-dots .bsky-nav-bar-marks-number {
+    display: none;
+  }
 }
 
 /* The text begins where the topic's name does, after the icon */
@@ -98339,6 +98425,37 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       if (this.isOver) this.onOver();
     }
   }
+  class PositionMarks {
+    /**
+     * @param {HTMLElement} parent
+     * @param {'bars'|'dots'} look
+     */
+    constructor(parent, look) {
+      this.el = addNode("span", `bsky-nav-bar-marks bsky-nav-bar-marks-${look}`, parent);
+      this.el.setAttribute("aria-hidden", "true");
+      this.list = addNode("span", "bsky-nav-bar-marks-list", this.el);
+      this.number = addNode("span", "bsky-nav-bar-marks-number", this.el);
+      this.el.hidden = true;
+    }
+    /**
+     * @param {object} options
+     * @param {number} options.count how many there are. None or one has no marks
+     * @param {number} options.at the current one, from 0
+     * @param {number} [options.room] for how many to keep the room, if there can be more at other times
+     */
+    show({ count: count2, at: at2, room = count2 }) {
+      this.el.hidden = room < 2;
+      const { list, number } = this;
+      const shown = count2 < 2 ? 0 : count2;
+      while (list.children.length > shown) list.lastElementChild.remove();
+      while (list.children.length < shown) addNode("i", "bsky-nav-bar-mark", list);
+      [...list.children].forEach((mark, i2) => mark.toggleAttribute("data-current", i2 === at2));
+      this.el.style.setProperty("--bsky-nav-marks-room", String(room));
+      const text = shown ? `${at2 + 1}/${count2}` : "";
+      if (number.textContent !== text) number.textContent = text;
+      number.style.minWidth = `${2 * String(count2).length + 1}ch`;
+    }
+  }
   const POST_LINK_CLASS = "bsky-nav-bar-topic-post";
   class PostLine {
     /**
@@ -98363,6 +98480,8 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       this.row.addEventListener("mousedown", (event) => {
         if (event.button === 0) event.preventDefault();
       });
+      this.marks = new PositionMarks(el, "dots");
+      this.most = 0;
       this.line = new RollingLine(this.link, {
         onOver: () => this._goOn(),
         isMarkFirst: true,
@@ -98379,17 +98498,20 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
     get isOver() {
       return !this.post || this.post === this.posts.at(-1) && this.line.isOver;
     }
-    setHidden(isHidden2) {
-      this.el.hidden = isHidden2;
+    /** @param {number} most how many posts of a topic are shown at most; 0 hides the line */
+    setMost(most) {
+      this.el.hidden = most === 0;
+      this.most = most;
+      this._mark();
     }
     /**
      * Begin with the posts of a topic.
      * @param {object[]} posts as from `TopicPosts`
-     * @param {object} [options] as of `RollingLine.show`
+     * @param {object} [options] as of `RollingLine.show`, and `isFromEnd`: begin with the last one
      */
     start(posts, options) {
       this.posts = posts;
-      this._show(posts[0], options);
+      this._show(options?.isFromEnd ? posts.at(-1) : posts[0], options);
     }
     /** Take in what has changed in the posts of the same topic. The one shown stays if it can. */
     update(posts) {
@@ -98400,18 +98522,18 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       if (post) {
         this.post = post;
         this.line.refresh(this._content());
+        this._mark();
       } else this._show(posts[Math.max(0, at2)] ?? posts.at(-1));
     }
     /**
-     * Go to the next post, or the one before, around the ends.
+     * Go to the next post, or the one before.
      * @param {number} by 1 or -1
-     * @returns {boolean} false if there is no other
+     * @returns {boolean} false if there is none
      */
     step(by) {
-      const { posts } = this;
-      if (!this.post || posts.length < 2) return false;
-      const at2 = posts.indexOf(this.post) + by;
-      this._show(posts.at(at2 % posts.length), { isAsked: true, by });
+      const post = this.post && this.posts[this.posts.indexOf(this.post) + by];
+      if (!post) return false;
+      this._show(post, { isAsked: true, by });
       return true;
     }
     clear() {
@@ -98423,9 +98545,14 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       const { label, author, text } = this.post;
       return { name: text ? `${author}:` : author, mark: label && `${label} \xB7`, text };
     }
+    _mark() {
+      const { posts, post, most } = this;
+      this.marks.show({ count: posts.length, at: posts.indexOf(post), room: most });
+    }
     _show(post, options) {
       if (!post && !this.post) return;
       this.post = post ?? null;
+      this._mark();
       if (post) {
         this.link.hidden = false;
         this.link.href = post.href;
@@ -98527,13 +98654,14 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
         return;
       }
       this.el.hidden = false;
-      this.posts.setHidden(postCount === 0);
+      this.posts.setMost(postCount);
       if (this.currentId === null) this._show(ids[0], { isRolling: false });
       else if (!ids.includes(this.currentId)) {
         this._show(nextTopicId(ids, this.currentId, previousIds));
       } else {
         this._updatePosts();
         this._fillButtons();
+        this._mark();
         this.line.refresh(this._content());
       }
     }
@@ -98541,18 +98669,25 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
      * Go to the next topic, or the one before, around the ends. It starts anew, and is held if the line
      * is.
      * @param {number} by 1 or -1
+     * @param {{isFromEnd?: boolean}} [options] begin with the last of its posts, if they are there
      * @returns {boolean} false if there is no other
      */
-    stepTopic(by) {
+    stepTopic(by, { isFromEnd = false } = {}) {
       const { topics } = this;
       if (topics.length < 2) return false;
       const at2 = topics.findIndex(({ topicId }) => topicId === this.currentId) + by;
-      this._show(topics.at(at2 % topics.length).topicId, { isAsked: true, by });
+      this._show(topics.at(at2 % topics.length).topicId, { isAsked: true, by, isFromEnd });
       return true;
     }
-    /** The same for the posts of the topic. */
+    /**
+     * Go to the next post, or the one before: after the last of the topic, or without any there, to the
+     * next topic, and before the first to the last post of the topic before.
+     * @param {number} by 1 or -1
+     * @returns {boolean} false if no posts are shown, or there is nothing else
+     */
     stepPost(by) {
-      return this.posts.step(by);
+      if (this.postCount === 0) return false;
+      return this.posts.step(by) || this.stepTopic(by, { isFromEnd: by < 0 });
     }
     /** Hold the topic shown while the list is open, and say that it is. */
     setListOpen(isOpen) {
@@ -98588,6 +98723,7 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       icon.setAttribute("aria-hidden", "true");
       icon.innerHTML = TRENDING_SVG;
       this.line = new RollingLine(this.link, { onOver: () => this._advance(), timers });
+      this.marks = new PositionMarks(this.el, "bars");
       const makeButton = (name, icon2, onPress2) => {
         const button2 = addNode("button", `bsky-nav-bar-${name}`, this.el);
         button2.type = "button";
@@ -98675,7 +98811,7 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       this._askForPosts([]);
       if (this._contains(document.activeElement)) this.onFocusLost();
       this.el.hidden = true;
-      this.posts.setHidden(true);
+      this.posts.setMost(0);
       this.pausedBy.delete("mouse");
       this.pausedBy.delete("focus");
     }
@@ -98683,12 +98819,18 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
     _show(topicId, options) {
       this.currentId = topicId;
       this._fillButtons();
+      this._mark();
       const isPassing = options?.isAsked;
       this._askForPosts([topicId, this._nextId()], { isNew: true, isPassing });
       this.isChanging = true;
       this.posts.start(this._posts(), options);
       this.line.show(this._content(), options);
       this.isChanging = false;
+    }
+    /** Show which of the topics it is. */
+    _mark() {
+      const at2 = this.topics.findIndex(({ topicId }) => topicId === this.currentId);
+      this.marks.show({ count: this.topics.length, at: at2 });
     }
     _nextId() {
       return nextTopicId(
@@ -98769,10 +98911,10 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
   const OPEN_KEY = "bsky-nav-bar-open";
   const TIMES_MS = 60 * 1e3;
   const STEP_KEYS = /* @__PURE__ */ new Map([
-    [">", ["stepTopic", 1]],
-    ["<", ["stepTopic", -1]],
-    ["}", ["stepPost", 1]],
-    ["{", ["stepPost", -1]]
+    ["}", ["stepTopic", 1]],
+    ["{", ["stepTopic", -1]],
+    ["]", ["stepPost", 1]],
+    ["[", ["stepPost", -1]]
   ]);
   const STEP_MS = 450;
   const NARROW = "(max-width: 800px)";
@@ -99839,8 +99981,8 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
         { keys: ["Alt+w"], description: "Watched threads" },
         { keys: ["b"], description: "Go to what's new in the status bar, or close it" },
         { keys: ["t"], description: "Go to the list of trending topics, or close it", when: hasTopicsBar },
-        { keys: [">", "<"], description: "Next/previous topic in the topics bar", when: hasTopicsBar },
-        { keys: ["}", "{"], description: "Next/previous post of that topic", when: hasTopicPosts }
+        { keys: ["}", "{"], description: "Next/previous topic in the topics bar", when: hasTopicsBar },
+        { keys: ["]", "["], description: "Next/previous post there, on to the next/previous topic", when: hasTopicPosts }
       ]
     },
     "What's New (in the status bar)": {
@@ -99923,8 +100065,8 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       contexts: ["post"],
       // A watched thread's page
       shortcuts: [
-        { keys: ["]"], description: "Next new reply" },
-        { keys: ["["], description: "Previous new reply" }
+        { keys: [">"], description: "Next new reply" },
+        { keys: ["<"], description: "Previous new reply" }
       ]
     },
     "Feed Controls": {
@@ -117585,7 +117727,7 @@ ${rule}`;
      * Reading a new reply clears its mark. Thread pages mark posts read only with **Save post
      * state** on (ItemHandler.markItemRead); a reply shown as new on this visit, and any reply or
      * quote a watch lists, is marked read (or unread, with `.`) either way, so that it can clear.
-     * It is marked read when the selection leaves it with a move that marks (j / k, ] / [), never
+     * It is marked read when the selection leaves it with a move that marks (j / k, > / <), never
      * on arrival.
      */
     markItemRead(index2, isRead) {
@@ -117683,7 +117825,7 @@ ${rule}`;
       }) : null;
     }
     /**
-     * What ] / [ move through: this visit's new replies, read since or not, in page order. Ones
+     * What > / < move through: this visit's new replies, read since or not, in page order. Ones
      * not on the page come after what the page shows of their conversation (newReplyTour.js); any
      * the sidecar can't show come last and open on their own page.
      */
@@ -117742,7 +117884,7 @@ ${rule}`;
     }
     /**
      * None of the new replies has rendered: if that is still so shortly, say that they are on
-     * other pages (] opens them).
+     * other pages (> opens them).
      */
     announceNewRepliesElsewhereSoon() {
       if (this.newRepliesElsewhereTimeout) return;
@@ -117781,10 +117923,10 @@ ${rule}`;
       this.announceNewReplies(count2, this.newRepliesElsewhere().length);
     }
     /**
-     * ] / [: go to the next (previous) of this visit's new replies (newReplyStops), on the page or
+     * > / <: go to the next (previous) of this visit's new replies (newReplyStops), on the page or
      * in the sidecar. The new reply being left counts as read, as j / k mark the post they leave.
-     * ] past the last one goes back for any still unread, then stops, reading the last one too;
-     * [ stops at the first.
+     * > past the last one goes back for any still unread, then stops, reading the last one too;
+     * < stops at the first.
      * @param {1|-1} direction
      */
     jumpToNewReply(direction) {
@@ -118184,9 +118326,9 @@ ${rule}`;
       if (this.isPopupVisible || event.altKey || event.metaKey || event.ctrlKey) {
         return;
       }
-      if (event.key == "]" || event.key == "[") {
+      if (event.key == ">" || event.key == "<") {
         event.preventDefault();
-        this.jumpToNewReply(event.key == "]" ? 1 : -1);
+        this.jumpToNewReply(event.key == ">" ? 1 : -1);
       } else if (event.key == "A") {
         const handle2 = $.trim($(item).attr("data-testid").split("postThreadItem-by-")[1]);
         $(item).find("div").filter(

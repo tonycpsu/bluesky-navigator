@@ -1,6 +1,7 @@
 // The second line of the topics bar: the posts of the topic shown above it, one after the other. It
 // stays empty while there are none, and keeps its height then.
 
+import { PositionMarks } from './PositionMarks.js';
 import { RollingLine, addNode } from './RollingLine.js';
 
 export const POST_LINK_CLASS = 'bsky-nav-bar-topic-post';
@@ -31,6 +32,9 @@ export class PostLine {
     this.row.addEventListener('mousedown', (event) => {
       if (event.button === 0) event.preventDefault();
     });
+    this.marks = new PositionMarks(el, 'dots');
+    /** How many posts a topic can have here, for the room of the marks. */
+    this.most = 0;
     this.line = new RollingLine(this.link, {
       onOver: () => this._goOn(),
       isMarkFirst: true,
@@ -50,18 +54,21 @@ export class PostLine {
     return !this.post || (this.post === this.posts.at(-1) && this.line.isOver);
   }
 
-  setHidden(isHidden) {
-    this.el.hidden = isHidden;
+  /** @param {number} most how many posts of a topic are shown at most; 0 hides the line */
+  setMost(most) {
+    this.el.hidden = most === 0;
+    this.most = most;
+    this._mark();
   }
 
   /**
    * Begin with the posts of a topic.
    * @param {object[]} posts as from `TopicPosts`
-   * @param {object} [options] as of `RollingLine.show`
+   * @param {object} [options] as of `RollingLine.show`, and `isFromEnd`: begin with the last one
    */
   start(posts, options) {
     this.posts = posts;
-    this._show(posts[0], options);
+    this._show(options?.isFromEnd ? posts.at(-1) : posts[0], options);
   }
 
   /** Take in what has changed in the posts of the same topic. The one shown stays if it can. */
@@ -73,19 +80,19 @@ export class PostLine {
     if (post) {
       this.post = post;
       this.line.refresh(this._content());
+      this._mark();
     } else this._show(posts[Math.max(0, at)] ?? posts.at(-1));
   }
 
   /**
-   * Go to the next post, or the one before, around the ends.
+   * Go to the next post, or the one before.
    * @param {number} by 1 or -1
-   * @returns {boolean} false if there is no other
+   * @returns {boolean} false if there is none
    */
   step(by) {
-    const { posts } = this;
-    if (!this.post || posts.length < 2) return false;
-    const at = posts.indexOf(this.post) + by;
-    this._show(posts.at(at % posts.length), { isAsked: true, by });
+    const post = this.post && this.posts[this.posts.indexOf(this.post) + by];
+    if (!post) return false;
+    this._show(post, { isAsked: true, by });
     return true;
   }
 
@@ -101,9 +108,15 @@ export class PostLine {
     return { name: text ? `${author}:` : author, mark: label && `${label} ·`, text };
   }
 
+  _mark() {
+    const { posts, post, most } = this;
+    this.marks.show({ count: posts.length, at: posts.indexOf(post), room: most });
+  }
+
   _show(post, options) {
     if (!post && !this.post) return;
     this.post = post ?? null;
+    this._mark();
     if (post) {
       this.link.hidden = false;
       this.link.href = post.href;

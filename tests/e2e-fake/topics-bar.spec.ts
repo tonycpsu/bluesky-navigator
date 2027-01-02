@@ -220,15 +220,20 @@ test.describe('with a long description', () => {
 
     test('it stands still until its name can be read, longer for a long name', async ({ page }) => {
       test.slow();
-      await expect(nameOf(page)).toHaveText('Comet');
+      // Comet is shown for 2 seconds, which can be over before a slow page is looked at
+      await expect(nameOf(page)).toHaveText('Tide', { timeout: 20_000 });
       const stop = await record(page);
-      await expect(nameOf(page)).toHaveText('Tide');
-      await isScrolling(page);
       await storeElsewhere(page, MUTES_KEY, mutesValue(['tide'], [], 9));
       await expect(nameOf(page)).toHaveText(longName);
       await expect(leaving(page)).toHaveCount(0);
       await isScrolling(page);
-      const seen = await stop();
+      await storeElsewhere(page, MUTES_KEY, mutesValue(['vote'], ['tide'], 8));
+      await expect(nameOf(page)).toHaveText('Tide');
+      await expect(leaving(page)).toHaveCount(0);
+      await isScrolling(page);
+      const all = await stop();
+      // Without Tide as it was at the start
+      const seen = all.slice(all.findIndex(({ name }) => name === longName));
       const stillMs = (name: string) => {
         const still = seen.filter((f) => f.name === name && !f.isRolling && f.scrolled <= 0.5);
         return still.at(-1)!.ms - still[0].ms;

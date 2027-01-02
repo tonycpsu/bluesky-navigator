@@ -28,8 +28,8 @@ const SHORTCUTS = {
       { keys: ['Alt+w'], description: 'Watched threads' },
       { keys: ['b'], description: "Go to what's new in the status bar, or close it" },
       { keys: ['t'], description: 'Go to the list of trending topics, or close it', when: hasTopicsBar },
-      { keys: ['>', '<'], description: 'Next/previous topic in the topics bar', when: hasTopicsBar },
-      { keys: ['}', '{'], description: 'Next/previous post of that topic', when: hasTopicPosts },
+      { keys: ['}', '{'], description: 'Next/previous topic in the topics bar', when: hasTopicsBar },
+      { keys: [']', '['], description: 'Next/previous post there, on to the next/previous topic', when: hasTopicPosts },
     ],
   },
   "What's New (in the status bar)": {
@@ -108,8 +108,8 @@ const SHORTCUTS = {
   'Watched Threads': {
     contexts: ['post'], // A watched thread's page
     shortcuts: [
-      { keys: [']'], description: 'Next new reply' },
-      { keys: ['['], description: 'Previous new reply' },
+      { keys: ['>'], description: 'Next new reply' },
+      { keys: ['<'], description: 'Previous new reply' },
     ],
   },
   'Feed Controls': {

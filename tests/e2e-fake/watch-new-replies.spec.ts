@@ -3,7 +3,7 @@
  * post with two older replies gets three new ones, found by the script's poller. Opening the
  * thread (the Watched tab's link, or the watch toast) clears none of them: the thread page marks
  * each of the three (`data-bsky-nav-new-reply` plus a "New" pill), focuses the oldest and lets
- * ] / [ move between them. Each clears on its own once read, on whatever page, or all at once
+ * > / < move between them. Each clears on its own once read, on whatever page, or all at once
  * with the Watched tab's "Mark seen". The replies are kept in the watch record (`unseen`, with
  * read marks, src/watch/readMarks.js), which syncs. Both the Watched tab's links and the toast
  * load the thread page afresh, so these tests keep the GM values across page loads (`persistGm`),
@@ -21,6 +21,7 @@ import { test, expect, type Fake } from '../fixtures/fake';
 import { FeedPage } from '../shared/pages/FeedPage';
 import { ThreadPage } from '../shared/pages/ThreadPage';
 import { selectedNumber } from './helpers';
+import { trending } from './topics-bar-helpers';
 
 const BELL = '.bsky-nav-watch-btn';
 const TOAST = '.bsky-nav-toast[data-toast-kind="watch"]';
@@ -167,7 +168,45 @@ async function expectNewRepliesMarked(page: Page) {
   ).not.toHaveAttribute(NEW_ATTR, '');
 }
 
-test('opening the thread from the Watched tab marks all three new replies; ] / [ move between them', async ({
+test.describe('with the topics bar on', () => {
+  const COMET = { id: 'comet', name: 'Comet' };
+  const RAIL = { id: 'rail', name: 'Rail strike' };
+  test.use({
+    world: worldBuilder()
+      .withAccounts()
+      .withFeed(5)
+      .withReplies(0, OLD_REPLIES)
+      .withTrends([COMET, RAIL]),
+    settings: { hoverToFocus: false, topicsBar: true, topicsBarSeconds: 60 },
+    gmValues: trending(COMET, RAIL),
+  });
+
+  test('> and < still go through the new replies, and } and { through the topics', async ({
+    page,
+    fake,
+  }) => {
+    const { feed, uri } = await watchAndGetNewReplies(page, fake);
+    await openFromWatchedTab(page, feed, uri);
+    await expect.poll(selectedText(page)).toContain(NEW_TEXTS[0]);
+    const topic = page.locator(
+      '.bsky-nav-bar-topics .bsky-nav-bar-topic-item:not(.bsky-nav-bar-topic-leaving) strong'
+    );
+    const before = (await topic.textContent())!;
+    await page.keyboard.press('}');
+    await expect(topic).not.toHaveText(before);
+    await page.keyboard.press('{');
+    await expect(topic).toHaveText(before);
+    expect(await selectedText(page)()).toContain(NEW_TEXTS[0]);
+
+    await page.keyboard.press('>');
+    await expect.poll(selectedText(page)).not.toContain(NEW_TEXTS[0]);
+    await page.keyboard.press('<');
+    await expect.poll(selectedText(page)).toContain(NEW_TEXTS[0]);
+    await expect(topic).toHaveText(before);
+  });
+});
+
+test('opening the thread from the Watched tab marks all three new replies; > / < move between them', async ({
   page,
   fake,
 }) => {
@@ -189,7 +228,7 @@ test('opening the thread from the Watched tab marks all three new replies; ] / [
   await expect.poll(selectedText(page)).toContain(NEW_TEXTS[0]);
   await expect(page.locator('.sync-toast').filter({ hasText: '3 new replies' })).toBeVisible();
 
-  // ] moves forward in page order and stops at the last new reply; [ goes back and stops at
+  // > moves forward in page order and stops at the last new reply; < goes back and stops at
   // the first. The fake lists replies oldest first, and arriving selects the oldest.
   const order = await page
     .locator(NEW_ITEM)
@@ -203,25 +242,27 @@ test('opening the thread from the Watched tab marks all three new replies; ] / [
     return order.findIndex((t) => !!t && text.includes(t));
   };
   await expect.poll(indexOf).toBe(0);
-  await page.keyboard.press(']');
+  // The topics bar, whose keys these are, is off
+  for (const key of [']', '}']) await page.keyboard.press(key);
+  await page.keyboard.press('>');
   await expect.poll(indexOf).toBe(1);
-  await page.keyboard.press(']');
+  await page.keyboard.press('>');
   await expect.poll(indexOf).toBe(2);
 
-  // ] on the last one stays there, says so, and reads it: every new reply has now been read
-  await page.keyboard.press(']');
+  // > on the last one stays there, says so, and reads it: every new reply has now been read
+  await page.keyboard.press('>');
   await expect(
     page.locator('.sync-toast').filter({ hasText: 'No more new replies' })
   ).toBeVisible();
   await expect.poll(indexOf).toBe(2);
   await expect(page.locator(NEW_ITEM)).toHaveCount(0);
 
-  // [ still moves back through this visit's new replies and stops at the first
-  await page.keyboard.press('[');
+  // < still moves back through this visit's new replies and stops at the first
+  await page.keyboard.press('<');
   await expect.poll(indexOf).toBe(1);
-  await page.keyboard.press('[');
+  await page.keyboard.press('<');
   await expect.poll(indexOf).toBe(0);
-  await page.keyboard.press('[');
+  await page.keyboard.press('<');
   await expect(
     page.locator('.sync-toast').filter({ hasText: 'No earlier new replies' })
   ).toBeVisible();
@@ -330,10 +371,10 @@ test('arriving leaves the focused reply new; leaving it with j reads it and clea
   expect(ids).not.toContain(rkey(newUris[1]));
   expect(ids).not.toContain(rkey(newUris[2]));
 
-  // ] / [ still reach the one just read: it is one of this visit's new replies. They stop at
-  // the ends, so go back with [ and then forward with ] to cover all three.
+  // > / < still reach the one just read: it is one of this visit's new replies. They stop at
+  // the ends, so go back with < and then forward with > to cover all three.
   const reached = new Set<string>();
-  for (const key of ['[', '[', '[', ']', ']', ']']) {
+  for (const key of ['<', '<', '<', '>', '>', '>']) {
     await page.keyboard.press(key);
     await expect
       .poll(async () => page.locator(`${THREAD_ITEM}.item-selection-active`).count())
@@ -693,7 +734,7 @@ test.describe('a post that is a new quote itself, with a new reply found on arri
 });
 
 // The poller counts every reply under the watched post, but bsky.app's thread page shows only
-// one response to each nested reply (it asks for branchingFactor=1, below=10): ] opens the
+// one response to each nested reply (it asks for branchingFactor=1, below=10): > opens the
 // others on their own pages.
 test.describe('new replies the thread page leaves out', () => {
   const text = (n: number) => `Nested new reply number ${n}.`;
@@ -733,21 +774,21 @@ test.describe('new replies the thread page leaves out', () => {
     return uris;
   }
 
-  /** Press ] and wait for the given new reply's own page, with that reply selected. */
+  /** Press > and wait for the given new reply's own page, with that reply selected. */
   async function expectNextPage(page: Page, uri: string, n: number) {
-    await page.keyboard.press(']');
+    await page.keyboard.press('>');
     await expect(page).toHaveURL(new RegExp(`/post/${rkey(uri)}$`));
     await expect.poll(selectedText(page)).toContain(text(n));
   }
 
-  test('] visits every reply the notification counted, then stops', async ({ page, fake }) => {
+  test('> visits every reply the notification counted, then stops', async ({ page, fake }) => {
     const uris = await openWithNestedReplies(page, fake);
     await expect(page.locator(NEW_ITEM)).toHaveCount(1);
     await expect(toastWith(page, '4 new replies · 3 not on this page')).toBeVisible();
 
     // The rest, oldest first
     for (const n of [1, 2, 3]) await expectNextPage(page, uris[n - 1], n);
-    await page.keyboard.press(']');
+    await page.keyboard.press('>');
     await expect(toastWith(page, 'No more new replies')).toBeVisible();
     expect(page.url()).toContain(rkey(uris[2]));
     await expect
@@ -759,29 +800,29 @@ test.describe('new replies the thread page leaves out', () => {
     // Its thread request is answered 400, as bsky.app's is
     test.use({ expectHarnessFailure: 'getPostThreadV2' });
 
-    test('] passes over a new reply deleted since, without coming back to it', async ({
+    test('> passes over a new reply deleted since, without coming back to it', async ({
       page,
       fake,
     }) => {
       const uris = await openWithNestedReplies(page, fake);
       // Deleted after the poll: its page shows no post
       fake.world.posts.delete(uris[0]);
-      await page.keyboard.press(']');
+      await page.keyboard.press('>');
       await expect(page).toHaveURL(new RegExp(`/post/${rkey(uris[0])}$`));
       await expect(async () => {
-        if (page.url().endsWith(rkey(uris[0]))) await page.keyboard.press(']');
+        if (page.url().endsWith(rkey(uris[0]))) await page.keyboard.press('>');
         await expect(page).toHaveURL(new RegExp(`/post/${rkey(uris[1])}$`), { timeout: 1000 });
       }).toPass({ timeout: 10_000 });
       await expect.poll(selectedText(page)).toContain(text(2));
       await expectNextPage(page, uris[2], 3);
-      await page.keyboard.press(']');
+      await page.keyboard.press('>');
       await expect(toastWith(page, 'No more new replies')).toBeVisible();
       expect(page.url()).toContain(rkey(uris[2]));
     });
   });
 });
 
-// With the sidecar on, ] shows the replies the page leaves out there, without leaving the page.
+// With the sidecar on, > shows the replies the page leaves out there, without leaving the page.
 for (const style of ['Fixed', 'Inline']) {
   test.describe(`new replies the thread page leaves out, with the ${style} sidecar`, () => {
     test.use({ settings: { hoverToFocus: false, showReplySidecar: true, fixedSidecar: style } });
@@ -852,24 +893,24 @@ for (const style of ['Fixed', 'Inline']) {
     const samePage = (page: Page) =>
       page.evaluate(() => (window as unknown as { __samePage?: boolean }).__samePage === true);
 
-    test('] and [ go through all of them, one conversation at a time', async ({ page, fake }) => {
+    test('> and < go through all of them, one conversation at a time', async ({ page, fake }) => {
       const uris = await openNested(page, fake);
-      await press(page, ']', 'sidecar A2');
+      await press(page, '>', 'sidecar A2');
       await expect(page.locator(FOCUSED).locator('.bsky-nav-new-reply-pill')).toHaveText('New');
-      await press(page, ']', 'sidecar A3');
-      await press(page, ']', 'sidecar D1');
-      await press(page, ']', 'page B1');
-      await press(page, ']', 'sidecar B2');
-      await page.keyboard.press(']');
+      await press(page, '>', 'sidecar A3');
+      await press(page, '>', 'sidecar D1');
+      await press(page, '>', 'page B1');
+      await press(page, '>', 'sidecar B2');
+      await page.keyboard.press('>');
       await expect(toastWith(page, 'No more new replies')).toBeVisible();
       await expect(page.locator(`[${NEW_ATTR}]`)).toHaveCount(0);
 
-      await press(page, '[', 'page B1');
-      await press(page, '[', 'sidecar D1');
-      await press(page, '[', 'sidecar A3');
-      await press(page, '[', 'sidecar A2');
-      await press(page, '[', 'page A1');
-      await page.keyboard.press('[');
+      await press(page, '<', 'page B1');
+      await press(page, '<', 'sidecar D1');
+      await press(page, '<', 'sidecar A3');
+      await press(page, '<', 'sidecar A2');
+      await press(page, '<', 'page A1');
+      await page.keyboard.press('<');
       await expect(toastWith(page, 'No earlier new replies')).toBeVisible();
 
       expect(await samePage(page)).toBe(true);
@@ -878,10 +919,10 @@ for (const style of ['Fixed', 'Inline']) {
         .toEqual(expect.arrayContaining(Object.values(uris).map(rkey)));
     });
 
-    test('] pressed quickly ends on the right one', async ({ page, fake }) => {
+    test('> pressed quickly ends on the right one', async ({ page, fake }) => {
       await openNested(page, fake);
-      await press(page, ']', 'sidecar A2');
-      for (let i = 0; i < 4; i++) await page.keyboard.press(']');
+      await press(page, '>', 'sidecar A2');
+      for (let i = 0; i < 4; i++) await page.keyboard.press('>');
       await expect.poll(focused(page)).toBe('sidecar B2');
       await page.waitForTimeout(500);
       expect(await focused(page)()).toBe('sidecar B2');
@@ -899,13 +940,13 @@ for (const style of ['Fixed', 'Inline']) {
       await expect(shown.first()).toBeVisible();
       await page.keyboard.press('t');
       await expect(shown).toHaveCount(0);
-      await press(page, ']', 'sidecar A2');
+      await press(page, '>', 'sidecar A2');
       await expect(page.locator(FOCUSED)).toBeVisible();
       // j within the sidecar moves to A3 and reads A2
       await press(page, 'j', 'sidecar A3');
       await expect.poll(() => readIds(fake)).toContain(rkey(uris.A2));
       expect(await readIds(fake)).not.toContain(rkey(uris.A3));
-      await press(page, ']', 'sidecar D1');
+      await press(page, '>', 'sidecar D1');
       expect(await samePage(page)).toBe(true);
     });
 
@@ -915,7 +956,7 @@ for (const style of ['Fixed', 'Inline']) {
     }) => {
       const uris = await openNested(page, fake);
       // Reaching this one took the lookup
-      await press(page, ']', 'sidecar A2');
+      await press(page, '>', 'sidecar A2');
       // The page's clock is ahead of the server's: this one is dated before the lookup
       const late: string = fake.world.addPost({
         author: fake.world.posts.get(uris.A1)!.authorDid,
@@ -930,8 +971,8 @@ for (const style of ['Fixed', 'Inline']) {
         .poll(async () => (await storedWatch(fake, fake.refs.feed[0]))?.unseen?.length)
         .toBe(7);
       for (const next of ['sidecar A3', 'sidecar D1', 'page B1', 'sidecar B2'])
-        await press(page, ']', next);
-      await page.keyboard.press(']');
+        await press(page, '>', next);
+      await page.keyboard.press('>');
       await expect(page).toHaveURL(new RegExp(`/post/${rkey(late)}$`));
     });
 
@@ -940,8 +981,8 @@ for (const style of ['Fixed', 'Inline']) {
       fake.world.posts.delete(uris.A3);
       await page.reload();
       await expect.poll(focused(page)).toBe('page A1');
-      await press(page, ']', 'sidecar A2');
-      await press(page, ']', 'sidecar D1');
+      await press(page, '>', 'sidecar A2');
+      await press(page, '>', 'sidecar D1');
     });
   });
 }

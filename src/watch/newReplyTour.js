@@ -1,4 +1,4 @@
-// The order ] / [ visit a watched thread's new replies in, across the thread page and the
+// The order > / < visit a watched thread's new replies in, across the thread page and the
 // replies sidecar. Pure helpers (no DOM), so these run in Node.
 //
 // bsky.app's thread page leaves out many nested replies, so a new reply either has an item on

@@ -83,17 +83,40 @@ all of its posts stayed about the bomb. Decided:
 Asked for: "add keybindings for navigating next/prev topic in topic bar and next/prev post in the
 topic".
 
-- **`>` / `<`** go to the next and previous topic, **`}` / `{`** to the next and previous post of the
-  topic **(call)**: pairs that belong together and that neither the script nor bsky.app used. They go by
-  what the key types, so they work on other keyboards, also with AltGr.
+Decided after trying others: "use [ and ] for next topic, { and } for next post. existing [ and ]
+behavior in watched thread should go to < and >. have ] advance to next topic when on last post and [ to
+previous when on first post", and then "changing my mind: [ and ] advance posts, { and } advance
+topics".
+
+- **`]` / `[`** go to the next and previous post, with "Posts per topic" above 0.
+- **`}` / `{`** go to the next and previous topic, around the ends, at its first post.
+- **`]` after the last post** goes to the next topic. **`[` before the first** goes to the last post of the
+  topic before, if its posts are there; otherwise that topic starts as usual, and stays at its first
+  post once they come **(call)**. A topic without posts, or whose posts aren't there yet, is passed
+  like one with a single post **(call)**.
+- **`>` / `<`** go to the next and previous new reply of a watched thread, in place of `]` / `[`, with the
+  topics bar on or off. Without it the other four do nothing.
+- They go by what the key types, so they work on other keyboards, also with AltGr.
 - On every page and from What's new and the list, not while typing or in a dialog.
-- Both go around at the ends. Posts never lead to another topic. A topic starts at its first post.
 - What comes has its full time, and is held if the line is. The previous one comes from above.
 - Held down, they step about twice a second. **(call)**
 - Topics passed aren't read: posts are asked for once the reader has stayed half a second. **(call)**
 - The post shown in full goes along.
-- On a Mac keyboard that types `{` with Option and a digit, as German ones do, Option and the digit
-  apply a filter rule as before. **(call)**
+- German keyboards for the Mac type these with Option and a digit, which applies a filter rule, as
+  before: there `]` and `[` didn't go to new replies either. `>` and `<` have a key of their own.
+
+## Where the reader is
+
+Asked for: "add a visual indicator of position in list of topics and posts like dots or bars or something
+suitable". The look is a **(call)**:
+
+- **Topics:** a short thin bar for each at the right end of the line, before the buttons, also without
+  posts. The current one is taller and has the accent color. In windows up to 800px it is a number, "3/25".
+- **Posts:** a small ring for each at the right end of theirs, the current one filled.
+- They sit still while the text rolls and scrolls, and change at once. The room for posts is that of the
+  most there can be, so the text keeps its place from topic to topic.
+- None for a single one. Nothing to press, and hidden from screen readers. New topics aren't marked there:
+  the line says "new".
 
 ## Requests
 

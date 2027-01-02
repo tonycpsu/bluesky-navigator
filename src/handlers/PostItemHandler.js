@@ -93,14 +93,14 @@ export class PostItemHandler extends ItemHandler {
     this.leftPostPages = false;
     // Watched threads: post ids (rkeys) of the replies the watches list (their batches,
     // src/watch/seenBatch.js; a reply among them shows as new while it is unread), the ones
-    // shown as new during this visit (what ] / [ move through, read or not), this visit's
+    // shown as new during this visit (what > / < move through, read or not), this visit's
     // focus request, and, right after arriving, the ones to focus first (oldest first)
     this.newReplyKeys = new Set();
     this.visitNewReplyKeys = new Set();
     this.newReplyVisit = null;
     this.newReplyFocus = null;
     // The ones not on the page, listed during this visit; the watched threads' reply trees
-    // (watched post id -> {promise, thread, keys, listed}) to find them in; and the one ] / [
+    // (watched post id -> {promise, thread, keys, listed}) to find them in; and the one > / <
     // is opening in the sidecar
     this.visitElsewhereKeys = new Set();
     this.newReplyThreads = new Map();
@@ -370,7 +370,7 @@ export class PostItemHandler extends ItemHandler {
       if (this.newReplyKeys.size > 0 || el.hasAttribute(NEW_REPLY_ATTR)) this.markNewReply(el);
     });
     this.markNewSidecarReplies(document);
-    // Ready before the first ] needs it
+    // Ready before the first > needs it
     if (this.newRepliesElsewhere().length > 0) this.loadNewReplyThreads();
   }
 
@@ -391,7 +391,7 @@ export class PostItemHandler extends ItemHandler {
    * Reading a new reply clears its mark. Thread pages mark posts read only with **Save post
    * state** on (ItemHandler.markItemRead); a reply shown as new on this visit, and any reply or
    * quote a watch lists, is marked read (or unread, with `.`) either way, so that it can clear.
-   * It is marked read when the selection leaves it with a move that marks (j / k, ] / [), never
+   * It is marked read when the selection leaves it with a move that marks (j / k, > / <), never
    * on arrival.
    */
   markItemRead(index, isRead) {
@@ -501,7 +501,7 @@ export class PostItemHandler extends ItemHandler {
           entry.keys = threadKeys(thread);
         })
         .catch((error) => {
-          // ] opens the replies' own pages instead
+          // > opens the replies' own pages instead
           console.warn('[bsky-nav] Failed to load the watched thread:', error);
         })
         .finally(() => {
@@ -513,7 +513,7 @@ export class PostItemHandler extends ItemHandler {
   }
 
   /**
-   * What ] / [ move through: this visit's new replies, read since or not, in page order. Ones
+   * What > / < move through: this visit's new replies, read since or not, in page order. Ones
    * not on the page come after what the page shows of their conversation (newReplyTour.js); any
    * the sidecar can't show come last and open on their own page.
    */
@@ -577,7 +577,7 @@ export class PostItemHandler extends ItemHandler {
 
   /**
    * None of the new replies has rendered: if that is still so shortly, say that they are on
-   * other pages (] opens them).
+   * other pages (> opens them).
    */
   announceNewRepliesElsewhereSoon() {
     if (this.newRepliesElsewhereTimeout) return;
@@ -622,10 +622,10 @@ export class PostItemHandler extends ItemHandler {
   }
 
   /**
-   * ] / [: go to the next (previous) of this visit's new replies (newReplyStops), on the page or
+   * > / <: go to the next (previous) of this visit's new replies (newReplyStops), on the page or
    * in the sidecar. The new reply being left counts as read, as j / k mark the post they leave.
-   * ] past the last one goes back for any still unread, then stops, reading the last one too;
-   * [ stops at the first.
+   * > past the last one goes back for any still unread, then stops, reading the last one too;
+   * < stops at the first.
    * @param {1|-1} direction
    */
   jumpToNewReply(direction) {
@@ -657,7 +657,7 @@ export class PostItemHandler extends ItemHandler {
     if (!target && direction > 0) {
       target = stops.find((stop) => stop !== current && !this.isReplyRead(stop.key));
     }
-    // Staying on the first with [ leaves it unread
+    // Staying on the first with < leaves it unread
     if (current && (target || direction > 0)) {
       if (current.index !== undefined) this.markItemRead(current.index, true);
       else this.markSidecarReplyRead(current.key);
@@ -757,7 +757,7 @@ export class PostItemHandler extends ItemHandler {
   /** Open a new reply that isn't on this page, on its own page (loaded afresh, like a toast). */
   openNewReplyElsewhere(reply) {
     // This page's own post is a new reply that never rendered (deleted, or hidden by bsky.app):
-    // count it as read, or ] would keep coming back to it. Asks the service, since
+    // count it as read, or > would keep coming back to it. Asks the service, since
     // newReplyKeys is only filled once a page's posts load.
     const urlPostId = this.postIdFromUrl();
     const newKeys = newReplyKeys(Object.values(watchService.newReplyBatches()));
@@ -1116,10 +1116,10 @@ export class PostItemHandler extends ItemHandler {
       return;
     }
 
-    if (event.key == ']' || event.key == '[') {
+    if (event.key == '>' || event.key == '<') {
       // Not n / N: bsky.app's own `n` opens its composer
       event.preventDefault();
-      this.jumpToNewReply(event.key == ']' ? 1 : -1);
+      this.jumpToNewReply(event.key == '>' ? 1 : -1);
     } else if (event.key == 'A') {
       // Go to author's profile
       const handle = $.trim($(item).attr('data-testid').split('postThreadItem-by-')[1]);

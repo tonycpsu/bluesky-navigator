@@ -76,10 +76,10 @@ const OPEN_KEY = 'bsky-nav-bar-open';
 const TIMES_MS = 60 * 1000;
 /** The keys that go through the topics bar, and the least time between two steps of a held one. */
 const STEP_KEYS = new Map([
-  ['>', ['stepTopic', 1]],
-  ['<', ['stepTopic', -1]],
-  ['}', ['stepPost', 1]],
-  ['{', ['stepPost', -1]],
+  ['}', ['stepTopic', 1]],
+  ['{', ['stepTopic', -1]],
+  [']', ['stepPost', 1]],
+  ['[', ['stepPost', -1]],
 ]);
 const STEP_MS = 450;
 /** Where the bar has no room for the page's counts, which are in the panel then (as in style.css). */

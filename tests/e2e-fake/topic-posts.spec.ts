@@ -372,25 +372,25 @@ test.describe('the keys', () => {
     }, selector);
   test.use({ settings: { ...HELD, topicsBarPosts: 3 } });
 
-  test('> and < go through the topics, around the ends, also held and from the panels', async ({
+  test('} and { go through the topics, around the ends, also held and from the panels', async ({
     page,
   }) => {
     await ready(page);
     await expect(topic(page)).toHaveText('Harbor Bridge');
-    await press(page, '>');
+    await press(page, '}');
     expect(await exit(page, TOPIC)).toBe('translateY(-100%)');
     await expect(topic(page)).toHaveText('Comet');
     await expect(leaving(page)).toHaveCount(0);
-    await press(page, '>');
+    await press(page, '}');
     await expect(topic(page)).toHaveText('Harbor Bridge');
     await expect(leaving(page)).toHaveCount(0);
-    await press(page, '<');
+    await press(page, '{');
     expect(await exit(page, TOPIC)).toBe('translateY(100%)');
     await expect(topic(page)).toHaveText('Comet');
 
     // The mouse holds what came
     await page.locator(`${TOPIC} a`).hover();
-    await press(page, '<');
+    await press(page, '{');
     await expect(topic(page)).toHaveText('Harbor Bridge');
     await expect(link(page)).toHaveAttribute('href', sourcePath);
     await page.clock.runFor(200_000);
@@ -403,39 +403,68 @@ test.describe('the keys', () => {
     ]) {
       await press(page, key);
       await expect(page.locator(panel)).toBeVisible();
-      await press(page, '>');
+      await press(page, '}');
       await expect(topic(page)).toHaveText('Comet');
       await expect(page.locator(panel)).toBeVisible();
-      await press(page, '<');
+      await press(page, '{');
       await expect(topic(page)).toHaveText('Harbor Bridge');
       await press(page, 'Escape');
       await expect(page.locator(panel)).toBeHidden();
     }
   });
 
-  test('} and { go through the posts of the topic and never leave it', async ({ page }) => {
+  test('] and [ go through the posts, and on to the topics before and after', async ({ page }) => {
     await ready(page);
     await expect(link(page)).toHaveAttribute('href', sourcePath);
     const shown = [sourcePath];
     for (let i = 0; i < 2; i++) {
-      await press(page, '}');
+      await press(page, ']');
       await expect(link(page)).not.toHaveAttribute('href', shown.at(-1)!);
       shown.push((await link(page).getAttribute('href'))!);
     }
     expect(new Set(shown).size).toBe(3);
-    await press(page, '}');
-    await expect(link(page)).toHaveAttribute('href', sourcePath);
-    await press(page, '{');
-    expect(await exit(page, POSTS)).toBe('translateY(100%)');
-    await expect(link(page)).toHaveAttribute('href', shown[2]);
     await expect(topic(page)).toHaveText('Harbor Bridge');
+    await press(page, '[');
+    expect(await exit(page, POSTS)).toBe('translateY(100%)');
+    await expect(link(page)).toHaveAttribute('href', shown[1]);
+    await press(page, ']');
 
-    // Back to the topic, it starts at its first post
-    await press(page, '>');
-    await expect(link(page)).toBeHidden();
-    await press(page, '}');
+    // After the last one, to the next topic, which has none and is passed
+    await press(page, ']');
     await expect(topic(page)).toHaveText('Comet');
-    await press(page, '<');
+    await expect(link(page)).toBeHidden();
+    await press(page, ']');
+    await expect(topic(page)).toHaveText('Harbor Bridge');
+    await expect(link(page)).toHaveAttribute('href', sourcePath);
+
+    // And back, to the last post
+    await press(page, '[');
+    await expect(topic(page)).toHaveText('Comet');
+    await press(page, '[');
+    await expect(topic(page)).toHaveText('Harbor Bridge');
+    await expect(link(page)).toHaveAttribute('href', shown[2]);
+    // With { it starts at its first
+    await press(page, '{');
+    await press(page, '{');
+    await expect(link(page)).toHaveAttribute('href', sourcePath);
+  });
+
+  test('[ to a topic whose posts come late stays at its first', async ({ page }) => {
+    let answer: () => void = () => {};
+    const isAnswered = new Promise<void>((resolve) => (answer = resolve));
+    await page.route(/getFeed\?.*generator%2Fbridge/, async (route) => {
+      await isAnswered;
+      await route.fallback();
+    });
+    await page.reload();
+    await ready(page);
+    await expect(topic(page)).toHaveText('Harbor Bridge');
+    await press(page, ']');
+    await expect(topic(page)).toHaveText('Comet');
+    await press(page, '[');
+    await expect(topic(page)).toHaveText('Harbor Bridge');
+    await expect(link(page)).toBeHidden();
+    answer();
     await expect(link(page)).toHaveAttribute('href', sourcePath);
   });
 
@@ -446,21 +475,21 @@ test.describe('the keys', () => {
     await expect(link(page)).toHaveAttribute('href', sourcePath);
     await link(page).hover();
     await expect(preview(page)).toContainText(HOSTILE);
-    await press(page, '}');
+    await press(page, ']');
     await expect(link(page)).not.toHaveAttribute('href', sourcePath);
     const text = (await post(page).locator('.bsky-nav-bar-topic-description').textContent())!;
     await expect(preview(page)).toContainText(text.trim());
-    await press(page, '{');
+    await press(page, '[');
     await expect(preview(page)).toContainText(HOSTILE);
-    await press(page, '>');
+    await press(page, '}');
     await expect(preview(page)).toHaveCount(0);
     await page.mouse.move(600, 100);
-    await press(page, '<');
+    await press(page, '{');
 
     await page.locator(`${TOPIC} button`).last().focus();
     await press(page, 'Tab');
     await expect(preview(page)).toContainText(HOSTILE);
-    await press(page, '}');
+    await press(page, ']');
     await expect(preview(page)).toContainText(text.trim());
     await expect(link(page)).toBeFocused();
     await page.clock.runFor(200_000);
@@ -473,22 +502,22 @@ test.describe('the keys', () => {
     await page.evaluate(() => {
       for (const modifier of ['ctrlKey', 'altKey', 'metaKey']) {
         document.body.dispatchEvent(
-          new KeyboardEvent('keydown', { key: '>', bubbles: true, [modifier]: true })
+          new KeyboardEvent('keydown', { key: '}', bubbles: true, [modifier]: true })
         );
       }
     });
     await press(page, '/');
     const search = page.locator('#bsky-navigator-search');
     await expect(search).toBeFocused();
-    await press(page, '>');
-    await expect(search).toHaveValue('>');
+    await press(page, '}');
+    await expect(search).toHaveValue('}');
     await press(page, 'Backspace');
     await search.blur();
     await press(page, 'Shift+?');
     const help = page.locator('.shortcut-overlay');
     await expect(help).toContainText('Next/previous topic in the topics bar');
-    await expect(help).toContainText('Next/previous post of that topic');
-    await press(page, '>');
+    await expect(help).toContainText('Next/previous post there');
+    await press(page, '}');
     await press(page, 'Escape');
     await expect(help).toHaveCount(0);
     await expect(topic(page)).toHaveText('Harbor Bridge');
@@ -497,7 +526,7 @@ test.describe('the keys', () => {
     await page.evaluate(() =>
       document.body.dispatchEvent(
         new KeyboardEvent('keydown', {
-          key: '>',
+          key: '}',
           bubbles: true,
           ctrlKey: true,
           altKey: true,
@@ -524,7 +553,7 @@ test.describe('the keys', () => {
       await page.reload();
       await ready(page);
       await expect.poll(() => read).toEqual(['t0', 't1']);
-      for (let i = 0; i < 4; i++) await press(page, '>');
+      for (let i = 0; i < 4; i++) await press(page, '}');
       await expect(topic(page)).toHaveText('Topic 4');
       await expect.poll(() => read).toEqual(['t0', 't1', 't4', 't5']);
 
@@ -534,7 +563,7 @@ test.describe('the keys', () => {
         let isRepeat = false;
         while (performance.now() < until) {
           document.body.dispatchEvent(
-            new KeyboardEvent('keydown', { key: '<', bubbles: true, repeat: isRepeat })
+            new KeyboardEvent('keydown', { key: '{', bubbles: true, repeat: isRepeat })
           );
           isRepeat = true;
           const name = document.querySelector(selector)!.textContent!;
@@ -553,14 +582,111 @@ test.describe('the keys', () => {
 
     test('only those for topics work and are in the help', async ({ page }) => {
       await ready(page);
-      await press(page, '}');
+      await press(page, ']');
       await expect(topic(page)).toHaveText('Harbor Bridge');
-      await press(page, '>');
+      await press(page, '}');
       await expect(topic(page)).toHaveText('Comet');
       await press(page, 'Shift+?');
       const help = page.locator('.shortcut-overlay');
       await expect(help).toContainText('Next/previous topic in the topics bar');
-      await expect(help).not.toContainText('Next/previous post of that topic');
+      await expect(help).not.toContainText('Next/previous post there');
     });
   });
+});
+
+test.describe('the marks', () => {
+  const MANY: Topic[] = Array.from({ length: 25 }, (_, i) => ({ id: `t${i}`, name: `Topic ${i}` }));
+  /** How many marks a line has, and which is the current one, if it is shown. */
+  const marks = (page: Page, within: string) =>
+    page.evaluate((selector) => {
+      const el = document.querySelector<HTMLElement>(`${selector} .bsky-nav-bar-marks`)!;
+      const list = [...el.querySelectorAll('i')];
+      return el.checkVisibility()
+        ? [list.length, list.findIndex((mark) => mark.hasAttribute('data-current'))]
+        : null;
+    }, within);
+  const places = (page: Page) =>
+    page.evaluate(() =>
+      [
+        '.bsky-nav-bar-topics > a',
+        '.bsky-nav-bar-topics .bsky-nav-bar-marks',
+        '.bsky-nav-bar-topics .bsky-nav-bar-watch',
+        '.bsky-nav-bar-topic-posts .bsky-nav-bar-topic-post-row',
+      ].map((selector) => {
+        const { left, right } = document.querySelector(selector)!.getBoundingClientRect();
+        return [left, right];
+      })
+    );
+  test.use({ settings: { ...HELD, topicsBarPosts: 3 } });
+
+  test('show the topic and the post, and go along with the keys', async ({ page }) => {
+    await ready(page);
+    await expect(link(page)).toHaveAttribute('href', sourcePath);
+    await expect.poll(() => marks(page, TOPIC)).toEqual([2, 0]);
+    await expect.poll(() => marks(page, POSTS)).toEqual([3, 0]);
+    const before = await places(page);
+    await page.keyboard.press(']');
+    expect(await marks(page, POSTS)).toEqual([3, 1]);
+    await page.keyboard.press(']');
+    await page.keyboard.press(']');
+    expect(await marks(page, TOPIC)).toEqual([2, 1]);
+    // No posts: no marks, in the same room
+    expect((await marks(page, POSTS))?.[0]).toBe(0);
+    await expect(leaving(page)).toHaveCount(0);
+    expect(await places(page)).toEqual(before);
+    await page.keyboard.press('[');
+    expect(await marks(page, TOPIC)).toEqual([2, 0]);
+    expect(await marks(page, POSTS)).toEqual([3, 2]);
+    await page.locator(`${TOPIC} a`).hover();
+    expect(await places(page)).toEqual(before);
+    await expect(page.locator(`${TOPIC} .bsky-nav-bar-marks`)).toHaveAttribute(
+      'aria-hidden',
+      'true'
+    );
+  });
+
+  test.describe('by themselves', () => {
+    test.use({ settings: ON });
+
+    test('go along too', async ({ page }) => {
+      await expect.poll(() => marks(page, POSTS), { intervals: [100] }).toEqual([2, 1]);
+      await expect.poll(() => marks(page, TOPIC), { intervals: [100] }).toEqual([2, 1]);
+    });
+  });
+
+  test.describe('with one topic and one post', () => {
+    test.use({ settings: { ...HELD, topicsBarPosts: 1 }, gmValues: trending(BRIDGE) });
+
+    test('there are none', async ({ page }) => {
+      await expect(link(page)).toHaveAttribute('href', sourcePath);
+      expect(await marks(page, TOPIC)).toBeNull();
+      expect(await marks(page, POSTS)).toBeNull();
+    });
+  });
+
+  for (const mobile of [false, true]) {
+    test.describe(`of 25 topics, ${mobile ? 'on a phone' : 'on a desktop'}`, () => {
+      test.use({ settings: { ...HELD, topicsBarPosts: 0 }, gmValues: trending(...MANY), mobile });
+
+      test('have room beside the text, also without posts', async ({ page }) => {
+        await ready(page);
+        const bar = page.locator(`${TOPIC} .bsky-nav-bar-marks`);
+        await expect.poll(() => marks(page, TOPIC)).toEqual([25, 0]);
+        const number = bar.locator('.bsky-nav-bar-marks-number');
+        await expect(number).toBeVisible({ visible: mobile });
+        await expect(number).toHaveText('1/25');
+        const before = (await bar.boundingBox())!;
+        await page.keyboard.press('{');
+        await expect(number).toHaveText('25/25');
+        expect(await marks(page, TOPIC)).toEqual([25, 24]);
+        const after = (await bar.boundingBox())!;
+        expect(after.x).toBeCloseTo(before.x, 0);
+        expect(after.width).toBeCloseTo(before.width, 0);
+        const text = (await page.locator(`${TOPIC} a`).boundingBox())!;
+        expect(text.x + text.width).toBeLessThanOrEqual(after.x);
+        expect(text.width).toBeGreaterThan(mobile ? 200 : 300);
+        expect(await heightOf(page, `${TOPIC} a`)).toBe(mobile ? 40 : 26);
+      });
+    });
+  }
 });

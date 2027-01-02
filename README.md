@@ -221,8 +221,8 @@ of its own, which turning it off ends. All other replies have the ordinary bell,
 reply: those a watch doesn't go deep enough for, which with direct replies only is nearly every one,
 those in threads you don't watch, and those in a feed whose thread the script hasn't loaded.
 
-A new reply or quote post stops counting as new once you read it: move off it with `j` / `k` or `]`
-/ `[` (on a thread page this works even with **Save post state** off), or mark it with `.`, which
+A new reply or quote post stops counting as new once you read it: move off it with `j` / `k` or `>`
+/ `<` (on a thread page this works even with **Save post state** off), or mark it with `.`, which
 also marks it unread again. `.` marks a reply on the page, not one focused in the sidecar. Opening
 the watched thread (from the Watched tab, a watch toast, or just visiting the post) doesn't clear
 replies or quotes; it only clears new reposts. Read replies and quotes stay in the Watched tab,
@@ -231,12 +231,12 @@ deleted before you read it is still counted until you come to its row in the
 [status bar](#whats-new-in-the-status-bar), which says it is no longer available and clears it.
 
 The thread page marks every new reply with a green bar and a **New** pill, in the replies sidecar
-too. The oldest is focused, a short message says how many there are, and `]` / `[` move to the next
+too. The oldest is focused, a short message says how many there are, and `>` / `<` move to the next
 / previous one (including ones read since arriving), stopping at the last / first. Bluesky's thread
 page leaves out some nested replies (by default it shows one response to each nested reply): the
-message says how many of the new ones aren't on the page. With **Show replies sidecar** on, `]` /
-`[` go through those in the sidecar, one conversation at a time, without leaving the page (showing
-the sidecar again if `t` or `T` hid it). With it off, or in a window too narrow for it, `]` past the last
+message says how many of the new ones aren't on the page. With **Show replies sidecar** on, `>` /
+`<` go through those in the sidecar, one conversation at a time, without leaving the page (showing
+the sidecar again if `t` or `T` hid it). With it off, or in a window too narrow for it, `>` past the last
 one shown opens the rest, each on its own page.
 
 What you've read syncs with the watch when remote state sync is on, so a reply read on one device
@@ -290,7 +290,8 @@ chooses their look: soft pills, underlined tabs, outlined chips or Windows 95.
 
 **Topics bar** (Settings > Topics, off by default) adds a second line to the bar that shows
 what is trending, one topic after the other: its name in bold and its description. The topics you
-haven't seen on the trending list come first, marked **new**, and muted ones are left out. Each stays
+haven't seen on the trending list come first, marked **new**, and muted ones are left out. The bars at
+the right show which one it is, in narrow windows a number such as 3/25. Each stays
 for 5 seconds (**Seconds per topic**, 2 to 60), and longer if its description has to scroll to its
 end. The line waits while the mouse is over it. With reduced
 motion on nothing rolls or scrolls, and a long description is in the tooltip.
@@ -301,14 +302,16 @@ after a topic has turned to something else, its earlier name follows the new one
 **Posts per topic** (0 to 5, 0 by default) adds a line below with posts of the topic, one after the
 other, before the next topic comes. First comes the post most others respond to, marked **Source** or
 **Most quoted**, or one with the article most of them share; then lively ones about the topic, each by
-another author. If enough new posts are about a topic's new name, one of them comes first. The line is
-empty if nothing tells what a topic is about, as with memes. Rest the mouse on a post to see all of it
+another author. If enough new posts are about a topic's new name, one of them comes first. Dots at
+the right show which post it is. The line is empty if nothing tells what a topic is about, as with
+memes. Rest the mouse on a post to see all of it
 and to like or repost it; click it to open its page. Posts with content warnings and authors in a
 timeout are left out, and with an app password also accounts you have muted or blocked. This takes up
 to 5 requests per topic, at most every 10 minutes.
 
-To go through the bar yourself, press `>` and `<` for the next and previous topic, and `}` and `{` for
-the next and previous post of that topic. They work on every page, and go around at the ends.
+To go through the bar yourself, press `]` and `[` for the next and previous post, and `}` and `{` for
+the next and previous topic. After a topic's last post `]` goes on to the next topic, and before its
+first `[` goes back to the one before. They work on every page; `]` and `[` need **Posts per topic**.
 
 **Topics bar position** puts the line in one of three places:
 

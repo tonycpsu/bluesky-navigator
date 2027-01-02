@@ -8,6 +8,7 @@
 import { REAL_TIMERS } from '../watch/pollerTools.js';
 import { BELL_SVG } from '../topics/topicsPanel.js';
 import { MUTE_ICON, TRENDING_SVG, trendButtonAttrs } from './barHtml.js';
+import { PositionMarks } from './PositionMarks.js';
 import { POST_LINK_CLASS, PostLine } from './PostLine.js';
 import { RollingLine, addNode } from './RollingLine.js';
 import { LIST_ID } from './TopicsList.js';
@@ -108,7 +109,7 @@ export class TopicTicker {
       return;
     }
     this.el.hidden = false;
-    this.posts.setHidden(postCount === 0);
+    this.posts.setMost(postCount);
     if (this.currentId === null) this._show(ids[0], { isRolling: false });
     else if (!ids.includes(this.currentId)) {
       this._show(nextTopicId(ids, this.currentId, previousIds));
@@ -116,6 +117,7 @@ export class TopicTicker {
       // First, as the topic may go on at once
       this._updatePosts();
       this._fillButtons();
+      this._mark();
       this.line.refresh(this._content());
     }
   }
@@ -124,19 +126,26 @@ export class TopicTicker {
    * Go to the next topic, or the one before, around the ends. It starts anew, and is held if the line
    * is.
    * @param {number} by 1 or -1
+   * @param {{isFromEnd?: boolean}} [options] begin with the last of its posts, if they are there
    * @returns {boolean} false if there is no other
    */
-  stepTopic(by) {
+  stepTopic(by, { isFromEnd = false } = {}) {
     const { topics } = this;
     if (topics.length < 2) return false;
     const at = topics.findIndex(({ topicId }) => topicId === this.currentId) + by;
-    this._show(topics.at(at % topics.length).topicId, { isAsked: true, by });
+    this._show(topics.at(at % topics.length).topicId, { isAsked: true, by, isFromEnd });
     return true;
   }
 
-  /** The same for the posts of the topic. */
+  /**
+   * Go to the next post, or the one before: after the last of the topic, or without any there, to the
+   * next topic, and before the first to the last post of the topic before.
+   * @param {number} by 1 or -1
+   * @returns {boolean} false if no posts are shown, or there is nothing else
+   */
   stepPost(by) {
-    return this.posts.step(by);
+    if (this.postCount === 0) return false;
+    return this.posts.step(by) || this.stepTopic(by, { isFromEnd: by < 0 });
   }
 
   /** Hold the topic shown while the list is open, and say that it is. */
@@ -179,6 +188,7 @@ export class TopicTicker {
     icon.setAttribute('aria-hidden', 'true');
     icon.innerHTML = TRENDING_SVG;
     this.line = new RollingLine(this.link, { onOver: () => this._advance(), timers });
+    this.marks = new PositionMarks(this.el, 'bars');
     const makeButton = (name, icon, onPress) => {
       const button = addNode('button', `bsky-nav-bar-${name}`, this.el);
       button.type = 'button';
@@ -276,7 +286,7 @@ export class TopicTicker {
     this._askForPosts([]);
     if (this._contains(document.activeElement)) this.onFocusLost();
     this.el.hidden = true;
-    this.posts.setHidden(true);
+    this.posts.setMost(0);
     // A line that goes from under the mouse needn't be told that the mouse left
     this.pausedBy.delete('mouse');
     this.pausedBy.delete('focus');
@@ -286,12 +296,19 @@ export class TopicTicker {
   _show(topicId, options) {
     this.currentId = topicId;
     this._fillButtons();
+    this._mark();
     const isPassing = options?.isAsked;
     this._askForPosts([topicId, this._nextId()], { isNew: true, isPassing });
     this.isChanging = true;
     this.posts.start(this._posts(), options);
     this.line.show(this._content(), options);
     this.isChanging = false;
+  }
+
+  /** Show which of the topics it is. */
+  _mark() {
+    const at = this.topics.findIndex(({ topicId }) => topicId === this.currentId);
+    this.marks.show({ count: this.topics.length, at });
   }
 
   _nextId() {

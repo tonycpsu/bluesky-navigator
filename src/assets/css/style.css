@@ -74,6 +74,10 @@ div[data-testid="postThreadScreen"] .sidecar-replies {
   /* The room for the bar at the end of the page: its height, or more for a while after it got
      lower (followCenterColumn.js) */
   --bsky-nav-page-end: 0px;
+  /* The height of the topics bar where it is at the top of the page (src/bar/TopicsBarPlace.js),
+     which all else begins below, and that of its list while open there */
+  --bsky-nav-page-top: 0px;
+  --bsky-nav-top-panel-height: 0px;
 
   /* Z-index hierarchy (ascending order)
      Use these variables for consistent stacking:
@@ -404,7 +408,7 @@ div#bsky-navigator-toolbar {
     display: flex;
     flex-direction: column;
     position: sticky;
-    top: 0;
+    top: var(--bsky-nav-page-top);
     width: 100%;
     background-color: var(--bsky-nav-bg);
     color: var(--bsky-nav-text);
@@ -2023,7 +2027,7 @@ button.sidecar-action.sidecar-action-pending {
 
 .new-posts-pill {
   position: fixed;
-  top: 80px;
+  top: calc(80px + var(--bsky-nav-page-top));
   left: 50%;
   transform: translateX(-50%);
   display: flex;
@@ -6975,8 +6979,8 @@ body:has(> .bsky-nav-mute-toast) > .sync-toast:not(.bsky-nav-mute-toast) {
   gap: 10px;
   box-sizing: border-box;
   max-width: 400px;
-  max-height: calc(100vh - var(--bsky-nav-toasts-top) - var(--bsky-nav-toasts-bottom));
-  max-height: calc(100dvh - var(--bsky-nav-toasts-top) - var(--bsky-nav-toasts-bottom));
+  max-height: calc(100vh - var(--bsky-nav-page-top) - var(--bsky-nav-toasts-top) - var(--bsky-nav-toasts-bottom));
+  max-height: calc(100dvh - var(--bsky-nav-page-top) - var(--bsky-nav-toasts-top) - var(--bsky-nav-toasts-bottom));
   padding: 8px 10px;
   overflow: hidden auto;
   overscroll-behavior: contain;
@@ -6988,6 +6992,7 @@ body:has(> .bsky-nav-mute-toast) > .sync-toast:not(.bsky-nav-mute-toast) {
 .bsky-nav-toast-container:is(.top-right, .top-left) {
   --bsky-nav-toasts-top: clamp(0px, calc(100vh - var(--bsky-nav-bar-top) - 144px), 62px);
 
+  margin-top: var(--bsky-nav-page-top);
   top: var(--bsky-nav-toasts-top);
 }
 
@@ -7205,7 +7210,7 @@ html:not([data-bsky-nav-theme="dim"]):not([data-bsky-nav-theme="dark"]) .bsky-na
 /* Status toasts: screenshot success / partial / error notifications */
 .bsky-nav-status-toast {
   position: fixed;
-  top: 20px;
+  top: calc(20px + var(--bsky-nav-page-top));
   right: 20px;
   z-index: 10000;
   padding: 10px 20px;
@@ -7323,7 +7328,7 @@ html:not([data-bsky-nav-theme="dim"]):not([data-bsky-nav-theme="dark"]) .bsky-na
   display: flex;
   flex-direction: column;
   position: sticky;
-  top: 0;
+  top: var(--bsky-nav-page-top);
   width: 100%;
   background-color: var(--bsky-nav-bg);
   border-bottom: 1px solid var(--bsky-nav-border);
@@ -7365,7 +7370,7 @@ body:not(.bsky-nav-route-messages) main[role="main"] [style*="min-height: 100dvh
    scroll, and that would be too low to use where the panel leaves little room. */
 body:not(.bsky-nav-route-messages)
   div[style*="position: fixed"][style*="left: 50%"]:is([style*="width: 330px"], [style*="width: 280px"]) {
-  max-height: calc(100vh - var(--bsky-nav-bar-top)) !important;
+  max-height: calc(100vh - var(--bsky-nav-bar-top) - var(--bsky-nav-page-top)) !important;
   overflow: hidden auto;
   scrollbar-width: thin;
 }
@@ -7729,6 +7734,64 @@ div#bsky-navigator-toolbar > .bsky-nav-topics-place {
   position: relative;
   width: 100%;
   font-family: var(--bsky-nav-font-family);
+}
+
+/* At the top of the page: fixed there, with the edges of the status bar, its parent, and like that
+   below Bluesky's dialogs, drawer and image viewer */
+.bsky-nav-topics-place-page {
+  box-sizing: border-box;
+  position: fixed;
+  top: 0;
+  left: inherit;
+  right: inherit;
+  width: inherit;
+  background-color: var(--bsky-nav-bg);
+}
+
+.bsky-nav-topics-place-page > .bsky-nav-bar-topics {
+  border-top: 0;
+  border-bottom: 1px solid var(--bsky-nav-border);
+}
+
+/* Bluesky's pages begin below it, and are that much lower, or short ones would scroll */
+main[role="main"] {
+  margin-top: var(--bsky-nav-page-top);
+}
+
+main[role="main"] [style*="min-height: 100dvh"] {
+  min-height: calc(100dvh - var(--bsky-nav-page-top)) !important;
+}
+
+/* So do their headers, which stick or are fixed to the window's top */
+main[role="main"] :is([style*="position: sticky"], [style*="position: fixed"]):is([style*=" top: 0px"], [style^="top: 0px"]) {
+  top: var(--bsky-nav-page-top) !important;
+}
+
+/* Bluesky's right column: it comes later than the bar, and would cover the open list */
+body:not(.bsky-nav-route-messages)
+  div[style*="position: fixed"][style*="left: 50%"]:is([style*="width: 330px"], [style*="width: 280px"]) {
+  margin-top: var(--bsky-nav-page-top);
+  clip-path: inset(var(--bsky-nav-top-panel-height) 0 0 0);
+}
+
+/* In the body, this would be on top of the list */
+body:has(.bsky-nav-topics-place-page > .bsky-nav-bar-panel-top:not([hidden])) .new-posts-pill {
+  visibility: hidden;
+}
+
+/* The left nav, where the line is as wide as the window. Auto-hidden, it slides in over the line. */
+html.bsky-nav-bar-full-width body:not(.bsky-nav-left-nav-autohide) nav[role="navigation"][style*="translateX(-100%)"] {
+  top: var(--bsky-nav-page-top) !important;
+  height: calc(100% - var(--bsky-nav-page-top)) !important;
+}
+
+html.bsky-nav-bar-full-width .bsky-nav-left-nav-toggle {
+  margin-top: var(--bsky-nav-page-top);
+}
+
+/* The sidecar's line goes behind the topics bar, as behind the status bar */
+.fixed-sidecar-connector {
+  clip-path: inset(var(--bsky-nav-page-top) 0 0 0);
 }
 
 /* The link, and the bell, Mute and × of the topic beside it */

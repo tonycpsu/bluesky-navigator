@@ -3,15 +3,18 @@
 // NotificationBar.js and TopicsList.js. Only one of the two is open at a time.
 
 import { BAR_CHANGED_EVENT } from '../components/followCenterColumn.js';
+import { PAGE_TOP_CLASS } from './TopicsBarPlace.js';
 
 const PANEL_CLASS = 'bsky-nav-bar-panel';
 const TOP_CLASS = 'bsky-nav-bar-panel-top';
 /** The open panel, if it stands on the status bar. */
 export const BOTTOM_PANEL_SELECTOR = `.${PANEL_CLASS}:not([hidden], .${TOP_CLASS})`;
-/** The open panel, if it hangs from the toolbar at the top of the page. */
+/** The open panel, if it hangs from the toolbar or the top of the page. */
 export const TOP_PANEL_SELECTOR = `.${TOP_CLASS}:not([hidden])`;
 /** The height of the first, 0 while there is none: messages at the bottom of the page go above it. */
 const HEIGHT_VAR = '--bsky-nav-bar-panel-height';
+/** The height of the second at the top of the page, where Bluesky's right column would cover it. */
+const TOP_HEIGHT_VAR = '--bsky-nav-top-panel-height';
 const SLOT = 'data-bar-slot';
 const FOCUSABLE = 'a, button:not([data-bar-action="fold"])';
 /** On the item whose post is open below it. */
@@ -110,6 +113,9 @@ export class BarPanel {
       // As one panel takes the place of the other, both tell of it, in any order
       const height = document.querySelector(BOTTOM_PANEL_SELECTOR)?.offsetHeight ?? 0;
       document.documentElement.style.setProperty(HEIGHT_VAR, `${height}px`);
+      const atPageTop = document.querySelector(`.${PAGE_TOP_CLASS} > ${TOP_PANEL_SELECTOR}`);
+      const topHeight = atPageTop?.offsetHeight ?? 0;
+      document.documentElement.style.setProperty(TOP_HEIGHT_VAR, `${topHeight}px`);
       document.dispatchEvent(new window.CustomEvent(BAR_CHANGED_EVENT));
     }).observe(this.el);
     this.el.addEventListener('pointerenter', (event) => {

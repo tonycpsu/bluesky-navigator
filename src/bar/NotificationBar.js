@@ -166,7 +166,7 @@ export class NotificationBar {
    * @param {() => object} options.renderOptions for `renderPostHtml`
    * @param {() => 'Summary'|'Buttons'} options.getNewsStyle how the row shows what is new
    * @param {() => string} options.getButtonStyle how those buttons look, as in the settings
-   * @param {() => {isOn: boolean, isTop: boolean, seconds: number, isReduced: boolean}}
+   * @param {() => {isOn: boolean, place: string, seconds: number, isReduced: boolean}}
    *   options.getTopicsBar whether the trending topics have a line, whether it is in the toolbar, how long each is shown, and whether nothing may move
    */
   init({
@@ -641,7 +641,7 @@ export class NotificationBar {
   /** The line of topics, and their list. */
   _renderTopics() {
     const { topicService } = this;
-    const { isOn, isTop, seconds, isReduced } = this.getTopicsBar();
+    const { isOn, place, seconds, isReduced } = this.getTopicsBar();
     const isHidden = (topicId) =>
       topicService.isMuted(topicId) || topicService.isDismissed(topicId);
     let topics = [];
@@ -654,7 +654,7 @@ export class NotificationBar {
         isWatched: (topicId) => topicService.isWatched(topicId),
       });
     }
-    this.topicsPlace.setWanted(isOn && isTop);
+    this.topicsPlace.setWanted(isOn ? place : 'bar');
     this.ticker.update({ topics, seconds, isReduced });
     this.topicsList.update({
       isOn,

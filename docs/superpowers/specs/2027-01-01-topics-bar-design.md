@@ -145,3 +145,21 @@ The top is the toolbar at the top of the page.
   for where a selected post is scrolled to and for what sticks below the toolbar; not as part of the
   status bar. An open list at the top covers the feed and doesn't add to the page's end.
 - On phones the same, with the line 40px high.
+
+## At the top of the page
+
+Asked for: "add an option to have the topic bar at the top of the page", and "width should extend to
+the right same as at bottom".
+
+- **Setting:** "Top of page", a third choice of "Topics bar position". The others and the default stay.
+- **Place:** the window's top edge, on every page, also while the page scrolls. It never goes to the
+  status bar. Its left and right edges are those of the status bar at every width: to the window's right
+  edge above 800px, the column's width below that, and all of the window on phones and Messages.
+- **Room:** the page, Bluesky's headers, the toolbar, the right column and the fixed sidecar begin below
+  it, and posts are selected and fitted to what is left. Without topics, or with the setting off, no
+  room is kept. On Messages, where it is over the left nav too, that begins lower. **(call)**
+- **Scrolled pages** stay where they are as the line comes or goes. **(call)**
+- **List:** opens downward, as wide as the line, and so over the right column. The fixed sidecar goes
+  while it is open, as with the toolbar's list where the two overlap, and so does the "New posts"
+  button. **(call)**
+- **Covered by** Bluesky's composer, drawer, dialogs and image viewer, as the status bar is.

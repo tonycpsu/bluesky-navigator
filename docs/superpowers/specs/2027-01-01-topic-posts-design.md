@@ -23,8 +23,9 @@ others respond to, then the liveliest responses.
 
 ## The line
 
-- **Setting:** "Posts per topic" (`topicsBarPosts`), 0 to 5, 0 by default: no line, no requests, the old
-  height. The line goes wherever the topics bar is.
+- **Setting:** "Posts of each topic" (`topicsBarPostsPlace`), none by default: no line, no requests, the
+  old height; and "Posts per topic" (`topicsBarPosts`), 1 to 5. See "Beside the feed". The line goes
+  wherever the topics bar is.
 - **Timing:** each post stays for "Seconds per topic". It is cut at 200 characters and scrolls once to
   its end, with the waits of descriptions. The next topic comes after the last post.
 - **The top line** stays at the end of its description meanwhile. **(call)**
@@ -35,6 +36,37 @@ others respond to, then the liveliest responses.
 - **No posts:** the line keeps its height. Posts that come late appear then, and nothing waits for
   them.
 - **Likes and replies aren't shown:** the post in full has them. **(call)**
+
+## Beside the feed
+
+Asked for: "The right side on desktop is empty, and could possibly fit a preview of the current post in
+the topic bar", and after a trial: "make it optional. user should be able to show just topics, posts
+underneath scrolling, posts on right side, or both. make it clear visually that the post preview when
+shown is related to the topic bar".
+
+- **Settings:** "Posts of each topic": None (default), Below the topic, Right of the feed, Both. "Posts
+  per topic" is 1 to 5, 3 by default, and shows only with one of the last three. Settings from 1.0.110:
+  1 or more is Below the topic with that number, 0 is None.
+- **Small at rest:** in small type, no higher than the page's header, so that the sidecar fits below it. A
+  quote or link card is below the text at full width, photos and videos are at the right, and lines are
+  never cut in half. Its height depends on neither the post nor the scroll position. A topic without posts
+  leaves its place empty, so that nothing moves.
+- **Open** under the mouse, or with the keyboard focus on the line: the whole post with its buttons, over
+  the sidecar. The bar waits meanwhile. The pop-up of the line doesn't come as well.
+- **Color:** the bar and the post share a gray surface of their own, with a darker outline and text of
+  higher contrast. Blue is for the selected post.
+- **Related to the bar:** it has the topic's name with the trending icon in the link color, and the mouse on
+  one lights up the other. With the bar at the top of the page both are one surface: the lines of the bar
+  end at the feed's edge, the post begins at the window's top edge, and the bar's lower line runs on
+  around it.
+- **Right of the feed only:** the bar has one line, and the dots are in the post. A long post stays for
+  50 ms per character if that is longer than "Seconds per topic": it doesn't scroll, which would give it
+  that time **(call)**.
+- **No room** (under about 280px beside the feed, phones, Messages): as None, without requests, or with
+  Both the line alone.
+- A change fades, or is at once with reduced motion.
+- For screen readers it isn't there, as the pop-up; with Right of the feed only, the keyboard can't open
+  it **(call)**.
 
 ## Which posts
 
@@ -88,7 +120,7 @@ behavior in watched thread should go to < and >. have ] advance to next topic wh
 previous when on first post", and then "changing my mind: [ and ] advance posts, { and } advance
 topics".
 
-- **`]` / `[`** go to the next and previous post, with "Posts per topic" above 0.
+- **`]` / `[`** go to the next and previous post, with "Posts of each topic" on.
 - **`}` / `{`** go to the next and previous topic, around the ends, at its first post.
 - **`]` after the last post** goes to the next topic. **`[` before the first** goes to the last post of the
   topic before, if its posts are there; otherwise that topic starts as usual, and stays at its first

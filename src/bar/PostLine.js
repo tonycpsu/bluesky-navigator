@@ -1,5 +1,6 @@
 // The second line of the topics bar: the posts of the topic shown above it, one after the other. It
-// stays empty while there are none, and keeps its height then.
+// stays empty while there are none, and keeps its height then. It is hidden, and goes on, where the
+// settings have the posts beside the feed only.
 
 import { PositionMarks } from './PositionMarks.js';
 import { RollingLine, addNode } from './RollingLine.js';
@@ -49,14 +50,23 @@ export class PostLine {
     return { id: post.uri, row: { uri: post.uri }, group: { kind: 'topic-post' } };
   }
 
+  /** Which post it is, as for `PositionMarks.show`. */
+  get position() {
+    const { posts, post, most } = this;
+    return { count: posts.length, at: posts.indexOf(post), room: most };
+  }
+
   /** Whether the last post was shown for its time, or there is none. */
   get isOver() {
     return !this.post || (this.post === this.posts.at(-1) && this.line.isOver);
   }
 
-  /** @param {number} most how many posts of a topic are shown at most; 0 hides the line */
-  setMost(most) {
-    this.el.hidden = most === 0;
+  /**
+   * @param {number} most how many posts of a topic are shown at most; 0 hides the line
+   * @param {boolean} [isDrawn] false hides it too, but goes through them (TopicPostPreview.js)
+   */
+  setMost(most, isDrawn = true) {
+    this.el.hidden = most === 0 || !isDrawn;
     this.most = most;
     this._mark();
   }
@@ -109,8 +119,7 @@ export class PostLine {
   }
 
   _mark() {
-    const { posts, post, most } = this;
-    this.marks.show({ count: posts.length, at: posts.indexOf(post), room: most });
+    this.marks.show(this.position);
   }
 
   _show(post, options) {

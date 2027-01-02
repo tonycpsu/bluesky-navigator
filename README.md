@@ -299,19 +299,28 @@ motion on nothing rolls or scrolls, and a long description is in the tooltip.
 Bluesky renames topics as a story goes on, while most posts are still about what it was. For 6 hours
 after a topic has turned to something else, its earlier name follows the new one: "· earlier: …".
 
-**Posts per topic** (0 to 5, 0 by default) adds a line below with posts of the topic, one after the
-other, before the next topic comes. First comes the post most others respond to, marked **Source** or
+**Posts of each topic** (none by default) shows posts of the topic, one after the other, before the
+next topic comes:
+
+- **Below the topic**: in a line of their own.
+- **Right of the feed**: the whole post, small, at the top of the window, with the topic's name. Rest
+  the mouse on it to open it at its normal size, with its buttons. With **Top of page** (below) it is a
+  part of the topics bar. It needs about 280 pixels beside the feed; in narrower windows, on phones and
+  in Messages nothing is shown there. The replies sidecar and Bluesky's right column begin below it.
+- **Both**. With the keyboard focus on the line the post beside the feed opens.
+
+**Posts per topic** (1 to 5, 3 by default) is how many there are at most. First comes the post most others respond to, marked **Source** or
 **Most quoted**, or one with the article most of them share; then lively ones about the topic, each by
-another author. If enough new posts are about a topic's new name, one of them comes first. Dots at
-the right show which post it is. The line is empty if nothing tells what a topic is about, as with
-memes. Rest the mouse on a post to see all of it
+another author. If enough new posts are about a topic's new name, one of them comes first. Dots
+show which post it is. There are none if nothing tells what a topic is about, as with
+memes. Rest the mouse on a post in the line to see all of it
 and to like or repost it; click it to open its page. Posts with content warnings and authors in a
 timeout are left out, and with an app password also accounts you have muted or blocked. This takes up
 to 5 requests per topic, at most every 10 minutes.
 
 To go through the bar yourself, press `]` and `[` for the next and previous post, and `}` and `{` for
 the next and previous topic. After a topic's last post `]` goes on to the next topic, and before its
-first `[` goes back to the one before. They work on every page; `]` and `[` need **Posts per topic**.
+first `[` goes back to the one before. They work on every page; `]` and `[` need **Posts of each topic**.
 
 **Topics bar position** puts the line in one of three places:
 

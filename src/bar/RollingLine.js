@@ -36,6 +36,7 @@ export class RollingLine {
     this.onOver = onOver;
     this.seconds = 0;
     this.isReduced = false;
+    this.isDrawn = true;
     this.isPaused = false;
     /** Whether there is something in it. */
     this.isShown = false;
@@ -84,10 +85,13 @@ export class RollingLine {
    * @param {object} options
    * @param {number} options.seconds how long each is shown at least
    * @param {boolean} options.isReduced whether nothing may move
+   * @param {boolean} [options.isDrawn] whether the line is to be seen. Without it, as the text shows
+   *   elsewhere, a long one has the time it takes to read, in place of that to scroll
    */
-  set({ seconds, isReduced }) {
+  set({ seconds, isReduced, isDrawn = true }) {
     this.seconds = seconds;
     this.isReduced = isReduced;
+    this.isDrawn = isDrawn;
   }
 
   /**
@@ -99,7 +103,7 @@ export class RollingLine {
    */
   show(content, { isRolling = true, isAsked = false, by = 1 } = {}) {
     this._endRoll();
-    const mayRoll = isRolling && (isAsked || !this.isPaused);
+    const mayRoll = isRolling && this.isDrawn && (isAsked || !this.isPaused);
     const leaving = mayRoll && this.isShown && !this.isReduced;
     const copy = leaving ? this._copyItem() : null;
     this._stop();
@@ -111,8 +115,8 @@ export class RollingLine {
 
   /** Bring the one shown up to date; its timing goes on. */
   refresh(content) {
-    this.shownTimer.setDuration(this.seconds * 1000);
     this._fill(content);
+    this.shownTimer.setDuration(this._shownMs());
     if (this.roll && this.isReduced) {
       this._endRoll();
       this.restart();
@@ -124,7 +128,7 @@ export class RollingLine {
 
   /** Start the time of the one that is in place now. */
   restart() {
-    this.shownTimer.reset(this.seconds * 1000);
+    this.shownTimer.reset(this._shownMs());
     this._resetScroll();
     this._measure();
     this._apply();
@@ -144,9 +148,14 @@ export class RollingLine {
 
   // Internals
 
+  _shownMs() {
+    const readMs = this.description.textContent.length * START_MS_PER_CHARACTER;
+    return Math.max(this.seconds * 1000, this.isDrawn ? 0 : readMs);
+  }
+
   _stop() {
     this._endRoll();
-    this.shownTimer.reset(this.seconds * 1000);
+    this.shownTimer.reset(this._shownMs());
     this._resetScroll();
   }
 

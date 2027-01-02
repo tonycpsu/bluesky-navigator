@@ -6,7 +6,7 @@ import { waitForElement } from '../utils.js';
 import { LAYOUT_CHANGED_EVENT, visibleCenterColumn } from './LeftSidebar.js';
 
 /** On the document while the bar is as wide as the window, over Bluesky's left nav. */
-const FULL_WIDTH_CLASS = 'bsky-nav-bar-full-width';
+export const FULL_WIDTH_CLASS = 'bsky-nav-bar-full-width';
 const HEIGHT_VAR = '--bsky-nav-bar-height';
 /** The room kept free for the bar at the end of the page (see `keepPageEnd`). */
 const PAGE_END_VAR = '--bsky-nav-page-end';

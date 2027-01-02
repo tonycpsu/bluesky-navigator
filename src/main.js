@@ -22,7 +22,7 @@ import {
 
 import { NotificationBar } from './bar/NotificationBar.js';
 import { PendingClears } from './bar/PendingClears.js';
-import { hasTopicsBar, tickerPosts, tickerSeconds } from './bar/tickerTopics.js';
+import { hasTopicsBar, postPlaces, tickerPosts, tickerSeconds } from './bar/tickerTopics.js';
 import { topicsPlaceOf } from './bar/TopicsBarPlace.js';
 import UIManager from './components/UIManager.js';
 import DefaultUIAdapter from './components/ui-adapters/DefaultUIAdapter.js';
@@ -1257,6 +1257,7 @@ function startNavigator() {
           place: topicsPlaceOf(config.get('topicsBarPosition')),
           seconds: tickerSeconds(config.get('topicsBarSeconds')),
           postCount: tickerPosts(config.get('topicsBarPosts')),
+          ...postPlaces(config.get('topicsBarPostsPlace')),
           isReduced: utils.prefersReducedMotion(config),
         }),
       });

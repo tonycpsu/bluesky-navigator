@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        bluesky-navigator
 // @description Adds Vim-like navigation, read/unread post-tracking, and other features to Bluesky
-// @version     1.0.110+746.5c594b49
+// @version     1.0.111+746.a533da60
 // @author      https://bsky.app/profile/tonyc.org
 // @namespace   https://tonyc.org/
 // @match       https://bsky.app/*
@@ -52559,7 +52559,9 @@
     waitForElement: waitForElement$3
   }, Symbol.toStringTag, { value: "Module" }));
   function showWhenMatches(showWhen, getValue) {
-    return Object.entries(showWhen).every(([key, required]) => getValue(key) === required);
+    return Object.entries(showWhen).every(
+      ([key, required]) => Array.isArray(required) ? required.includes(getValue(key)) : getValue(key) === required
+    );
   }
   const TIMESTAMP_AGE_PERIODS = ["1 day", "3 days", "1 week", "2 weeks", "1 month"];
   const DEFAULT_TIMESTAMP_AGE_PERIOD = "1 week";
@@ -53082,14 +53084,26 @@
           help: "How long the topics bar shows each topic. A long description always scrolls to its end first",
           showWhen: { trendingTopics: true, topicsBar: true }
         },
+        topicsBarPostsPlace: {
+          label: "Posts of each topic",
+          type: "select",
+          options: ["None", "Below the topic", "Right of the feed", "Both"],
+          default: "None",
+          help: "Show posts of each topic, one after the other: first the one most others respond to, then lively ones about the topic. Below the topic: in a second line. Right of the feed: all of a post, small, at the top of the window; rest the mouse on it to open it. That needs a window wide enough for about 280 pixels beside the feed; in narrower ones nothing shows there. Uses up to 5 requests per topic, at most every 10 minutes",
+          showWhen: { trendingTopics: true, topicsBar: true }
+        },
         topicsBarPosts: {
           label: "Posts per topic",
           type: "number",
-          default: 0,
-          min: 0,
+          default: 3,
+          min: 1,
           max: 5,
-          help: "Show up to this many posts of each topic in a second line, one after the other: first the one most others respond to, then lively ones about the topic. Each stays as long as a topic does, and the next topic comes after the last one. 0 shows none. Uses up to 5 requests per topic, at most every 10 minutes",
-          showWhen: { trendingTopics: true, topicsBar: true }
+          help: "Show up to this many posts of each topic. Each stays as long as a topic does, or longer if it takes longer to read, and the next topic comes after the last one",
+          showWhen: {
+            trendingTopics: true,
+            topicsBar: true,
+            topicsBarPostsPlace: ["Below the topic", "Right of the feed", "Both"]
+          }
         },
         topicAlerts: {
           label: "Alert on new trending topics",
@@ -55567,6 +55581,17 @@
       new Set(list.map(normalizeCssValue))
     ])
   );
+  function migrateTopicPosts(stored) {
+    if (stored === null || typeof stored !== "object" || Array.isArray(stored)) return stored;
+    const { topicsBarPosts: count2, topicsBarPostsPlace: place } = stored;
+    if (place !== void 0 || count2 === void 0) return stored;
+    if (Math.floor(Number(count2) || 0) > 0) {
+      return { ...stored, topicsBarPostsPlace: "Below the topic" };
+    }
+    const migrated = { ...stored, topicsBarPostsPlace: "None" };
+    delete migrated.topicsBarPosts;
+    return migrated;
+  }
   function migrateSupersededDefaults(stored) {
     if (stored === null || typeof stored !== "object" || Array.isArray(stored)) {
       return stored;
@@ -55676,7 +55701,7 @@
       try {
         const stored = GM_getValue(STORAGE_KEY, "{}");
         const parsed = typeof stored === "string" ? JSON.parse(stored) : stored;
-        const migrated = migrateSupersededDefaults(parsed);
+        const migrated = migrateTopicPosts(migrateSupersededDefaults(parsed));
         const isPlain = migrated !== null && typeof migrated === "object" && !Array.isArray(migrated);
         this.values = { ...this.defaults, ...isPlain ? migrated : {} };
         if (isPlain && migrated !== parsed) {
@@ -56171,6 +56196,21 @@ div[data-testid="postThreadScreen"] .sidecar-replies {
      which all else begins below, and that of its list while open there */
   --bsky-nav-page-top: 0px;
   --bsky-nav-top-panel-height: 0px;
+  /* Where the post that the topics bar has beside the feed ends, from the top of the window, and how
+     much of the bar's line it is over (src/bar/TopicPostPreview.js sets both while it is there) */
+  --bsky-nav-topic-preview-end: 0px;
+  --bsky-nav-topic-preview-width: 0px;
+  /* The topics bar and its post beside the feed have a surface of their own, to tell them from the
+     page and as one thing. Gray, as blue is for the selected post, and darker than read posts. Opaque, as posts scroll behind it. */
+  --bsky-nav-topics-bg: color-mix(in srgb, var(--bsky-nav-bg-muted), var(--bsky-nav-bg-strong));
+  --bsky-nav-topics-bg-hover: var(--bsky-nav-bg-strong);
+  --bsky-nav-topics-border: color-mix(in srgb, var(--bsky-nav-border-strong), var(--bsky-nav-text-low));
+  /* What is less important on it, darker than elsewhere as the gray takes contrast */
+  --bsky-nav-topics-text-medium: color-mix(in srgb, var(--bsky-nav-text) 65%, var(--bsky-nav-text-medium));
+  --bsky-nav-topics-text-low: var(--bsky-nav-text-medium);
+  --bsky-nav-topics-link: color-mix(in srgb, var(--bsky-nav-text) 25%, var(--bsky-nav-link));
+  /* Bluesky's right column begins below both. It has 20px of its own above the search field. */
+  --bsky-nav-right-column-top: max(var(--bsky-nav-page-top), var(--bsky-nav-topic-preview-end) - 4px);
 
   /* Z-index hierarchy (ascending order)
      Use these variables for consistent stacking:
@@ -63463,7 +63503,7 @@ body:not(.bsky-nav-route-messages) main[role="main"] [style*="min-height: 100dvh
    scroll, and that would be too low to use where the panel leaves little room. */
 body:not(.bsky-nav-route-messages)
   div[style*="position: fixed"][style*="left: 50%"]:is([style*="width: 330px"], [style*="width: 280px"]) {
-  max-height: calc(100vh - var(--bsky-nav-bar-top) - var(--bsky-nav-page-top)) !important;
+  max-height: calc(100vh - var(--bsky-nav-bar-top) - var(--bsky-nav-right-column-top)) !important;
   overflow: hidden auto;
   scrollbar-width: thin;
 }
@@ -63847,7 +63887,7 @@ div#bsky-navigator-toolbar > .bsky-nav-topics-place {
 
 /* Below the last of its lines */
 .bsky-nav-topics-place-page > :is(.bsky-nav-bar-topics:has(+ [hidden]), .bsky-nav-bar-topic-posts) {
-  border-bottom: 1px solid var(--bsky-nav-border);
+  border-bottom: 1px solid var(--bsky-nav-topics-border);
 }
 
 /* Bluesky's pages begin below it, and are that much lower, or short ones would scroll */
@@ -63867,8 +63907,10 @@ main[role="main"] :is([style*="position: sticky"], [style*="position: fixed"]):i
 /* Bluesky's right column: it comes later than the bar, and would cover the open list */
 body:not(.bsky-nav-route-messages)
   div[style*="position: fixed"][style*="left: 50%"]:is([style*="width: 330px"], [style*="width: 280px"]) {
-  margin-top: var(--bsky-nav-page-top);
-  clip-path: inset(var(--bsky-nav-top-panel-height) 0 0 0);
+  margin-top: var(--bsky-nav-right-column-top);
+  clip-path: inset(
+    max(0px, var(--bsky-nav-page-top) + var(--bsky-nav-top-panel-height) - var(--bsky-nav-right-column-top)) 0 0 0
+  );
 }
 
 /* In the body, this would be on top of the list */
@@ -63896,7 +63938,8 @@ html.bsky-nav-bar-full-width .bsky-nav-left-nav-toggle {
   padding-right: 8px;
   display: flex;
   align-items: center;
-  border-top: 1px solid var(--bsky-nav-border);
+  border-top: 1px solid var(--bsky-nav-topics-border);
+  background-color: var(--bsky-nav-topics-bg);
 }
 
 .bsky-nav-bar-topics[hidden] {
@@ -63933,7 +63976,7 @@ html.bsky-nav-bar-full-width .bsky-nav-left-nav-toggle {
 }
 
 .bsky-nav-bar-topic:hover {
-  background-color: var(--bsky-nav-bg-subtle);
+  background-color: var(--bsky-nav-topics-bg-hover);
 }
 
 .bsky-nav-bar-topic:focus-visible {
@@ -64010,7 +64053,7 @@ html.bsky-nav-bar-full-width .bsky-nav-left-nav-toggle {
 .bsky-nav-bar-topic-description {
   display: block;
   width: max-content;
-  color: var(--bsky-nav-text-medium);
+  color: var(--bsky-nav-text);
 }
 
 .bsky-nav-bar-topics-still .bsky-nav-bar-topic-description {
@@ -64021,6 +64064,7 @@ html.bsky-nav-bar-full-width .bsky-nav-left-nav-toggle {
 
 /* The second line, for the topic's posts (src/bar/PostLine.js). It keeps its height without any. */
 .bsky-nav-bar-topic-posts {
+  background-color: var(--bsky-nav-topics-bg);
   display: flex;
   align-items: center;
   height: 26px;
@@ -64724,6 +64768,368 @@ button.bsky-nav-bar-main[aria-expanded="true"]::before {
   box-shadow: var(--bsky-nav-shadow-md);
   color: var(--bsky-nav-text);
   font-family: var(--bsky-nav-font-family);
+}
+
+/* The post of the topics bar beside the feed (src/bar/TopicPostPreview.js, which sets its place and
+   --height): small, and whole at its normal size when it is open, over the sidecar */
+.bsky-nav-bar-topic-preview {
+  z-index: 0;
+  width: auto;
+  height: var(--height);
+  /* Above the status bar and its open panel */
+  max-height: calc(100vh - var(--bsky-nav-bar-top) - 16px);
+  border-color: var(--bsky-nav-topics-border);
+  background-color: var(--bsky-nav-topics-bg);
+  box-shadow: none;
+}
+
+.bsky-nav-bar-topic-preview-open {
+  z-index: calc(var(--z-panel) + 1);
+  height: auto;
+  min-height: var(--height);
+  max-height: min(70vh, 100vh - var(--bsky-nav-bar-top) - 16px);
+  box-shadow: var(--bsky-nav-shadow-md);
+}
+
+.bsky-nav-bar-topic-preview-post {
+  height: 100%;
+}
+
+/* Over the one that comes, while both fade */
+.bsky-nav-bar-topic-preview-leaving {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* The topic it is about, in the line with the author, as far right as that goes */
+.bsky-nav-bar-topic-preview-topic {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  align-self: center;
+  gap: 4px;
+  min-width: 72px;
+  max-width: 45%;
+  margin-left: auto;
+  color: var(--bsky-nav-link);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 15px;
+}
+
+.bsky-nav-bar-topic-preview-icon {
+  display: flex;
+  flex: none;
+}
+
+.bsky-nav-bar-topic-preview-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bsky-nav-bar-topic-preview-topic > .bsky-nav-bar-marks {
+  margin: 0 0 0 4px;
+}
+
+/* Open, it is a heading above the post */
+.bsky-nav-bar-topic-preview-open .bsky-nav-bar-topic-preview-topic {
+  flex: 0 0 100%;
+  order: -1;
+  max-width: none;
+  margin: 0 0 4px;
+}
+
+/* A part of the topics bar at the top of the page: the line below that runs on around it, and nothing
+   is between the two above that line. What is left of its border there is cut out, not its shadow. */
+.bsky-nav-bar-topic-preview-joined {
+  --line: calc(var(--bsky-nav-page-top) - 1px);
+  border-top: 0;
+  border-radius: 0 0 var(--bsky-nav-radius-md) var(--bsky-nav-radius-md);
+  clip-path: polygon(
+    1px 0,
+    calc(100% + 40px) 0,
+    calc(100% + 40px) calc(100% + 40px),
+    -40px calc(100% + 40px),
+    -40px var(--line),
+    1px var(--line)
+  );
+}
+
+.bsky-nav-bar-topic-preview-to-edge {
+  border-right: 0;
+  border-bottom-right-radius: 0;
+}
+
+.bsky-nav-topics-place-page > :is(.bsky-nav-bar-topics, .bsky-nav-bar-topic-posts) {
+  padding-right: var(--bsky-nav-topic-preview-width);
+}
+
+/* The list of topics that hangs from the bar goes over it */
+html:has(.bsky-nav-topics-place-page > .bsky-nav-bar-panel-top:not([hidden])) .bsky-nav-bar-topic-preview {
+  clip-path: inset(0 0 calc(100% - var(--bsky-nav-page-top)) 0);
+  pointer-events: none;
+}
+
+:is(.bsky-nav-bar-topics, .bsky-nav-bar-topic-posts, .bsky-nav-bar-topic-preview) {
+  --bsky-nav-text-medium: var(--bsky-nav-topics-text-medium);
+  --bsky-nav-text-low: var(--bsky-nav-topics-text-low);
+  --bsky-nav-link: var(--bsky-nav-topics-link);
+}
+
+.bsky-nav-bar-topic-preview :is(.sidecar-embed-external, .sidecar-embed-quote) {
+  --bsky-nav-border: var(--bsky-nav-topics-border);
+}
+
+/* The mouse on either shows that they belong together */
+@media (hover: hover) {
+  html:has(.bsky-nav-bar-topic-preview:not([hidden]):hover) :is(.bsky-nav-bar-topics, .bsky-nav-bar-topic-posts),
+  html:has(.bsky-nav-bar-topic-preview:not([hidden])) :is(.bsky-nav-bar-topics, .bsky-nav-bar-topic-posts):hover,
+  html:has(:is(.bsky-nav-bar-topics, .bsky-nav-bar-topic-posts):hover) .bsky-nav-bar-topic-preview:not(.bsky-nav-bar-topic-preview-open),
+  .bsky-nav-bar-topic-preview:hover:not(.bsky-nav-bar-topic-preview-open) {
+    background-color: var(--bsky-nav-topics-bg-hover);
+  }
+}
+
+.bsky-nav-bar-topic-preview:not(.bsky-nav-bar-topic-preview-open) {
+  overflow: hidden;
+
+  .sidecar-post {
+    height: 100%;
+    gap: 8px;
+    padding: 5px 8px;
+  }
+
+  &.bsky-nav-bar-topic-preview-joined .sidecar-post {
+    padding-inline: 15px 16px;
+  }
+
+  .sidecar-post-avatar-col,
+  .sidecar-post-avatar {
+    width: 24px;
+    height: 24px;
+  }
+
+  .sidecar-post-main {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .sidecar-post-header {
+    flex: none;
+    flex-wrap: nowrap;
+    padding-bottom: 1px;
+    font-size: 12px;
+  }
+
+  .sidecar-post-username {
+    line-height: 15px;
+  }
+
+  /* The topic needs the room more. Then the time gives way first, whose age comes first in it. */
+  .sidecar-post-handle-link {
+    display: none;
+  }
+
+  .sidecar-post-byline {
+    flex: none;
+    max-width: 50%;
+  }
+
+  .sidecar-post-name-link {
+    flex-shrink: 1;
+    max-width: none;
+  }
+
+  .sidecar-post-timestamp {
+    display: block;
+    flex: 0 1000 auto;
+    min-width: 3ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* The text, and a quote or a link's card below it; photos and videos are beside them */
+  .sidecar-post-body {
+    container-type: size;
+    display: grid;
+    flex: 1;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 4px 8px;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .sidecar-post-content {
+    grid-area: 1 / 1;
+    /* Whole lines only */
+    max-height: round(down, 100cqh, 15px);
+    margin: 0;
+    overflow: hidden;
+    font-size: 12px;
+    line-height: 15px;
+  }
+
+  .sidecar-post-body:has(> .sidecar-embed-quote, > .sidecar-embed-external) > .sidecar-post-content {
+    max-height: max(30px, round(down, 100cqh - 54px, 15px));
+  }
+
+  /* All of one photo or video in its own shape, in as much room as that fills */
+  .sidecar-embed-images,
+  .sidecar-embed-video,
+  .bsky-nav-video {
+    grid-area: 1 / 2 / -1 / 3;
+    align-self: start;
+    margin: 0;
+  }
+
+  .sidecar-embed-images[data-count='1'],
+  .sidecar-embed-video {
+    width: fit-content;
+    max-width: none;
+    max-height: none;
+  }
+
+  .sidecar-embed-images[data-count='1'] img,
+  .sidecar-embed-video img {
+    width: auto;
+    height: auto;
+    max-width: 40cqw;
+    max-height: 100cqh;
+  }
+
+  .sidecar-embed-video-blank {
+    width: min(30cqw, 100cqh * 16 / 9);
+  }
+
+  .bsky-nav-video {
+    width: 40cqw;
+    max-height: 100cqh;
+  }
+
+  /* Several are cut to fit, as at their normal size */
+  .sidecar-embed-images:not([data-count='1']) {
+    --shape: 1.5;
+    width: min(40cqw, 100cqh * var(--shape));
+    height: auto;
+    max-height: none;
+    aspect-ratio: var(--shape);
+  }
+
+  .sidecar-embed-images[data-count='2'] {
+    --shape: 2;
+  }
+
+  /* The clear border is its padding, as text that is cut off would show in a real one */
+  .sidecar-embed-quote {
+    position: relative;
+    grid-area: 2 / 1;
+    align-self: start;
+    max-height: calc(round(down, 100% - 7px, 15px) + 6px);
+    margin: 1px;
+    padding: 0 5px;
+    border: 3px solid transparent;
+    border-radius: 8px;
+    box-shadow: 0 0 0 1px var(--bsky-nav-border);
+    font-size: 12px;
+    line-height: 15px;
+  }
+
+  /* One paragraph: the name, then the text */
+  .sidecar-quote-author,
+  .sidecar-quote-displayname,
+  .sidecar-quote-content {
+    display: inline;
+    font-size: inherit;
+    line-height: inherit;
+    white-space: normal;
+  }
+
+  .sidecar-quote-avatar {
+    display: inline-block;
+    width: 13px;
+    height: 13px;
+    margin-right: 3px;
+    vertical-align: -2px;
+  }
+
+  .sidecar-quote-displayname::after {
+    content: ':';
+  }
+
+  .sidecar-quote-handle {
+    display: none;
+  }
+
+  .sidecar-embed-quote:has(> .sidecar-quote-media) {
+    min-height: calc(round(down, min(30px, 100% - 7px), 15px) + 6px);
+    padding-right: 54px;
+  }
+
+  .sidecar-quote-media {
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: 46px;
+    margin: 0;
+  }
+
+  .sidecar-quote-media img {
+    width: 100%;
+    height: 100%;
+  }
+
+  .sidecar-quote-media img ~ img {
+    display: none;
+  }
+
+  .sidecar-embed-external {
+    display: flex;
+    grid-area: 2 / 1;
+    align-self: start;
+    max-height: min(100%, 50px);
+    margin: 0;
+    border-radius: 8px;
+  }
+
+  .sidecar-external-thumb {
+    flex: none;
+    width: 72px;
+    aspect-ratio: auto;
+  }
+
+  .sidecar-external-info {
+    gap: 0;
+    justify-content: center;
+    min-width: 0;
+    padding: 2px 6px;
+  }
+
+  .sidecar-external-title {
+    flex: none;
+    font-size: 12px;
+    line-height: 15px;
+  }
+
+  .sidecar-external-description {
+    display: none;
+  }
+
+  /* With a low header there is room for one line of the card */
+  @container (max-height: 90px) {
+    .sidecar-external-title {
+      -webkit-line-clamp: 1;
+    }
+
+    .sidecar-external-domain {
+      display: none;
+    }
+  }
+
+  .sidecar-post-footer {
+    display: none;
+  }
 }
 
 .bsky-nav-bar-hover-post[hidden] {
@@ -86084,7 +86490,7 @@ ${hint}`;
   };
   const LAYOUT_CHANGED_EVENT = "bsky-nav:layout-changed";
   const TOGGLE_LEFT_SIDEBAR_EVENT = "bsky-nav:toggle-left-sidebar";
-  const CLASS = {
+  const CLASS$1 = {
     collapsed: "bsky-nav-left-nav-collapsed",
     // Collapsible mode, nav collapsed
     autoHide: "bsky-nav-left-nav-autohide",
@@ -86099,11 +86505,11 @@ ${hint}`;
     // Transitions disabled while measuring
   };
   const LAYOUT_CLASSES = [
-    CLASS.collapsed,
-    CLASS.autoHide,
-    CLASS.revealed,
-    CLASS.reclaim,
-    CLASS.reclaimBorders
+    CLASS$1.collapsed,
+    CLASS$1.autoHide,
+    CLASS$1.revealed,
+    CLASS$1.reclaim,
+    CLASS$1.reclaimBorders
   ];
   const CSS_VARS = {
     contentMargin: "--bsky-nav-ln-content-margin",
@@ -86207,12 +86613,12 @@ ${hint}`;
         }
       }
       const reclaim = !!geometry && geometry.reclaim > 0;
-      body.classList.toggle(CLASS.reclaim, reclaim);
-      body.classList.toggle(CLASS.reclaimBorders, reclaim && geometry.reclaimBorders);
-      body.classList.toggle(CLASS.collapsed, collapsed);
-      body.classList.toggle(CLASS.autoHide, autoHide);
+      body.classList.toggle(CLASS$1.reclaim, reclaim);
+      body.classList.toggle(CLASS$1.reclaimBorders, reclaim && geometry.reclaimBorders);
+      body.classList.toggle(CLASS$1.collapsed, collapsed);
+      body.classList.toggle(CLASS$1.autoHide, autoHide);
       if (!autoHide) {
-        body.classList.remove(CLASS.revealed);
+        body.classList.remove(CLASS$1.revealed);
         this.clearHideTimer();
       }
       this.updateToggleButton(mode === LEFT_SIDEBAR_MODES.COLLAPSIBLE, collapsed);
@@ -86244,7 +86650,7 @@ ${hint}`;
     measure(nav) {
       const body = document.body;
       const active = LAYOUT_CLASSES.filter((cls) => body.classList.contains(cls));
-      body.classList.add(CLASS.measuring);
+      body.classList.add(CLASS$1.measuring);
       body.classList.remove(...active);
       try {
         const navRect = nav.getBoundingClientRect();
@@ -86274,7 +86680,7 @@ ${hint}`;
       } finally {
         body.classList.add(...active);
         void window.getComputedStyle(nav).left;
-        body.classList.remove(CLASS.measuring);
+        body.classList.remove(CLASS$1.measuring);
       }
     }
     notifyIfChanged(layout) {
@@ -86374,7 +86780,7 @@ ${hint}`;
       }
     }
     isAutoHideActive() {
-      return document.body.classList.contains(CLASS.autoHide);
+      return document.body.classList.contains(CLASS$1.autoHide);
     }
     onNavMouseEnter() {
       if (!this.isAutoHideActive()) return;
@@ -86387,7 +86793,7 @@ ${hint}`;
     }
     onNavFocusIn() {
       if (!this.isAutoHideActive()) return;
-      if (!document.body.classList.contains(CLASS.revealed)) {
+      if (!document.body.classList.contains(CLASS$1.revealed)) {
         this.revealedByFocus = !this.nav?.matches(":hover");
       }
       this.reveal();
@@ -86408,7 +86814,7 @@ ${hint}`;
       if (background) {
         document.documentElement.style.setProperty(CSS_VARS.background, background);
       }
-      document.body.classList.add(CLASS.revealed);
+      document.body.classList.add(CLASS$1.revealed);
     }
     scheduleHide() {
       this.clearHideTimer();
@@ -86422,7 +86828,7 @@ ${hint}`;
           this.scheduleHide();
           return;
         }
-        document.body.classList.remove(CLASS.revealed);
+        document.body.classList.remove(CLASS$1.revealed);
       }, HIDE_DELAY);
     }
     clearHideTimer() {
@@ -86530,7 +86936,7 @@ ${hint}`;
       }
     };
   }
-  const TOOLBAR_ID = "bsky-navigator-toolbar";
+  const TOOLBAR_ID$1 = "bsky-navigator-toolbar";
   const PAGE_TOP_CLASS = "bsky-nav-topics-place-page";
   const PAGE_TOP_VAR = "--bsky-nav-page-top";
   function pageTopHeight() {
@@ -86592,7 +86998,7 @@ ${hint}`;
     // Internals
     /** The toolbar of the page shown, or null. This is asked for with every change of the page. */
     _findToolbar() {
-      const toolbar = this.wanted === "toolbar" ? document.getElementById(TOOLBAR_ID) : null;
+      const toolbar = this.wanted === "toolbar" ? document.getElementById(TOOLBAR_ID$1) : null;
       if (toolbar !== this.toolbar) {
         this.sizes.disconnect();
         this.toolbar = toolbar;
@@ -97373,86 +97779,43 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       this.body.querySelector(".bsky-nav-bar-post-note").textContent = text;
     }
   }
-  const SHOW_MS = 300;
-  const HIDE_MS = 250;
-  const GAP_PX = 4;
-  const MARGIN_PX = 8;
-  function postOf(item) {
-    if (item?.row) return item.row.uri;
-    return item?.id === item?.group.key ? item?.group.postUri : void 0;
+  function postContent(html) {
+    const el = document.createElement("div");
+    if (html) {
+      showRenderedPost(el, html);
+      el.querySelectorAll("a, button").forEach((control) => control.tabIndex = -1);
+    } else {
+      const note = document.createElement("p");
+      note.className = "bsky-nav-bar-hover-note";
+      note.textContent = html === null ? GONE_NOTE : FAILED_NOTE;
+      el.append(note);
+    }
+    return [...el.childNodes];
   }
-  class HoverPost {
+  class FloatingPost {
     /**
      * @param {object} options
-     * @param {HTMLElement} options.panel
-     * @param {(target: Element) => object|undefined} options.itemOf the item an element is in
-     * @param {(uri: string) => Promise<string|null|undefined>} options.load gives the post's HTML,
-     *   null if it is gone, or undefined if it can't be shown
-     * @param {(item: object) => boolean} options.isOpen whether the item's post is open in the panel
-     * @param {() => void} options.focusPanel gives the panel's current item the keyboard focus back
-     * @param {(isActive: boolean) => void} [options.onToggle] called as a post is to show, and once
-     *   there is none
+     * @param {HTMLElement} options.panel what it belongs to
+     * @param {() => void} options.focusPanel gives that the keyboard focus back
      */
-    constructor({ panel, itemOf, load, isOpen, focusPanel, onToggle = () => {
-    } }) {
+    constructor({ panel, focusPanel }) {
       this.panel = panel;
-      this.itemOf = itemOf;
-      this.load = load;
-      this.isOpen = isOpen;
       this.focusPanel = focusPanel;
-      this.onToggle = onToggle;
-      this.item = null;
-      this.nextId = null;
-      this.timer = null;
       this.stopVideo = null;
       this.isPanelFocus = false;
       this.viewer = new MediaViewer();
       window.addEventListener("popstate", () => this.viewer.hide());
-      this.mouse = { x: -1, y: -1 };
       this.el = document.createElement("div");
       this.el.className = "bsky-nav-bar-hover-post";
       this.el.hidden = true;
       this.el.setAttribute("aria-hidden", "true");
       this.el.setAttribute("data-bsky-nav-keep-focus", "");
       document.body.append(this.el);
-      this.el.addEventListener("load", () => this._place(), true);
-      this.el.addEventListener("mouseenter", () => this._wait());
-      this.el.addEventListener("mouseleave", () => this._hideSoon());
       this._keepFocus();
-      panel.addEventListener("pointermove", (event) => {
-        const { clientX: x2, clientY: y2 } = event;
-        if (event.pointerType !== "mouse" || x2 === this.mouse.x && y2 === this.mouse.y) return;
-        this.mouse = { x: x2, y: y2 };
-        this._onMove(event.target);
-      });
-      panel.addEventListener("pointerleave", ({ clientX: x2, clientY: y2 }) => {
-        this.mouse = { x: x2, y: y2 };
-        this._hideSoon();
-      });
-      panel.addEventListener("click", () => this.hide(), true);
-      panel.addEventListener("scroll", () => this._onScroll(), true);
-      window.addEventListener("resize", () => {
-        if (this.isPlaying()) this._place();
-        else this.hide();
-      });
     }
-    hide() {
-      this._wait();
-      const wasActive = this.item !== null;
-      this.item = null;
-      this._empty();
-      if (wasActive) this.onToggle(false);
-    }
-    /** Show the post of an item without the mouse, once the keyboard focus has come to it. */
-    showFor(item) {
-      if (item.id !== this.item?.id) this._show(item);
-    }
-    /** After the panel has changed: hide the post if its row is gone, or shows the post itself. */
-    update() {
-      if (this.nextId !== null && !this._rowOf(this.nextId)) this._wait();
-      if (!this.item) return;
-      if (!this._row() || this.isOpen(this.item)) this.hide();
-      else this._place();
+    /** The element with the post shown. */
+    get content() {
+      return this.el;
     }
     /** Whether the post stays wherever the mouse goes: its video plays or a menu is open from it. */
     isHeld() {
@@ -97502,7 +97865,7 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       }
       const image = target2.closest("a.sidecar-embed-image");
       if (!image) return false;
-      const images = [...this.el.querySelectorAll("a.sidecar-embed-image")];
+      const images = [...this.content.querySelectorAll("a.sidecar-embed-image")];
       const media = images.map((link) => {
         const { src: src2, alt } = link.querySelector("img");
         return { kind: "image", thumb: src2, fullsize: link.href, alt, postIndex: 0, postCount: 1 };
@@ -97547,12 +97910,90 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       document.addEventListener("focusin", ({ target: target2 }) => {
         const isHere = this.panel.contains(target2) || this.el.contains(target2) || this.hasMenu();
         const isRepost = target2.closest(`[role="menu"], ${NATIVE_REPOST_SELECTOR}`);
-        if (this.item && !isHere && !isRepost) this.hide();
+        if (this.isActive && !isHere && !isRepost) this.hide();
       });
     }
     _giveBackFocus() {
       if (this.isPanelFocus) this.focusPanel();
     }
+  }
+  const SHOW_MS = 300;
+  const HIDE_MS = 250;
+  const GAP_PX$1 = 4;
+  const MARGIN_PX = 8;
+  function postOf(item) {
+    if (item?.row) return item.row.uri;
+    return item?.id === item?.group.key ? item?.group.postUri : void 0;
+  }
+  class HoverPost extends FloatingPost {
+    /**
+     * @param {object} options
+     * @param {HTMLElement} options.panel
+     * @param {(target: Element) => object|undefined} options.itemOf the item an element is in
+     * @param {(uri: string) => Promise<string|null|undefined>} options.load gives the post's HTML,
+     *   null if it is gone, or undefined if it can't be shown
+     * @param {(item: object) => boolean} options.isOpen whether the item's post is open in the panel
+     * @param {() => void} options.focusPanel gives the panel's current item the keyboard focus back
+     * @param {(isActive: boolean) => void} [options.onToggle] called as a post is to show, and once
+     *   there is none
+     */
+    constructor({ panel, itemOf, load, isOpen, focusPanel, onToggle = () => {
+    } }) {
+      super({ panel, focusPanel });
+      this.itemOf = itemOf;
+      this.load = load;
+      this.isOpen = isOpen;
+      this.onToggle = onToggle;
+      this.item = null;
+      this.nextId = null;
+      this.timer = null;
+      this.mouse = { x: -1, y: -1 };
+      this.el.addEventListener("load", () => this._place(), true);
+      this.el.addEventListener("mouseenter", () => this._wait());
+      this.el.addEventListener("mouseleave", () => this._hideSoon());
+      panel.addEventListener("pointermove", (event) => {
+        const { clientX: x2, clientY: y2 } = event;
+        if (event.pointerType !== "mouse" || x2 === this.mouse.x && y2 === this.mouse.y) return;
+        this.mouse = { x: x2, y: y2 };
+        this._onMove(event.target);
+      });
+      panel.addEventListener("pointerleave", ({ clientX: x2, clientY: y2 }) => {
+        this.mouse = { x: x2, y: y2 };
+        this._hideSoon();
+      });
+      panel.addEventListener("click", () => this.hide(), true);
+      panel.addEventListener("scroll", () => this._onScroll(), true);
+      window.addEventListener("resize", () => {
+        if (this.isPlaying()) this._place();
+        else this.hide();
+      });
+    }
+    get isActive() {
+      return this.item !== null;
+    }
+    /** Whether a post shows, loads or is due for the mouse. */
+    get isWanted() {
+      return this.isActive || this.nextId !== null;
+    }
+    hide() {
+      this._wait();
+      const wasActive = this.item !== null;
+      this.item = null;
+      this._empty();
+      if (wasActive) this.onToggle(false);
+    }
+    /** Show the post of an item without the mouse, once the keyboard focus has come to it. */
+    showFor(item) {
+      if (item.id !== this.item?.id) this._show(item);
+    }
+    /** After the panel has changed: hide the post if its row is gone, or shows the post itself. */
+    update() {
+      if (this.nextId !== null && !this._rowOf(this.nextId)) this._wait();
+      if (!this.item) return;
+      if (!this._row() || this.isOpen(this.item)) this.hide();
+      else this._place();
+    }
+    // Internals
     _empty() {
       const hadFocus = this.hasFocus();
       this.stopVideo?.();
@@ -97606,15 +98047,7 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       this.onToggle(true);
       const html = await this.load(postOf(item));
       if (this.item !== item || this.isOpen(item) || !this._row()) return;
-      if (html) {
-        showRenderedPost(this.el, html);
-        this.el.querySelectorAll("a, button").forEach((control) => control.tabIndex = -1);
-      } else {
-        const note = document.createElement("p");
-        note.className = "bsky-nav-bar-hover-note";
-        note.textContent = html === null ? GONE_NOTE : FAILED_NOTE;
-        this.el.replaceChildren(note);
-      }
+      this.el.replaceChildren(...postContent(html));
       this.el.hidden = false;
       this._place();
     }
@@ -97630,10 +98063,10 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       const below = window.innerHeight - bottom;
       style2.left = `${left + MARGIN_PX}px`;
       style2.maxWidth = `${right - left - 2 * MARGIN_PX}px`;
-      style2.maxHeight = `${Math.max(top, below) - GAP_PX - MARGIN_PX}px`;
+      style2.maxHeight = `${Math.max(top, below) - GAP_PX$1 - MARGIN_PX}px`;
       const isAbove = top >= below;
-      style2.top = isAbove ? "" : `${bottom + GAP_PX}px`;
-      style2.bottom = isAbove ? `${window.innerHeight - top + GAP_PX}px` : "";
+      style2.top = isAbove ? "" : `${bottom + GAP_PX$1}px`;
+      style2.bottom = isAbove ? `${window.innerHeight - top + GAP_PX$1}px` : "";
     }
   }
   const GAP_MS = 5 * 1e3;
@@ -97881,11 +98314,18 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
   const MIN_SECONDS = 2;
   const MAX_SECONDS = 60;
   const MAX_POSTS$1 = 5;
+  const DEFAULT_POSTS = 3;
+  const LINE_PLACES = ["Below the topic", "Both"];
+  const PREVIEW_PLACES = ["Right of the feed", "Both"];
   function hasTopicsBar(config2) {
     return Boolean(config2.get("topicsBar") && config2.get("trendingTopics"));
   }
   function hasTopicPosts(config2) {
-    return hasTopicsBar(config2) && tickerPosts(config2.get("topicsBarPosts")) > 0;
+    const { hasPostLine, hasPreview } = postPlaces(config2.get("topicsBarPostsPlace"));
+    return hasTopicsBar(config2) && (hasPostLine || hasPreview);
+  }
+  function postPlaces(place) {
+    return { hasPostLine: LINE_PLACES.includes(place), hasPreview: PREVIEW_PLACES.includes(place) };
   }
   function tickerTopics(trends, { isHidden: isHidden2, isNew, isWatched, earlierName }) {
     return trends.filter(({ topicId }) => !isHidden2(topicId)).sort((a2, b2) => a2.rank - b2.rank).map((trend) => ({
@@ -97910,7 +98350,978 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
     return Math.min(MAX_SECONDS, Math.max(MIN_SECONDS, seconds));
   }
   function tickerPosts(value) {
-    return Math.min(MAX_POSTS$1, Math.max(0, Math.floor(Number(value) || 0)));
+    const count2 = Math.floor(Number(value) || DEFAULT_POSTS);
+    return Math.min(MAX_POSTS$1, Math.max(1, count2));
+  }
+  const FIT_HEIGHT_VAR = "--bsky-nav-fit-height";
+  const FIT_BODY_CLASS = "bsky-nav-fit-posts";
+  const FIT_CAPTURE_CLASS = "bsky-nav-fit-capture";
+  const FIT_MORE_CLASS = "bsky-nav-fit-more";
+  const FIT_ITEM_SELECTOR = ".item:not(.item .item)";
+  const TOOLBAR_SELECTOR = "#bsky-navigator-toolbar, #bsky-navigator-global-toolbar";
+  const TOPICS_SELECTOR = ".bsky-nav-topics-place";
+  const TAB_BAR_SELECTOR = 'div[data-testid="profilePager"] [role="tablist"], div[data-testid="homeScreenFeedTabs"]';
+  const MIN_FIT_HEIGHT = 150;
+  const FIT_SCROLL_SLACK = 4;
+  const FIT_RESET_PENDING_CLASS = "bsky-nav-fit-reset-pending";
+  const FADE_MAX_HEIGHT = 40;
+  const FADE_HEIGHT_VAR = "--bsky-nav-fit-fade-height";
+  const FADE_HOVER_VAR = "--bsky-nav-fit-fade-hover";
+  const HOVER_OVERLAY_SELECTOR = 'div[style*="position: absolute"][style*="inset: 0px"][style*="pointer-events: none"][style*="transition-property: opacity"]';
+  const FIT_MEDIA_ATTR = "data-bsky-nav-fit-media";
+  const FIT_MEDIA_WIDTH_VAR = "--bsky-nav-fit-media-width";
+  const MIN_MEDIA_HEIGHT = 150;
+  const MIN_MEDIA_BOX_WIDTH = 80;
+  const MAX_FIT_PASSES = 3;
+  const RATIO_TOLERANCE = 0.02;
+  let fitStates = /* @__PURE__ */ new WeakMap();
+  let shortWindow = false;
+  const MOBILE_MAX_WIDTH = 800;
+  function measureToolbarHeight() {
+    let height = 0;
+    const navigatorToolbar = $(TOOLBAR_SELECTOR).filter(":visible").first();
+    if (navigatorToolbar.length) {
+      height += navigatorToolbar.outerHeight(true) || 0;
+    }
+    const tabBar = $(TAB_BAR_SELECTOR).filter(":visible").first();
+    if (tabBar.length) {
+      height += tabBar.outerHeight(true) || 0;
+    }
+    const focusRingSpace = 4;
+    return pageTopHeight() + Math.max(height, 60) + focusRingSpace;
+  }
+  function measureStatusBarHeight() {
+    const statusBar = $(constants.BAR_ROW_SELECTOR);
+    if (statusBar.length && statusBar.is(":visible")) {
+      return statusBar.outerHeight() || 0;
+    }
+    return 0;
+  }
+  function measureBottomBarHeight() {
+    if (window.innerWidth > MOBILE_MAX_WIDTH) return 0;
+    for (const nav of document.querySelectorAll('nav[role="navigation"]')) {
+      if (window.getComputedStyle(nav).position !== "fixed") continue;
+      const rect = nav.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0 && rect.bottom >= window.innerHeight - 1 && rect.top > window.innerHeight / 2) {
+        return Math.round(window.innerHeight - rect.top);
+      }
+    }
+    return 0;
+  }
+  function computeFitHeight({ innerHeight, top, bottom }) {
+    return Math.max(0, Math.floor(innerHeight - top - bottom));
+  }
+  function applyMeasurement() {
+    const px2 = computeFitHeight({
+      innerHeight: window.innerHeight,
+      top: measureToolbarHeight(),
+      bottom: measureStatusBarHeight() + measureBottomBarHeight()
+    });
+    const usable = px2 >= MIN_FIT_HEIGHT;
+    if (usable === shortWindow) {
+      document.body.classList.toggle(FIT_BODY_CLASS, usable);
+      shortWindow = !usable;
+    }
+    if (usable) {
+      document.documentElement.style.setProperty(FIT_HEIGHT_VAR, `${px2}px`);
+    } else {
+      document.documentElement.style.removeProperty(FIT_HEIGHT_VAR);
+    }
+  }
+  function updateFitFade(el, readHoverColor = false) {
+    const remaining = el.scrollHeight - el.clientHeight - el.scrollTop;
+    const more = remaining > FIT_SCROLL_SLACK;
+    el.classList.toggle(FIT_MORE_CLASS, more);
+    if (!more) return;
+    el.style.setProperty(FADE_HEIGHT_VAR, `${Math.min(FADE_MAX_HEIGHT, Math.round(remaining))}px`);
+    if (readHoverColor || !el.style.getPropertyValue(FADE_HOVER_VAR)) {
+      const overlay = [...el.querySelectorAll(HOVER_OVERLAY_SELECTOR)].find(
+        (node) => node.closest(".item") === el
+      );
+      if (overlay) {
+        el.style.setProperty(FADE_HOVER_VAR, window.getComputedStyle(overlay).backgroundColor);
+      }
+    }
+  }
+  function mediaBoxes(item) {
+    const boxes = [];
+    for (const el of item.querySelectorAll('[style*="aspect-ratio"]')) {
+      if (boxes.some((box) => box.contains(el))) continue;
+      if (!el.querySelector("img, video")) continue;
+      if (el.getBoundingClientRect().width < MIN_MEDIA_BOX_WIDTH) continue;
+      boxes.push(el);
+    }
+    return boxes;
+  }
+  function verticalExtent(rects) {
+    const spans = rects.map((r2) => [r2.top, r2.bottom]).sort((a2, b2) => a2[0] - b2[0]);
+    let total = 0;
+    let [start, end] = spans[0];
+    for (const [top, bottom] of spans.slice(1)) {
+      if (top > end) {
+        total += end - start;
+        [start, end] = [top, bottom];
+      } else {
+        end = Math.max(end, bottom);
+      }
+    }
+    return total + end - start;
+  }
+  function clearPostMedia(item) {
+    for (const el of item.querySelectorAll(`[${FIT_MEDIA_ATTR}]`)) {
+      el.removeAttribute(FIT_MEDIA_ATTR);
+      el.style.removeProperty(FIT_MEDIA_WIDTH_VAR);
+    }
+  }
+  function fitPostMedia(item, cap) {
+    if (item.classList.contains(FIT_CAPTURE_CLASS) || item.querySelector(".unrolled-replies")) {
+      return;
+    }
+    const key = () => {
+      const classes = [...item.classList].filter((name) => name !== FIT_MORE_CLASS && name !== FIT_RESET_PENDING_CLASS).join(" ");
+      return `${cap}|${item.clientWidth}|${classes}|${item.scrollHeight}`;
+    };
+    if (fitStates.get(item) === key()) return;
+    clearPostMedia(item);
+    for (let pass = 0; pass < MAX_FIT_PASSES; pass++) {
+      const overflow = item.scrollHeight - item.clientHeight;
+      if (overflow <= FIT_SCROLL_SLACK) break;
+      const boxes = mediaBoxes(item);
+      if (!boxes.length) break;
+      const before = boxes.map((box) => box.getBoundingClientRect());
+      const tallest = Math.max(...before.map((r2) => r2.height));
+      if (tallest <= MIN_MEDIA_HEIGHT) break;
+      const floor = MIN_MEDIA_HEIGHT / tallest;
+      const scale = Math.max(1 - overflow / verticalExtent(before), floor);
+      if (scale >= 1) break;
+      boxes.forEach((box, i2) => {
+        box.setAttribute(FIT_MEDIA_ATTR, "");
+        box.style.setProperty(FIT_MEDIA_WIDTH_VAR, `${Math.ceil(before[i2].width * scale)}px`);
+      });
+      const after = boxes.map((box) => box.getBoundingClientRect());
+      const distorted = after.some((r2, i2) => {
+        const was = before[i2].width / before[i2].height;
+        return !r2.height || Math.abs(r2.width / r2.height - was) > was * RATIO_TOLERANCE;
+      });
+      if (distorted) {
+        clearPostMedia(item);
+        break;
+      }
+      if (scale === floor) break;
+    }
+    fitStates.set(item, key());
+  }
+  function isInVisibleArea(el) {
+    const rect = el.getBoundingClientRect();
+    const bottom = window.innerHeight - measureStatusBarHeight() - measureBottomBarHeight();
+    return rect.bottom > measureToolbarHeight() && rect.top < bottom;
+  }
+  function refreshFades() {
+    for (const el of document.querySelectorAll(`.${FIT_RESET_PENDING_CLASS}`)) {
+      if (isInVisibleArea(el)) continue;
+      el.classList.remove(FIT_RESET_PENDING_CLASS);
+      el.scrollTop = 0;
+      const unroll = el.querySelector(".bsky-nav-unroll-scroll");
+      if (unroll) unroll.scrollTop = 0;
+    }
+    const lo = -window.innerHeight;
+    const hi2 = 2 * window.innerHeight;
+    const cap = document.body.classList.contains(FIT_BODY_CLASS) ? document.documentElement.style.getPropertyValue(FIT_HEIGHT_VAR) : "";
+    for (const el of document.querySelectorAll(FIT_ITEM_SELECTOR)) {
+      const rect = el.getBoundingClientRect();
+      if (rect.bottom < lo || rect.top > hi2) continue;
+      if (cap) fitPostMedia(el, cap);
+      updateFitFade(el, true);
+    }
+  }
+  function clearFades() {
+    clearPostMedia(document);
+    fitStates = /* @__PURE__ */ new WeakMap();
+    document.querySelectorAll(`.${FIT_RESET_PENDING_CLASS}`).forEach((el) => el.classList.remove(FIT_RESET_PENDING_CLASS));
+    document.querySelectorAll(`.${FIT_MORE_CLASS}`).forEach((el) => {
+      el.classList.remove(FIT_MORE_CLASS);
+      el.style.removeProperty(FADE_HEIGHT_VAR);
+      el.style.removeProperty(FADE_HOVER_VAR);
+    });
+  }
+  let watcher = null;
+  function startWatcher() {
+    if (watcher) return;
+    let frame = 0;
+    let fadeFrame = 0;
+    let observed = [];
+    const observer = new window.ResizeObserver(() => schedule());
+    const observe = () => {
+      const bars = [
+        ...document.querySelectorAll(
+          `${TOOLBAR_SELECTOR}, ${constants.BAR_ROW_SELECTOR}, ${TAB_BAR_SELECTOR}, ${TOPICS_SELECTOR}`
+        )
+      ];
+      if (bars.length === observed.length && bars.every((el, i2) => el === observed[i2])) return;
+      observer.disconnect();
+      bars.forEach((el) => observer.observe(el));
+      observed = bars;
+    };
+    function schedule() {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        observe();
+        applyMeasurement();
+        refreshFades();
+      });
+    }
+    function scheduleFades() {
+      if (fadeFrame || frame) return;
+      fadeFrame = requestAnimationFrame(() => {
+        fadeFrame = 0;
+        refreshFades();
+      });
+    }
+    const onScroll = (event) => {
+      const target2 = event.target;
+      if (target2 instanceof window.Element) {
+        if (target2.matches(FIT_ITEM_SELECTOR)) updateFitFade(target2);
+      } else {
+        scheduleFades();
+      }
+    };
+    const mutations = new window.MutationObserver(schedule);
+    mutations.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["class"]
+    });
+    window.addEventListener("resize", schedule);
+    document.addEventListener(LAYOUT_CHANGED_EVENT, schedule);
+    document.addEventListener("scroll", onScroll, { capture: true, passive: true });
+    document.addEventListener("load", scheduleFades, true);
+    observe();
+    watcher = {
+      stop() {
+        if (frame) window.cancelAnimationFrame(frame);
+        if (fadeFrame) window.cancelAnimationFrame(fadeFrame);
+        observer.disconnect();
+        mutations.disconnect();
+        window.removeEventListener("resize", schedule);
+        document.removeEventListener(LAYOUT_CHANGED_EVENT, schedule);
+        document.removeEventListener("scroll", onScroll, { capture: true });
+        document.removeEventListener("load", scheduleFades, true);
+      }
+    };
+  }
+  function setFitPostsEnabled(enabled) {
+    shortWindow = false;
+    if (enabled) {
+      document.body.classList.add(FIT_BODY_CLASS);
+      applyMeasurement();
+      startWatcher();
+      refreshFades();
+    } else {
+      document.body.classList.remove(FIT_BODY_CLASS);
+      document.documentElement.style.removeProperty(FIT_HEIGHT_VAR);
+      if (watcher) {
+        watcher.stop();
+        watcher = null;
+      }
+      clearFades();
+    }
+  }
+  class PausableTimer {
+    /**
+     * @param {{setTimeout: Function, clearTimeout: Function, now: () => number}} timers
+     * @param {() => void} onDone
+     */
+    constructor(timers, onDone) {
+      this.timers = timers;
+      this.onDone = onDone;
+      this.durationMs = 0;
+      this.elapsedMs = 0;
+      this.startedAt = null;
+      this.timeout = null;
+      this.isDone = false;
+    }
+    /** Begin anew, paused: `resume` makes it run. */
+    reset(durationMs) {
+      this.pause();
+      this.durationMs = durationMs;
+      this.elapsedMs = 0;
+      this.isDone = false;
+    }
+    /** Change how long it takes in all. One whose time was over goes on if that is longer. */
+    setDuration(durationMs) {
+      if (durationMs === this.durationMs) return;
+      const isRunning = this.timeout !== null;
+      this.pause();
+      this.durationMs = durationMs;
+      if (this.elapsedMs < durationMs) this.isDone = false;
+      if (isRunning) this.resume();
+    }
+    pause() {
+      if (this.timeout === null) return;
+      this.timers.clearTimeout(this.timeout);
+      this.timeout = null;
+      this.elapsedMs += Math.max(0, this.timers.now() - this.startedAt);
+    }
+    resume() {
+      if (this.isDone || this.timeout !== null) return;
+      this.startedAt = this.timers.now();
+      const leftMs = Math.max(0, this.durationMs - this.elapsedMs);
+      this.timeout = this.timers.setTimeout(() => {
+        this.timeout = null;
+        this.elapsedMs = this.durationMs;
+        this.isDone = true;
+        this.onDone();
+      }, leftMs);
+    }
+  }
+  const DESCRIPTION_CLASS = "bsky-nav-bar-topic-description";
+  const SCROLL_PX_PER_MS = 40 / 1e3;
+  const START_MS = 2e3;
+  const START_MS_PER_CHARACTER = 50;
+  const MAX_START_MS = 5e3;
+  const END_MS = 2500;
+  const ROLL_MS = 300;
+  function addNode(tag, className, parent) {
+    const node = document.createElement(tag);
+    node.className = className;
+    parent.append(node);
+    return node;
+  }
+  class RollingLine {
+    /**
+     * @param {HTMLElement} link what it is in, which has all of a text that is cut as its tooltip
+     * @param {object} options
+     * @param {() => void} options.onOver called once `isOver` may have become true
+     * @param {boolean} [options.isMarkFirst] whether the mark is before the name, not after it
+     * @param {object} options.timers
+     */
+    constructor(link, { onOver, isMarkFirst = false, timers }) {
+      this.link = link;
+      this.onOver = onOver;
+      this.seconds = 0;
+      this.isReduced = false;
+      this.isDrawn = true;
+      this.isPaused = false;
+      this.isShown = false;
+      this.overflow = 0;
+      this.scroll = null;
+      this.roll = null;
+      this.measureFrame = null;
+      this.shownTimer = new PausableTimer(timers, () => this._check());
+      this.edgeTimer = new PausableTimer(timers, () => {
+        if (this.scroll) this._check();
+        else this._scrollFrom(0);
+      });
+      this.view = addNode("span", "bsky-nav-bar-topic-view", link);
+      this.item = addNode("span", "bsky-nav-bar-topic-item", this.view);
+      this.name = addNode("strong", "bsky-nav-bar-topic-name", this.item);
+      this.mark = addNode("span", "bsky-nav-bar-topic-new", this.item);
+      if (isMarkFirst) this.name.before(this.mark);
+      this.clip = addNode("span", "bsky-nav-bar-topic-clip", this.item);
+      this.description = addNode("span", DESCRIPTION_CLASS, this.clip);
+      const observer = new window.ResizeObserver(() => {
+        this.measureFrame ??= window.requestAnimationFrame(() => {
+          this.measureFrame = null;
+          this._measure();
+        });
+      });
+      observer.observe(this.clip);
+      observer.observe(this.description);
+    }
+    /**
+     * Whether it has been shown for its time and all of it was to be seen.
+     * @returns {boolean} false while it is paused or rolls in
+     */
+    get isOver() {
+      const isRead = this.overflow === 0 || this._isScrolled() && this.edgeTimer.isDone;
+      return this.isShown && !this.roll && !this.isPaused && this.shownTimer.isDone && isRead;
+    }
+    /**
+     * @param {object} options
+     * @param {number} options.seconds how long each is shown at least
+     * @param {boolean} options.isReduced whether nothing may move
+     * @param {boolean} [options.isDrawn] whether the line is to be seen. Without it, as the text shows
+     *   elsewhere, a long one has the time it takes to read, in place of that to scroll
+     */
+    set({ seconds, isReduced, isDrawn = true }) {
+      this.seconds = seconds;
+      this.isReduced = isReduced;
+      this.isDrawn = isDrawn;
+    }
+    /**
+     * Show the next one from its start. While paused only what the reader asks for rolls, as one can go
+     * at any time.
+     * @param {{name: string, mark: string, text: string}} content
+     * @param {{isRolling?: boolean, isAsked?: boolean, by?: number}} [options] `isAsked`: by a key. `by`
+     *   -1: it is the one before, and comes from above
+     */
+    show(content, { isRolling = true, isAsked = false, by = 1 } = {}) {
+      this._endRoll();
+      const mayRoll = isRolling && this.isDrawn && (isAsked || !this.isPaused);
+      const leaving = mayRoll && this.isShown && !this.isReduced;
+      const copy = leaving ? this._copyItem() : null;
+      this._stop();
+      this.isShown = true;
+      this._fill(content);
+      if (copy) this._rollIn(copy, by);
+      else this.restart();
+    }
+    /** Bring the one shown up to date; its timing goes on. */
+    refresh(content) {
+      this._fill(content);
+      this.shownTimer.setDuration(this._shownMs());
+      if (this.roll && this.isReduced) {
+        this._endRoll();
+        this.restart();
+      } else {
+        this._measure();
+        this._apply();
+      }
+    }
+    /** Start the time of the one that is in place now. */
+    restart() {
+      this.shownTimer.reset(this._shownMs());
+      this._resetScroll();
+      this._measure();
+      this._apply();
+    }
+    /** End all that moves or waits, and show nothing. */
+    clear() {
+      this._stop();
+      this.isShown = false;
+    }
+    /** Hold what is shown, or go on from there. */
+    setPaused(isPaused) {
+      this.isPaused = isPaused;
+      this._apply();
+    }
+    // Internals
+    _shownMs() {
+      const readMs = this.description.textContent.length * START_MS_PER_CHARACTER;
+      return Math.max(this.seconds * 1e3, this.isDrawn ? 0 : readMs);
+    }
+    _stop() {
+      this._endRoll();
+      this.shownTimer.reset(this._shownMs());
+      this._resetScroll();
+    }
+    _resetScroll() {
+      this.scroll?.cancel();
+      this.scroll = null;
+      this.overflow = 0;
+      const nameMs = this.name.textContent.length * START_MS_PER_CHARACTER;
+      this.edgeTimer.reset(Math.min(START_MS + nameMs, MAX_START_MS));
+    }
+    /** A copy of what is shown, scrolled as far as it is. */
+    _copyItem() {
+      const copy = this.item.cloneNode(true);
+      copy.setAttribute("aria-hidden", "true");
+      copy.classList.add("bsky-nav-bar-topic-leaving");
+      const { transform } = window.getComputedStyle(this.description);
+      copy.querySelector(`.${DESCRIPTION_CLASS}`).style.transform = transform;
+      return copy;
+    }
+    /** A roll ends also while paused: half a line would be no use to the reader. */
+    _rollIn(leaving, by) {
+      this.view.append(leaving);
+      const move = (el, from2, to) => el.animate(
+        { transform: [`translateY(${from2})`, `translateY(${to})`] },
+        { duration: ROLL_MS, easing: "ease-in-out", fill: "both" }
+      );
+      const roll = {
+        leaving,
+        animations: [
+          move(leaving, "0", by < 0 ? "100%" : "-100%"),
+          move(this.item, by < 0 ? "-100%" : "100%", "0")
+        ]
+      };
+      this.roll = roll;
+      roll.animations[1].onfinish = () => {
+        if (this.roll !== roll) return;
+        this._endRoll();
+        this.restart();
+      };
+    }
+    _endRoll() {
+      if (!this.roll) return;
+      for (const animation of this.roll.animations) animation.cancel();
+      this.roll.leaving.remove();
+      this.roll = null;
+    }
+    _fill({ name, mark, text }) {
+      const set = (node, value) => {
+        if (node.textContent !== value) node.textContent = value;
+      };
+      const isMarkFirst = this.item.firstChild === this.mark;
+      set(this.name, name);
+      set(this.mark, mark && (isMarkFirst ? `${mark} ` : ` ${mark}`));
+      set(this.description, text && ` ${text}`);
+    }
+    /** See how far the description reaches beyond its place now, and scroll as far as that takes. */
+    _measure() {
+      if (!this.isShown || this.roll) return;
+      const { name, description, clip, item, link } = this;
+      const isLonger = (el) => el.scrollWidth > el.clientWidth;
+      const isCut = isLonger(name) || this.isReduced && isLonger(description);
+      if (isCut) link.title = item.textContent;
+      else link.removeAttribute("title");
+      const beyond = description.getBoundingClientRect().width - clip.getBoundingClientRect().width;
+      const overflow = this.isReduced || beyond < 0.5 ? 0 : Math.ceil(beyond);
+      if (overflow === this.overflow) return;
+      const isLongAlready = this.overflow > 0;
+      if (overflow === 0) {
+        this._resetScroll();
+        this._check();
+        return;
+      }
+      this.overflow = overflow;
+      if (!isLongAlready) this._apply();
+      else if (this.scroll) this._scrollFrom(Number(this.scroll.currentTime));
+    }
+    /** Scroll to the end of the text, from where the scrolling is after `fromMs`. */
+    _scrollFrom(fromMs) {
+      this.scroll?.cancel();
+      this.edgeTimer.reset(END_MS);
+      const duration = this.overflow / SCROLL_PX_PER_MS;
+      const scroll = this.description.animate(
+        { transform: ["translateX(0)", `translateX(-${this.overflow}px)`] },
+        { duration, fill: "forwards" }
+      );
+      scroll.currentTime = Math.min(fromMs, duration);
+      this.scroll = scroll;
+      scroll.onfinish = () => this._apply();
+      this._apply();
+    }
+    _isScrolled() {
+      return this.scroll?.playState === "finished";
+    }
+    /** Hold or go on with what the one shown is at, by whether it is paused. */
+    _apply() {
+      if (!this.isShown || this.roll) return;
+      const { scroll, shownTimer, edgeTimer } = this;
+      const isScrolled = this._isScrolled();
+      const isWaiting = this.overflow > 0 && (!scroll || isScrolled);
+      if (this.isPaused) {
+        shownTimer.pause();
+        edgeTimer.pause();
+        if (scroll && !isScrolled) scroll.pause();
+        return;
+      }
+      shownTimer.resume();
+      if (scroll?.playState === "paused") {
+        if (scroll.currentTime >= this.overflow / SCROLL_PX_PER_MS) scroll.finish();
+        else scroll.play();
+      }
+      if (isWaiting) edgeTimer.resume();
+      this._check();
+    }
+    _check() {
+      if (this.isOver) this.onOver();
+    }
+  }
+  class PositionMarks {
+    /**
+     * @param {HTMLElement} parent
+     * @param {'bars'|'dots'} look
+     */
+    constructor(parent, look) {
+      this.el = addNode("span", `bsky-nav-bar-marks bsky-nav-bar-marks-${look}`, parent);
+      this.el.setAttribute("aria-hidden", "true");
+      this.list = addNode("span", "bsky-nav-bar-marks-list", this.el);
+      this.number = addNode("span", "bsky-nav-bar-marks-number", this.el);
+      this.el.hidden = true;
+    }
+    /**
+     * @param {object} options
+     * @param {number} options.count how many there are. None or one has no marks
+     * @param {number} options.at the current one, from 0
+     * @param {number} [options.room] for how many to keep the room, if there can be more at other times
+     */
+    show({ count: count2, at: at2, room = count2 }) {
+      this.el.hidden = room < 2;
+      const { list, number } = this;
+      const shown = count2 < 2 ? 0 : count2;
+      while (list.children.length > shown) list.lastElementChild.remove();
+      while (list.children.length < shown) addNode("i", "bsky-nav-bar-mark", list);
+      [...list.children].forEach((mark, i2) => mark.toggleAttribute("data-current", i2 === at2));
+      this.el.style.setProperty("--bsky-nav-marks-room", String(room));
+      const text = shown ? `${at2 + 1}/${count2}` : "";
+      if (number.textContent !== text) number.textContent = text;
+      number.style.minWidth = `${2 * String(count2).length + 1}ch`;
+    }
+  }
+  const MAX_WIDTH_PX = 560;
+  const MIN_WIDTH_PX = 250;
+  const SLACK_PX = 20;
+  const GAP_PX = 16;
+  const TOP_PX = 8;
+  const MIN_HEADER_PX = 96;
+  function previewSpot({ columnRight, windowRight, pageTop, headerEnd, hadRoom }) {
+    const beside = windowRight - columnRight;
+    const room = beside - 2 * GAP_PX;
+    if (room < MIN_WIDTH_PX - (hadRoom ? SLACK_PX : 0)) return null;
+    const isJoined = pageTop > 0;
+    const end = Math.round(Math.max(headerEnd, pageTop + MIN_HEADER_PX));
+    const width = Math.min(room, MAX_WIDTH_PX);
+    if (!isJoined) {
+      const left = columnRight + GAP_PX;
+      return { left, top: TOP_PX, width, end, taken: 0, isJoined, isToEdge: false };
+    }
+    const isToEdge = room <= MAX_WIDTH_PX;
+    return {
+      left: columnRight,
+      top: 0,
+      width: isToEdge ? beside : width + 2 * GAP_PX,
+      end,
+      taken: beside,
+      isJoined,
+      isToEdge
+    };
+  }
+  const BAR_ID = "bsky-navigator-global-statusbar";
+  const TOOLBAR_ID = "bsky-navigator-toolbar";
+  const END_VAR = "--bsky-nav-topic-preview-end";
+  const WIDTH_VAR = "--bsky-nav-topic-preview-width";
+  const CLASS = "bsky-nav-bar-topic-preview";
+  const OPEN_MS = 250;
+  const CLOSE_MS = 200;
+  const NO_ROOM_MS = 1e3;
+  const LOOK_MS = 100;
+  const FADE = { duration: 220, easing: "ease-out" };
+  const IMAGES_MS = 600;
+  function topicPreviewEnd() {
+    return parseFloat(document.documentElement.style.getPropertyValue(END_VAR)) || 0;
+  }
+  function setVar(name, px2) {
+    const { style: style2 } = document.documentElement;
+    const value = px2 > 0 ? `${px2}px` : "";
+    if (style2.getPropertyValue(name) === value) return false;
+    if (value) style2.setProperty(name, value);
+    else style2.removeProperty(name);
+    return true;
+  }
+  function imagesLoaded(post) {
+    const loads = [...post.querySelectorAll("img")].map(({ src: src2 }) => {
+      const image = new window.Image();
+      image.src = src2;
+      return image.decode().catch(() => {
+      });
+    });
+    const limit = new Promise((resolve) => window.setTimeout(resolve, IMAGES_MS));
+    return Promise.race([Promise.all(loads), limit]);
+  }
+  class TopicPostPreview extends FloatingPost {
+    /**
+     * @param {object} options
+     * @param {HTMLElement} options.panel the line for posts
+     * @param {() => void} options.focusPanel gives that the keyboard focus back
+     * @param {(uri: string) => Promise<string|null|undefined>} options.load gives the post's HTML,
+     *   null if it is gone, or undefined if it can't be shown
+     * @param {(isHeld: boolean) => void} options.onHold called as the reader comes to it, and leaves
+     * @param {() => void} options.onRoom called after `hasRoom` has changed
+     */
+    constructor({ panel, focusPanel, load, onHold, onRoom }) {
+      super({ panel, focusPanel });
+      this.load = load;
+      this.onHold = onHold;
+      this.onRoom = onRoom;
+      this.isOn = false;
+      this.isReduced = false;
+      this.hasRoom = false;
+      this.item = null;
+      this.topic = { name: "", position: null };
+      this.shown = null;
+      this.hasShown = false;
+      this.isActive = false;
+      this.isOver = false;
+      this.isHolding = false;
+      this.fade = null;
+      this.timer = null;
+      this.noRoomTimer = null;
+      this.lookTimer = null;
+      this.frame = null;
+      this.column = null;
+      this.toolbar = null;
+      this.el.classList.add(CLASS);
+      this.el.addEventListener("load", () => this._place(), true);
+      this.el.addEventListener("mouseenter", () => {
+        this.isOver = true;
+        this._noteHold();
+        this._wait(() => this._setOpen(true), OPEN_MS);
+      });
+      this.el.addEventListener("mouseleave", () => {
+        this.isOver = false;
+        this._closeSoon();
+      });
+      this.schedule = () => {
+        this.frame ??= window.requestAnimationFrame(() => {
+          this.frame = null;
+          this._place();
+        });
+      };
+      this.sizes = new window.ResizeObserver(this.schedule);
+      this.mutations = new window.MutationObserver(() => {
+        this.lookTimer ??= window.setTimeout(() => {
+          this.lookTimer = null;
+          this._place();
+        }, LOOK_MS);
+      });
+    }
+    /** Whether all of the post shows over the page, or will once it has loaded. */
+    get isWanted() {
+      return this.isActive;
+    }
+    get content() {
+      return this.shown?.el ?? this.el;
+    }
+    /**
+     * @param {object} options
+     * @param {boolean} options.isOn whether the settings want it and there are topics
+     * @param {boolean} options.isReduced whether nothing may move
+     */
+    set({ isOn, isReduced }) {
+      this.isReduced = isReduced;
+      if (isOn === this.isOn) return;
+      this.isOn = isOn;
+      if (isOn) {
+        window.addEventListener("resize", this.schedule);
+        document.addEventListener(BAR_CHANGED_EVENT, this.schedule);
+        document.addEventListener(LAYOUT_CHANGED_EVENT, this.schedule);
+        this.mutations.observe(document.body, { childList: true, subtree: true });
+      } else {
+        window.removeEventListener("resize", this.schedule);
+        document.removeEventListener(BAR_CHANGED_EVENT, this.schedule);
+        document.removeEventListener(LAYOUT_CHANGED_EVENT, this.schedule);
+        this.mutations.disconnect();
+        this.sizes.disconnect();
+        this.column = null;
+        this.toolbar = null;
+      }
+      this._place();
+    }
+    /**
+     * Show a post, or none.
+     * @param {object|undefined} item as `PostLine.item`
+     * @param {{name: string, position: object|null}} topic its name, and the post's place among the
+     *   others, as `PostLine.position`, if the line for posts doesn't show that
+     */
+    async show(item, topic) {
+      this.topic = topic;
+      if ((item?.id ?? null) === (this.item?.id ?? null)) {
+        if (item && this.shown?.id === item.id) this._fillLabel();
+        return;
+      }
+      this.item = item ?? null;
+      if (!item) {
+        this._change(null);
+        return;
+      }
+      const html = await this.load(item.row.uri);
+      if (this.item !== item) return;
+      const el = document.createElement("div");
+      el.className = "bsky-nav-bar-topic-preview-post";
+      el.append(...postContent(html));
+      if (html) await imagesLoaded(el);
+      if (this.item === item) this._change({ id: item.id, el, html });
+    }
+    /** A video plays in the open post, also if the mouse had only just come. */
+    openMedia(target2) {
+      const isMedia = super.openMedia(target2);
+      if (this.isPlaying()) this.showFor();
+      return isMedia;
+    }
+    /** Open the post, for the keyboard focus. */
+    showFor() {
+      this._wait();
+      this._setOpen(true);
+    }
+    /** Close it again; the small one stays. */
+    hide() {
+      this._wait();
+      const isStopped = this.isPlaying();
+      this._stopVideo();
+      this._setOpen(false);
+      if (isStopped && this.shown) {
+        this.shown.el.replaceChildren(...postContent(this.shown.html));
+        this._addLabel(this.shown.el);
+      }
+    }
+    // Internals
+    _wait(callback = null, ms2 = 0) {
+      window.clearTimeout(this.timer);
+      this.timer = callback && window.setTimeout(callback, ms2);
+    }
+    _closeSoon() {
+      this._wait(() => {
+        if (this.isOver) return;
+        if (this.isHeld() || this.isActive && this._isPanelFocused()) this._closeSoon();
+        else this.hide();
+      }, CLOSE_MS);
+    }
+    _isPanelFocused() {
+      const { activeElement } = document;
+      return this.panel.contains(activeElement) && activeElement.matches(":focus-visible");
+    }
+    _setOpen(isOpen) {
+      this.isActive = isOpen;
+      this.el.classList.toggle(`${CLASS}-open`, isOpen);
+      if (!isOpen) this.el.scrollTop = 0;
+      this._noteHold();
+      this._place();
+    }
+    _noteHold() {
+      const isHolding = this.isActive || this.isOver && !this.el.hidden;
+      if (isHolding === this.isHolding) return;
+      this.isHolding = isHolding;
+      this.onHold(isHolding);
+    }
+    _stopVideo() {
+      const hadFocus = this.hasFocus();
+      this.stopVideo?.();
+      this.stopVideo = null;
+      if (hadFocus) this._giveBackFocus();
+    }
+    /** One post fades into the next, the first one in, and the last one out with its frame. */
+    _change(next) {
+      const before = this.shown;
+      const wasVisible = !this.el.hidden;
+      this._stopVideo();
+      this.fade?.cancel();
+      this.fade = null;
+      if (next) this._addLabel(next.el);
+      this.shown = next;
+      const isMoving = wasVisible && before && !this.isReduced;
+      if (!next && isMoving) {
+        this.fade = this.el.animate({ opacity: [1, 0] }, FADE);
+        this.fade.onfinish = () => this._draw([]);
+      } else if (!next) this._draw([]);
+      else if (!isMoving) {
+        this._draw([next.el]);
+        if (!this.el.hidden && !this.isReduced) this.el.animate({ opacity: [0, 1] }, FADE);
+      } else {
+        before.el.classList.add(`${CLASS}-leaving`);
+        this._draw([before.el, next.el]);
+        const leaving = before.el.animate({ opacity: [1, 0] }, { ...FADE, fill: "forwards" });
+        leaving.onfinish = () => before.el.remove();
+        next.el.animate({ opacity: [0, 1], transform: ["translateY(4px)", "none"] }, FADE);
+      }
+    }
+    _draw(els) {
+      this.el.replaceChildren(...els);
+      this.el.scrollTop = 0;
+      if (els.length > 0) this.hasShown = true;
+      else this._setOpen(false);
+      this._place();
+    }
+    /** What ties it to the topics bar: the topic's name, at the end of the line with the author. */
+    _addLabel(post) {
+      const label = document.createElement("span");
+      label.className = `${CLASS}-topic`;
+      const icon = addNode("span", `${CLASS}-icon`, label);
+      icon.innerHTML = TRENDING_SVG;
+      this.label = { name: addNode("span", `${CLASS}-name`, label), el: label };
+      this.label.marks = new PositionMarks(label, "dots");
+      (post.querySelector(".sidecar-post-header") ?? post).append(label);
+      this._fillLabel();
+    }
+    _fillLabel() {
+      const { label, topic } = this;
+      if (label.name.textContent !== topic.name) label.name.textContent = topic.name;
+      label.name.title = topic.name;
+      label.marks.show(topic.position ?? { count: 0, at: 0 });
+    }
+    _spot() {
+      if (!this.isOn) return null;
+      const root = document.documentElement;
+      const column = visibleCenterColumn();
+      const toolbar = document.getElementById(TOOLBAR_ID);
+      if (column !== this.column || toolbar !== this.toolbar) {
+        this.sizes.disconnect();
+        if (column) this.sizes.observe(column);
+        if (toolbar) this.sizes.observe(toolbar);
+        this.column = column;
+        this.toolbar = toolbar;
+      }
+      if (!column || root.classList.contains(FULL_WIDTH_CLASS)) return null;
+      return previewSpot({
+        columnRight: column.getBoundingClientRect().right,
+        windowRight: root.clientWidth,
+        pageTop: pageTopHeight(),
+        headerEnd: measureToolbarHeight(),
+        hadRoom: this.hasRoom
+      });
+    }
+    _noteRoom(hasRoom) {
+      if (hasRoom === this.hasRoom) {
+        window.clearTimeout(this.noRoomTimer);
+        this.noRoomTimer = null;
+        return;
+      }
+      if (!hasRoom && this.isOn) {
+        this.noRoomTimer ??= window.setTimeout(() => {
+          this.noRoomTimer = null;
+          this._setRoom(false);
+          this._place();
+        }, NO_ROOM_MS);
+        return;
+      }
+      this._setRoom(hasRoom);
+    }
+    _setRoom(hasRoom) {
+      window.clearTimeout(this.noRoomTimer);
+      this.noRoomTimer = null;
+      this.hasRoom = hasRoom;
+      if (!hasRoom) this.hasShown = false;
+      this.onRoom();
+    }
+    /** Put it in its place and say which that is. Nothing happens if all is as before. */
+    _place() {
+      const spot = this._spot();
+      this._noteRoom(Boolean(spot));
+      const { el } = this;
+      const wasHidden = el.hidden;
+      el.hidden = !spot || el.childElementCount === 0;
+      if (el.hidden && !wasHidden) {
+        this.isOver = false;
+        if (this.isActive) this.hide();
+        this._noteHold();
+      }
+      if (!this.hasRoom) this._publish(0, 0);
+      else if (spot) this._publish(this.hasShown ? spot.end : 0, this.hasShown ? spot.taken : 0);
+      if (el.hidden) return;
+      this._putInPage();
+      el.classList.toggle(`${CLASS}-joined`, spot.isJoined);
+      el.classList.toggle(`${CLASS}-to-edge`, spot.isToEdge);
+      const { style: style2 } = el;
+      const set = (name, px2) => {
+        if (style2[name] !== `${px2}px`) style2[name] = `${px2}px`;
+      };
+      set("left", spot.left);
+      set("width", spot.width);
+      set("top", spot.top);
+      const height = `${spot.end - spot.top}px`;
+      if (style2.getPropertyValue("--height") !== height) style2.setProperty("--height", height);
+    }
+    /**
+     * After the bar Bluesky's dialogs cover it, as all that comes later there. The sidecar, in the body,
+     * is above all of that, so an open post goes there too; what opens over the page closes it, as the
+     * focus goes there.
+     */
+    _putInPage() {
+      const { el } = this;
+      if (this.isActive) {
+        if (el.parentElement !== document.body) document.body.append(el);
+        return;
+      }
+      const bar = document.getElementById(BAR_ID);
+      if (bar && bar.nextElementSibling !== el) bar.after(el);
+    }
+    _publish(end, taken) {
+      setVar(WIDTH_VAR, taken);
+      if (setVar(END_VAR, end)) document.dispatchEvent(new window.CustomEvent(BAR_CHANGED_EVENT));
+    }
   }
   const GROUP = { key: "topics", kind: "topics" };
   const topicItemId = (topicId) => `topic:${topicId}`;
@@ -98140,322 +99551,6 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       else this._draw({ byReader: true });
     }
   }
-  class PausableTimer {
-    /**
-     * @param {{setTimeout: Function, clearTimeout: Function, now: () => number}} timers
-     * @param {() => void} onDone
-     */
-    constructor(timers, onDone) {
-      this.timers = timers;
-      this.onDone = onDone;
-      this.durationMs = 0;
-      this.elapsedMs = 0;
-      this.startedAt = null;
-      this.timeout = null;
-      this.isDone = false;
-    }
-    /** Begin anew, paused: `resume` makes it run. */
-    reset(durationMs) {
-      this.pause();
-      this.durationMs = durationMs;
-      this.elapsedMs = 0;
-      this.isDone = false;
-    }
-    /** Change how long it takes in all. One whose time was over goes on if that is longer. */
-    setDuration(durationMs) {
-      if (durationMs === this.durationMs) return;
-      const isRunning = this.timeout !== null;
-      this.pause();
-      this.durationMs = durationMs;
-      if (this.elapsedMs < durationMs) this.isDone = false;
-      if (isRunning) this.resume();
-    }
-    pause() {
-      if (this.timeout === null) return;
-      this.timers.clearTimeout(this.timeout);
-      this.timeout = null;
-      this.elapsedMs += Math.max(0, this.timers.now() - this.startedAt);
-    }
-    resume() {
-      if (this.isDone || this.timeout !== null) return;
-      this.startedAt = this.timers.now();
-      const leftMs = Math.max(0, this.durationMs - this.elapsedMs);
-      this.timeout = this.timers.setTimeout(() => {
-        this.timeout = null;
-        this.elapsedMs = this.durationMs;
-        this.isDone = true;
-        this.onDone();
-      }, leftMs);
-    }
-  }
-  const DESCRIPTION_CLASS = "bsky-nav-bar-topic-description";
-  const SCROLL_PX_PER_MS = 40 / 1e3;
-  const START_MS = 2e3;
-  const START_MS_PER_CHARACTER = 50;
-  const MAX_START_MS = 5e3;
-  const END_MS = 2500;
-  const ROLL_MS = 300;
-  function addNode(tag, className, parent) {
-    const node = document.createElement(tag);
-    node.className = className;
-    parent.append(node);
-    return node;
-  }
-  class RollingLine {
-    /**
-     * @param {HTMLElement} link what it is in, which has all of a text that is cut as its tooltip
-     * @param {object} options
-     * @param {() => void} options.onOver called once `isOver` may have become true
-     * @param {boolean} [options.isMarkFirst] whether the mark is before the name, not after it
-     * @param {object} options.timers
-     */
-    constructor(link, { onOver, isMarkFirst = false, timers }) {
-      this.link = link;
-      this.onOver = onOver;
-      this.seconds = 0;
-      this.isReduced = false;
-      this.isPaused = false;
-      this.isShown = false;
-      this.overflow = 0;
-      this.scroll = null;
-      this.roll = null;
-      this.measureFrame = null;
-      this.shownTimer = new PausableTimer(timers, () => this._check());
-      this.edgeTimer = new PausableTimer(timers, () => {
-        if (this.scroll) this._check();
-        else this._scrollFrom(0);
-      });
-      this.view = addNode("span", "bsky-nav-bar-topic-view", link);
-      this.item = addNode("span", "bsky-nav-bar-topic-item", this.view);
-      this.name = addNode("strong", "bsky-nav-bar-topic-name", this.item);
-      this.mark = addNode("span", "bsky-nav-bar-topic-new", this.item);
-      if (isMarkFirst) this.name.before(this.mark);
-      this.clip = addNode("span", "bsky-nav-bar-topic-clip", this.item);
-      this.description = addNode("span", DESCRIPTION_CLASS, this.clip);
-      const observer = new window.ResizeObserver(() => {
-        this.measureFrame ??= window.requestAnimationFrame(() => {
-          this.measureFrame = null;
-          this._measure();
-        });
-      });
-      observer.observe(this.clip);
-      observer.observe(this.description);
-    }
-    /**
-     * Whether it has been shown for its time and all of it was to be seen.
-     * @returns {boolean} false while it is paused or rolls in
-     */
-    get isOver() {
-      const isRead = this.overflow === 0 || this._isScrolled() && this.edgeTimer.isDone;
-      return this.isShown && !this.roll && !this.isPaused && this.shownTimer.isDone && isRead;
-    }
-    /**
-     * @param {object} options
-     * @param {number} options.seconds how long each is shown at least
-     * @param {boolean} options.isReduced whether nothing may move
-     */
-    set({ seconds, isReduced }) {
-      this.seconds = seconds;
-      this.isReduced = isReduced;
-    }
-    /**
-     * Show the next one from its start. While paused only what the reader asks for rolls, as one can go
-     * at any time.
-     * @param {{name: string, mark: string, text: string}} content
-     * @param {{isRolling?: boolean, isAsked?: boolean, by?: number}} [options] `isAsked`: by a key. `by`
-     *   -1: it is the one before, and comes from above
-     */
-    show(content, { isRolling = true, isAsked = false, by = 1 } = {}) {
-      this._endRoll();
-      const mayRoll = isRolling && (isAsked || !this.isPaused);
-      const leaving = mayRoll && this.isShown && !this.isReduced;
-      const copy = leaving ? this._copyItem() : null;
-      this._stop();
-      this.isShown = true;
-      this._fill(content);
-      if (copy) this._rollIn(copy, by);
-      else this.restart();
-    }
-    /** Bring the one shown up to date; its timing goes on. */
-    refresh(content) {
-      this.shownTimer.setDuration(this.seconds * 1e3);
-      this._fill(content);
-      if (this.roll && this.isReduced) {
-        this._endRoll();
-        this.restart();
-      } else {
-        this._measure();
-        this._apply();
-      }
-    }
-    /** Start the time of the one that is in place now. */
-    restart() {
-      this.shownTimer.reset(this.seconds * 1e3);
-      this._resetScroll();
-      this._measure();
-      this._apply();
-    }
-    /** End all that moves or waits, and show nothing. */
-    clear() {
-      this._stop();
-      this.isShown = false;
-    }
-    /** Hold what is shown, or go on from there. */
-    setPaused(isPaused) {
-      this.isPaused = isPaused;
-      this._apply();
-    }
-    // Internals
-    _stop() {
-      this._endRoll();
-      this.shownTimer.reset(this.seconds * 1e3);
-      this._resetScroll();
-    }
-    _resetScroll() {
-      this.scroll?.cancel();
-      this.scroll = null;
-      this.overflow = 0;
-      const nameMs = this.name.textContent.length * START_MS_PER_CHARACTER;
-      this.edgeTimer.reset(Math.min(START_MS + nameMs, MAX_START_MS));
-    }
-    /** A copy of what is shown, scrolled as far as it is. */
-    _copyItem() {
-      const copy = this.item.cloneNode(true);
-      copy.setAttribute("aria-hidden", "true");
-      copy.classList.add("bsky-nav-bar-topic-leaving");
-      const { transform } = window.getComputedStyle(this.description);
-      copy.querySelector(`.${DESCRIPTION_CLASS}`).style.transform = transform;
-      return copy;
-    }
-    /** A roll ends also while paused: half a line would be no use to the reader. */
-    _rollIn(leaving, by) {
-      this.view.append(leaving);
-      const move = (el, from2, to) => el.animate(
-        { transform: [`translateY(${from2})`, `translateY(${to})`] },
-        { duration: ROLL_MS, easing: "ease-in-out", fill: "both" }
-      );
-      const roll = {
-        leaving,
-        animations: [
-          move(leaving, "0", by < 0 ? "100%" : "-100%"),
-          move(this.item, by < 0 ? "-100%" : "100%", "0")
-        ]
-      };
-      this.roll = roll;
-      roll.animations[1].onfinish = () => {
-        if (this.roll !== roll) return;
-        this._endRoll();
-        this.restart();
-      };
-    }
-    _endRoll() {
-      if (!this.roll) return;
-      for (const animation of this.roll.animations) animation.cancel();
-      this.roll.leaving.remove();
-      this.roll = null;
-    }
-    _fill({ name, mark, text }) {
-      const set = (node, value) => {
-        if (node.textContent !== value) node.textContent = value;
-      };
-      const isMarkFirst = this.item.firstChild === this.mark;
-      set(this.name, name);
-      set(this.mark, mark && (isMarkFirst ? `${mark} ` : ` ${mark}`));
-      set(this.description, text && ` ${text}`);
-    }
-    /** See how far the description reaches beyond its place now, and scroll as far as that takes. */
-    _measure() {
-      if (!this.isShown || this.roll) return;
-      const { name, description, clip, item, link } = this;
-      const isLonger = (el) => el.scrollWidth > el.clientWidth;
-      const isCut = isLonger(name) || this.isReduced && isLonger(description);
-      if (isCut) link.title = item.textContent;
-      else link.removeAttribute("title");
-      const beyond = description.getBoundingClientRect().width - clip.getBoundingClientRect().width;
-      const overflow = this.isReduced || beyond < 0.5 ? 0 : Math.ceil(beyond);
-      if (overflow === this.overflow) return;
-      const isLongAlready = this.overflow > 0;
-      if (overflow === 0) {
-        this._resetScroll();
-        this._check();
-        return;
-      }
-      this.overflow = overflow;
-      if (!isLongAlready) this._apply();
-      else if (this.scroll) this._scrollFrom(Number(this.scroll.currentTime));
-    }
-    /** Scroll to the end of the text, from where the scrolling is after `fromMs`. */
-    _scrollFrom(fromMs) {
-      this.scroll?.cancel();
-      this.edgeTimer.reset(END_MS);
-      const duration = this.overflow / SCROLL_PX_PER_MS;
-      const scroll = this.description.animate(
-        { transform: ["translateX(0)", `translateX(-${this.overflow}px)`] },
-        { duration, fill: "forwards" }
-      );
-      scroll.currentTime = Math.min(fromMs, duration);
-      this.scroll = scroll;
-      scroll.onfinish = () => this._apply();
-      this._apply();
-    }
-    _isScrolled() {
-      return this.scroll?.playState === "finished";
-    }
-    /** Hold or go on with what the one shown is at, by whether it is paused. */
-    _apply() {
-      if (!this.isShown || this.roll) return;
-      const { scroll, shownTimer, edgeTimer } = this;
-      const isScrolled = this._isScrolled();
-      const isWaiting = this.overflow > 0 && (!scroll || isScrolled);
-      if (this.isPaused) {
-        shownTimer.pause();
-        edgeTimer.pause();
-        if (scroll && !isScrolled) scroll.pause();
-        return;
-      }
-      shownTimer.resume();
-      if (scroll?.playState === "paused") {
-        if (scroll.currentTime >= this.overflow / SCROLL_PX_PER_MS) scroll.finish();
-        else scroll.play();
-      }
-      if (isWaiting) edgeTimer.resume();
-      this._check();
-    }
-    _check() {
-      if (this.isOver) this.onOver();
-    }
-  }
-  class PositionMarks {
-    /**
-     * @param {HTMLElement} parent
-     * @param {'bars'|'dots'} look
-     */
-    constructor(parent, look) {
-      this.el = addNode("span", `bsky-nav-bar-marks bsky-nav-bar-marks-${look}`, parent);
-      this.el.setAttribute("aria-hidden", "true");
-      this.list = addNode("span", "bsky-nav-bar-marks-list", this.el);
-      this.number = addNode("span", "bsky-nav-bar-marks-number", this.el);
-      this.el.hidden = true;
-    }
-    /**
-     * @param {object} options
-     * @param {number} options.count how many there are. None or one has no marks
-     * @param {number} options.at the current one, from 0
-     * @param {number} [options.room] for how many to keep the room, if there can be more at other times
-     */
-    show({ count: count2, at: at2, room = count2 }) {
-      this.el.hidden = room < 2;
-      const { list, number } = this;
-      const shown = count2 < 2 ? 0 : count2;
-      while (list.children.length > shown) list.lastElementChild.remove();
-      while (list.children.length < shown) addNode("i", "bsky-nav-bar-mark", list);
-      [...list.children].forEach((mark, i2) => mark.toggleAttribute("data-current", i2 === at2));
-      this.el.style.setProperty("--bsky-nav-marks-room", String(room));
-      const text = shown ? `${at2 + 1}/${count2}` : "";
-      if (number.textContent !== text) number.textContent = text;
-      number.style.minWidth = `${2 * String(count2).length + 1}ch`;
-    }
-  }
   const POST_LINK_CLASS = "bsky-nav-bar-topic-post";
   class PostLine {
     /**
@@ -98494,13 +99589,21 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       if (!post) return void 0;
       return { id: post.uri, row: { uri: post.uri }, group: { kind: "topic-post" } };
     }
+    /** Which post it is, as for `PositionMarks.show`. */
+    get position() {
+      const { posts, post, most } = this;
+      return { count: posts.length, at: posts.indexOf(post), room: most };
+    }
     /** Whether the last post was shown for its time, or there is none. */
     get isOver() {
       return !this.post || this.post === this.posts.at(-1) && this.line.isOver;
     }
-    /** @param {number} most how many posts of a topic are shown at most; 0 hides the line */
-    setMost(most) {
-      this.el.hidden = most === 0;
+    /**
+     * @param {number} most how many posts of a topic are shown at most; 0 hides the line
+     * @param {boolean} [isDrawn] false hides it too, but goes through them (TopicPostPreview.js)
+     */
+    setMost(most, isDrawn = true) {
+      this.el.hidden = most === 0 || !isDrawn;
       this.most = most;
       this._mark();
     }
@@ -98546,8 +99649,7 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       return { name: text ? `${author}:` : author, mark: label && `${label} \xB7`, text };
     }
     _mark() {
-      const { posts, post, most } = this;
-      this.marks.show({ count: posts.length, at: posts.indexOf(post), room: most });
+      this.marks.show(this.position);
     }
     _show(post, options) {
       if (!post && !this.post) return;
@@ -98639,22 +99741,23 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
      * @param {object[]} options.topics as from `tickerTopics`
      * @param {number} options.seconds how long each is shown at least
      * @param {boolean} options.isReduced whether nothing may move
-     * @param {number} options.postCount how many posts of each are shown, 0 for no line of them
+     * @param {number} options.postCount how many posts of each are gone through, 0 for none
+     * @param {boolean} options.hasPostLine whether they have a line
      */
-    update({ topics, seconds, isReduced, postCount }) {
+    update({ topics, seconds, isReduced, postCount, hasPostLine }) {
       const previousIds = this.topics.map(({ topicId }) => topicId);
       const ids = topics.map(({ topicId }) => topicId);
       this.topics = topics;
       this.postCount = postCount;
       this.line.set({ seconds, isReduced });
-      this.posts.line.set({ seconds, isReduced });
+      this.posts.line.set({ seconds, isReduced, isDrawn: hasPostLine });
       for (const el of [this.el, this.posts.el]) el.classList.toggle(REDUCED_CLASS, isReduced);
       if (topics.length === 0) {
         this._clear();
         return;
       }
       this.el.hidden = false;
-      this.posts.setMost(postCount);
+      this.posts.setMost(postCount, hasPostLine);
       if (this.currentId === null) this._show(ids[0], { isRolling: false });
       else if (!ids.includes(this.currentId)) {
         this._show(nextTopicId(ids, this.currentId, previousIds));
@@ -98706,6 +99809,14 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
     /** Hold what is shown while the post is open in full, and say that it is. */
     setPostOpen(isOpen) {
       this._notePause("post", isOpen);
+    }
+    /** The same while the reader is at the post beside the feed. */
+    setPreviewHeld(isHeld) {
+      this._notePause("preview", isHeld);
+    }
+    /** The name of the topic shown, or ''. */
+    get topicName() {
+      return this._topic()?.name ?? "";
     }
     /** Give Mute the focus. @returns {boolean} false if the line is hidden */
     focusMute() {
@@ -98959,6 +100070,7 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       this.ticker = null;
       this.topicPosts = null;
       this.hoverTopicPost = null;
+      this.topicPreview = null;
       this.steppedAt = 0;
       this.topicsList = null;
       this.topicsPlace = null;
@@ -98993,8 +100105,9 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
      * @param {object} options.topicSource from `createTopicSource`
      * @param {(handle: string) => boolean} options.isTimedOut whether an author is in a timeout
      * @param {() => {isOn: boolean, place: string, seconds: number, postCount: number,
-     *   isReduced: boolean}} options.getTopicsBar whether the trending topics have a line, where it is,
-     *   how long each is shown, how many posts of each are, and whether nothing may move
+     *   hasPostLine: boolean, hasPreview: boolean, isReduced: boolean}} options.getTopicsBar whether the
+     *   trending topics have a line, where it is, how long each is shown, how many posts of each are,
+     *   whether those are in a line and beside the feed, and whether nothing may move
      */
     init({
       watchService: watchService2,
@@ -99066,7 +100179,10 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
         postsEl: topicPosts,
         onPostsNeeded: (topicIds) => this.topicPosts.want(topicIds),
         postsOf: (topicId) => this.topicPosts.get(topicId),
-        onPostChange: () => this.hoverTopicPost?.update(),
+        onPostChange: () => {
+          this.hoverTopicPost?.update();
+          this._updatePreview();
+        },
         onPress: (topicId, options) => this._toggleTopics(topicId, options),
         onWatch: ({ trend, name }) => {
           if (this._toggleWatch({ ...trend, name })) this._render();
@@ -99434,22 +100550,48 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
         panel: posts.el,
         itemOf: (target2) => posts.row.contains(target2) ? posts.item : void 0,
         load: (uri2) => this._postHtml(uri2),
-        isOpen: () => false,
+        // It is beside the feed then
+        isOpen: () => Boolean(this.topicPreview?.hasRoom),
         focusPanel: () => posts.link.focus({ preventScroll: true }),
         onToggle: (isActive) => this.ticker.setPostOpen(isActive)
       });
       posts.link.addEventListener("focus", () => {
-        if (posts.link.matches(":focus-visible")) this.hoverTopicPost.showFor(posts.item);
+        if (posts.link.matches(":focus-visible")) this._fullTopicPost().showFor(posts.item);
       });
       posts.link.addEventListener("blur", () => {
-        const { hoverTopicPost: preview } = this;
+        const preview = this._fullTopicPost();
         if (!preview.isHeld() && !preview.el.matches(":hover")) preview.hide();
       });
+    }
+    /** What shows a post of the topics bar whole: what it has beside the feed, if there is room. */
+    _fullTopicPost() {
+      return this.topicPreview?.hasRoom ? this.topicPreview : this.hoverTopicPost;
+    }
+    _makePreview() {
+      const { posts } = this.ticker;
+      return new TopicPostPreview({
+        panel: posts.el,
+        focusPanel: () => posts.link.focus({ preventScroll: true }),
+        load: (uri2) => {
+          const uris = posts.posts.map((post) => post.uri);
+          return this._postHtml(uri2, uris.slice(uris.indexOf(uri2) + 1));
+        },
+        onHold: (isHeld) => this.ticker.setPreviewHeld(isHeld),
+        onRoom: () => this._scheduleRender()
+      });
+    }
+    /** Have the post beside the feed be that of the topics bar. */
+    _updatePreview() {
+      const { ticker, topicPreview } = this;
+      if (!topicPreview || !ticker) return;
+      const { posts, topicName: name } = ticker;
+      const position = posts.el.hidden ? posts.position : null;
+      topicPreview.show(topicPreview.hasRoom ? posts.item : void 0, { name, position });
     }
     /** The line of topics, and their list. */
     _renderTopics() {
       const { topicService: topicService2 } = this;
-      const { isOn, place, seconds, postCount, isReduced } = this.getTopicsBar();
+      const { isOn, place, seconds, postCount, hasPostLine, hasPreview, isReduced } = this.getTopicsBar();
       const isHidden2 = (topicId) => topicService2.isMuted(topicId) || topicService2.isDismissed(topicId);
       let topics = [];
       if (isOn && topicService2.isEnabled()) {
@@ -99462,8 +100604,19 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
         });
       }
       this.topicsPlace.setWanted(isOn ? place : "bar");
-      if (postCount > 0 && !this.hoverTopicPost) this._previewTopicPosts();
-      this.ticker.update({ topics, seconds, isReduced, postCount });
+      if (hasPostLine && !this.hoverTopicPost) this._previewTopicPosts();
+      if (hasPreview) this.topicPreview ??= this._makePreview();
+      this.topicPreview?.set({ isOn: hasPreview && topics.length > 0, isReduced });
+      const hasPosts = hasPostLine || Boolean(this.topicPreview?.hasRoom);
+      this.ticker.update({
+        topics,
+        seconds,
+        isReduced,
+        postCount: hasPosts ? postCount : 0,
+        hasPostLine
+      });
+      this.hoverTopicPost?.update();
+      this._updatePreview();
       this.topicsList.update({
         isOn,
         topics,
@@ -99558,10 +100711,11 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       const step = STEP_KEYS.get(event.key);
       if (!step || isUserTyping() || isModalOpen() || watchMenuAnchor()) return;
       if (!event.getModifierState("AltGraph") && (event.ctrlKey || event.altKey)) return;
-      const { ticker, hoverTopicPost: preview } = this;
+      const { ticker } = this;
+      const preview = this._fullTopicPost();
       if (event.metaKey || preview?.hasMenu() || preview?.isFullscreen()) return;
       const isTooSoon = event.repeat && event.timeStamp - this.steppedAt < STEP_MS;
-      const wasOpen = preview && (preview.item || preview.nextId !== null);
+      const wasOpen = preview?.isWanted;
       const [method, by] = step;
       if (!isTooSoon) {
         if (!ticker[method](by)) return;
@@ -99573,8 +100727,8 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
     }
     /** Escape closes the post shown for the topics bar; a video in it has more keys. */
     _onTopicPostKey(event) {
-      const preview = this.hoverTopicPost;
-      if (!preview?.item || isUserTyping() || isModalOpen() || watchMenuAnchor()) return false;
+      const preview = this._fullTopicPost();
+      if (!preview?.isActive || isUserTyping() || isModalOpen() || watchMenuAnchor()) return false;
       if (preview.isPlaying()) return this._onVideoKey(event, preview);
       if (event.key !== "Escape" || hasModifier(event) || isRepostMenuOpenFrom(preview.el))
         return false;
@@ -99800,7 +100954,7 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       if (this.panel.itemOf(target2) && !target2.closest(".bsky-nav-bar-post")) event.preventDefault();
     }
     _onClick(event) {
-      const previews = [this.hoverPost, this.hoverTopicPost];
+      const previews = [this.hoverPost, this.hoverTopicPost, this.topicPreview];
       const preview = previews.find((hoverPost) => hoverPost?.el.contains(event.target));
       if (preview) {
         this._onHoverPostClick(event, preview);
@@ -99938,6 +101092,7 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
     _closeAll() {
       this.close({ restoreFocus: false });
       this.topicsList.close({ restoreFocus: false });
+      this.topicPreview?.hide();
     }
     /** A link that opens here, not in a new tab, leaves the panel; other clicks are the browser's. */
     _follow(event, { group, row: row2 }) {
@@ -101177,281 +102332,6 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
     const canvas = await toCanvas(node, options);
     const blob2 = await canvasToBlob(canvas);
     return blob2;
-  }
-  const FIT_HEIGHT_VAR = "--bsky-nav-fit-height";
-  const FIT_BODY_CLASS = "bsky-nav-fit-posts";
-  const FIT_CAPTURE_CLASS = "bsky-nav-fit-capture";
-  const FIT_MORE_CLASS = "bsky-nav-fit-more";
-  const FIT_ITEM_SELECTOR = ".item:not(.item .item)";
-  const TOOLBAR_SELECTOR = "#bsky-navigator-toolbar, #bsky-navigator-global-toolbar";
-  const TOPICS_SELECTOR = ".bsky-nav-topics-place";
-  const TAB_BAR_SELECTOR = 'div[data-testid="profilePager"] [role="tablist"], div[data-testid="homeScreenFeedTabs"]';
-  const MIN_FIT_HEIGHT = 150;
-  const FIT_SCROLL_SLACK = 4;
-  const FIT_RESET_PENDING_CLASS = "bsky-nav-fit-reset-pending";
-  const FADE_MAX_HEIGHT = 40;
-  const FADE_HEIGHT_VAR = "--bsky-nav-fit-fade-height";
-  const FADE_HOVER_VAR = "--bsky-nav-fit-fade-hover";
-  const HOVER_OVERLAY_SELECTOR = 'div[style*="position: absolute"][style*="inset: 0px"][style*="pointer-events: none"][style*="transition-property: opacity"]';
-  const FIT_MEDIA_ATTR = "data-bsky-nav-fit-media";
-  const FIT_MEDIA_WIDTH_VAR = "--bsky-nav-fit-media-width";
-  const MIN_MEDIA_HEIGHT = 150;
-  const MIN_MEDIA_BOX_WIDTH = 80;
-  const MAX_FIT_PASSES = 3;
-  const RATIO_TOLERANCE = 0.02;
-  let fitStates = /* @__PURE__ */ new WeakMap();
-  let shortWindow = false;
-  const MOBILE_MAX_WIDTH = 800;
-  function measureToolbarHeight() {
-    let height = 0;
-    const navigatorToolbar = $(TOOLBAR_SELECTOR).filter(":visible").first();
-    if (navigatorToolbar.length) {
-      height += navigatorToolbar.outerHeight(true) || 0;
-    }
-    const tabBar = $(TAB_BAR_SELECTOR).filter(":visible").first();
-    if (tabBar.length) {
-      height += tabBar.outerHeight(true) || 0;
-    }
-    const focusRingSpace = 4;
-    return pageTopHeight() + Math.max(height, 60) + focusRingSpace;
-  }
-  function measureStatusBarHeight() {
-    const statusBar = $(constants.BAR_ROW_SELECTOR);
-    if (statusBar.length && statusBar.is(":visible")) {
-      return statusBar.outerHeight() || 0;
-    }
-    return 0;
-  }
-  function measureBottomBarHeight() {
-    if (window.innerWidth > MOBILE_MAX_WIDTH) return 0;
-    for (const nav of document.querySelectorAll('nav[role="navigation"]')) {
-      if (window.getComputedStyle(nav).position !== "fixed") continue;
-      const rect = nav.getBoundingClientRect();
-      if (rect.width > 0 && rect.height > 0 && rect.bottom >= window.innerHeight - 1 && rect.top > window.innerHeight / 2) {
-        return Math.round(window.innerHeight - rect.top);
-      }
-    }
-    return 0;
-  }
-  function computeFitHeight({ innerHeight, top, bottom }) {
-    return Math.max(0, Math.floor(innerHeight - top - bottom));
-  }
-  function applyMeasurement() {
-    const px2 = computeFitHeight({
-      innerHeight: window.innerHeight,
-      top: measureToolbarHeight(),
-      bottom: measureStatusBarHeight() + measureBottomBarHeight()
-    });
-    const usable = px2 >= MIN_FIT_HEIGHT;
-    if (usable === shortWindow) {
-      document.body.classList.toggle(FIT_BODY_CLASS, usable);
-      shortWindow = !usable;
-    }
-    if (usable) {
-      document.documentElement.style.setProperty(FIT_HEIGHT_VAR, `${px2}px`);
-    } else {
-      document.documentElement.style.removeProperty(FIT_HEIGHT_VAR);
-    }
-  }
-  function updateFitFade(el, readHoverColor = false) {
-    const remaining = el.scrollHeight - el.clientHeight - el.scrollTop;
-    const more = remaining > FIT_SCROLL_SLACK;
-    el.classList.toggle(FIT_MORE_CLASS, more);
-    if (!more) return;
-    el.style.setProperty(FADE_HEIGHT_VAR, `${Math.min(FADE_MAX_HEIGHT, Math.round(remaining))}px`);
-    if (readHoverColor || !el.style.getPropertyValue(FADE_HOVER_VAR)) {
-      const overlay = [...el.querySelectorAll(HOVER_OVERLAY_SELECTOR)].find(
-        (node) => node.closest(".item") === el
-      );
-      if (overlay) {
-        el.style.setProperty(FADE_HOVER_VAR, window.getComputedStyle(overlay).backgroundColor);
-      }
-    }
-  }
-  function mediaBoxes(item) {
-    const boxes = [];
-    for (const el of item.querySelectorAll('[style*="aspect-ratio"]')) {
-      if (boxes.some((box) => box.contains(el))) continue;
-      if (!el.querySelector("img, video")) continue;
-      if (el.getBoundingClientRect().width < MIN_MEDIA_BOX_WIDTH) continue;
-      boxes.push(el);
-    }
-    return boxes;
-  }
-  function verticalExtent(rects) {
-    const spans = rects.map((r2) => [r2.top, r2.bottom]).sort((a2, b2) => a2[0] - b2[0]);
-    let total = 0;
-    let [start, end] = spans[0];
-    for (const [top, bottom] of spans.slice(1)) {
-      if (top > end) {
-        total += end - start;
-        [start, end] = [top, bottom];
-      } else {
-        end = Math.max(end, bottom);
-      }
-    }
-    return total + end - start;
-  }
-  function clearPostMedia(item) {
-    for (const el of item.querySelectorAll(`[${FIT_MEDIA_ATTR}]`)) {
-      el.removeAttribute(FIT_MEDIA_ATTR);
-      el.style.removeProperty(FIT_MEDIA_WIDTH_VAR);
-    }
-  }
-  function fitPostMedia(item, cap) {
-    if (item.classList.contains(FIT_CAPTURE_CLASS) || item.querySelector(".unrolled-replies")) {
-      return;
-    }
-    const key = () => {
-      const classes = [...item.classList].filter((name) => name !== FIT_MORE_CLASS && name !== FIT_RESET_PENDING_CLASS).join(" ");
-      return `${cap}|${item.clientWidth}|${classes}|${item.scrollHeight}`;
-    };
-    if (fitStates.get(item) === key()) return;
-    clearPostMedia(item);
-    for (let pass = 0; pass < MAX_FIT_PASSES; pass++) {
-      const overflow = item.scrollHeight - item.clientHeight;
-      if (overflow <= FIT_SCROLL_SLACK) break;
-      const boxes = mediaBoxes(item);
-      if (!boxes.length) break;
-      const before = boxes.map((box) => box.getBoundingClientRect());
-      const tallest = Math.max(...before.map((r2) => r2.height));
-      if (tallest <= MIN_MEDIA_HEIGHT) break;
-      const floor = MIN_MEDIA_HEIGHT / tallest;
-      const scale = Math.max(1 - overflow / verticalExtent(before), floor);
-      if (scale >= 1) break;
-      boxes.forEach((box, i2) => {
-        box.setAttribute(FIT_MEDIA_ATTR, "");
-        box.style.setProperty(FIT_MEDIA_WIDTH_VAR, `${Math.ceil(before[i2].width * scale)}px`);
-      });
-      const after = boxes.map((box) => box.getBoundingClientRect());
-      const distorted = after.some((r2, i2) => {
-        const was = before[i2].width / before[i2].height;
-        return !r2.height || Math.abs(r2.width / r2.height - was) > was * RATIO_TOLERANCE;
-      });
-      if (distorted) {
-        clearPostMedia(item);
-        break;
-      }
-      if (scale === floor) break;
-    }
-    fitStates.set(item, key());
-  }
-  function isInVisibleArea(el) {
-    const rect = el.getBoundingClientRect();
-    const bottom = window.innerHeight - measureStatusBarHeight() - measureBottomBarHeight();
-    return rect.bottom > measureToolbarHeight() && rect.top < bottom;
-  }
-  function refreshFades() {
-    for (const el of document.querySelectorAll(`.${FIT_RESET_PENDING_CLASS}`)) {
-      if (isInVisibleArea(el)) continue;
-      el.classList.remove(FIT_RESET_PENDING_CLASS);
-      el.scrollTop = 0;
-      const unroll = el.querySelector(".bsky-nav-unroll-scroll");
-      if (unroll) unroll.scrollTop = 0;
-    }
-    const lo = -window.innerHeight;
-    const hi2 = 2 * window.innerHeight;
-    const cap = document.body.classList.contains(FIT_BODY_CLASS) ? document.documentElement.style.getPropertyValue(FIT_HEIGHT_VAR) : "";
-    for (const el of document.querySelectorAll(FIT_ITEM_SELECTOR)) {
-      const rect = el.getBoundingClientRect();
-      if (rect.bottom < lo || rect.top > hi2) continue;
-      if (cap) fitPostMedia(el, cap);
-      updateFitFade(el, true);
-    }
-  }
-  function clearFades() {
-    clearPostMedia(document);
-    fitStates = /* @__PURE__ */ new WeakMap();
-    document.querySelectorAll(`.${FIT_RESET_PENDING_CLASS}`).forEach((el) => el.classList.remove(FIT_RESET_PENDING_CLASS));
-    document.querySelectorAll(`.${FIT_MORE_CLASS}`).forEach((el) => {
-      el.classList.remove(FIT_MORE_CLASS);
-      el.style.removeProperty(FADE_HEIGHT_VAR);
-      el.style.removeProperty(FADE_HOVER_VAR);
-    });
-  }
-  let watcher = null;
-  function startWatcher() {
-    if (watcher) return;
-    let frame = 0;
-    let fadeFrame = 0;
-    let observed = [];
-    const observer = new window.ResizeObserver(() => schedule());
-    const observe = () => {
-      const bars = [
-        ...document.querySelectorAll(
-          `${TOOLBAR_SELECTOR}, ${constants.BAR_ROW_SELECTOR}, ${TAB_BAR_SELECTOR}, ${TOPICS_SELECTOR}`
-        )
-      ];
-      if (bars.length === observed.length && bars.every((el, i2) => el === observed[i2])) return;
-      observer.disconnect();
-      bars.forEach((el) => observer.observe(el));
-      observed = bars;
-    };
-    function schedule() {
-      if (frame) return;
-      frame = requestAnimationFrame(() => {
-        frame = 0;
-        observe();
-        applyMeasurement();
-        refreshFades();
-      });
-    }
-    function scheduleFades() {
-      if (fadeFrame || frame) return;
-      fadeFrame = requestAnimationFrame(() => {
-        fadeFrame = 0;
-        refreshFades();
-      });
-    }
-    const onScroll = (event) => {
-      const target2 = event.target;
-      if (target2 instanceof window.Element) {
-        if (target2.matches(FIT_ITEM_SELECTOR)) updateFitFade(target2);
-      } else {
-        scheduleFades();
-      }
-    };
-    const mutations = new window.MutationObserver(schedule);
-    mutations.observe(document.body, {
-      childList: true,
-      subtree: true,
-      attributes: true,
-      attributeFilter: ["class"]
-    });
-    window.addEventListener("resize", schedule);
-    document.addEventListener(LAYOUT_CHANGED_EVENT, schedule);
-    document.addEventListener("scroll", onScroll, { capture: true, passive: true });
-    document.addEventListener("load", scheduleFades, true);
-    observe();
-    watcher = {
-      stop() {
-        if (frame) window.cancelAnimationFrame(frame);
-        if (fadeFrame) window.cancelAnimationFrame(fadeFrame);
-        observer.disconnect();
-        mutations.disconnect();
-        window.removeEventListener("resize", schedule);
-        document.removeEventListener(LAYOUT_CHANGED_EVENT, schedule);
-        document.removeEventListener("scroll", onScroll, { capture: true });
-        document.removeEventListener("load", scheduleFades, true);
-      }
-    };
-  }
-  function setFitPostsEnabled(enabled) {
-    shortWindow = false;
-    if (enabled) {
-      document.body.classList.add(FIT_BODY_CLASS);
-      applyMeasurement();
-      startWatcher();
-      refreshFades();
-    } else {
-      document.body.classList.remove(FIT_BODY_CLASS);
-      document.documentElement.style.removeProperty(FIT_HEIGHT_VAR);
-      if (watcher) {
-        watcher.stop();
-        watcher = null;
-      }
-      clearFades();
-    }
   }
   const POSTS_READ_EVENT = "bsky-nav-posts-read";
   function savePostsRead(stateManager2, changes) {
@@ -105665,7 +106545,7 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
         return r2.width >= 100 && r2.right < window.innerWidth - minPanelWidth;
       });
       const toolbarHeight = this.getToolbarHeight() || 60;
-      const top = toolbarHeight + 8;
+      const top = Math.max(toolbarHeight, topicPreviewEnd()) + 8;
       const gap = 16;
       const edgeMargin = 16;
       const percent = Number(this.config.get("sidecarWidthPercent")) || 30;
@@ -122628,6 +123508,7 @@ ${rule}`;
             place: topicsPlaceOf(config.get("topicsBarPosition")),
             seconds: tickerSeconds(config.get("topicsBarSeconds")),
             postCount: tickerPosts(config.get("topicsBarPosts")),
+            ...postPlaces(config.get("topicsBarPostsPlace")),
             isReduced: prefersReducedMotion(config)
           })
         });

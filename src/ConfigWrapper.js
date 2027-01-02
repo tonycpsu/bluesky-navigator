@@ -1,7 +1,7 @@
 // ConfigWrapper.js - Config management using GM_setValue/GM_getValue with custom modal UI
 
 import { ConfigModal, CONFIG_SCHEMA, HIDDEN_FIELDS } from './components/ConfigModal.js';
-import { migrateSupersededDefaults } from './configMigrations.js';
+import { migrateSupersededDefaults, migrateTopicPosts } from './configMigrations.js';
 
 const STORAGE_KEY = 'bluesky_navigator_config';
 const OLD_GM_CONFIG_KEY = 'GM_config'; // Legacy key for migration from old versions
@@ -125,7 +125,7 @@ export class ConfigWrapper {
       const parsed = typeof stored === 'string' ? JSON.parse(stored) : stored;
       // Drop stored values that still equal an old default so the new defaults apply.
       // The removed values are backed up in the same write.
-      const migrated = migrateSupersededDefaults(parsed);
+      const migrated = migrateTopicPosts(migrateSupersededDefaults(parsed));
       const isPlain = migrated !== null && typeof migrated === 'object' && !Array.isArray(migrated);
       this.values = { ...this.defaults, ...(isPlain ? migrated : {}) };
       if (isPlain && migrated !== parsed) {

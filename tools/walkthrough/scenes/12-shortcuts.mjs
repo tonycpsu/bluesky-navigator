@@ -25,34 +25,26 @@ export default {
     const body = help.locator('.shortcut-overlay-body');
     await page.waitForTimeout(ov.wait(800));
 
-    // The sections are the help's own headings (ShortcutOverlay.js SHORTCUTS). On the feed the
-    // Profile Actions section is left out (its context is 'profile').
-    const sections = [
-      'Global Navigation',
-      'Navigation',
-      'Post Actions',
-      'Feed Controls',
-      'Quick Filters',
-      'Other',
-    ];
-    const titles = await help.locator('.shortcut-category-title').allTextContents();
-    if (JSON.stringify(titles) !== JSON.stringify(sections)) {
-      throw new Error(`unexpected help sections: ${titles.join(', ')}`);
-    }
-
-    await ov.showAnnotation(
-      page,
-      'Sections: Global Navigation, Navigation, Post Actions, Feed Controls, Quick Filters, Other',
-      0
-    );
-    await page.waitForTimeout(ov.wait(3500));
-
+    // The sections are the help's own headings (ShortcutOverlay.js SHORTCUTS), so a new one is
+    // named here by itself. Only those with a caption of their own below must be there.
     const captions = {
+      "What's New (in the status bar)":
+        "What's New: replies, notifications and topics in the status bar",
       Navigation: 'Navigation: moving between posts',
       'Post Actions': 'Post Actions: like, repost, reply, and more',
       'Feed Controls': 'Feed Controls: load posts, sort order, hide read',
       'Quick Filters': 'Quick Filters: apply filter rules with Alt+1-9',
     };
+    const titles = await help.locator('.shortcut-category-title').allTextContents();
+    const missing = [...Object.keys(captions), 'Other'].filter((name) => !titles.includes(name));
+    if (missing.length > 0) {
+      throw new Error(`help sections missing: ${missing.join(', ')}; it has ${titles.join(', ')}`);
+    }
+
+    const names = titles.map((title) => title.replace(/ \(.*\)$/, ''));
+    await ov.showAnnotation(page, `Sections: ${names.join(', ')}`, 0);
+    await page.waitForTimeout(ov.wait(3500));
+
     for (const [name, caption] of Object.entries(captions)) {
       // Scroll the list with the wheel so the section's heading reaches the top.
       const target = await body.evaluate((el, section) => {

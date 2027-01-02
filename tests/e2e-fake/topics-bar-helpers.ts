@@ -29,6 +29,7 @@ export const trendsValue = (topics: Topic[]) => ({
     category,
     status: 'trending',
     link: `/profile/${TRENDING_DID}/feed/${id}`,
+    startedAt: timeAgo(180),
     postCount: 10,
     rank: i + 1,
   })),

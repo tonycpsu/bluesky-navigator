@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        bluesky-navigator
 // @description Adds Vim-like navigation, read/unread post-tracking, and other features to Bluesky
-// @version     1.0.108+744.7fa592ce
+// @version     1.0.109+745.a00d1955
 // @author      https://bsky.app/profile/tonyc.org
 // @namespace   https://tonyc.org/
 // @match       https://bsky.app/*
@@ -254,7 +254,7 @@
   function isValidTimestamp(timestamp) {
     return typeof timestamp === "string" && ISO_TIMESTAMP_RE.test(timestamp) && !isNaN(Date.parse(timestamp));
   }
-  function timeOf$4(timestamp) {
+  function timeOf$5(timestamp) {
     const t2 = timestamp ? Date.parse(timestamp) : NaN;
     return isNaN(t2) ? 0 : t2;
   }
@@ -296,7 +296,7 @@
         { local: true, read: false, ts: localRemoved[postId] },
         { local: false, read: false, ts: remoteRemoved[postId] }
       ].filter((c2) => c2.ts);
-      candidates.sort((a2, b2) => timeOf$4(b2.ts) - timeOf$4(a2.ts));
+      candidates.sort((a2, b2) => timeOf$5(b2.ts) - timeOf$5(a2.ts));
       const winner = candidates[0];
       if (winner.read) {
         seen[postId] = winner.ts;
@@ -895,7 +895,7 @@
       }
       if (this.state.seenRemoved) {
         const cutoff = Date.now() - SEEN_TOMBSTONE_TTL;
-        const live = Object.entries(this.state.seenRemoved).filter(([, ts2]) => timeOf$4(ts2) >= cutoff);
+        const live = Object.entries(this.state.seenRemoved).filter(([, ts2]) => timeOf$5(ts2) >= cutoff);
         this.state.seenRemoved = this.keepMostRecentValues(Object.fromEntries(live), this.maxEntries);
       }
     }
@@ -5814,13 +5814,13 @@
   function isUint8(val) {
     return Number.isInteger(val) && val >= 0 && val < 256;
   }
-  function isObject$5(input) {
+  function isObject$6(input) {
     return input != null && typeof input === "object";
   }
   const ObjectProto = Object.prototype;
   const ObjectToString = Object.prototype.toString;
   function isPlainObject$2(input) {
-    return isObject$5(input) && isPlainProto(input);
+    return isObject$6(input) && isPlainProto(input);
   }
   function isPlainProto(input) {
     const proto = Object.getPrototypeOf(input);
@@ -6007,14 +6007,14 @@
       return value.bytes != null;
     } else {
       try {
-        if (!isObject$5(value))
+        if (!isObject$6(value))
           return false;
         const val = value;
         if (val.version !== 0 && val.version !== 1)
           return false;
         if (!isUint8(val.code))
           return false;
-        if (!isObject$5(val.multihash))
+        if (!isObject$6(val.multihash))
           return false;
         const mh = val.multihash;
         if (!isUint8(mh.code))
@@ -8499,7 +8499,7 @@
   const jsonStringToLex = (val) => {
     return jsonToLex(JSON.parse(val));
   };
-  function isObject$4(v2) {
+  function isObject$5(v2) {
     return v2 != null && typeof v2 === "object";
   }
   function is$type($type, id2, hash) {
@@ -8509,10 +8509,10 @@
     );
   }
   function is$typed$2(v2, id2, hash) {
-    return isObject$4(v2) && "$type" in v2 && is$type(v2.$type, id2, hash);
+    return isObject$5(v2) && "$type" in v2 && is$type(v2.$type, id2, hash);
   }
   function maybe$typed(v2, id2, hash) {
-    return isObject$4(v2) && ("$type" in v2 ? v2.$type === void 0 || is$type(v2.$type, id2, hash) : true);
+    return isObject$5(v2) && ("$type" in v2 ? v2.$type === void 0 || is$type(v2.$type, id2, hash) : true);
   }
   function asPredicate(validate2) {
     return function(v2) {
@@ -50294,17 +50294,17 @@
     return headers.get("Content-Type")?.split(";")[0]?.trim();
   }
   new Lexicons(lexicons);
-  function timeOf$3(timestamp) {
+  function timeOf$4(timestamp) {
     const t2 = timestamp ? Date.parse(timestamp) : NaN;
     return isNaN(t2) ? 0 : t2;
   }
   const MAX_BRANCHES = 200;
   const KEY_RE = /^[\w.~:-]{1,512}$/;
-  const isObject$3 = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
+  const isObject$4 = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
   const isSetting = (on2) => typeof on2 === "boolean" || on2 === null;
   function ownSetting(record, rkey) {
     const branches = record?.branches;
-    const setting = isObject$3(branches) && Object.hasOwn(branches, rkey) ? branches[rkey] : null;
+    const setting = isObject$4(branches) && Object.hasOwn(branches, rkey) ? branches[rkey] : null;
     return typeof setting?.on === "boolean" ? setting.on : null;
   }
   function isBranchOn(record, path, rkey) {
@@ -50319,27 +50319,27 @@
     for (const key of [...path ?? []].reverse()) {
       const setting = Object.hasOwn(record?.branches ?? {}, key) ? record.branches[key] : null;
       if (!setting || !isSetting(setting.on)) continue;
-      sinceMs = Math.max(sinceMs ?? 0, timeOf$3(setting.at));
+      sinceMs = Math.max(sinceMs ?? 0, timeOf$4(setting.at));
       if (setting.on !== null) break;
     }
     return sinceMs;
   }
   function latest(entries, max) {
     return Object.fromEntries(
-      entries.sort(([a2, x2], [b2, y2]) => timeOf$3(y2.at) - timeOf$3(x2.at) || (a2 < b2 ? -1 : 1)).slice(0, max)
+      entries.sort(([a2, x2], [b2, y2]) => timeOf$4(y2.at) - timeOf$4(x2.at) || (a2 < b2 ? -1 : 1)).slice(0, max)
     );
   }
   function cleanBranches(value) {
-    if (!isObject$3(value)) return void 0;
+    if (!isObject$4(value)) return void 0;
     const valid = Object.entries(value).filter(([key, setting]) => {
       const isUsable = isSetting(setting?.on) && typeof setting.at === "string";
-      return KEY_RE.test(key) && isUsable && timeOf$3(setting.at) > 0;
+      return KEY_RE.test(key) && isUsable && timeOf$4(setting.at) > 0;
     }).map(([key, { on: on2, at: at2 }]) => [key, { on: on2, at: new Date(at2).toISOString() }]);
     return valid.length > 0 ? latest(valid, MAX_BRANCHES) : void 0;
   }
   function setBranch(record, rkey, on2, nowIso) {
     const others = { ...cleanBranches(record.branches) };
-    const atMs = Math.max(timeOf$3(nowIso), timeOf$3(others[rkey]?.at) + 1, timeOf$3(record.watchedAt));
+    const atMs = Math.max(timeOf$4(nowIso), timeOf$4(others[rkey]?.at) + 1, timeOf$4(record.watchedAt));
     const at2 = new Date(atMs).toISOString();
     delete others[rkey];
     const branches = { ...latest(Object.entries(others), MAX_BRANCHES - 1), [rkey]: { on: on2, at: at2 } };
@@ -50350,9 +50350,9 @@
     const merged = {};
     for (const copy of copies) {
       for (const [key, setting] of Object.entries(cleanBranches(copy?.branches) ?? {})) {
-        if (timeOf$3(setting.at) < timeOf$3(sinceIso)) continue;
+        if (timeOf$4(setting.at) < timeOf$4(sinceIso)) continue;
         const other = merged[key];
-        const diff = other ? timeOf$3(setting.at) - timeOf$3(other.at) : 1;
+        const diff = other ? timeOf$4(setting.at) - timeOf$4(other.at) : 1;
         const isPreferred = () => TIE_RANKS.indexOf(setting.on) > TIE_RANKS.indexOf(other.on);
         if (diff > 0 || diff === 0 && isPreferred()) merged[key] = setting;
       }
@@ -50362,7 +50362,7 @@
   function renewBranches(branches, atIso) {
     const renewed = Object.entries(cleanBranches(branches) ?? {}).map(([key, { on: on2, at: at2 }]) => [
       key,
-      { on: on2, at: timeOf$3(at2) > timeOf$3(atIso) ? at2 : atIso }
+      { on: on2, at: timeOf$4(at2) > timeOf$4(atIso) ? at2 : atIso }
     ]);
     return cleanBranches(Object.fromEntries(renewed));
   }
@@ -50371,7 +50371,7 @@
   const isDepth = (value) => Number.isInteger(value) && value >= 1 && value <= MAX_DEPTH;
   function depthOf(record) {
     const { depth, depthAt } = record ?? {};
-    if (!isDepth(depth) || typeof depthAt !== "string" || timeOf$3(depthAt) === 0) return null;
+    if (!isDepth(depth) || typeof depthAt !== "string" || timeOf$4(depthAt) === 0) return null;
     return { depth, at: new Date(depthAt).toISOString() };
   }
   const isLevel = (value) => Number.isInteger(value) && value >= 1;
@@ -50393,7 +50393,7 @@
     if (!limit || !(level > 1)) return branchMs;
     const isFull = Object.keys(record.branches ?? {}).length >= MAX_BRANCHES;
     if (branchMs === null && isFull) return null;
-    return Math.max(branchMs ?? 0, timeOf$3(limit.at));
+    return Math.max(branchMs ?? 0, timeOf$4(limit.at));
   }
   function withoutUnreported(record, placeIn2 = (entry) => entry) {
     if (!record.branches && !depthOf(record)) return record;
@@ -50401,18 +50401,18 @@
     return unseen.length < (record.unseen || []).length ? { ...record, unseen } : record;
   }
   function setDepth(record, depth, nowIso) {
-    const beforeMs = timeOf$3(depthOf(record)?.at);
-    const atMs = Math.max(timeOf$3(nowIso), beforeMs + 1, timeOf$3(record.watchedAt));
+    const beforeMs = timeOf$4(depthOf(record)?.at);
+    const atMs = Math.max(timeOf$4(nowIso), beforeMs + 1, timeOf$4(record.watchedAt));
     return { ...record, depth, depthAt: new Date(atMs).toISOString(), updatedAt: nowIso };
   }
   function mergeDepth(copies, sinceIso) {
-    const [last] = copies.map(depthOf).filter((set) => set && timeOf$3(set.at) >= timeOf$3(sinceIso)).sort((a2, b2) => timeOf$3(b2.at) - timeOf$3(a2.at) || b2.depth - a2.depth);
+    const [last] = copies.map(depthOf).filter((set) => set && timeOf$4(set.at) >= timeOf$4(sinceIso)).sort((a2, b2) => timeOf$4(b2.at) - timeOf$4(a2.at) || b2.depth - a2.depth);
     return last ? { depth: last.depth, depthAt: last.at } : {};
   }
   function renewDepth(record, atIso) {
     const set = depthOf(record);
     if (!set) return {};
-    return { depth: set.depth, depthAt: timeOf$3(set.at) > timeOf$3(atIso) ? set.at : atIso };
+    return { depth: set.depth, depthAt: timeOf$4(set.at) > timeOf$4(atIso) ? set.at : atIso };
   }
   const MAX_ROUND_TOASTS = 5;
   const WATCHED_TAB_URL = "/notifications#watched";
@@ -50709,14 +50709,14 @@
   function laterOf$5(a2, b2) {
     if (!a2) return b2;
     if (!b2) return a2;
-    return timeOf$3(b2) > timeOf$3(a2) ? b2 : a2;
+    return timeOf$4(b2) > timeOf$4(a2) ? b2 : a2;
   }
   function withMarks(entry, readAt, unreadAt) {
     if (readAt === entry.readAt && unreadAt === entry.unreadAt) return entry;
     return { ...entry, ...readAt && { readAt }, ...unreadAt && { unreadAt } };
   }
   function isUnread(entry) {
-    return !entry.readAt || timeOf$3(entry.unreadAt) > timeOf$3(entry.readAt);
+    return !entry.readAt || timeOf$4(entry.unreadAt) > timeOf$4(entry.readAt);
   }
   function withRead(entry, atIso) {
     return withMarks(entry, laterOf$5(entry.readAt, atIso), entry.unreadAt);
@@ -50725,15 +50725,15 @@
     return withMarks(entry, laterOf$5(nowIso, entry.unreadAt), entry.unreadAt);
   }
   function unreadNow(entry, nowIso) {
-    const read2 = timeOf$3(entry.readAt);
-    const unreadAt = entry.readAt && read2 >= timeOf$3(nowIso) ? new Date(read2 + 1).toISOString() : nowIso;
+    const read2 = timeOf$4(entry.readAt);
+    const unreadAt = entry.readAt && read2 >= timeOf$4(nowIso) ? new Date(read2 + 1).toISOString() : nowIso;
     return withMarks(entry, entry.readAt, unreadAt);
   }
   function mergeMarks(a2, b2) {
     return withMarks(a2, laterOf$5(a2.readAt, b2.readAt), laterOf$5(a2.unreadAt, b2.unreadAt));
   }
   function isReadFor(entry, ms2, nowMs) {
-    return !isUnread(entry) && nowMs - timeOf$3(entry.readAt) >= ms2;
+    return !isUnread(entry) && nowMs - timeOf$4(entry.readAt) >= ms2;
   }
   function isReadHidden(entry, nowMs) {
     return isReadFor(entry, HIDE_READ_AFTER_MS, nowMs);
@@ -50759,14 +50759,14 @@
   const MAX_KNOWN_ENGAGEMENT = 1e3;
   const MAX_UNSEEN_ENGAGEMENT = 200;
   const COUNT_FIELDS = { reposts: "repostCount", quotes: "quoteCount" };
-  function timeOf$2(timestamp) {
+  function timeOf$3(timestamp) {
     const t2 = timestamp ? Date.parse(timestamp) : NaN;
     return isNaN(t2) ? 0 : t2;
   }
   function laterOf$4(a2, b2) {
     if (!a2) return b2 || null;
     if (!b2) return a2;
-    return timeOf$2(b2) > timeOf$2(a2) ? b2 : a2;
+    return timeOf$3(b2) > timeOf$3(a2) ? b2 : a2;
   }
   function listedKey(kind, item) {
     return kind === "reposts" ? item?.did : item?.uri;
@@ -50896,7 +50896,7 @@
       ([key]) => !states.some(
         (s2) => knows(s2, key) && !(s2.unseen || []).some((u2) => unseenKey(kind, u2) === key)
       )
-    ).map(([, entry]) => entry).sort((x2, y2) => timeOf$2(unseenTime(kind, x2)) - timeOf$2(unseenTime(kind, y2)));
+    ).map(([, entry]) => entry).sort((x2, y2) => timeOf$3(unseenTime(kind, x2)) - timeOf$3(unseenTime(kind, y2)));
     const unseen = capUnseen(listed2, MAX_UNSEEN_ENGAGEMENT);
     const merged = {
       count: (newer[kind] ?? states[0]).count,
@@ -50922,7 +50922,7 @@
   }
   const WATCH_KINDS = ["replies", "reposts", "quotes"];
   const KIND_LABELS$1 = { replies: "Replies", reposts: "Reposts", quotes: "Quotes" };
-  function timeOf$1(timestamp) {
+  function timeOf$2(timestamp) {
     const t2 = timestamp ? Date.parse(timestamp) : NaN;
     return isNaN(t2) ? 0 : t2;
   }
@@ -50961,7 +50961,7 @@
         best = { copy, kinds };
         continue;
       }
-      const diff = timeOf$1(copy.kindsUpdatedAt) - timeOf$1(best.copy.kindsUpdatedAt);
+      const diff = timeOf$2(copy.kindsUpdatedAt) - timeOf$2(best.copy.kindsUpdatedAt);
       if (diff > 0 || diff === 0 && copy === newer) best = { copy, kinds };
     }
     return best ? { kinds: best.kinds, kindsUpdatedAt: best.copy.kindsUpdatedAt ?? null } : null;
@@ -50972,7 +50972,7 @@
   function isPlainObject$1(value) {
     return Boolean(value) && typeof value === "object" && !Array.isArray(value);
   }
-  function timeOf(timestamp) {
+  function timeOf$1(timestamp) {
     const t2 = typeof timestamp === "string" ? Date.parse(timestamp) : NaN;
     return isNaN(t2) ? null : t2;
   }
@@ -51005,14 +51005,14 @@
   }
   function normalizeSeenBatch(value) {
     if (!isPlainObject$1(value)) return null;
-    const at2 = timeOf(value.at);
+    const at2 = timeOf$1(value.at);
     if (at2 == null) return null;
     const replies = cleanReplies(value.replies);
     return replies.length > 0 ? { at: new Date(at2).toISOString(), replies } : null;
   }
   function isActiveBatch(batch, nowMs, ttlMs = SEEN_BATCH_TTL_MS) {
     if (!isPlainObject$1(batch)) return false;
-    const at2 = timeOf(batch.at);
+    const at2 = timeOf$1(batch.at);
     return at2 != null && Math.abs(nowMs - at2) < ttlMs && Array.isArray(batch.replies) && batch.replies.length > 0;
   }
   function mergeSeenBatch(copies, newer) {
@@ -51024,7 +51024,7 @@
         best = { copy, batch };
         continue;
       }
-      const diff = timeOf(batch.at) - timeOf(best.batch.at);
+      const diff = timeOf$1(batch.at) - timeOf$1(best.batch.at);
       if (diff > 0 || diff === 0 && copy === newer) best = { copy, batch };
     }
     return best ? best.batch : null;
@@ -51076,7 +51076,7 @@
   function laterOf$3(a2, b2) {
     if (!a2) return b2 || null;
     if (!b2) return a2;
-    return timeOf$3(b2) > timeOf$3(a2) ? b2 : a2;
+    return timeOf$4(b2) > timeOf$4(a2) ? b2 : a2;
   }
   function knowsIn(record) {
     const known = new Set(record.known || []);
@@ -51237,12 +51237,12 @@
     return Object.values(map || {}).filter(isLive$1);
   }
   function takenPosts(map, posts) {
-    const timeByUri = new Map(posts.map(({ uri: uri2, at: at2 }) => [uri2, timeOf$3(at2)]));
+    const timeByUri = new Map(posts.map(({ uri: uri2, at: at2 }) => [uri2, timeOf$4(at2)]));
     const taken = /* @__PURE__ */ new Set();
     const take = ({ unseen, known, baselinedAt } = {}, sinceIso) => {
       for (const { uri: uri2 } of unseen || []) if (timeByUri.has(uri2)) taken.add(uri2);
       if (!baselinedAt) return;
-      const sinceMs = timeOf$3(laterOf$3(baselinedAt, sinceIso));
+      const sinceMs = timeOf$4(laterOf$3(baselinedAt, sinceIso));
       for (const uri2 of known || []) if (timeByUri.get(uri2) > sinceMs) taken.add(uri2);
     };
     for (const record of liveWatches(map)) {
@@ -51273,7 +51273,7 @@
         if (!isReported(record, r2)) return true;
         if (!isSkipped.has(r2.uri)) return false;
         const sinceMs = reportedSince(record, r2);
-        return sinceMs === null || timeOf$3(r2.indexedAt) <= sinceMs;
+        return sinceMs === null || timeOf$4(r2.indexedAt) <= sinceMs;
       };
       const muted = report ? found.newReplies.filter(isMuted2) : [];
       const fresh = found.newReplies.filter((r2) => !muted.includes(r2));
@@ -51391,7 +51391,7 @@
     return tombstone(record, laterOf$3(record.watchedAt, nowIso));
   }
   function restoreWatch(record, stopped, nowIso) {
-    const beganMs = Math.max(timeOf$3(nowIso), timeOf$3(stopped?.removedAt) + 1);
+    const beganMs = Math.max(timeOf$4(nowIso), timeOf$4(stopped?.removedAt) + 1);
     const watchedAt = new Date(beganMs).toISOString();
     const next = { ...record, ...renewDepth(record, watchedAt), watchedAt, updatedAt: watchedAt };
     delete next.branches;
@@ -51403,13 +51403,13 @@
     if (!b2) return a2;
     const epoch = laterOf$3(a2.watchedAt, b2.watchedAt);
     const removed = laterOf$3(a2.removedAt, b2.removedAt);
-    if (removed && timeOf$3(removed) >= timeOf$3(epoch)) {
+    if (removed && timeOf$4(removed) >= timeOf$4(epoch)) {
       const source = a2.removedAt === removed ? a2 : b2;
       return tombstone(source, removed, epoch);
     }
-    const copies = [a2, b2].filter((c2) => !removed || timeOf$3(c2.watchedAt) > timeOf$3(removed));
+    const copies = [a2, b2].filter((c2) => !removed || timeOf$4(c2.watchedAt) > timeOf$4(removed));
     if (copies.length === 1) return copies[0];
-    const newer = timeOf$3(b2.updatedAt) > timeOf$3(a2.updatedAt) ? b2 : a2;
+    const newer = timeOf$4(b2.updatedAt) > timeOf$4(a2.updatedAt) ? b2 : a2;
     const older = newer === a2 ? b2 : a2;
     const known = [.../* @__PURE__ */ new Set([...a2.known || [], ...b2.known || []])];
     const byUri = /* @__PURE__ */ new Map();
@@ -51500,13 +51500,13 @@
     const result = {};
     for (const [id2, record] of Object.entries(map || {})) {
       if (isLive$1(record)) {
-        result[id2] = nowMs - timeOf$3(record.lastActivityAt) > WATCH_EXPIRY_MS ? tombstone(record, nowIso) : withoutExpiredRead(withoutExpiredBatch(record, nowMs), nowMs);
-      } else if (nowMs - timeOf$3(record.removedAt) <= WATCH_TOMBSTONE_TTL_MS) {
+        result[id2] = nowMs - timeOf$4(record.lastActivityAt) > WATCH_EXPIRY_MS ? tombstone(record, nowIso) : withoutExpiredRead(withoutExpiredBatch(record, nowMs), nowMs);
+      } else if (nowMs - timeOf$4(record.removedAt) <= WATCH_TOMBSTONE_TTL_MS) {
         result[id2] = record;
       }
     }
     const live = liveWatches(result).sort(
-      (x2, y2) => timeOf$3(y2.lastActivityAt) - timeOf$3(x2.lastActivityAt)
+      (x2, y2) => timeOf$4(y2.lastActivityAt) - timeOf$4(x2.lastActivityAt)
     );
     for (const record of live.slice(MAX_WATCHES)) {
       result[record.postId] = tombstone(record, nowIso);
@@ -51534,10 +51534,10 @@
     return breakdownTotal(unseenBreakdownFor(map, postId));
   }
   function newestUnseenTime(record) {
-    const times = (record.unseen || []).filter(isUnread).map((r2) => timeOf$3(r2.indexedAt));
+    const times = (record.unseen || []).filter(isUnread).map((r2) => timeOf$4(r2.indexedAt));
     for (const kind of ENGAGEMENT_KINDS) {
       for (const entry of (record[kind]?.unseen || []).filter(isUnread)) {
-        times.push(timeOf$3(unseenTime(kind, entry)));
+        times.push(timeOf$4(unseenTime(kind, entry)));
       }
     }
     return Math.max(...times);
@@ -51546,7 +51546,7 @@
     const live = liveWatches(map);
     const hasUnseen = (r2) => breakdownTotal(unseenBreakdown(r2)) > 0;
     const withUnseen = live.filter(hasUnseen).sort((x2, y2) => newestUnseenTime(y2) - newestUnseenTime(x2));
-    const rest = live.filter((r2) => !hasUnseen(r2)).sort((x2, y2) => timeOf$3(y2.lastActivityAt) - timeOf$3(x2.lastActivityAt));
+    const rest = live.filter((r2) => !hasUnseen(r2)).sort((x2, y2) => timeOf$4(y2.lastActivityAt) - timeOf$4(x2.lastActivityAt));
     return [...withUnseen, ...rest];
   }
   function hiddenAsRead(isRead, watchEnabled, unseenCount) {
@@ -52564,8 +52564,8 @@
   const TIMESTAMP_AGE_PERIODS = ["1 day", "3 days", "1 week", "2 weeks", "1 month"];
   const DEFAULT_TIMESTAMP_AGE_PERIOD = "1 week";
   const OLD_LEVEL = 5;
-  const HOUR_MS$4 = 36e5;
-  const DAY_MS$2 = 24 * HOUR_MS$4;
+  const HOUR_MS$6 = 36e5;
+  const DAY_MS$2 = 24 * HOUR_MS$6;
   const PERIOD_MS = {
     "1 day": DAY_MS$2,
     "3 days": 3 * DAY_MS$2,
@@ -52573,7 +52573,7 @@
     "2 weeks": 14 * DAY_MS$2,
     "1 month": 30 * DAY_MS$2
   };
-  const FIXED_BOUNDS_MS = [HOUR_MS$4, 6 * HOUR_MS$4, DAY_MS$2];
+  const FIXED_BOUNDS_MS = [HOUR_MS$6, 6 * HOUR_MS$6, DAY_MS$2];
   function periodToMs(option) {
     return PERIOD_MS[option] ?? PERIOD_MS[DEFAULT_TIMESTAMP_AGE_PERIOD];
   }
@@ -53080,6 +53080,15 @@
           min: 2,
           max: 60,
           help: "How long the topics bar shows each topic. A long description always scrolls to its end first",
+          showWhen: { trendingTopics: true, topicsBar: true }
+        },
+        topicsBarPosts: {
+          label: "Posts per topic",
+          type: "number",
+          default: 0,
+          min: 0,
+          max: 5,
+          help: "Show up to this many posts of each topic in a second line, one after the other: first the one most others respond to, then lively ones about the topic. Each stays as long as a topic does, and the next topic comes after the last one. 0 shows none. Uses up to 5 requests per topic, at most every 10 minutes",
           showWhen: { trendingTopics: true, topicsBar: true }
         },
         topicAlerts: {
@@ -63834,6 +63843,10 @@ div#bsky-navigator-toolbar > .bsky-nav-topics-place {
 
 .bsky-nav-topics-place-page > .bsky-nav-bar-topics {
   border-top: 0;
+}
+
+/* Below the last of its lines */
+.bsky-nav-topics-place-page > :is(.bsky-nav-bar-topics:has(+ [hidden]), .bsky-nav-bar-topic-posts) {
   border-bottom: 1px solid var(--bsky-nav-border);
 }
 
@@ -64006,9 +64019,58 @@ html.bsky-nav-bar-full-width .bsky-nav-left-nav-toggle {
   text-overflow: ellipsis;
 }
 
+/* The second line, for the topic's posts (src/bar/PostLine.js). It keeps its height without any. */
+.bsky-nav-bar-topic-posts {
+  height: 26px;
+}
+
+.bsky-nav-bar-topic-posts[hidden],
+.bsky-nav-bar-topic-post[hidden] {
+  display: none;
+}
+
+/* The text begins where the topic's name does, after the icon */
+.bsky-nav-bar-topic-post {
+  box-sizing: border-box;
+  display: flex;
+  height: 26px;
+  padding: 0 12px 0 32px;
+  color: var(--bsky-nav-text);
+  font-size: var(--bsky-nav-font-sm);
+  line-height: 26px;
+  text-decoration: none;
+}
+
+.bsky-nav-bar-topic-post:hover {
+  background-color: var(--bsky-nav-bg-subtle);
+}
+
+.bsky-nav-bar-topic-post:focus-visible {
+  outline: var(--bsky-nav-ring-width) solid var(--bsky-nav-accent);
+  outline-offset: -2px;
+}
+
+.bsky-nav-bar-topic-post .bsky-nav-bar-topic-name {
+  font-weight: 600;
+}
+
+/* What the post is to the others, before the author's name */
+.bsky-nav-bar-topic-post .bsky-nav-bar-topic-new {
+  margin: 0 4px 0 0;
+  color: var(--bsky-nav-text-medium);
+  font-size: inherit;
+  text-transform: none;
+}
+
 /* High enough to tap */
 @media only screen and (max-width: 800px) {
   .bsky-nav-bar-topic {
+    height: 40px;
+    line-height: 40px;
+  }
+
+  .bsky-nav-bar-topic-posts,
+  .bsky-nav-bar-topic-post {
     height: 40px;
     line-height: 40px;
   }
@@ -69952,19 +70014,19 @@ ${piece.url}`;
   const classOf = (item) => isAnswer(item) ? "answers" : "reactions";
   const postIdOf$1 = (uri2) => uri2.split("/").pop();
   const isoOf$1 = (ms2) => new Date(ms2).toISOString();
-  const textOf$1 = (value) => typeof value === "string" ? value : "";
-  const isObject$2 = (value) => Boolean(value) && typeof value === "object";
-  const newestFirst$2 = (a2, b2) => timeOf$3(b2.at) - timeOf$3(a2.at) || (a2.uri < b2.uri ? -1 : 1);
+  const textOf$2 = (value) => typeof value === "string" ? value : "";
+  const isObject$3 = (value) => Boolean(value) && typeof value === "object";
+  const newestFirst$2 = (a2, b2) => timeOf$4(b2.at) - timeOf$4(a2.at) || (a2.uri < b2.uri ? -1 : 1);
   const isLive = (item) => !item.cleared && !item.watched && !item.isGone;
   const seenIn = ({ seenAt, unlooked }) => ({ at: at2 }) => {
-    const atMs = timeOf$3(at2);
-    const isUnlooked = unlooked && atMs > timeOf$3(unlooked.from) && atMs <= timeOf$3(unlooked.until);
-    return atMs <= timeOf$3(seenAt) && !isUnlooked;
+    const atMs = timeOf$4(at2);
+    const isUnlooked = unlooked && atMs > timeOf$4(unlooked.from) && atMs <= timeOf$4(unlooked.until);
+    return atMs <= timeOf$4(seenAt) && !isUnlooked;
   };
-  const isLater = (a2, b2) => timeOf$3(a2) > timeOf$3(b2);
+  const isLater = (a2, b2) => timeOf$4(a2) > timeOf$4(b2);
   const laterOf$2 = (a2, b2) => isLater(b2, a2) ? b2 : a2;
-  const validTime = (value) => textOf$1(value) && timeOf$3(value) > 0 ? value : null;
-  const isItem = (item) => isObject$2(item) && Boolean(textOf$1(item.uri)) && KINDS.has(item.reason) && timeOf$3(item.at) > 0 && Boolean(textOf$1(item.author?.did));
+  const validTime = (value) => textOf$2(value) && timeOf$4(value) > 0 ? value : null;
+  const isItem = (item) => isObject$3(item) && Boolean(textOf$2(item.uri)) && KINDS.has(item.reason) && timeOf$4(item.at) > 0 && Boolean(textOf$2(item.author?.did));
   function withValidMarks({ readAt, unreadAt, ...item }) {
     return {
       ...item,
@@ -69991,22 +70053,22 @@ ${piece.url}`;
     };
   }
   function itemFrom(notification) {
-    if (!isObject$2(notification)) return null;
+    if (!isObject$3(notification)) return null;
     const { uri: uri2, reason, author, record, reasonSubject, indexedAt } = notification;
-    const subjectUri = textOf$1(record?.subject?.uri) || textOf$1(reasonSubject);
-    const parentUri = textOf$1(record?.reply?.parent?.uri);
+    const subjectUri = textOf$2(record?.subject?.uri) || textOf$2(reasonSubject);
+    const parentUri = textOf$2(record?.reply?.parent?.uri);
     const item = {
       uri: uri2,
       reason,
       author: {
         did: author?.did,
-        handle: textOf$1(author?.handle),
-        name: textOf$1(author?.displayName),
-        avatar: textOf$1(author?.avatar)
+        handle: textOf$2(author?.handle),
+        name: textOf$2(author?.displayName),
+        avatar: textOf$2(author?.avatar)
       },
       subjectUri,
       ...parentUri && { parentUri },
-      snippet: Array.from(textOf$1(record?.text)).slice(0, MAX_SNIPPET).join(""),
+      snippet: Array.from(textOf$2(record?.text)).slice(0, MAX_SNIPPET).join(""),
       at: indexedAt
     };
     return isItem(item) ? item : null;
@@ -70048,17 +70110,17 @@ ${piece.url}`;
     const next = { ...from2 };
     for (const item of newest) {
       const name = classOf(item);
-      if (!kept.has(item) && timeOf$3(item.at) > timeOf$3(next[name])) next[name] = item.at;
+      if (!kept.has(item) && timeOf$4(item.at) > timeOf$4(next[name])) next[name] = item.at;
     }
     return { items: newest.filter((item) => kept.has(item)), from: next };
   }
   const startMs = (seenAt, nowMs) => (
     // A seen time ahead of the clock must not keep out the answers that come until then
-    Math.max(nowMs - NEWS_TTL_MS, Math.min(nowMs, timeOf$3(seenAt)))
+    Math.max(nowMs - NEWS_TTL_MS, Math.min(nowMs, timeOf$4(seenAt)))
   );
   function reachOf(stored, seenAt, nowMs) {
     const { newestAt, from: from2 } = recordFrom(stored);
-    const knownMs = timeOf$3(newestAt ?? from2?.answers);
+    const knownMs = timeOf$4(newestAt ?? from2?.answers);
     return knownMs ? Math.max(nowMs - NEWS_TTL_MS, knownMs) : startMs(seenAt, nowMs);
   }
   const partialAtOf = (stored) => recordFrom(stored).partialAt;
@@ -70067,11 +70129,11 @@ ${piece.url}`;
     const { notifications, answers = [], isPartial = false } = fetched;
     const { seenAt: given, askedAtMs = nowMs } = fetched;
     if (!Array.isArray(notifications)) return record;
-    const lastAskedMs = timeOf$3(record.askedAt) > nowMs ? 0 : timeOf$3(record.askedAt);
+    const lastAskedMs = timeOf$4(record.askedAt) > nowMs ? 0 : timeOf$4(record.askedAt);
     const isLate = askedAtMs < lastAskedMs;
-    const times = notifications.map((n2) => timeOf$3(n2?.indexedAt)).filter((ms2) => ms2 > 0);
+    const times = notifications.map((n2) => timeOf$4(n2?.indexedAt)).filter((ms2) => ms2 > 0);
     const seenAt = laterOf$2(record.seenAt, given);
-    const unlooked = timeOf$3(seenAt) > timeOf$3(record.unlooked?.until) ? null : record.unlooked;
+    const unlooked = timeOf$4(seenAt) > timeOf$4(record.unlooked?.until) ? null : record.unlooked;
     const isSeen = seenIn({ seenAt, unlooked });
     const oldestMs = nowMs - NEWS_TTL_MS;
     const startAt = isoOf$1(startMs(seenAt, nowMs));
@@ -70081,7 +70143,7 @@ ${piece.url}`;
     const coversAfterMs = isAll ? 0 : Math.min(Infinity, ...times);
     const items = new Map(
       record.items.map((item) => {
-        const isMissing = !isLate && timeOf$3(item.at) > coversAfterMs;
+        const isMissing = !isLate && timeOf$4(item.at) > coversAfterMs;
         return [item.uri, isMissing ? { ...item, isGone: true } : item];
       })
     );
@@ -70091,9 +70153,9 @@ ${piece.url}`;
       added.add(item.uri);
       const known = items.get(item.uri);
       if (known && !isLate) items.set(item.uri, refreshed(known, item));
-      else if (!known && timeOf$3(item.at) > timeOf$3(from2[classOf(item)])) items.set(item.uri, item);
+      else if (!known && timeOf$4(item.at) > timeOf$4(from2[classOf(item)])) items.set(item.uri, item);
     }
-    const isKept = (item) => timeOf$3(item.at) > oldestMs && (isAnswer(item) || !isSeen(item));
+    const isKept = (item) => timeOf$4(item.at) > oldestMs && (isAnswer(item) || !isSeen(item));
     return {
       version: VERSION$3,
       askedAt: isoOf$1(Math.max(askedAtMs, lastAskedMs)),
@@ -70112,14 +70174,14 @@ ${piece.url}`;
       kind: kindOf(item),
       author: {
         did: item.author.did,
-        handle: textOf$1(item.author.handle),
-        name: textOf$1(item.author.name),
-        avatar: textOf$1(item.author.avatar)
+        handle: textOf$2(item.author.handle),
+        name: textOf$2(item.author.name),
+        avatar: textOf$2(item.author.avatar)
       },
       uri: item.uri,
-      subjectUri: textOf$1(item.subjectUri),
-      ...textOf$1(item.parentUri) && { parentUri: item.parentUri },
-      snippet: textOf$1(item.snippet),
+      subjectUri: textOf$2(item.subjectUri),
+      ...textOf$2(item.parentUri) && { parentUri: item.parentUri },
+      snippet: textOf$2(item.snippet),
       at: item.at,
       isRead: !isUnread(item),
       isShown: isShown2
@@ -70129,7 +70191,7 @@ ${piece.url}`;
     const { items, ...times } = recordFrom(record);
     const isSeen = seenIn(times);
     const isListed = (item) => isLive(released?.has(item.uri) ? { ...item, watched: false } : item);
-    return items.filter((item) => isListed(item) && nowMs - timeOf$3(item.at) < NEWS_TTL_MS).filter((item) => isAnswer(item) || !isSeen(item)).map(
+    return items.filter((item) => isListed(item) && nowMs - timeOf$4(item.at) < NEWS_TTL_MS).filter((item) => isAnswer(item) || !isSeen(item)).map(
       (item) => isAnswer(item) ? withRead(item, validTime(readTimeOf(postIdOf$1(item.uri)))) : item
     ).filter((item) => !isReadHidden(item, nowMs)).sort(newestFirst$2).map((item) => listed(item, Boolean(item.shown) || isSeen(item)));
   }
@@ -70147,7 +70209,7 @@ ${piece.url}`;
   }
   function prunedNews(stored, nowMs) {
     const record = recordFrom(stored);
-    const isRecent = (at2) => nowMs - timeOf$3(at2) < NEWS_TTL_MS;
+    const isRecent = (at2) => nowMs - timeOf$4(at2) < NEWS_TTL_MS;
     if (!isRecent(record.askedAt)) return null;
     const items = record.items.filter(({ at: at2 }) => isRecent(at2));
     return items.length < record.items.length ? { ...record, items } : stored;
@@ -70228,7 +70290,7 @@ ${piece.url}`;
     };
     const isWaiting = ({ tries, triedAt }) => {
       const waitMs = Math.min(MAX_WAIT_MS, FIRST_WAIT_MS * 2 ** (tries - 1));
-      const sinceMs = now() - timeOf$3(triedAt);
+      const sinceMs = now() - timeOf$4(triedAt);
       return sinceMs >= 0 && sinceMs < waitMs;
     };
     const write = (value) => setValue(LOGIN_GM_KEY, JSON.stringify(value));
@@ -70287,7 +70349,7 @@ ${piece.url}`;
     };
   }
   const MAX_LOOKUP = 25;
-  const RETRY_MS$2 = 60 * 1e3;
+  const RETRY_MS$3 = 60 * 1e3;
   class SubjectPosts {
     /**
      * @param {object} options
@@ -70362,7 +70424,7 @@ ${piece.url}`;
         } catch (error) {
           if (!this.isFailing) console.warn("Looking up liked posts failed, will retry:", error);
           this.isFailing = true;
-          const untilMs = this.timers.now() + RETRY_MS$2;
+          const untilMs = this.timers.now() + RETRY_MS$3;
           for (const uri2 of asked) this.failed.set(uri2, untilMs);
         }
         for (const uri2 of asked) this.pending.delete(uri2);
@@ -70379,7 +70441,7 @@ ${piece.url}`;
         for (const uri2 of this.awaited) if (!this.isNeeded(uri2)) this.awaited.delete(uri2);
         if (this.canAsk()) await this.load([...this.awaited]);
         this._retryLater();
-      }, RETRY_MS$2);
+      }, RETRY_MS$3);
     }
   }
   const NEWS_CHANGED_EVENT = "bsky-nav-news-changed";
@@ -70557,7 +70619,7 @@ ${piece.url}`;
       const news = {
         ...{ did: did2, ids: [...held] },
         // One as old as the time told stays unseen on Bluesky
-        ...newestAt && { seenUntil: new Date(timeOf$3(newestAt) + 1).toISOString() }
+        ...newestAt && { seenUntil: new Date(timeOf$4(newestAt) + 1).toISOString() }
       };
       this.holds = [...this.holds, held];
       this._tellIfChanged();
@@ -70623,11 +70685,11 @@ ${piece.url}`;
         this.timers,
         this.api.getNotifications(COUNT_LIMIT)
       );
-      if (timeOf$3(seenAt) < timeOf$3(untilIso)) {
+      if (timeOf$4(seenAt) < timeOf$4(untilIso)) {
         if (this._did() !== did2) throw new Error("Another account is logged in");
         await withTimeout(this.timers, this.api.markNotificationsSeen(untilIso));
       }
-      const isUnread2 = (n2) => !n2.isRead && timeOf$3(n2.indexedAt) >= timeOf$3(untilIso);
+      const isUnread2 = (n2) => !n2.isRead && timeOf$4(n2.indexedAt) >= timeOf$4(untilIso);
       this.showUnread(notifications.filter(isUnread2).length, did2);
     }
     /**
@@ -70755,7 +70817,7 @@ ${piece.url}`;
       try {
         waitMs = await this._fetchIfDue();
       } catch (error) {
-        const hasWorked = timeOf$3(this._read()?.askedAt) > this.failedAtMs;
+        const hasWorked = timeOf$4(this._read()?.askedAt) > this.failedAtMs;
         if (this.failedAtMs === null || hasWorked) {
           console.warn("Fetching notifications failed, will retry:", error);
         }
@@ -70842,9 +70904,9 @@ ${piece.url}`;
       const first = await ask();
       const stored = this._read(did2);
       const fromMs = reachOf(stored, first.seenAt, this.timers.now());
-      const isShort = ({ notifications = [], cursor }) => Boolean(cursor) && !notifications.some((n2) => timeOf$3(n2?.indexedAt) <= fromMs);
+      const isShort = ({ notifications = [], cursor }) => Boolean(cursor) && !notifications.some((n2) => timeOf$4(n2?.indexedAt) <= fromMs);
       if (!isShort(first)) return first;
-      const sinceMs = this.timers.now() - timeOf$3(partialAtOf(stored));
+      const sinceMs = this.timers.now() - timeOf$4(partialAtOf(stored));
       if (sinceMs >= 0 && sinceMs < CATCH_UP_MS$1) return { ...first, isPartial: true };
       let pages = first;
       let answers = { notifications: [] };
@@ -79565,18 +79627,18 @@ ${piece.url}`;
       close: () => close()
     };
   }
-  const HOUR_MS$3 = 60 * 60 * 1e3;
-  const DAY_MS$1 = 24 * HOUR_MS$3;
+  const HOUR_MS$5 = 60 * 60 * 1e3;
+  const DAY_MS$1 = 24 * HOUR_MS$5;
   const MAX_ACTIVE_TOPICS = 20;
-  const MAX_TOPICS = 50;
+  const MAX_TOPICS$1 = 50;
   const MAX_KNOWN_POSTS = 1e3;
   const MAX_DROPPED_STATES = 500;
   const MAX_TOPIC_POSTS = 200;
   const BUSY_POSTS_PER_HOUR = 10;
-  const BUSY_DUE_MS = 3 * HOUR_MS$3;
-  const DUE_MS = HOUR_MS$3;
+  const BUSY_DUE_MS = 3 * HOUR_MS$5;
+  const DUE_MS = HOUR_MS$5;
   const TOPIC_ENDED_MS = DAY_MS$1;
-  const ENDED_CHECK_MS = HOUR_MS$3;
+  const ENDED_CHECK_MS = HOUR_MS$5;
   const ENDED_CHECK_FOR_MS = 7 * DAY_MS$1;
   const SEEN_LISTED_MS = DAY_MS$1;
   const TOPIC_TOMBSTONE_TTL_MS = 30 * DAY_MS$1;
@@ -79587,7 +79649,7 @@ ${piece.url}`;
   function laterOf$1(a2, b2) {
     if (!a2) return b2 || null;
     if (!b2) return a2;
-    const diff = timeOf$3(b2) - timeOf$3(a2);
+    const diff = timeOf$4(b2) - timeOf$4(a2);
     if (diff !== 0) return diff > 0 ? b2 : a2;
     return b2 > a2 ? b2 : a2;
   }
@@ -79609,7 +79671,7 @@ ${piece.url}`;
     return a2 < b2 ? -1 : a2 > b2 ? 1 : 0;
   }
   function newestFirst$1(atField) {
-    return (a2, b2) => timeOf$3(b2[atField]) - timeOf$3(a2[atField]) || compare(a2.uri, b2.uri);
+    return (a2, b2) => timeOf$4(b2[atField]) - timeOf$4(a2[atField]) || compare(a2.uri, b2.uri);
   }
   function hasState(entry) {
     return Boolean(entry.hidden || entry.seenAt || entry.reportedAt);
@@ -79634,7 +79696,7 @@ ${piece.url}`;
     const newest = [...entries].sort(newestFirst$1("at"));
     const hiddenFirst = newest.filter(hasState).sort((a2, b2) => Boolean(b2.hidden) - Boolean(a2.hidden));
     const states = new Set(hiddenFirst.slice(0, MAX_DROPPED_STATES));
-    const isAfter = (entry, before2) => !before2 || timeOf$3(entry.at) > timeOf$3(before2);
+    const isAfter = (entry, before2) => !before2 || timeOf$4(entry.at) > timeOf$4(before2);
     const others = newest.filter((k2) => !states.has(k2) && isAfter(k2, knownBefore));
     const firstLeftOut = others[MAX_KNOWN_POSTS - states.size];
     const before = firstLeftOut ? laterOf$1(knownBefore, firstLeftOut.at) : knownBefore;
@@ -79644,7 +79706,7 @@ ${piece.url}`;
     };
   }
   function isSeenListed(post, nowMs, endedAt) {
-    return Boolean(endedAt) || nowMs - timeOf$3(post.seenAt) <= SEEN_LISTED_MS;
+    return Boolean(endedAt) || nowMs - timeOf$4(post.seenAt) <= SEEN_LISTED_MS;
   }
   function flagHidden(posts, authorDids) {
     const dids = new Set(authorDids);
@@ -79654,7 +79716,7 @@ ${piece.url}`;
   function boundPosts(posts, { endedAt, lastCheckedAt, updatedAt }) {
     const newest = [...posts].sort(newestFirst$1("indexedAt"));
     if (newest.length <= MAX_TOPIC_POSTS) return newest;
-    const asOfMs = timeOf$3(laterOf$1(lastCheckedAt, updatedAt));
+    const asOfMs = timeOf$4(laterOf$1(lastCheckedAt, updatedAt));
     const isUnlisted = (p2) => p2.seenAt && !isSeenListed(p2, asOfMs, endedAt);
     const dropOrder = (p2) => p2.hidden ? 3 : isUnlisted(p2) ? 2 : p2.via ? 1 : 0;
     return newest.sort((a2, b2) => dropOrder(a2) - dropOrder(b2)).slice(0, MAX_TOPIC_POSTS).sort(newestFirst$1("indexedAt"));
@@ -79753,12 +79815,12 @@ ${piece.url}`;
         if (refreshed2.unfiltered !== old.unfiltered || refreshed2.via !== old.via) changed = true;
         stored.set(post.uri, refreshed2);
       }
-      const isKnown = knownUris.has(post.uri) || record.knownBefore && timeOf$3(post.indexedAt) <= timeOf$3(record.knownBefore);
+      const isKnown = knownUris.has(post.uri) || record.knownBefore && timeOf$4(post.indexedAt) <= timeOf$4(record.knownBefore);
       if (isKnown) continue;
       knownUris.add(post.uri);
       added.push({ uri: post.uri, at: post.indexedAt });
       changed = true;
-      if (!old && timeOf$3(post.indexedAt) > timeOf$3(record.watchedAt)) {
+      if (!old && timeOf$4(post.indexedAt) > timeOf$4(record.watchedAt)) {
         stored.set(post.uri, { ...storedPost(post), ...found ? { via: post.via } : {} });
       }
     }
@@ -79774,8 +79836,8 @@ ${piece.url}`;
     if (!isLiveTopic(record)) return record;
     const nowIso = isoOf(nowMs);
     const lastNewestAt = posts.map((p2) => p2.indexedAt).reduce(laterOf$1, record.lastNewestAt);
-    const stale = nowMs - timeOf$3(lastNewestAt ?? record.watchedAt) > TOPIC_ENDED_MS;
-    const settled = record.endedAt && timeOf$3(lastNewestAt) <= timeOf$3(record.lastNewestAt);
+    const stale = nowMs - timeOf$4(lastNewestAt ?? record.watchedAt) > TOPIC_ENDED_MS;
+    const settled = record.endedAt && timeOf$4(lastNewestAt) <= timeOf$4(record.lastNewestAt);
     let endedAt = record.endedAt;
     if (!settled && !stale) endedAt = null;
     else if (!settled && !partial) endedAt = record.endedAt ?? nowIso;
@@ -79824,7 +79886,7 @@ ${piece.url}`;
     };
   }
   function isBusy(record, nowMs) {
-    const recent = knownOf(record).filter((k2) => nowMs - timeOf$3(k2.at) <= HOUR_MS$3);
+    const recent = knownOf(record).filter((k2) => nowMs - timeOf$4(k2.at) <= HOUR_MS$5);
     return recent.length >= BUSY_POSTS_PER_HOUR;
   }
   function isShown$1(post, { includeUnfiltered = false } = {}) {
@@ -79837,12 +79899,12 @@ ${piece.url}`;
   function isDue(record, nowMs, joinMs = 0, options) {
     if (unreported(record, options).length === 0) return false;
     const wait2 = isBusy(record, nowMs) ? BUSY_DUE_MS : DUE_MS;
-    return nowMs - timeOf$3(record.lastAlertAt ?? record.watchedAt) >= wait2 - joinMs;
+    return nowMs - timeOf$4(record.lastAlertAt ?? record.watchedAt) >= wait2 - joinMs;
   }
   function needsCheck(record, nowMs, trendingIds) {
     if (!isLiveTopic(record)) return false;
     if (!isEnded(record) || trendingIds.has(record.topicId)) return true;
-    return nowMs - timeOf$3(record.endedAt) <= ENDED_CHECK_FOR_MS && nowMs - timeOf$3(record.lastCheckedAt) >= ENDED_CHECK_MS;
+    return nowMs - timeOf$4(record.endedAt) <= ENDED_CHECK_FOR_MS && nowMs - timeOf$4(record.lastCheckedAt) >= ENDED_CHECK_MS;
   }
   function unseenPosts(record, options) {
     return postsOf(record).filter((p2) => !p2.seenAt && isShown$1(p2, options)).sort(newestFirst$1("indexedAt"));
@@ -79901,18 +79963,18 @@ ${piece.url}`;
     return [...byUri.values()];
   }
   function newerValue(a2, b2, field) {
-    const order = timeOf$3(a2.updatedAt) - timeOf$3(b2.updatedAt) || compare(a2[field], b2[field]);
+    const order = timeOf$4(a2.updatedAt) - timeOf$4(b2.updatedAt) || compare(a2[field], b2[field]);
     return order >= 0 ? a2[field] : b2[field];
   }
   function mergeEndedAt(a2, b2) {
-    const order = timeOf$3(a2.lastNewestAt) - timeOf$3(b2.lastNewestAt);
+    const order = timeOf$4(a2.lastNewestAt) - timeOf$4(b2.lastNewestAt);
     if (order !== 0) return order > 0 ? a2.endedAt : b2.endedAt;
     return earlierOf(a2.endedAt, b2.endedAt);
   }
   function mergeTopicWatch(a2, b2) {
     if (!a2 || !b2) return a2 || b2 ? withLists(a2 || b2) : void 0;
     const cleared = [a2.removedAt, a2.clearedAt, b2.removedAt, b2.clearedAt].reduce(laterOf$1, null);
-    const survives = (c2) => !c2.removedAt && (!cleared || timeOf$3(c2.watchedAt) > timeOf$3(cleared));
+    const survives = (c2) => !c2.removedAt && (!cleared || timeOf$4(c2.watchedAt) > timeOf$4(cleared));
     const names = () => ({
       topicId: a2.topicId,
       name: newerValue(a2, b2, "name"),
@@ -79955,18 +80017,18 @@ ${piece.url}`;
   function pruneTopics(map, nowMs) {
     return Object.fromEntries(
       Object.entries(map || {}).filter(
-        ([, r2]) => isLiveTopic(r2) || nowMs - timeOf$3(r2.removedAt) <= TOPIC_TOMBSTONE_TTL_MS
+        ([, r2]) => isLiveTopic(r2) || nowMs - timeOf$4(r2.removedAt) <= TOPIC_TOMBSTONE_TTL_MS
       )
     );
   }
   function canAddTopic(map) {
     const live = Object.values(map || {}).filter(isLiveTopic);
-    return live.length < MAX_TOPICS && live.filter((r2) => !isEnded(r2)).length < MAX_ACTIVE_TOPICS;
+    return live.length < MAX_TOPICS$1 && live.filter((r2) => !isEnded(r2)).length < MAX_ACTIVE_TOPICS;
   }
   function sortTopics(map, options) {
     const hasUnseen = (r2) => unseenPosts(r2, options).length > 0;
     return Object.values(map || {}).filter(isLiveTopic).sort(
-      (a2, b2) => isEnded(a2) - isEnded(b2) || hasUnseen(b2) - hasUnseen(a2) || timeOf$3(b2.lastNewestAt) - timeOf$3(a2.lastNewestAt) || compare(a2.topicId, b2.topicId)
+      (a2, b2) => isEnded(a2) - isEnded(b2) || hasUnseen(b2) - hasUnseen(a2) || timeOf$4(b2.lastNewestAt) - timeOf$4(a2.lastNewestAt) || compare(a2.topicId, b2.topicId)
     );
   }
   const MAX_PAGES = 3;
@@ -80075,7 +80137,7 @@ ${piece.url}`;
   const ROUND_INTERVAL_MS = 10 * 60 * 1e3;
   const REQUEST_GAP_MS = 2e3;
   const DUE_FIRST_AFTER_MS = 30 * 60 * 1e3;
-  const RETRY_MS$1 = 60 * 1e3;
+  const RETRY_MS$2 = 60 * 1e3;
   function createRoundClaim({ getValue, setValue, timers = REAL_TIMERS, tabId }) {
     const { read: read2, take } = createTabClaim({ key: ROUND_GM_KEY, getValue, setValue, timers, tabId });
     function lastStartedAt() {
@@ -80614,7 +80676,7 @@ ${piece.url}`;
       this.overran = false;
       if (!this.started || this.visibility.isHidden()) return;
       const untilDue = this._msUntilDue();
-      const retryMs = overran ? 0 : RETRY_MS$1;
+      const retryMs = overran ? 0 : RETRY_MS$2;
       if (skipped === "login") this._schedule(ROUND_INTERVAL_MS);
       else this._schedule(untilDue > 0 ? untilDue : retryMs);
     }
@@ -80817,7 +80879,7 @@ ${piece.url}`;
     "knownBefore",
     "kindsUpdatedAt"
   ];
-  function cleanEntry(entry) {
+  function cleanEntry$1(entry) {
     if (!entry || typeof entry !== "object") return entry;
     const clean2 = { ...entry };
     for (const field of ["indexedAt", "foundAt"]) {
@@ -80867,7 +80929,7 @@ ${piece.url}`;
       const parsed = {
         ...record,
         known: Array.isArray(record.known) ? record.known : [],
-        unseen: Array.isArray(record.unseen) ? record.unseen.map(cleanEntry) : []
+        unseen: Array.isArray(record.unseen) ? record.unseen.map(cleanEntry$1) : []
       };
       for (const field of TIMESTAMP_FIELDS) {
         if (field in parsed) parsed[field] = normalizeTime(parsed[field]);
@@ -80881,7 +80943,7 @@ ${piece.url}`;
         parsed[kind] = {
           ...sub,
           known: Array.isArray(sub.known) ? sub.known : [],
-          unseen: Array.isArray(sub.unseen) ? sub.unseen.map(cleanEntry) : []
+          unseen: Array.isArray(sub.unseen) ? sub.unseen.map(cleanEntry$1) : []
         };
         if ("knownBefore" in sub) parsed[kind].knownBefore = normalizeTime(sub.knownBefore);
         cleanBaselinedAt(parsed[kind]);
@@ -80931,24 +80993,24 @@ ${piece.url}`;
     return Boolean(record) && !record.removedAt;
   }
   function liveMutes(map) {
-    return Object.values(map || {}).filter(isMuted).sort((a2, b2) => timeOf$3(b2.mutedAt) - timeOf$3(a2.mutedAt) || compare(a2.topicId, b2.topicId));
+    return Object.values(map || {}).filter(isMuted).sort((a2, b2) => timeOf$4(b2.mutedAt) - timeOf$4(a2.mutedAt) || compare(a2.topicId, b2.topicId));
   }
   function canAddMute(map) {
     return liveMutes(map).length < MAX_MUTES;
   }
   function noteMuteRead(record, facts, nowMs, { partial = false } = {}) {
     if (!isMuted(record)) return record;
-    const newestMs = facts.map(({ at: at2 }) => Math.min(at2, nowMs)).reduce((newest, at2) => at2 > newest ? at2 : newest, timeOf$3(record.lastActiveAt));
-    if (!partial && nowMs - Math.max(newestMs, timeOf$3(record.mutedAt)) >= MUTE_ENDS_AFTER_MS) {
+    const newestMs = facts.map(({ at: at2 }) => Math.min(at2, nowMs)).reduce((newest, at2) => at2 > newest ? at2 : newest, timeOf$4(record.lastActiveAt));
+    if (!partial && nowMs - Math.max(newestMs, timeOf$4(record.mutedAt)) >= MUTE_ENDS_AFTER_MS) {
       return removeMute(record, new Date(nowMs).toISOString());
     }
-    if (newestMs === timeOf$3(record.lastActiveAt)) return record;
+    if (newestMs === timeOf$4(record.lastActiveAt)) return record;
     return { ...record, lastActiveAt: new Date(newestMs).toISOString() };
   }
   function mergeMute(a2, b2) {
     if (!a2 || !b2) return a2 || b2;
     const clearedAt = [a2.removedAt, a2.clearedAt, b2.removedAt, b2.clearedAt].reduce(laterOf$1, null);
-    const survives = (c2) => isMuted(c2) && (!clearedAt || timeOf$3(c2.mutedAt) > timeOf$3(clearedAt));
+    const survives = (c2) => isMuted(c2) && (!clearedAt || timeOf$4(c2.mutedAt) > timeOf$4(clearedAt));
     if (survives(a2) !== survives(b2)) return { ...survives(a2) ? a2 : b2, clearedAt };
     const merged = {
       topicId: a2.topicId,
@@ -80974,7 +81036,7 @@ ${piece.url}`;
     return result;
   }
   function isOldTombstone(record, nowMs) {
-    return !isMuted(record) && nowMs - timeOf$3(record.removedAt) > TOPIC_TOMBSTONE_TTL_MS;
+    return !isMuted(record) && nowMs - timeOf$4(record.removedAt) > TOPIC_TOMBSTONE_TTL_MS;
   }
   function hasOldTombstones(map, nowMs) {
     return Object.values(map || {}).some((record) => isOldTombstone(record, nowMs));
@@ -81151,11 +81213,73 @@ ${piece.url}`;
     // Most people mute nothing, and would send it with every page load
     needsCleanup: hasOldTombstones
   };
+  const MINUTE_MS$1 = 60 * 1e3;
+  const HOUR_MS$4 = 60 * MINUTE_MS$1;
+  const EARLIER_MS = 6 * HOUR_MS$4;
+  const KEEP_MS$1 = 6 * HOUR_MS$4;
+  const MAX_LENGTH = 200;
+  const MAX_SAME_PART = 0.5;
+  const LITTLE = new Set(
+    "a an and are as at by for from has have in into is its of off on or over s says the to up us was with".split(
+      " "
+    )
+  );
+  const isObject$2 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+  const timeOf = (iso) => Date.parse(iso);
+  function wordsOfName(name) {
+    const words = name.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
+    const telling = words.filter((word) => !LITTLE.has(word));
+    return new Set(telling.map((word) => word.replace(/(?<=\p{L}{3})(?<!s)s$/u, "")));
+  }
+  function isOtherSubject(before, after) {
+    const a2 = wordsOfName(before);
+    const b2 = wordsOfName(after);
+    const shorter = Math.min(a2.size, b2.size);
+    if (shorter === 0) return false;
+    return [...a2].filter((word) => b2.has(word)).length / shorter <= MAX_SAME_PART;
+  }
+  function cleanEntry(entry) {
+    const isNamed = (e2) => isObject$2(e2) && typeof e2.name === "string" && e2.name !== "";
+    if (!isNamed(entry) || !(timeOf(entry.seenAt) >= timeOf(entry.from))) return null;
+    const earlier = (Array.isArray(entry.earlier) ? entry.earlier : []).filter(
+      (e2) => isNamed(e2) && timeOf(e2.until) >= timeOf(e2.from)
+    );
+    return { name: entry.name, from: entry.from, seenAt: entry.seenAt, earlier };
+  }
+  function cleanNames(names) {
+    const entries = Object.entries(isObject$2(names) ? names : {});
+    return new Map(entries.map(([id2, entry]) => [id2, cleanEntry(entry)]).filter(([, e2]) => e2));
+  }
+  function noteNames(names, trends, nowMs) {
+    const now = new Date(nowMs).toISOString();
+    const entries = cleanNames(names);
+    for (const { topicId, name: given } of trends) {
+      const name = String(given).slice(0, MAX_LENGTH);
+      const entry = entries.get(topicId);
+      entries.delete(topicId);
+      if (!entry) entries.set(topicId, { name, from: now, seenAt: now, earlier: [] });
+      else if (!isOtherSubject(entry.name, name)) entries.set(topicId, { ...entry, seenAt: now });
+      else {
+        const left = { name: entry.name, from: entry.from, until: entry.seenAt };
+        const earlier = [...entry.earlier, left].filter((e2) => isFresh(e2, nowMs));
+        entries.set(topicId, { name, from: now, seenAt: now, earlier: earlier.slice(-4) });
+      }
+    }
+    const kept = [...entries].filter(([, { seenAt }]) => Math.abs(nowMs - timeOf(seenAt)) <= KEEP_MS$1);
+    return Object.fromEntries(kept.slice(-200));
+  }
+  const isFresh = ({ until }, nowMs) => Math.abs(nowMs - timeOf(until)) <= EARLIER_MS;
+  function earlierNameOf(names, { topicId, name }, nowMs) {
+    const entry = isObject$2(names) && Object.hasOwn(names, topicId) ? cleanEntry(names[topicId]) : null;
+    const lengthOf = ({ from: from2, until }) => timeOf(until) - timeOf(from2);
+    const earlier = (entry?.earlier ?? []).filter((e2) => isFresh(e2, nowMs) && isOtherSubject(e2.name, name)).reverse().sort((a2, b2) => lengthOf(b2) - lengthOf(a2));
+    return earlier[0]?.name ?? "";
+  }
   const TRENDING_DID = "did:plc:qrz3lhbyuxbeilrc6nekdqme";
-  const HOUR_MS$2 = 60 * 60 * 1e3;
-  const ID_TTL_MS = 30 * 24 * HOUR_MS$2;
-  const HELD_TTL_MS = 24 * HOUR_MS$2;
-  const PENDING_TTL_MS = 24 * HOUR_MS$2;
+  const HOUR_MS$3 = 60 * 60 * 1e3;
+  const ID_TTL_MS = 30 * 24 * HOUR_MS$3;
+  const HELD_TTL_MS = 24 * HOUR_MS$3;
+  const PENDING_TTL_MS = 24 * HOUR_MS$3;
   const MEMORY_VERSION = 1;
   const SPACELESS = ["Han", "Hiragana", "Katakana", "Thai", "Lao", "Khmer", "Myanmar", "Hangul"].map((script) => `\\p{Script_Extensions=${script}}`).join("");
   const WORD_CHAR = "[\\p{L}\\p{M}\\p{N}]";
@@ -81189,6 +81313,7 @@ ${piece.url}`;
       category: t2.category ?? "",
       status: t2.status ?? "",
       link: t2.link ?? "",
+      startedAt: t2.startedAt ?? "",
       postCount: t2.postCount ?? 0,
       rank: i2 + 1
     }));
@@ -81246,7 +81371,8 @@ ${piece.url}`;
         ids,
         pending: alertsOn ? [...pending2.values()].filter((t2) => !excludedIds.has(t2.topicId)) : [],
         held: first || !alertsOn ? [] : heldMatches(memory),
-        lastDigestAt: first ? nowIso : memory.lastDigestAt
+        lastDigestAt: first ? nowIso : memory.lastDigestAt,
+        names: noteNames(memory?.names, trends, nowMs)
       },
       matches
     };
@@ -81259,11 +81385,11 @@ ${piece.url}`;
     const held = isMemory(memory) ? heldMatches(memory) : [];
     if (held.length === 0) return { memory, matches: [] };
     const wanted = held.filter(({ trend }) => !excludedIds.has(trend.topicId));
-    const isFresh = ({ at: at2 }) => nowMs - Date.parse(at2) <= HELD_TTL_MS;
-    const expired = wanted.filter((h2) => !isFresh(h2)).map(({ trend }) => pendingEntry({ ...trend, isMatch: true }, nowMs));
+    const isFresh2 = ({ at: at2 }) => nowMs - Date.parse(at2) <= HELD_TTL_MS;
+    const expired = wanted.filter((h2) => !isFresh2(h2)).map(({ trend }) => pendingEntry({ ...trend, isMatch: true }, nowMs));
     return {
       memory: { ...memory, pending: [...memory.pending, ...expired], held: [] },
-      matches: wanted.filter(isFresh).map(({ trend }) => trend)
+      matches: wanted.filter(isFresh2).map(({ trend }) => trend)
     };
   }
   function takeHourlyDigest(memory, nowMs, excludedIds = /* @__PURE__ */ new Set()) {
@@ -81274,7 +81400,7 @@ ${piece.url}`;
         topics: []
       };
     }
-    if (nowMs - Date.parse(memory.lastDigestAt) < HOUR_MS$2) return { memory, topics: [] };
+    if (nowMs - Date.parse(memory.lastDigestAt) < HOUR_MS$3) return { memory, topics: [] };
     return {
       memory: { ...memory, pending: [], lastDigestAt: nowIso },
       topics: pendingTrends(memory, nowMs).filter((t2) => !excludedIds.has(t2.topicId)).sort((a2, b2) => a2.rank - b2.rank)
@@ -81541,6 +81667,14 @@ ${piece.url}`;
       const { ids, firstMs } = this._remembered();
       const seenMs = Date.parse(ids[topicId]?.firstSeenAt);
       return seenMs > firstMs && !(seenMs <= Date.parse(this.visitBoundary));
+    }
+    /**
+     * What a trending topic was called before, if that was something else in the last hours.
+     * @param {{topicId: string, name: string}} trend
+     * @returns {string} '' if there is none
+     */
+    earlierName(trend) {
+      return earlierNameOf(this._read(MEMORY_GM_KEY)?.names, trend, this.now());
     }
     /**
      * Call `cb(topicId, { status, facts, partial })` after each read of a topic's feed by this tab,
@@ -82266,24 +82400,24 @@ ${piece.url}`;
      * @returns {string} ISO
      */
     _isoAfter(...times) {
-      const ms2 = Math.max(this.now(), ...times.map((time) => timeOf$3(time) + 1));
+      const ms2 = Math.max(this.now(), ...times.map((time) => timeOf$4(time) + 1));
       return new Date(ms2).toISOString();
     }
     /** See `mute`. `mutedAt` tells the mute to undo from a later one of the same topic. */
     _undoMute(topicId, mutedAt, watched) {
       this._refresh();
       const mute = this._mute(topicId);
-      if (!isMuted(mute) || timeOf$3(mute.clearedAt) >= timeOf$3(mutedAt)) return false;
+      if (!isMuted(mute) || timeOf$4(mute.clearedAt) >= timeOf$4(mutedAt)) return false;
       const ended = watched ?? this.endedWatches.get(topicId);
       this._saveMute(removeMute(mute, this._nowIso()));
-      if (ended) this._restoreTopic(ended, timeOf$3(mute.mutedAt));
+      if (ended) this._restoreTopic(ended, timeOf$4(mute.mutedAt));
       this._changed();
       return true;
     }
     /** Watch a topic again as it was. `endedMs` is when that ended, if the record doesn't know. */
     _restoreTopic(ended, endedMs) {
       const { topicId } = ended;
-      const lastMs = Math.max(timeOf$3(this._topic(topicId)?.removedAt), endedMs);
+      const lastMs = Math.max(timeOf$4(this._topic(topicId)?.removedAt), endedMs);
       const restored = {
         ...ended,
         // Just after the removal, or the merge would drop the record with its posts
@@ -82349,12 +82483,12 @@ ${piece.url}`;
      * tombstone would be deleted before other devices, or even the remote table, have it.
      */
     _keepApart() {
-      const isLongAgo = (time) => this.now() - timeOf$3(time) > TOPIC_TOMBSTONE_TTL_MS / 2;
+      const isLongAgo = (time) => this.now() - timeOf$4(time) > TOPIC_TOMBSTONE_TTL_MS / 2;
       const endAt = (startedAt) => isLongAgo(startedAt) ? this._nowIso() : startedAt;
       for (const mute of liveMutes(this.mutes)) {
         const topic = this._topic(mute.topicId);
         if (!isLiveTopic(topic)) continue;
-        if (timeOf$3(mute.mutedAt) > timeOf$3(topic.watchedAt)) {
+        if (timeOf$4(mute.mutedAt) > timeOf$4(topic.watchedAt)) {
           this.endedWatches.set(mute.topicId, topic);
           this._saveTopic(removeTopicWatch(topic, endAt(mute.mutedAt)));
         } else {
@@ -82547,7 +82681,7 @@ ${piece.url}`;
     return `${notice}<ul class="bsky-nav-watched-list">${entries.map(entryHtml).join("")}</ul>`;
   }
   const POSTS_PER_PAGE = 50;
-  const LIMIT_MESSAGE = `You can watch up to ${MAX_ACTIVE_TOPICS} active topics (${MAX_TOPICS} with ended ones). Stop watching one first.`;
+  const LIMIT_MESSAGE = `You can watch up to ${MAX_ACTIVE_TOPICS} active topics (${MAX_TOPICS$1} with ended ones). Stop watching one first.`;
   const MUTE_LIMIT_MESSAGE = `You can mute up to ${MAX_MUTES} topics. Unmute one first.`;
   const TOPICS_EMPTY_MESSAGE = "No watched topics. Click the bell by a trending topic to follow its new posts.";
   const TOPICS_OFF_MESSAGE = "Trending topics are off in settings.";
@@ -82881,6 +83015,683 @@ ${piece.url}`;
     topicService.unmute(topicId);
     announceToScreenReader$2(`Unmuted ${name}`);
     tellPage(topicId, "unmute");
+  }
+  const MAX_CHARACTERS = 200;
+  function shortText(text) {
+    const line = text.replace(/\s+/g, " ").trim();
+    if (line.length <= MAX_CHARACTERS) return line;
+    const characters = [];
+    for (const { segment } of new Intl.Segmenter().segment(line)) {
+      if (characters.length === MAX_CHARACTERS) return `${characters.join("").trimEnd()}\u2026`;
+      characters.push(segment);
+    }
+    return line;
+  }
+  const MIN_SHARING_ACCOUNTS = 3;
+  const MAX_LINKED_PAGES = 3;
+  const POST_URI$1 = /^at:\/\/[^/]+\/app\.bsky\.feed\.post\/[^/]+$/;
+  const ADDRESS_TEXT = /^(?:https?:\/\/)?(?:[\p{L}\p{N}_-]+\.)+\p{L}[\p{L}\p{N}-]+(?:(?:[/:?#…]|\.{3})\S*)?$/iu;
+  const LINK_FEATURE = "app.bsky.richtext.facet#link";
+  const GIF_HOSTS = ["tenor.com", "klipy.com", "giphy.com"];
+  const YOUTUBE_HOSTS = ["youtube.com", "m.youtube.com"];
+  const YOUTUBE_VIDEO_PATH = /^\/(?:shorts|live|embed)\/(?!(?:videoseries|live_stream)$)([^/]+)$/;
+  const SHARING_PARAMS = new Set(
+    "fbclid gclid mc_cid mc_eid igshid si smid smtyp ref ref_src ref_url referringsource share shared st reflink unlocked_article_code gift giftcopy taid cmpid cmp partner guccounter mibextid ocid xtor googsrc".split(" ")
+  );
+  const TWITTER_HOSTS = ["x.com", "twitter.com", "mobile.twitter.com"];
+  const ARCHIVED_ADDRESS = /^\/web\/(?:\d[^/]*\/)?(.+)$/;
+  const SCRIPT_NAME = /\.(?:php|cgi|aspx?|jsp)$/i;
+  const PROFILE_PAGES = [
+    /^youtube\.com\/(?:(?:c|channel|user)\/)?[^/]+(?:\/(?:videos|featured|shorts|streams|playlists|community|about))?$/,
+    /^music\.youtube\.com\/channel\/[^/]+$/,
+    /^patreon\.com\/(?:cw?\/)?[^/]+(?:\/posts)?$/,
+    /^(?:x|twitter|instagram|facebook|ko-fi)\.com\/[^/]+$/,
+    /^facebook\.com\/people\/[^/]+\/[^/]+$/,
+    /^(?:tiktok\.com|threads\.(?:net|com)|substack\.com)\/@[^/]+$/,
+    /^bsky\.app\/profile\/[^/]+$/,
+    /^linktr\.ee\/[^/]+$/
+  ];
+  const PAGES_BY_PARAM = [
+    {
+      page: /^facebook\.com\/(?:watch|(?:photo|video|story|permalink)(?:\.php)?)$/,
+      params: ["v", "fbid", "story_fbid", "id"]
+    },
+    { page: /^youtube\.com\/playlist$/, params: ["list"] }
+  ];
+  const stringOrNull = (value) => typeof value === "string" && value ? value : null;
+  const arrayOrEmpty = (value) => Array.isArray(value) ? value : [];
+  function embedType(embed2) {
+    return typeof embed2?.$type === "string" ? embed2.$type.replace(/#view$/, "") : "";
+  }
+  function quoteIn(embed2) {
+    const type = embedType(embed2);
+    let uri2 = null;
+    if (type === "app.bsky.embed.record") uri2 = embed2.record?.uri;
+    if (type === "app.bsky.embed.recordWithMedia") uri2 = embed2.record?.record?.uri;
+    return typeof uri2 === "string" && POST_URI$1.test(uri2) ? uri2 : null;
+  }
+  function cardIn(embed2) {
+    const media = embedType(embed2) === "app.bsky.embed.recordWithMedia" ? embed2.media : embed2;
+    return embedType(media) === "app.bsky.embed.external" ? stringOrNull(media.external?.uri) : null;
+  }
+  function linkFeatures(facet) {
+    return arrayOrEmpty(facet?.features).filter((feature) => feature?.$type === LINK_FEATURE);
+  }
+  function linksIn(postView) {
+    const record = postView?.record;
+    const card = cardIn(record?.embed) ?? cardIn(postView?.embed);
+    const inText = arrayOrEmpty(record?.facets).flatMap(linkFeatures);
+    return [card, ...inText.map((feature) => feature.uri)];
+  }
+  function youtubeVideoId(host2, path, params2) {
+    if (host2 === "youtu.be") return path.split("/")[1] || null;
+    if (!YOUTUBE_HOSTS.includes(host2)) return null;
+    if (path === "/watch") return params2.get("v") || null;
+    return path.match(YOUTUBE_VIDEO_PATH)?.[1] ?? null;
+  }
+  function identifiesArticle(path) {
+    const name = path.split("/").pop();
+    const title = name.replace(/\.[a-z0-9]+$/i, "");
+    const wordCount = title.split(/[-_]+/).filter(Boolean).length;
+    const hasNumber = /\d{6}/.test(title);
+    if (SCRIPT_NAME.test(name)) return hasNumber && wordCount >= 4;
+    return wordCount >= 3 || hasNumber;
+  }
+  function isSharingParam(host2, name, value) {
+    const lower = name.toLowerCase();
+    if (SHARING_PARAMS.has(lower) || /^(?:utm|at)_/.test(lower)) return true;
+    if (lower === "s") return TWITTER_HOSTS.includes(host2);
+    if (lower === "source") return !/^\d+$/.test(value);
+    return lower === "cid" && !/\d/.test(value);
+  }
+  function distinguishingQuery(url, host2) {
+    const { searchParams } = new URL(url);
+    const kept = [...searchParams].filter(([name, value]) => !isSharingParam(host2, name, value));
+    for (const name of [...searchParams.keys()]) searchParams.delete(name);
+    for (const [name, value] of kept) searchParams.append(name, value);
+    searchParams.sort();
+    return kept.length > 0 ? `?${searchParams}` : "";
+  }
+  function isProfilePage(host2, path, searchParams) {
+    const page = host2.replace(/^(?:m|mobile)\./, "") + path;
+    const byParam = PAGES_BY_PARAM.find((entry) => entry.page.test(page));
+    if (byParam) return !byParam.params.some((name) => searchParams.get(name));
+    return PROFILE_PAGES.some((pattern) => pattern.test(page));
+  }
+  function archivedAddress({ host: host2, pathname, search }) {
+    const address = host2 === "web.archive.org" && pathname.match(ARCHIVED_ADDRESS)?.[1];
+    if (!address) return null;
+    return (/^https?:/i.test(address) ? address : `http://${address}`) + search;
+  }
+  function normalizeLink(url) {
+    let parsed;
+    try {
+      parsed = new URL(url);
+    } catch {
+      return null;
+    }
+    if (!["http:", "https:"].includes(parsed.protocol)) return null;
+    const original = archivedAddress(parsed);
+    if (original) return normalizeLink(original);
+    const host2 = parsed.host.replace(/^www\./, "");
+    if (GIF_HOSTS.some((gifHost) => host2 === gifHost || host2.endsWith(`.${gifHost}`))) return null;
+    const path = parsed.pathname.replace(/\/+$/, "");
+    const videoId = youtubeVideoId(host2, path, parsed.searchParams);
+    if (videoId) return `youtube.com/watch?v=${videoId}`;
+    if (YOUTUBE_HOSTS.includes(host2) && ["/watch", "/shorts"].includes(path)) return null;
+    if (isProfilePage(host2, path, parsed.searchParams)) return null;
+    const query = identifiesArticle(path) ? "" : distinguishingQuery(url, host2);
+    return path || query ? host2 + path + query : null;
+  }
+  function factsOf(postView) {
+    const record = postView?.record;
+    const links2 = linksIn(postView).map(normalizeLink).filter(Boolean);
+    return {
+      uri: stringOrNull(postView?.uri),
+      authorDid: stringOrNull(postView?.author?.did),
+      replyRoot: stringOrNull(record?.reply?.root?.uri),
+      replyParent: stringOrNull(record?.reply?.parent?.uri),
+      quote: quoteIn(record?.embed) ?? quoteIn(postView?.embed),
+      links: [...new Set(links2)]
+    };
+  }
+  function addTo(map, key, value) {
+    const values = map.get(key);
+    if (values) values.push(value);
+    else map.set(key, [value]);
+  }
+  function addSharer(sharers, key, did2) {
+    const accounts = sharers.get(key);
+    if (accounts) accounts.add(did2);
+    else sharers.set(key, /* @__PURE__ */ new Set([did2]));
+  }
+  function sharedKeys(sharers) {
+    return [...sharers.keys()].filter((key) => sharers.get(key).size >= MIN_SHARING_ACCOUNTS);
+  }
+  function addShared(map, sharers, topic) {
+    for (const key of sharedKeys(sharers)) addTo(map, key, topic);
+  }
+  function sharedUrls(postViews) {
+    const sharers = /* @__PURE__ */ new Map();
+    const addresses = /* @__PURE__ */ new Map();
+    for (const postView of postViews) {
+      const did2 = stringOrNull(postView?.author?.did);
+      if (!did2) continue;
+      for (const url of linksIn(postView)) {
+        const page = normalizeLink(url);
+        if (!page) continue;
+        addSharer(sharers, page, did2);
+        addTo(addresses, page, new URL(url).href);
+      }
+    }
+    const pages = sharedKeys(sharers).sort((a2, b2) => sharers.get(b2).size - sharers.get(a2).size);
+    return [...new Set(pages.flatMap((page) => addresses.get(page)))];
+  }
+  function hasOwnWords(record) {
+    const text = new TextEncoder().encode(stringOrNull(record?.text) ?? "");
+    const rest = text.slice();
+    for (const facet of arrayOrEmpty(record?.facets)) {
+      const { byteStart, byteEnd } = facet?.index ?? {};
+      if (!Number.isInteger(byteStart) || !Number.isInteger(byteEnd)) continue;
+      if (byteStart < 0 || byteStart >= byteEnd) continue;
+      if (linkFeatures(facet).length === 0) continue;
+      const linkText = new TextDecoder().decode(text.subarray(byteStart, byteEnd));
+      if (ADDRESS_TEXT.test(linkText)) rest.fill(32, byteStart, byteEnd);
+    }
+    const words = new TextDecoder().decode(rest).replace(/https?:\/\/\S+/gi, " ");
+    return /[\p{L}\p{N}]/u.test(words);
+  }
+  function isWorthListing(postView, via) {
+    if (factsOf(postView).links.length > MAX_LINKED_PAGES) return false;
+    return via !== "link" || hasOwnWords(postView?.record);
+  }
+  function buildTopicIndex(topics) {
+    const index2 = {
+      listed: /* @__PURE__ */ new Map(),
+      urisByRkey: /* @__PURE__ */ new Map(),
+      quotes: /* @__PURE__ */ new Map(),
+      links: /* @__PURE__ */ new Map()
+    };
+    const lastListAt = Math.max(...topics.map((topic) => topic.listedAt ?? -Infinity));
+    for (const { topicId, name, description, rank, listedAt, posts } of topics) {
+      const isRanked = lastListAt === -Infinity || listedAt === lastListAt;
+      const topic = { topicId, name, description, rank: isRanked ? rank : null };
+      const quoteSharers = /* @__PURE__ */ new Map();
+      const linkSharers = /* @__PURE__ */ new Map();
+      const postsByUri = new Map(posts.map((post) => [post.uri, post]));
+      for (const { uri: uri2, quote, links: links2 } of postsByUri.values()) {
+        const [, , did2, , rkey] = uri2.split("/");
+        if (!index2.listed.has(uri2)) addTo(index2.urisByRkey, rkey, uri2);
+        addTo(index2.listed, uri2, topic);
+        if (quote) addSharer(quoteSharers, quote, did2);
+        for (const link of links2) addSharer(linkSharers, link, did2);
+      }
+      addShared(index2.quotes, quoteSharers, topic);
+      addShared(index2.links, linkSharers, topic);
+    }
+    return index2;
+  }
+  function compareTags(a2, b2) {
+    if (a2.reason === "listed" !== (b2.reason === "listed")) return a2.reason === "listed" ? -1 : 1;
+    return (a2.rank ?? Number.MAX_VALUE) - (b2.rank ?? Number.MAX_VALUE);
+  }
+  function toTags(matches) {
+    const tags = /* @__PURE__ */ new Map();
+    for (const [reason, topics] of matches) {
+      for (const topic of topics ?? []) {
+        if (!tags.has(topic.topicId)) tags.set(topic.topicId, { ...topic, reason });
+      }
+    }
+    return [...tags.values()].sort(compareTags);
+  }
+  function continuesThread(facts, rootFacts) {
+    return Boolean(
+      rootFacts?.uri && facts.replyRoot === rootFacts.uri && facts.authorDid && facts.authorDid === rootFacts.authorDid
+    );
+  }
+  function tagsForFacts(facts, index2, { rootFacts } = {}) {
+    return toTags([
+      ["listed", index2.listed.get(facts.uri)],
+      ["thread", index2.listed.get(facts.replyRoot)],
+      ["thread", index2.listed.get(facts.replyParent)],
+      ["quote", index2.listed.get(facts.quote)],
+      ["quote", index2.quotes.get(facts.quote)],
+      ...facts.links.map((link) => ["link", index2.links.get(link)]),
+      ["continues", continuesThread(facts, rootFacts) ? tagsForFacts(rootFacts, index2) : []]
+    ]);
+  }
+  function tagsForId(rkey, index2, authorDid) {
+    const uris = index2.urisByRkey.get(rkey) ?? [];
+    return toTags(
+      uris.filter((uri2) => !authorDid || uri2.startsWith(`at://${authorDid}/`)).map((uri2) => ["listed", index2.listed.get(uri2)])
+    );
+  }
+  const COMMON = new Set(
+    "about actually after again against ain't almost already also always another anyone anything aren't around away back because been before being best better between both came can't cannot come could couldn't didn't does doesn't doing don't done down each either else even ever every everyone everything feel find first from getting give goes going gonna good great hadn't happen hasn't have haven't having he's here hers herself himself http https i'll i'm i've into isn't it's itself just keep know last least less let's like literally little long look looks lots made make makes making many maybe mean might more most much must myself need never next nothing now okay once only other others ours over people please pretty probably quite rather really right said same says seem seems seen shall she's should shouldn't since some someone something still stop such sure take than thank thanks that that's their theirs them themselves then there there's these they they're they've thing things think this those though through time today together told tomorrow tonight took under until upon used very want wants wasn't we'll we're we've well went were weren't what what's when where which while who's whole whom whose will wish with within without won't would wouldn't yeah year years yesterday you're you've your yours yourself".split(" ")
+  );
+  const ADDRESSES = /https?:\/\/\S+|\S+\.(?:com|org|net|gov|edu|co|uk|app|io|social)(?:\/\S*)?|\S+…/giu;
+  const WORD = /[\p{L}\p{M}\p{N}']{4,}/gu;
+  const MAX_TOPICS = 25;
+  const ALL_POSTS = 2500;
+  const PRIOR_SHARE = 4e-3;
+  const PRIOR_POSTS = 200;
+  const MIN_POSTS = 4;
+  const MIN_SHARE_HERE = 0.25;
+  const NAMED_WEIGHT = 0.8;
+  const NAMED_PART = 0.1;
+  function plainText(text) {
+    return String(text ?? "").replace(ADDRESSES, " ");
+  }
+  function wordsOf$1(text) {
+    const words = plainText(text).toLowerCase().replace(/’/g, "'").match(WORD) ?? [];
+    const telling = words.filter((word) => !COMMON.has(word));
+    return [
+      ...new Set(
+        telling.map((word) => word.replace(/'s?$/, "").replace(/(?<=\p{L}{4})(?<!s)s$/u, ""))
+      )
+    ];
+  }
+  function countWords(docs) {
+    const counts = /* @__PURE__ */ new Map();
+    for (const word of docs.flat()) counts.set(word, (counts.get(word) ?? 0) + 1);
+    return counts;
+  }
+  class WordBackground {
+    constructor() {
+      this.topics = /* @__PURE__ */ new Map();
+    }
+    /**
+     * @param {string} topicId
+     * @param {string[][]} docs the words of each of its posts
+     */
+    note(topicId, docs) {
+      this.topics.delete(topicId);
+      this.topics.set(topicId, { counts: countWords(docs), total: docs.length });
+      for (const oldest of this.topics.keys()) {
+        if (this.topics.size <= MAX_TOPICS) break;
+        this.topics.delete(oldest);
+      }
+    }
+    /**
+     * How common a word is outside a topic.
+     * @param {string} topicId
+     * @param {object[]} trends all Trends now
+     * @returns {(word: string) => number} its share of the posts there, from 0 to 1
+     */
+    outside(topicId, trends) {
+      const others = [...this.topics].filter(([id2]) => id2 !== topicId).map(([, topic]) => topic);
+      const named = trends.filter((trend) => trend.topicId !== topicId).map(namedWords);
+      others.push({ counts: countWords(named), total: named.length });
+      const total = others.reduce((sum, topic) => sum + topic.total, 0);
+      return (word) => {
+        const count2 = others.reduce((sum, { counts }) => sum + (counts.get(word) ?? 0), 0);
+        return (count2 + PRIOR_SHARE * PRIOR_POSTS) / (total + PRIOR_POSTS);
+      };
+    }
+  }
+  function namedWords({ name, description }) {
+    return wordsOf$1(`${name} ${description ?? ""}`);
+  }
+  function keywordsOf(trend, docs, outside) {
+    const keywords = /* @__PURE__ */ new Map();
+    const counts = countWords(docs);
+    for (const [word, count2] of counts) {
+      const everywhere = count2 + outside(word) * ALL_POSTS;
+      if (count2 < MIN_POSTS || count2 / everywhere <= MIN_SHARE_HERE) continue;
+      const weight = count2 / docs.length * Math.log(ALL_POSTS / everywhere);
+      if (weight > 0) keywords.set(word, weight);
+    }
+    for (const word of namedWords(trend)) {
+      const part = (counts.get(word) ?? 0) / docs.length;
+      const weight = NAMED_WEIGHT * Math.min(1, part / NAMED_PART);
+      if (weight > 0) keywords.set(word, (keywords.get(word) ?? 0) + weight);
+    }
+    return keywords;
+  }
+  const HOUR_MS$2 = 60 * 60 * 1e3;
+  const HALF_LIFE_MS = 4 * HOUR_MS$2;
+  const MIN_QUOTING = 4;
+  const MIN_SHARING = 5;
+  const MIN_SOURCE_LENGTH = 25;
+  const MIN_SOURCE_FIT = 0.8;
+  const SOURCE_MS = 6 * HOUR_MS$2;
+  const MIN_LENGTH = 60;
+  const GOOD_LENGTH = 140;
+  const UNFIT_PART = 0.35;
+  const MIN_REACTIONS = 3;
+  const MAX_LIKENESS = 0.38;
+  const MIN_COMPARED = 6;
+  const SOME_FOLLOWERS = 1e3;
+  const FOLLOWED_BONUS = 0.4;
+  const MIN_CLEAR_PART = 0.4;
+  const MIN_NAMED = 2;
+  const RECENT_MS = 2 * HOUR_MS$2;
+  const MIN_CURRENT = 5;
+  const MIN_CURRENT_PART = 0.1;
+  const MIN_SUMMARY_WORDS = 3;
+  const MAX_SOURCES = 5;
+  const VIEW_RECORD = "app.bsky.embed.record#viewRecord";
+  function quotedView(post) {
+    const { record } = post.embed ?? {};
+    const view = record?.record ?? record;
+    if (view?.$type !== VIEW_RECORD || !view.uri?.includes("/app.bsky.feed.post/")) return null;
+    return view.value && view.author ? view : null;
+  }
+  function textOf$1(post) {
+    const text = (post.record ?? post.value)?.text;
+    return typeof text === "string" ? text : "";
+  }
+  function attachedText(post) {
+    const embed2 = post.embed ?? post.embeds?.[0];
+    const media = embed2?.media ?? embed2;
+    const alts = (media?.images ?? []).map(({ alt }) => alt);
+    return [media?.external?.title, media?.external?.description, ...alts].filter(Boolean).join(" ");
+  }
+  function linkTitle(post) {
+    const embed2 = post.embed ?? post.embeds?.[0];
+    return (embed2?.media ?? embed2)?.external?.title ?? "";
+  }
+  const hasLabels = (post) => post.labels?.length > 0;
+  function postWords(post) {
+    const quoted = quotedView(post);
+    return wordsOf$1([textOf$1(post), attachedText(post), quoted ? textOf$1(quoted) : ""].join(" "));
+  }
+  function standardized(values) {
+    const mean = values.reduce((sum, v2) => sum + v2, 0) / values.length;
+    const variance = values.reduce((sum, v2) => sum + (v2 - mean) ** 2, 0) / values.length;
+    return values.map((v2) => (v2 - mean) / (Math.sqrt(variance) || 1));
+  }
+  function likeness(a2, b2) {
+    const words = new Set(b2);
+    const length2 = Math.max(MIN_COMPARED, Math.min(a2.length, b2.length));
+    return a2.filter((word) => words.has(word)).length / length2;
+  }
+  function tally(posts, keysOf, nowMs) {
+    const found = /* @__PURE__ */ new Map();
+    for (const post of posts) {
+      const age = Math.max(0, nowMs - Date.parse(post.indexedAt)) || 0;
+      for (const key of keysOf(post)) {
+        const entry = found.get(key) ?? { key, by: /* @__PURE__ */ new Set(), score: 0, posts: [] };
+        entry.posts.push(post);
+        if (!entry.by.has(post.author.did)) entry.score += 0.5 ** (age / HALF_LIFE_MS);
+        entry.by.add(post.author.did);
+        found.set(key, entry);
+      }
+    }
+    return [...found.values()].sort((a2, b2) => b2.score - a2.score);
+  }
+  function quotedMost(posts, nowMs) {
+    const views = /* @__PURE__ */ new Map();
+    const quotes = (post) => {
+      const view = quotedView(post);
+      if (!view || view.author.did === post.author.did || hasLabels(view)) return [];
+      views.set(view.uri, view);
+      return [view.uri];
+    };
+    return tally(posts, quotes, nowMs).filter(({ by }) => by.size >= MIN_QUOTING).slice(0, MAX_SOURCES).map(({ key, score }) => ({ post: views.get(key), score }));
+  }
+  function sharedPage(posts, nowMs) {
+    const links2 = tally(posts, (post) => factsOf(post).links, nowMs);
+    return links2.find(({ by }) => by.size >= MIN_SHARING);
+  }
+  function pickPosts(trend, posts, { count: count2, nowMs, outside, canShow, accountOf }) {
+    if (posts.length === 0) return [];
+    const docs = posts.map(postWords);
+    const keywords = keywordsOf(trend, docs, outside);
+    const fitOf = (words) => words.reduce((sum, word) => sum + (keywords.get(word) ?? 0), 0);
+    const items = scored(posts, docs, { fitOf, accountOf });
+    const main = mainPick(trend, posts, items, { nowMs, fitOf, canShow, docs });
+    const current2 = main && isCurrent(trend, main.post) ? null : currentPick(trend, items, nowMs);
+    const picks = [current2, main].filter(Boolean).slice(0, count2);
+    if (picks.length === 2 && main.post.uri === current2.post.uri) picks.pop();
+    if (picks.length === 0) return [];
+    const chosen = picks.map(({ post }) => ({ words: wordsOf$1(textOf$1(post)), did: post.author.did }));
+    const fits = items.map(({ fit }) => fit).sort((a2, b2) => a2 - b2);
+    const leastFit = fits[Math.floor(items.length * UNFIT_PART)];
+    const pool = items.filter(
+      ({ post, length: length2, fit }) => length2 >= MIN_LENGTH && fit >= leastFit && !hasLabels(post) && picks.every((pick) => pick.post.uri !== post.uri) && (post.likeCount ?? 0) + (post.replyCount ?? 0) >= MIN_REACTIONS
+    );
+    while (picks.length < count2) {
+      let best = null;
+      let bestScore = -Infinity;
+      for (const item of pool) {
+        if (chosen.some(({ did: did2 }) => did2 === item.post.author.did)) continue;
+        const alike = Math.max(...chosen.map(({ words }) => likeness(item.words, words)));
+        const score = item.liveliness - 3 * alike;
+        if (alike > MAX_LIKENESS || score <= bestScore) continue;
+        best = item;
+        bestScore = score;
+      }
+      if (!best) break;
+      picks.push({ post: best.post, label: "" });
+      chosen.push({ words: best.words, did: best.post.author.did });
+    }
+    return picks;
+  }
+  function scored(posts, docs, { fitOf, accountOf }) {
+    const items = posts.map((post, i2) => {
+      const words = wordsOf$1(textOf$1(post));
+      const account = accountOf(post.author.did);
+      const {
+        likeCount = 0,
+        repostCount = 0,
+        replyCount = 0,
+        quoteCount = 0,
+        bookmarkCount = 0
+      } = post;
+      return {
+        post,
+        words,
+        length: plainText(textOf$1(post)).trim().length,
+        // What it only quotes or links to counts less than what it says itself
+        fit: fitOf(words) + 0.35 * fitOf(docs[i2]),
+        // Talked about, for how much it is liked
+        talk: Math.log((replyCount + 2 * quoteCount + 2 * bookmarkCount + 1) / (likeCount + 20)),
+        // Liked, for how many would see it anyway
+        reach: Math.log(
+          (likeCount + 2 * repostCount + 3) / Math.sqrt((account?.followers ?? SOME_FOLLOWERS) + 200)
+        ),
+        notice: Math.log(1 + likeCount + replyCount),
+        bonus: account?.isFollowed ? FOLLOWED_BONUS : 0
+      };
+    });
+    const fit = standardized(items.map((item) => Math.log(1 + item.fit)));
+    const talk = standardized(items.map((item) => item.talk));
+    const reach = standardized(items.map((item) => item.reach));
+    const notice = standardized(items.map((item) => item.notice));
+    return items.map((item, i2) => {
+      const { post, length: length2, bonus } = item;
+      const substance = Math.min(1, length2 / GOOD_LENGTH);
+      const isVerified = post.author.verification?.verifiedStatus === "valid";
+      return {
+        ...item,
+        liveliness: 0.7 * talk[i2] + 0.6 * reach[i2] + 0.6 * notice[i2] + 0.7 * fit[i2] + substance + bonus,
+        information: 1.3 * fit[i2] + 0.5 * notice[i2] + (linkTitle(post) ? 0.7 : 0) + (isVerified ? 0.5 : 0) + substance + bonus
+      };
+    });
+  }
+  function isCurrent(trend, post) {
+    const words = new Set(postWords(post));
+    const has = (named) => named.filter((word) => words.has(word)).length;
+    const name = namedWords({ name: trend.name });
+    const all = namedWords(trend);
+    const isNamed = has(name) >= Math.max(Math.min(2, name.length), name.length / 2);
+    return isNamed || has(name) > 0 && has(all) >= MIN_SUMMARY_WORDS;
+  }
+  function currentPick(trend, items, nowMs) {
+    const isRecent = ({ post }) => nowMs - Date.parse(post.indexedAt) <= RECENT_MS;
+    const isAbout = ({ post }) => isCurrent(trend, post);
+    const partOf = (list) => list.filter(isAbout).length / (list.length || 1);
+    const recent = items.filter(isRecent);
+    const before = items.filter((item) => !isRecent(item));
+    const about = recent.filter(isAbout);
+    const accounts = new Set(about.map(({ post }) => post.author.did));
+    if (accounts.size < MIN_CURRENT || partOf(recent) < MIN_CURRENT_PART) return null;
+    if (before.length === 0 || partOf(before) > partOf(recent) / 2) return null;
+    const [best] = about.filter(({ post, length: length2 }) => length2 >= MIN_LENGTH && !hasLabels(post)).sort((a2, b2) => b2.information - a2.information);
+    return best ? { post: best.post, label: "" } : null;
+  }
+  function mainPick(trend, posts, items, { nowMs, fitOf, canShow, docs }) {
+    const source = quotedMost(posts, nowMs).find(({ post: post2 }) => {
+      const attached = attachedText(post2);
+      const isTelling = Math.max(textOf$1(post2).length, attached.length) >= MIN_SOURCE_LENGTH;
+      const fit = fitOf(wordsOf$1(`${textOf$1(post2)} ${attached}`));
+      return isTelling && fit >= MIN_SOURCE_FIT && canShow(post2);
+    });
+    const page = sharedPage(posts, nowMs);
+    const best = (among) => items.filter(({ post: post2 }) => among(post2) && !hasLabels(post2)).sort((a2, b2) => b2.information - a2.information)[0]?.post;
+    const sharing = page && best((post2) => page.posts.includes(post2));
+    if (source && (!sharing || source.score >= page.score)) {
+      const sinceStart = Date.parse(source.post.value.createdAt) - Date.parse(trend.startedAt);
+      const label = Math.abs(sinceStart) <= SOURCE_MS ? "Source" : "Most quoted";
+      return { post: source.post, label };
+    }
+    if (sharing) return { post: sharing, label: "Shared article" };
+    if (!isClear(trend, docs)) return null;
+    const isLong = new Set(
+      items.filter(({ length: length2 }) => length2 >= MIN_LENGTH).map(({ post: post2 }) => post2)
+    );
+    const post = best((candidate) => isLong.has(candidate));
+    return post ? { post, label: "" } : null;
+  }
+  function isClear(trend, docs) {
+    return [trend, { name: trend.earlierName ?? "" }].some((subject) => {
+      const named = new Set(namedWords(subject));
+      const needed = Math.min(MIN_NAMED, named.size);
+      const telling = docs.filter((words) => words.filter((w2) => named.has(w2)).length >= needed);
+      return needed > 0 && telling.length / docs.length >= MIN_CLEAR_PART;
+    });
+  }
+  const MAX_PICKS = 5;
+  const KEEP_MS = 10 * 60 * 1e3;
+  const RETRY_MS$1 = 60 * 1e3;
+  const ACCOUNTS_PER_REQUEST = 25;
+  const MAX_ACCOUNT_REQUESTS = 4;
+  class TopicPosts {
+    /**
+     * @param {object} options
+     * @param {object} options.source from `createTopicSource`
+     * @param {() => object[]} options.getTrends all Trends now
+     * @param {(trend: object) => string} options.earlierName what a topic was called before, or ''
+     * @param {(handle: string) => boolean} options.isTimedOut whether the reader has put an author in
+     *   a timeout
+     * @param {() => void} options.onRead called once the posts of a topic have been read
+     * @param {{setTimeout: Function, clearTimeout: Function, now: () => number}} [options.timers]
+     * @param {{isHidden: () => boolean, onChange: Function}} [options.visibility]
+     */
+    constructor({
+      source,
+      getTrends,
+      earlierName,
+      isTimedOut,
+      onRead,
+      timers = REAL_TIMERS,
+      visibility = REAL_VISIBILITY
+    }) {
+      this.source = source;
+      this.getTrends = getTrends;
+      this.earlierName = earlierName;
+      this.isTimedOut = isTimedOut;
+      this.onRead = onRead;
+      this.timers = timers;
+      this.visibility = visibility;
+      this.background = new WordBackground();
+      this.wanted = [];
+      this.read = /* @__PURE__ */ new Map();
+      this.isReading = false;
+      visibility.onChange(() => this._readNext());
+    }
+    /**
+     * Say which topics' posts are needed, in this order, in place of those asked for before.
+     * @param {string[]} topicIds
+     */
+    want(topicIds) {
+      this.wanted = topicIds;
+      const names = new Map(this.getTrends().map(({ topicId, name }) => [topicId, name]));
+      for (const [topicId, entry] of this.read) {
+        const age = this.timers.now() - entry.at;
+        if (age < 0 || age >= (entry.posts ? KEEP_MS : RETRY_MS$1)) this.read.delete(topicId);
+        else if (isOtherSubject(entry.name, names.get(topicId) ?? "")) entry.isOld = true;
+      }
+      this._readNext();
+    }
+    /**
+     * The posts of a topic, in the order to show them in; none before they are read.
+     * @param {string} topicId
+     * @returns {{uri: string, href: string, label: string, author: string, text: string}[]}
+     */
+    get(topicId) {
+      const posts = this.read.get(topicId)?.posts ?? [];
+      return posts.filter(({ handle: handle2 }) => !this.isTimedOut(handle2));
+    }
+    // Internals
+    _canRead(topicId) {
+      return this.wanted.includes(topicId) && !this.visibility.isHidden() && !this.source.isRateLimited();
+    }
+    async _readNext() {
+      if (this.isReading) return;
+      const trends = this.getTrends();
+      const trend = this.wanted.filter((id2) => (this.read.get(id2)?.isOld ?? true) && this._canRead(id2)).map((id2) => trends.find(({ topicId: topicId2 }) => topicId2 === id2)).find(Boolean);
+      if (!trend) return;
+      const { topicId } = trend;
+      this.isReading = true;
+      let posts = null;
+      try {
+        posts = await this._choose(trend);
+      } catch (error) {
+        console.warn("Reading the posts of a topic failed:", topicId, error);
+      }
+      this.isReading = false;
+      if (posts !== void 0) {
+        this.read.set(topicId, { posts, at: this.timers.now(), name: trend.name, isOld: false });
+        if (posts) this.onRead();
+      }
+      this._readNext();
+    }
+    /** The posts to show for a topic, or undefined if it isn't needed any more, or can't go on. */
+    async _choose(trend) {
+      const { source, background } = this;
+      const { topicId } = trend;
+      if (!await source.ready()) throw new Error("Not logged in");
+      if (!this._canRead(topicId)) return void 0;
+      const views = await source.getViews(topicId);
+      if (!this._canRead(topicId)) return void 0;
+      const whole = views.filter(({ author, record }) => author && record);
+      const nowMs = this.timers.now();
+      const accounts = await this._readAccounts(whole, nowMs);
+      const canShow = (post) => source.canShow(post) && !this.isTimedOut(post.author.handle);
+      const shown = whole.filter(canShow);
+      const named = { ...trend, earlierName: this.earlierName(trend) };
+      const picks = pickPosts(named, shown, {
+        count: MAX_PICKS,
+        nowMs,
+        outside: background.outside(topicId, this.getTrends()),
+        canShow,
+        accountOf: (did2) => accounts.get(did2)
+      });
+      background.note(topicId, shown.map(postWords));
+      return picks.map(({ post, label }) => ({
+        uri: post.uri,
+        href: safeAppPath(postPathOfUri(post.uri)),
+        label,
+        author: post.author.displayName?.trim() || post.author.handle,
+        handle: post.author.handle,
+        text: shortText(textOf$1(post)) || shortText(linkTitle(post))
+      }));
+    }
+    /** What is known of the authors, those of the posts quoted most first. Some can be missing. */
+    async _readAccounts(views, nowMs) {
+      const posts = [...quotedMost(views, nowMs).map(({ post }) => post), ...views];
+      const dids = [...new Set(posts.map(({ author }) => author.did))];
+      const batches = [];
+      for (let i2 = 0; i2 < MAX_ACCOUNT_REQUESTS; i2++) {
+        batches.push(dids.slice(i2 * ACCOUNTS_PER_REQUEST, (i2 + 1) * ACCOUNTS_PER_REQUEST));
+      }
+      const answers = await Promise.allSettled(
+        batches.filter((batch) => batch.length > 0).map((batch) => this.source.getAccounts(batch))
+      );
+      return new Map(answers.flatMap(({ value }) => [...value ?? []]));
+    }
   }
   const svgToDataUrl = (svg2) => `data:image/svg+xml,${encodeURIComponent(svg2.trim())}`;
   const BELL_PATH = "M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9Z";
@@ -84521,7 +85332,7 @@ ${hint}`;
       handle: handle2 ? `@${handle2}` : "",
       snippet: snippet || "",
       time: relativeTime(at2, nowMs),
-      atMs: timeOf$3(at2),
+      atMs: timeOf$4(at2),
       isRead
     };
   }
@@ -84797,7 +85608,7 @@ ${hint}`;
     );
   }
   function newsGroups(news, subjectOf, nowMs) {
-    const items = [...news].sort((a2, b2) => timeOf$3(b2.at) - timeOf$3(a2.at));
+    const items = [...news].sort((a2, b2) => timeOf$4(b2.at) - timeOf$4(a2.at));
     const ofKinds = (...kinds) => items.filter(({ kind }) => kinds.includes(kind));
     const bySubject = /* @__PURE__ */ new Map();
     for (const item of ofKinds("like", "repost")) {
@@ -85164,7 +85975,7 @@ ${hint}`;
     answers: ANSWERS_SVG
   };
   const TASK_ICONS = { ...TITLE_ICONS, thread: FILLED_BELL_SVG, topic: "#" };
-  function taskHtml(group, { isCurrent }) {
+  function taskHtml(group, { isCurrent: isCurrent2 }) {
     const { key, kind, title, name, by, snippet, names, unread } = group;
     const words = snippet || names;
     const fullTitle = TITLE_ICONS[kind] ? titleAndNames({ title, snippet: words }) : title;
@@ -85174,7 +85985,7 @@ ${hint}`;
     );
     const icon = TASK_ICONS[kind];
     const text = (name || words || shownTitle).replace(/^https?:\/\/(www\.)?(?=\S)/i, "");
-    return `<button type="button" class="bsky-nav-bar-task${kindClass(group)}" data-bar-task="${escapeHtml(key)}" title="${tooltip}" aria-label="${label}"${isCurrent ? ' aria-current="true"' : ""}><span class="bsky-nav-bar-task-icon" aria-hidden="true">${icon}</span>` + span("task-text", text) + span("task-count", String(unread)) + "</button>";
+    return `<button type="button" class="bsky-nav-bar-task${kindClass(group)}" data-bar-task="${escapeHtml(key)}" title="${tooltip}" aria-label="${label}"${isCurrent2 ? ' aria-current="true"' : ""}><span class="bsky-nav-bar-task-icon" aria-hidden="true">${icon}</span>` + span("task-text", text) + span("task-count", String(unread)) + "</button>";
   }
   function moreTasksHtml(count2) {
     const label = `${count2} more with news`;
@@ -96493,13 +97304,17 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
      *   null if it is gone, or undefined if it can't be shown
      * @param {(item: object) => boolean} options.isOpen whether the item's post is open in the panel
      * @param {() => void} options.focusPanel gives the panel's current item the keyboard focus back
+     * @param {(isActive: boolean) => void} [options.onToggle] called as a post is to show, and once
+     *   there is none
      */
-    constructor({ panel, itemOf, load, isOpen, focusPanel }) {
+    constructor({ panel, itemOf, load, isOpen, focusPanel, onToggle = () => {
+    } }) {
       this.panel = panel;
       this.itemOf = itemOf;
       this.load = load;
       this.isOpen = isOpen;
       this.focusPanel = focusPanel;
+      this.onToggle = onToggle;
       this.item = null;
       this.nextId = null;
       this.timer = null;
@@ -96537,18 +97352,29 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
     }
     hide() {
       this._wait();
+      const wasActive = this.item !== null;
       this.item = null;
       this._empty();
+      if (wasActive) this.onToggle(false);
+    }
+    /** Show the post of an item without the mouse, once the keyboard focus has come to it. */
+    showFor(item) {
+      if (item.id !== this.item?.id) this._show(item);
     }
     /** After the panel has changed: hide the post if its row is gone, or shows the post itself. */
     update() {
+      if (this.nextId !== null && !this._rowOf(this.nextId)) this._wait();
       if (!this.item) return;
       if (!this._row() || this.isOpen(this.item)) this.hide();
       else this._place();
     }
     /** Whether the post stays wherever the mouse goes: its video plays or a menu is open from it. */
     isHeld() {
-      return this.isPlaying() || this._hasMenu();
+      return this.isPlaying() || this.hasMenu();
+    }
+    /** Whether a menu is open from the post. */
+    hasMenu() {
+      return isRepostMenuOpenFrom(this.el) || this.el.contains(watchMenuAnchor());
     }
     /** Whether there is a video in the post that was started, also if it is paused now. */
     isPlaying() {
@@ -96600,9 +97426,6 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       return true;
     }
     // Internals
-    _hasMenu() {
-      return isRepostMenuOpenFrom(this.el) || this.el.contains(watchMenuAnchor());
-    }
     /** Leave the keyboard focus in the panel, if it is there as the post is pressed. */
     _keepFocus() {
       let isPressed = false;
@@ -96610,7 +97433,7 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
         "pointerdown",
         ({ target: target2 }) => {
           isPressed = this.el.contains(target2);
-          if (this._hasMenu()) return;
+          if (this.hasMenu()) return;
           if (isPressed && !this.hasFocus()) {
             this.isPanelFocus = this.panel.contains(document.activeElement);
           }
@@ -96624,7 +97447,7 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
           if (!isPressed) return;
           isPressed = false;
           window.setTimeout(() => {
-            if (document.activeElement === document.body && !this._hasMenu()) this._giveBackFocus();
+            if (document.activeElement === document.body && !this.hasMenu()) this._giveBackFocus();
           }, 0);
         },
         true
@@ -96636,7 +97459,7 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
         if (!target2.matches("video")) this._giveBackFocus();
       });
       document.addEventListener("focusin", ({ target: target2 }) => {
-        const isHere = this.panel.contains(target2) || this.el.contains(target2) || this._hasMenu();
+        const isHere = this.panel.contains(target2) || this.el.contains(target2) || this.hasMenu();
         const isRepost = target2.closest(`[role="menu"], ${NATIVE_REPOST_SELECTOR}`);
         if (this.item && !isHere && !isRepost) this.hide();
       });
@@ -96653,7 +97476,10 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       if (hadFocus) this._giveBackFocus();
     }
     _row() {
-      return this.panel.querySelector(`[data-bar-key="${window.CSS.escape(this.item.id)}"]`);
+      return this._rowOf(this.item.id);
+    }
+    _rowOf(id2) {
+      return this.panel.querySelector(`[data-bar-key="${window.CSS.escape(id2)}"]`);
     }
     /** Call back later, in place of what was to happen before; without arguments nothing will. */
     _wait(callback = null, ms2 = 0, nextId = null) {
@@ -96691,6 +97517,7 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       this._wait();
       this._empty();
       this.item = item;
+      this.onToggle(true);
       const html = await this.load(postOf(item));
       if (this.item !== item || this.isOpen(item) || !this._row()) return;
       if (html) {
@@ -96967,15 +97794,20 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
   const DEFAULT_SECONDS = 5;
   const MIN_SECONDS = 2;
   const MAX_SECONDS = 60;
+  const MAX_POSTS$1 = 5;
   function hasTopicsBar(config2) {
     return Boolean(config2.get("topicsBar") && config2.get("trendingTopics"));
   }
-  function tickerTopics(trends, { isHidden: isHidden2, isNew, isWatched }) {
+  function hasTopicPosts(config2) {
+    return hasTopicsBar(config2) && tickerPosts(config2.get("topicsBarPosts")) > 0;
+  }
+  function tickerTopics(trends, { isHidden: isHidden2, isNew, isWatched, earlierName }) {
     return trends.filter(({ topicId }) => !isHidden2(topicId)).sort((a2, b2) => a2.rank - b2.rank).map((trend) => ({
       topicId: trend.topicId,
       ...trendFields(trend),
       isNew: isNew(trend.topicId),
       isWatched: isWatched(trend.topicId),
+      earlier: earlierName(trend),
       trend
     })).sort((a2, b2) => b2.isNew - a2.isNew);
   }
@@ -96990,6 +97822,9 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
   function tickerSeconds(value) {
     const seconds = Number(value) || DEFAULT_SECONDS;
     return Math.min(MAX_SECONDS, Math.max(MIN_SECONDS, seconds));
+  }
+  function tickerPosts(value) {
+    return Math.min(MAX_POSTS$1, Math.max(0, Math.floor(Number(value) || 0)));
   }
   const GROUP = { key: "topics", kind: "topics" };
   const topicItemId = (topicId) => `topic:${topicId}`;
@@ -97267,18 +98102,355 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       }, leftMs);
     }
   }
-  const LINK_CLASS = "bsky-nav-bar-topic";
-  const TICKER_SELECTOR = `:is(.${LINK_CLASS}, .bsky-nav-bar-topics button)`;
-  const HINT_ID = "bsky-nav-bar-topic-hint";
   const DESCRIPTION_CLASS = "bsky-nav-bar-topic-description";
-  const REDUCED_CLASS = "bsky-nav-bar-topics-still";
   const SCROLL_PX_PER_MS = 40 / 1e3;
   const START_MS = 2e3;
   const START_MS_PER_CHARACTER = 50;
   const MAX_START_MS = 5e3;
   const END_MS = 2500;
   const ROLL_MS = 300;
+  function addNode(tag, className, parent) {
+    const node = document.createElement(tag);
+    node.className = className;
+    parent.append(node);
+    return node;
+  }
+  class RollingLine {
+    /**
+     * @param {HTMLElement} link what it is in, which has all of a text that is cut as its tooltip
+     * @param {object} options
+     * @param {() => void} options.onOver called once `isOver` may have become true
+     * @param {boolean} [options.isMarkFirst] whether the mark is before the name, not after it
+     * @param {object} options.timers
+     */
+    constructor(link, { onOver, isMarkFirst = false, timers }) {
+      this.link = link;
+      this.onOver = onOver;
+      this.seconds = 0;
+      this.isReduced = false;
+      this.isPaused = false;
+      this.isShown = false;
+      this.overflow = 0;
+      this.scroll = null;
+      this.roll = null;
+      this.measureFrame = null;
+      this.shownTimer = new PausableTimer(timers, () => this._check());
+      this.edgeTimer = new PausableTimer(timers, () => {
+        if (this.scroll) this._check();
+        else this._scrollFrom(0);
+      });
+      this.view = addNode("span", "bsky-nav-bar-topic-view", link);
+      this.item = addNode("span", "bsky-nav-bar-topic-item", this.view);
+      this.name = addNode("strong", "bsky-nav-bar-topic-name", this.item);
+      this.mark = addNode("span", "bsky-nav-bar-topic-new", this.item);
+      if (isMarkFirst) this.name.before(this.mark);
+      this.clip = addNode("span", "bsky-nav-bar-topic-clip", this.item);
+      this.description = addNode("span", DESCRIPTION_CLASS, this.clip);
+      const observer = new window.ResizeObserver(() => {
+        this.measureFrame ??= window.requestAnimationFrame(() => {
+          this.measureFrame = null;
+          this._measure();
+        });
+      });
+      observer.observe(this.clip);
+      observer.observe(this.description);
+    }
+    /**
+     * Whether it has been shown for its time and all of it was to be seen.
+     * @returns {boolean} false while it is paused or rolls in
+     */
+    get isOver() {
+      const isRead = this.overflow === 0 || this._isScrolled() && this.edgeTimer.isDone;
+      return this.isShown && !this.roll && !this.isPaused && this.shownTimer.isDone && isRead;
+    }
+    /**
+     * @param {object} options
+     * @param {number} options.seconds how long each is shown at least
+     * @param {boolean} options.isReduced whether nothing may move
+     */
+    set({ seconds, isReduced }) {
+      this.seconds = seconds;
+      this.isReduced = isReduced;
+    }
+    /**
+     * Show the next one from its start. While paused only what the reader asks for rolls, as one can go
+     * at any time.
+     * @param {{name: string, mark: string, text: string}} content
+     * @param {{isRolling?: boolean, isAsked?: boolean, by?: number}} [options] `isAsked`: by a key. `by`
+     *   -1: it is the one before, and comes from above
+     */
+    show(content, { isRolling = true, isAsked = false, by = 1 } = {}) {
+      this._endRoll();
+      const mayRoll = isRolling && (isAsked || !this.isPaused);
+      const leaving = mayRoll && this.isShown && !this.isReduced;
+      const copy = leaving ? this._copyItem() : null;
+      this._stop();
+      this.isShown = true;
+      this._fill(content);
+      if (copy) this._rollIn(copy, by);
+      else this.restart();
+    }
+    /** Bring the one shown up to date; its timing goes on. */
+    refresh(content) {
+      this.shownTimer.setDuration(this.seconds * 1e3);
+      this._fill(content);
+      if (this.roll && this.isReduced) {
+        this._endRoll();
+        this.restart();
+      } else {
+        this._measure();
+        this._apply();
+      }
+    }
+    /** Start the time of the one that is in place now. */
+    restart() {
+      this.shownTimer.reset(this.seconds * 1e3);
+      this._resetScroll();
+      this._measure();
+      this._apply();
+    }
+    /** End all that moves or waits, and show nothing. */
+    clear() {
+      this._stop();
+      this.isShown = false;
+    }
+    /** Hold what is shown, or go on from there. */
+    setPaused(isPaused) {
+      this.isPaused = isPaused;
+      this._apply();
+    }
+    // Internals
+    _stop() {
+      this._endRoll();
+      this.shownTimer.reset(this.seconds * 1e3);
+      this._resetScroll();
+    }
+    _resetScroll() {
+      this.scroll?.cancel();
+      this.scroll = null;
+      this.overflow = 0;
+      const nameMs = this.name.textContent.length * START_MS_PER_CHARACTER;
+      this.edgeTimer.reset(Math.min(START_MS + nameMs, MAX_START_MS));
+    }
+    /** A copy of what is shown, scrolled as far as it is. */
+    _copyItem() {
+      const copy = this.item.cloneNode(true);
+      copy.setAttribute("aria-hidden", "true");
+      copy.classList.add("bsky-nav-bar-topic-leaving");
+      const { transform } = window.getComputedStyle(this.description);
+      copy.querySelector(`.${DESCRIPTION_CLASS}`).style.transform = transform;
+      return copy;
+    }
+    /** A roll ends also while paused: half a line would be no use to the reader. */
+    _rollIn(leaving, by) {
+      this.view.append(leaving);
+      const move = (el, from2, to) => el.animate(
+        { transform: [`translateY(${from2})`, `translateY(${to})`] },
+        { duration: ROLL_MS, easing: "ease-in-out", fill: "both" }
+      );
+      const roll = {
+        leaving,
+        animations: [
+          move(leaving, "0", by < 0 ? "100%" : "-100%"),
+          move(this.item, by < 0 ? "-100%" : "100%", "0")
+        ]
+      };
+      this.roll = roll;
+      roll.animations[1].onfinish = () => {
+        if (this.roll !== roll) return;
+        this._endRoll();
+        this.restart();
+      };
+    }
+    _endRoll() {
+      if (!this.roll) return;
+      for (const animation of this.roll.animations) animation.cancel();
+      this.roll.leaving.remove();
+      this.roll = null;
+    }
+    _fill({ name, mark, text }) {
+      const set = (node, value) => {
+        if (node.textContent !== value) node.textContent = value;
+      };
+      const isMarkFirst = this.item.firstChild === this.mark;
+      set(this.name, name);
+      set(this.mark, mark && (isMarkFirst ? `${mark} ` : ` ${mark}`));
+      set(this.description, text && ` ${text}`);
+    }
+    /** See how far the description reaches beyond its place now, and scroll as far as that takes. */
+    _measure() {
+      if (!this.isShown || this.roll) return;
+      const { name, description, clip, item, link } = this;
+      const isLonger = (el) => el.scrollWidth > el.clientWidth;
+      const isCut = isLonger(name) || this.isReduced && isLonger(description);
+      if (isCut) link.title = item.textContent;
+      else link.removeAttribute("title");
+      const beyond = description.getBoundingClientRect().width - clip.getBoundingClientRect().width;
+      const overflow = this.isReduced || beyond < 0.5 ? 0 : Math.ceil(beyond);
+      if (overflow === this.overflow) return;
+      const isLongAlready = this.overflow > 0;
+      if (overflow === 0) {
+        this._resetScroll();
+        this._check();
+        return;
+      }
+      this.overflow = overflow;
+      if (!isLongAlready) this._apply();
+      else if (this.scroll) this._scrollFrom(Number(this.scroll.currentTime));
+    }
+    /** Scroll to the end of the text, from where the scrolling is after `fromMs`. */
+    _scrollFrom(fromMs) {
+      this.scroll?.cancel();
+      this.edgeTimer.reset(END_MS);
+      const duration = this.overflow / SCROLL_PX_PER_MS;
+      const scroll = this.description.animate(
+        { transform: ["translateX(0)", `translateX(-${this.overflow}px)`] },
+        { duration, fill: "forwards" }
+      );
+      scroll.currentTime = Math.min(fromMs, duration);
+      this.scroll = scroll;
+      scroll.onfinish = () => this._apply();
+      this._apply();
+    }
+    _isScrolled() {
+      return this.scroll?.playState === "finished";
+    }
+    /** Hold or go on with what the one shown is at, by whether it is paused. */
+    _apply() {
+      if (!this.isShown || this.roll) return;
+      const { scroll, shownTimer, edgeTimer } = this;
+      const isScrolled = this._isScrolled();
+      const isWaiting = this.overflow > 0 && (!scroll || isScrolled);
+      if (this.isPaused) {
+        shownTimer.pause();
+        edgeTimer.pause();
+        if (scroll && !isScrolled) scroll.pause();
+        return;
+      }
+      shownTimer.resume();
+      if (scroll?.playState === "paused") {
+        if (scroll.currentTime >= this.overflow / SCROLL_PX_PER_MS) scroll.finish();
+        else scroll.play();
+      }
+      if (isWaiting) edgeTimer.resume();
+      this._check();
+    }
+    _check() {
+      if (this.isOver) this.onOver();
+    }
+  }
+  const POST_LINK_CLASS = "bsky-nav-bar-topic-post";
+  class PostLine {
+    /**
+     * @param {HTMLElement} el
+     * @param {object} options
+     * @param {() => void} options.onOver called once `isOver` may have become true
+     * @param {() => void} options.onChange called after another post, or none, has come
+     * @param {() => void} options.onFocusLost called before the link goes with the focus in it
+     * @param {object} options.timers
+     */
+    constructor(el, { onOver, onChange, onFocusLost, timers }) {
+      this.el = el;
+      this.onOver = onOver;
+      this.onChange = onChange;
+      this.onFocusLost = onFocusLost;
+      this.posts = [];
+      this.post = null;
+      this.row = addNode("div", "bsky-nav-bar-topic-post-row", el);
+      this.link = addNode("a", POST_LINK_CLASS, this.row);
+      this.link.setAttribute("data-bar-focus", "");
+      this.link.hidden = true;
+      this.row.addEventListener("mousedown", (event) => {
+        if (event.button === 0) event.preventDefault();
+      });
+      this.line = new RollingLine(this.link, {
+        onOver: () => this._goOn(),
+        isMarkFirst: true,
+        timers
+      });
+    }
+    /** What HoverPost.js shows for the post, or undefined. */
+    get item() {
+      const { post } = this;
+      if (!post) return void 0;
+      return { id: post.uri, row: { uri: post.uri }, group: { kind: "topic-post" } };
+    }
+    /** Whether the last post was shown for its time, or there is none. */
+    get isOver() {
+      return !this.post || this.post === this.posts.at(-1) && this.line.isOver;
+    }
+    setHidden(isHidden2) {
+      this.el.hidden = isHidden2;
+    }
+    /**
+     * Begin with the posts of a topic.
+     * @param {object[]} posts as from `TopicPosts`
+     * @param {object} [options] as of `RollingLine.show`
+     */
+    start(posts, options) {
+      this.posts = posts;
+      this._show(posts[0], options);
+    }
+    /** Take in what has changed in the posts of the same topic. The one shown stays if it can. */
+    update(posts) {
+      const at2 = this.posts.indexOf(this.post);
+      const isSame = (post2) => post2.uri === this.post?.uri;
+      this.posts = posts;
+      const post = posts.find(isSame);
+      if (post) {
+        this.post = post;
+        this.line.refresh(this._content());
+      } else this._show(posts[Math.max(0, at2)] ?? posts.at(-1));
+    }
+    /**
+     * Go to the next post, or the one before, around the ends.
+     * @param {number} by 1 or -1
+     * @returns {boolean} false if there is no other
+     */
+    step(by) {
+      const { posts } = this;
+      if (!this.post || posts.length < 2) return false;
+      const at2 = posts.indexOf(this.post) + by;
+      this._show(posts.at(at2 % posts.length), { isAsked: true, by });
+      return true;
+    }
+    clear() {
+      this.posts = [];
+      this._show(void 0);
+    }
+    // Internals
+    _content() {
+      const { label, author, text } = this.post;
+      return { name: text ? `${author}:` : author, mark: label && `${label} \xB7`, text };
+    }
+    _show(post, options) {
+      if (!post && !this.post) return;
+      this.post = post ?? null;
+      if (post) {
+        this.link.hidden = false;
+        this.link.href = post.href;
+        this.row.setAttribute("data-bar-key", post.uri);
+        this.line.show(this._content(), options);
+      } else {
+        if (this.link.contains(document.activeElement)) this.onFocusLost();
+        this.line.clear();
+        this.link.hidden = true;
+        this.row.removeAttribute("data-bar-key");
+      }
+      this.onChange();
+    }
+    _goOn() {
+      const next = this.posts[this.posts.indexOf(this.post) + 1];
+      if (next) this._show(next);
+      else this.onOver();
+    }
+  }
+  const LINK_CLASS = "bsky-nav-bar-topic";
+  const TICKER_SELECTOR = `:is(.${LINK_CLASS}, .bsky-nav-bar-topics button, .${POST_LINK_CLASS})`;
+  const HINT_ID = "bsky-nav-bar-topic-hint";
+  const REDUCED_CLASS = "bsky-nav-bar-topics-still";
   const DOUBLE_PRESS_MS = 500;
+  const SETTLE_MS$1 = 500;
   const CLICK_MS = 100;
   class TopicTicker {
     /**
@@ -97291,37 +98463,48 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
      * @param {(topic: object) => void} options.onMute the same for Mute
      * @param {(topic: object) => void} options.onDismiss the same for ×
      * @param {() => void} options.onFocusLost called before the line goes with the focus in it
+     * @param {HTMLElement} options.postsEl the line for posts, right after `el`; empty
+     * @param {(topicIds: string[]) => void} options.onPostsNeeded called with the topic shown and the
+     *   one after it as either changes, or with none if no posts are shown
+     * @param {(topicId: string) => object[]} options.postsOf its posts read so far, as from `TopicPosts`
+     * @param {() => void} options.onPostChange called after another post, or none, has come
      * @param {object} [options.timers]
      */
-    constructor(el, { onPress, onWatch, onMute, onDismiss, onFocusLost, timers = REAL_TIMERS }) {
+    constructor(el, {
+      onPress,
+      onWatch,
+      onMute,
+      onDismiss,
+      onFocusLost,
+      postsEl,
+      onPostsNeeded,
+      postsOf: postsOf2,
+      onPostChange,
+      timers = REAL_TIMERS
+    }) {
       this.el = el;
+      this.onPostsNeeded = onPostsNeeded;
+      this.postsOf = postsOf2;
       this.onFocusLost = onFocusLost;
       this.topics = [];
       this.currentId = null;
-      this.seconds = 0;
-      this.isReduced = false;
-      this.overflow = 0;
-      this.scroll = null;
-      this.roll = null;
-      this.measureFrame = null;
+      this.postCount = 0;
+      this.neededKey = "";
+      this.neededIds = [];
+      this.settling = null;
+      this.isChanging = false;
+      this.timers = timers;
       this.pausedBy = /* @__PURE__ */ new Set();
       this.pressed = null;
       this.isTouch = false;
-      this.shownTimer = new PausableTimer(timers, () => this._advance());
-      this.edgeTimer = new PausableTimer(timers, () => {
-        if (this.scroll) this._advance();
-        else this._scrollFrom(0);
+      this._build({ onPress, onWatch, onMute, onDismiss, timers });
+      this.posts = new PostLine(postsEl, {
+        onOver: () => this._advance(),
+        onChange: onPostChange,
+        onFocusLost: () => this.link.focus({ preventScroll: true }),
+        timers
       });
-      this._build({ onPress, onWatch, onMute, onDismiss });
-      this._watchPauses();
-      const observer = new window.ResizeObserver(() => {
-        this.measureFrame ??= window.requestAnimationFrame(() => {
-          this.measureFrame = null;
-          this._measure();
-        });
-      });
-      observer.observe(this.clip);
-      observer.observe(this.description);
+      this._watchPauses([el, postsEl]);
     }
     /**
      * Show these topics. The one shown stays, with its timing, as long as it is among them.
@@ -97329,33 +98512,47 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
      * @param {object[]} options.topics as from `tickerTopics`
      * @param {number} options.seconds how long each is shown at least
      * @param {boolean} options.isReduced whether nothing may move
+     * @param {number} options.postCount how many posts of each are shown, 0 for no line of them
      */
-    update({ topics, seconds, isReduced }) {
+    update({ topics, seconds, isReduced, postCount }) {
       const previousIds = this.topics.map(({ topicId }) => topicId);
       const ids = topics.map(({ topicId }) => topicId);
       this.topics = topics;
-      this.seconds = seconds;
-      this.isReduced = isReduced;
-      this.el.classList.toggle(REDUCED_CLASS, isReduced);
+      this.postCount = postCount;
+      this.line.set({ seconds, isReduced });
+      this.posts.line.set({ seconds, isReduced });
+      for (const el of [this.el, this.posts.el]) el.classList.toggle(REDUCED_CLASS, isReduced);
       if (topics.length === 0) {
         this._clear();
         return;
       }
       this.el.hidden = false;
+      this.posts.setHidden(postCount === 0);
       if (this.currentId === null) this._show(ids[0], { isRolling: false });
       else if (!ids.includes(this.currentId)) {
         this._show(nextTopicId(ids, this.currentId, previousIds));
       } else {
-        this.shownTimer.setDuration(seconds * 1e3);
-        this._fill();
-        if (this.roll && isReduced) {
-          this._endRoll();
-          this._begin();
-        } else {
-          this._measure();
-          this._applyPause();
-        }
+        this._updatePosts();
+        this._fillButtons();
+        this.line.refresh(this._content());
       }
+    }
+    /**
+     * Go to the next topic, or the one before, around the ends. It starts anew, and is held if the line
+     * is.
+     * @param {number} by 1 or -1
+     * @returns {boolean} false if there is no other
+     */
+    stepTopic(by) {
+      const { topics } = this;
+      if (topics.length < 2) return false;
+      const at2 = topics.findIndex(({ topicId }) => topicId === this.currentId) + by;
+      this._show(topics.at(at2 % topics.length).topicId, { isAsked: true, by });
+      return true;
+    }
+    /** The same for the posts of the topic. */
+    stepPost(by) {
+      return this.posts.step(by);
     }
     /** Hold the topic shown while the list is open, and say that it is. */
     setListOpen(isOpen) {
@@ -97369,7 +98566,11 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
     moved() {
       this.pressed = null;
       for (const reason of ["mouse", "press", "focus"]) this.pausedBy.delete(reason);
-      this._notePause("focus", this.el.contains(document.activeElement));
+      this._notePause("focus", this._contains(document.activeElement));
+    }
+    /** Hold what is shown while the post is open in full, and say that it is. */
+    setPostOpen(isOpen) {
+      this._notePause("post", isOpen);
     }
     /** Give Mute the focus. @returns {boolean} false if the line is hidden */
     focusMute() {
@@ -97378,25 +98579,17 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       return true;
     }
     // Internals
-    _build({ onPress, onWatch, onMute, onDismiss }) {
-      const make = (tag, name, parent) => {
-        const node = document.createElement(tag);
-        node.className = name;
-        parent.append(node);
-        return node;
-      };
-      this.link = make("a", LINK_CLASS, this.el);
-      const icon = make("span", "bsky-nav-bar-topic-icon", this.link);
+    _contains(node) {
+      return this.el.contains(node) || this.posts.el.contains(node);
+    }
+    _build({ onPress, onWatch, onMute, onDismiss, timers }) {
+      this.link = addNode("a", LINK_CLASS, this.el);
+      const icon = addNode("span", "bsky-nav-bar-topic-icon", this.link);
       icon.setAttribute("aria-hidden", "true");
       icon.innerHTML = TRENDING_SVG;
-      this.view = make("span", "bsky-nav-bar-topic-view", this.link);
-      this.item = make("span", "bsky-nav-bar-topic-item", this.view);
-      this.name = make("strong", "bsky-nav-bar-topic-name", this.item);
-      this.newMark = make("span", "bsky-nav-bar-topic-new", this.item);
-      this.clip = make("span", "bsky-nav-bar-topic-clip", this.item);
-      this.description = make("span", DESCRIPTION_CLASS, this.clip);
+      this.line = new RollingLine(this.link, { onOver: () => this._advance(), timers });
       const makeButton = (name, icon2, onPress2) => {
-        const button2 = make("button", `bsky-nav-bar-${name}`, this.el);
+        const button2 = addNode("button", `bsky-nav-bar-${name}`, this.el);
         button2.type = "button";
         button2.innerHTML = icon2;
         button2.addEventListener("click", (event) => {
@@ -97426,7 +98619,7 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
         const topic = event.detail > 0 && this.pressed || this._topic();
         onPress(topic.topicId, { isTouch: event.detail > 0 && this.isTouch });
       });
-      const hint = make("span", "sr-only", this.el);
+      const hint = addNode("span", "sr-only", this.el);
       hint.id = HINT_ID;
       hint.hidden = true;
       hint.textContent = "Opens the list of trending topics";
@@ -97434,18 +98627,20 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       this.link.setAttribute("aria-controls", LIST_ID);
       this.link.setAttribute("aria-expanded", "false");
     }
-    _watchPauses() {
-      const { el } = this;
+    /** @param {HTMLElement[]} els the two lines: going from one to the other leaves nothing */
+    _watchPauses(els) {
       const note = (reason, isPaused) => this._notePause(reason, isPaused);
+      const onAll = (type, listener) => els.forEach((el) => el.addEventListener(type, listener));
       const onPointer = (isOver) => (event) => {
-        if (event.pointerType !== "touch") note("mouse", isOver);
+        if (event.pointerType === "touch") return;
+        note("mouse", isOver || this._contains(event.relatedTarget));
       };
-      el.addEventListener("pointerenter", onPointer(true));
-      el.addEventListener("pointerleave", onPointer(false));
-      el.addEventListener("focusin", () => note("focus", true));
-      el.addEventListener("focusout", (event) => note("focus", el.contains(event.relatedTarget)));
+      onAll("pointerenter", onPointer(true));
+      onAll("pointerleave", onPointer(false));
+      onAll("focusin", () => note("focus", true));
+      onAll("focusout", (event) => note("focus", this._contains(event.relatedTarget)));
       let release = null;
-      el.addEventListener("pointerdown", (event) => {
+      onAll("pointerdown", (event) => {
         this.isTouch = event.pointerType === "touch";
         clearTimeout(release);
         this.pressed = this._topic();
@@ -97468,94 +98663,84 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
     _notePause(reason, isPaused) {
       if (isPaused) this.pausedBy.add(reason);
       else this.pausedBy.delete(reason);
-      this._applyPause();
+      const isHeld = this.pausedBy.size > 0;
+      this.posts.line.isPaused = isHeld;
+      this.line.setPaused(isHeld);
+      this.posts.line.setPaused(isHeld);
     }
     _clear() {
-      this._stop();
+      this.line.clear();
+      this.posts.clear();
       this.currentId = null;
-      if (this.el.contains(document.activeElement)) this.onFocusLost();
+      this._askForPosts([]);
+      if (this._contains(document.activeElement)) this.onFocusLost();
       this.el.hidden = true;
+      this.posts.setHidden(true);
       this.pausedBy.delete("mouse");
       this.pausedBy.delete("focus");
     }
-    /** End all that moves or waits. */
-    _stop() {
-      this._endRoll();
-      this.shownTimer.reset(this.seconds * 1e3);
-      this._resetScroll();
-    }
-    _resetScroll() {
-      this.scroll?.cancel();
-      this.scroll = null;
-      this.overflow = 0;
-      const nameMs = this.name.textContent.length * START_MS_PER_CHARACTER;
-      this.edgeTimer.reset(Math.min(START_MS + nameMs, MAX_START_MS));
-    }
-    /**
-     * Show a topic from its start. Nothing rolls while paused, as a topic can go at any time.
-     */
-    _show(topicId, { isRolling = this.pausedBy.size === 0 && !this.isReduced } = {}) {
-      this._endRoll();
-      const leaving = isRolling ? this._copyItem() : null;
-      this._stop();
+    /** Show a topic, and its posts, from the start. */
+    _show(topicId, options) {
       this.currentId = topicId;
-      this._fill();
-      if (leaving) this._rollIn(leaving);
-      else this._begin();
+      this._fillButtons();
+      const isPassing = options?.isAsked;
+      this._askForPosts([topicId, this._nextId()], { isNew: true, isPassing });
+      this.isChanging = true;
+      this.posts.start(this._posts(), options);
+      this.line.show(this._content(), options);
+      this.isChanging = false;
     }
-    /** A copy of the topic shown, scrolled as far as it is. */
-    _copyItem() {
-      const copy = this.item.cloneNode(true);
-      copy.setAttribute("aria-hidden", "true");
-      copy.classList.add("bsky-nav-bar-topic-leaving");
-      const { transform } = window.getComputedStyle(this.description);
-      copy.querySelector(`.${DESCRIPTION_CLASS}`).style.transform = transform;
-      return copy;
-    }
-    /** A roll ends also while paused: half a topic would be no use to the reader. */
-    _rollIn(leaving) {
-      this.view.append(leaving);
-      const move = (el, from2, to) => el.animate(
-        { transform: [`translateY(${from2})`, `translateY(${to})`] },
-        { duration: ROLL_MS, easing: "ease-in-out", fill: "both" }
+    _nextId() {
+      return nextTopicId(
+        this.topics.map(({ topicId }) => topicId),
+        this.currentId
       );
-      const roll = {
-        leaving,
-        animations: [move(leaving, "0", "-100%"), move(this.item, "100%", "0")]
-      };
-      this.roll = roll;
-      roll.animations[1].onfinish = () => {
-        if (this.roll !== roll) return;
-        this._endRoll();
-        this._begin();
-      };
-    }
-    _endRoll() {
-      if (!this.roll) return;
-      for (const animation of this.roll.animations) animation.cancel();
-      this.roll.leaving.remove();
-      this.roll = null;
-    }
-    /** Start the time of the topic that is in place now. */
-    _begin() {
-      this.shownTimer.reset(this.seconds * 1e3);
-      this._resetScroll();
-      this._measure();
-      this._applyPause();
     }
     /** The topic shown, or undefined. */
     _topic() {
       return this.topics.find(({ topicId }) => topicId === this.currentId);
     }
-    /** Bring the texts, the link and the buttons up to date. */
-    _fill() {
+    _content() {
+      const { name, isNew, earlier, text } = this._topic();
+      const before = earlier && `\xB7 earlier: ${earlier}`;
+      const all = [before, text].filter(Boolean).join(" \xB7 ");
+      return { name, mark: isNew ? "new" : "", text: all };
+    }
+    /** The posts to show for the topic, as far as they are there. */
+    _posts() {
+      return this.postCount > 0 ? this.postsOf(this.currentId).slice(0, this.postCount) : [];
+    }
+    _updatePosts() {
+      this._askForPosts([this.currentId, this._nextId()]);
+      this.posts.update(this._posts());
+    }
+    /**
+     * Once for the same topics by the same names, so that what is shown isn't read anew, unless
+     * `isNew`. With `isPassing` the reader may go on at once: what wasn't asked for before waits.
+     */
+    _askForPosts(topicIds, { isNew = false, isPassing = false } = {}) {
+      const needed = this.postCount > 0 ? [...new Set(topicIds)] : [];
+      const nameOf2 = (id2) => this.topics.find(({ topicId }) => topicId === id2)?.name;
+      const key = needed.map((id2) => `${id2} ${nameOf2(id2)}`).join("\n");
+      if (key === this.neededKey && !(isNew && key)) return;
+      const asked = this.neededIds;
+      this.neededKey = key;
+      this.neededIds = needed;
+      this.timers.clearTimeout(this.settling);
+      if (!isPassing) {
+        this.onPostsNeeded(needed);
+        return;
+      }
+      this.neededIds = needed.filter((id2) => asked.includes(id2));
+      this.onPostsNeeded(this.neededIds);
+      this.settling = this.timers.setTimeout(() => {
+        this.neededIds = needed;
+        this.onPostsNeeded(needed);
+      }, SETTLE_MS$1);
+    }
+    /** Bring the link and the buttons up to date. */
+    _fillButtons() {
       const topic = this._topic();
-      const set = (node, text) => {
-        if (node.textContent !== text) node.textContent = text;
-      };
-      set(this.name, topic.name);
-      set(this.newMark, topic.isNew ? " new" : "");
-      set(this.description, topic.text ? ` ${topic.text}` : "");
       const setAttrs = (node, attrs) => {
         for (const [name, value] of Object.entries(attrs)) {
           if (node.getAttribute(name) !== value) node.setAttribute(name, value);
@@ -97567,75 +98752,15 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       setAttrs(this.mute, mute);
       setAttrs(this.remove, remove);
     }
-    /** See how far the description reaches beyond its place now, and scroll as far as that takes. */
-    _measure() {
-      if (this.currentId === null || this.roll) return;
-      const { name, description, clip, item, link } = this;
-      const isLonger = (el) => el.scrollWidth > el.clientWidth;
-      const isCut = isLonger(name) || this.isReduced && isLonger(description);
-      if (isCut) link.title = item.textContent;
-      else link.removeAttribute("title");
-      const beyond = description.getBoundingClientRect().width - clip.getBoundingClientRect().width;
-      const overflow = this.isReduced || beyond < 0.5 ? 0 : Math.ceil(beyond);
-      if (overflow === this.overflow) return;
-      const isLongAlready = this.overflow > 0;
-      if (overflow === 0) {
-        this._resetScroll();
-        this._advance();
-        return;
-      }
-      this.overflow = overflow;
-      if (!isLongAlready) this._applyPause();
-      else if (this.scroll) this._scrollFrom(Number(this.scroll.currentTime));
-    }
-    /** Scroll to the end of the text, from where the scrolling is after `fromMs`. */
-    _scrollFrom(fromMs) {
-      this.scroll?.cancel();
-      this.edgeTimer.reset(END_MS);
-      const duration = this.overflow / SCROLL_PX_PER_MS;
-      const scroll = this.description.animate(
-        { transform: ["translateX(0)", `translateX(-${this.overflow}px)`] },
-        { duration, fill: "forwards" }
-      );
-      scroll.currentTime = Math.min(fromMs, duration);
-      this.scroll = scroll;
-      scroll.onfinish = () => this._applyPause();
-      this._applyPause();
-    }
-    _isScrolled() {
-      return this.scroll?.playState === "finished";
-    }
-    /** Hold or go on with what the topic shown is at, by whether anything pauses it. */
-    _applyPause() {
-      if (this.currentId === null || this.roll) return;
-      const isPaused = this.pausedBy.size > 0;
-      const { scroll, shownTimer, edgeTimer } = this;
-      const isScrolled = this._isScrolled();
-      const isWaiting = this.overflow > 0 && (!scroll || isScrolled);
-      if (isPaused) {
-        shownTimer.pause();
-        edgeTimer.pause();
-        if (scroll && !isScrolled) scroll.pause();
-        return;
-      }
-      shownTimer.resume();
-      if (scroll?.playState === "paused") {
-        if (scroll.currentTime >= this.overflow / SCROLL_PX_PER_MS) scroll.finish();
-        else scroll.play();
-      }
-      if (isWaiting) edgeTimer.resume();
-      this._advance();
-    }
     /** Go on to the next topic, once the time of this one is over and all of it was shown. */
     _advance() {
-      const isRead = this.overflow === 0 || this._isScrolled() && this.edgeTimer.isDone;
-      if (this.roll || this.pausedBy.size > 0 || !this.shownTimer.isDone || !isRead) return;
-      const nextId = nextTopicId(
-        this.topics.map(({ topicId }) => topicId),
-        this.currentId
-      );
-      if (nextId === this.currentId) this._begin();
-      else this._show(nextId);
+      if (this.isChanging || !this.line.isOver || !this.posts.isOver) return;
+      const nextId = this._nextId();
+      if (nextId === this.currentId) {
+        this._askForPosts([nextId], { isNew: true });
+        this.posts.start(this._posts());
+        this.line.restart();
+      } else this._show(nextId);
     }
   }
   const TOGGLE_BAR_EVENT = "bsky-nav-toggle-bar";
@@ -97643,6 +98768,13 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
   const TOGGLE_CLASS = "bsky-nav-bar-toggle";
   const OPEN_KEY = "bsky-nav-bar-open";
   const TIMES_MS = 60 * 1e3;
+  const STEP_KEYS = /* @__PURE__ */ new Map([
+    [">", ["stepTopic", 1]],
+    ["<", ["stepTopic", -1]],
+    ["}", ["stepPost", 1]],
+    ["{", ["stepPost", -1]]
+  ]);
+  const STEP_MS = 450;
   const NARROW = "(max-width: 800px)";
   const isTextField = (el) => Boolean(el?.matches("input, textarea") || el?.isContentEditable);
   const hasModifier = (event) => event.ctrlKey || event.metaKey || event.shiftKey || event.altKey;
@@ -97683,6 +98815,9 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       this.newsShown = false;
       this.tasks = null;
       this.ticker = null;
+      this.topicPosts = null;
+      this.hoverTopicPost = null;
+      this.steppedAt = 0;
       this.topicsList = null;
       this.topicsPlace = null;
       this.groupOrder = [];
@@ -97713,8 +98848,11 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
      * @param {() => object} options.renderOptions for `renderPostHtml`
      * @param {() => 'Summary'|'Buttons'} options.getNewsStyle how the row shows what is new
      * @param {() => string} options.getButtonStyle how those buttons look, as in the settings
-     * @param {() => {isOn: boolean, place: string, seconds: number, isReduced: boolean}}
-     *   options.getTopicsBar whether the trending topics have a line, whether it is in the toolbar, how long each is shown, and whether nothing may move
+     * @param {object} options.topicSource from `createTopicSource`
+     * @param {(handle: string) => boolean} options.isTimedOut whether an author is in a timeout
+     * @param {() => {isOn: boolean, place: string, seconds: number, postCount: number,
+     *   isReduced: boolean}} options.getTopicsBar whether the trending topics have a line, where it is,
+     *   how long each is shown, how many posts of each are, and whether nothing may move
      */
     init({
       watchService: watchService2,
@@ -97729,6 +98867,8 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       renderOptions,
       getNewsStyle,
       getButtonStyle,
+      topicSource,
+      isTimedOut,
       getTopicsBar
     }) {
       this.watchService = watchService2;
@@ -97766,14 +98906,25 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
         once: true
       });
       uiManager2.setToggle(this.button);
-      const { news, tasks, info, controls, topics } = uiManager2.getBarSections();
+      const { news, tasks, info, controls, topics, topicPosts } = uiManager2.getBarSections();
       this.tasks = new TaskButtons(tasks, {
         onPress: (key) => this._goToGroup(key),
         onMore: (key) => this._showGroup(key),
         onFocusLost: () => this.button.focus({ preventScroll: true })
       });
       const summary = news.closest(".bsky-nav-bar-summary");
+      this.topicPosts = new TopicPosts({
+        source: topicSource,
+        getTrends: () => topicService2.getTrends(),
+        earlierName: (trend) => topicService2.earlierName(trend),
+        isTimedOut,
+        onRead: () => this._scheduleRender()
+      });
       this.ticker = new TopicTicker(topics, {
+        postsEl: topicPosts,
+        onPostsNeeded: (topicIds) => this.topicPosts.want(topicIds),
+        postsOf: (topicId) => this.topicPosts.get(topicId),
+        onPostChange: () => this.hoverTopicPost?.update(),
         onPress: (topicId, options) => this._toggleTopics(topicId, options),
         onWatch: ({ trend, name }) => {
           if (this._toggleWatch({ ...trend, name })) this._render();
@@ -97785,6 +98936,7 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
         },
         onFocusLost: () => this.button.focus({ preventScroll: true })
       });
+      window.addEventListener("keydown", (event) => this._onStepKey(event), true);
       this.topicsList = new TopicsList({
         closeOther: () => this.close({ restoreFocus: false }),
         onToggle: (isOpen) => this.ticker.setListOpen(isOpen),
@@ -97803,13 +98955,13 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
         },
         giveFocusBack: (element) => this._giveFocusBack(element),
         getRoom: () => ({
-          top: topics.getBoundingClientRect().bottom,
+          top: topics.parentElement.getBoundingClientRect().bottom,
           bottom: summary.getBoundingClientRect().top
         }),
         onOther: () => this.open(),
         onAltW: () => this._openWatchedTab()
       });
-      topics.after(this.topicsList.panel.el);
+      topicPosts.after(this.topicsList.panel.el);
       this.topicsPlace = new TopicsBarPlace(topics.parentElement, {
         onMoved: ({ isTop, isOther }) => {
           this.ticker.moved();
@@ -98133,10 +99285,29 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       this.groupOrder = extendOrder(this.groupOrder, this._groupKeys());
       this._renderTopics();
     }
+    /** Show the post in the topics bar in full for the mouse and the keyboard focus. */
+    _previewTopicPosts() {
+      const { posts } = this.ticker;
+      this.hoverTopicPost = new HoverPost({
+        panel: posts.el,
+        itemOf: (target2) => posts.row.contains(target2) ? posts.item : void 0,
+        load: (uri2) => this._postHtml(uri2),
+        isOpen: () => false,
+        focusPanel: () => posts.link.focus({ preventScroll: true }),
+        onToggle: (isActive) => this.ticker.setPostOpen(isActive)
+      });
+      posts.link.addEventListener("focus", () => {
+        if (posts.link.matches(":focus-visible")) this.hoverTopicPost.showFor(posts.item);
+      });
+      posts.link.addEventListener("blur", () => {
+        const { hoverTopicPost: preview } = this;
+        if (!preview.isHeld() && !preview.el.matches(":hover")) preview.hide();
+      });
+    }
     /** The line of topics, and their list. */
     _renderTopics() {
       const { topicService: topicService2 } = this;
-      const { isOn, place, seconds, isReduced } = this.getTopicsBar();
+      const { isOn, place, seconds, postCount, isReduced } = this.getTopicsBar();
       const isHidden2 = (topicId) => topicService2.isMuted(topicId) || topicService2.isDismissed(topicId);
       let topics = [];
       if (isOn && topicService2.isEnabled()) {
@@ -98144,11 +99315,13 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
         topics = tickerTopics(topicService2.getTrends(), {
           isHidden: isHidden2,
           isNew: (topicId) => topicService2.isNewSinceOpened(topicId),
-          isWatched: (topicId) => topicService2.isWatched(topicId)
+          isWatched: (topicId) => topicService2.isWatched(topicId),
+          earlierName: (trend) => topicService2.earlierName(trend)
         });
       }
       this.topicsPlace.setWanted(isOn ? place : "bar");
-      this.ticker.update({ topics, seconds, isReduced });
+      if (postCount > 0 && !this.hoverTopicPost) this._previewTopicPosts();
+      this.ticker.update({ topics, seconds, isReduced, postCount });
       this.topicsList.update({
         isOn,
         topics,
@@ -98238,10 +99411,42 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       this.newsShown = hasNews;
       this.noteCount(count2, { isLoading: this.isLoadingNews });
     }
+    /** Go through the topics bar by a key, wherever the focus is. A post shown in full is the line's. */
+    _onStepKey(event) {
+      const step = STEP_KEYS.get(event.key);
+      if (!step || isUserTyping() || isModalOpen() || watchMenuAnchor()) return;
+      if (!event.getModifierState("AltGraph") && (event.ctrlKey || event.altKey)) return;
+      const { ticker, hoverTopicPost: preview } = this;
+      if (event.metaKey || preview?.hasMenu() || preview?.isFullscreen()) return;
+      const isTooSoon = event.repeat && event.timeStamp - this.steppedAt < STEP_MS;
+      const wasOpen = preview && (preview.item || preview.nextId !== null);
+      const [method, by] = step;
+      if (!isTooSoon) {
+        if (!ticker[method](by)) return;
+        this.steppedAt = event.timeStamp;
+        if (wasOpen && ticker.posts.item) preview.showFor(ticker.posts.item);
+      }
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+    /** Escape closes the post shown for the topics bar; a video in it has more keys. */
+    _onTopicPostKey(event) {
+      const preview = this.hoverTopicPost;
+      if (!preview?.item || isUserTyping() || isModalOpen() || watchMenuAnchor()) return false;
+      if (preview.isPlaying()) return this._onVideoKey(event, preview);
+      if (event.key !== "Escape" || hasModifier(event) || isRepostMenuOpenFrom(preview.el))
+        return false;
+      event.stopImmediatePropagation();
+      event.preventDefault();
+      ignoreHeldKey("Escape");
+      preview.hide();
+      return true;
+    }
     _onKeydown(event) {
+      if (this._onTopicPostKey(event)) return;
       if (!this.isOpen || isUserTyping() || isModalOpen()) return;
       if (watchMenuAnchor()) return;
-      if (this.hoverPost.isPlaying() && this._onVideoKey(event)) return;
+      if (this.hoverPost.isPlaying() && this._onVideoKey(event, this.hoverPost)) return;
       if (!this.panel.hasFocus() && !this.hoverPost.hasFocus()) return;
       const { panel } = this;
       const onPress = (action) => () => !event.repeat && action();
@@ -98425,10 +99630,12 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
     /**
      * The keys for a video playing in the post under the mouse, wherever the focus is: Escape ends it
      * and leaves the panel open, and Space pauses it. On the full screen it has all the others too.
+     * @param {KeyboardEvent} event
+     * @param {HoverPost} hoverPost the one with the video
      * @returns {boolean} whether the key was one of those
      */
-    _onVideoKey(event) {
-      const isPlayers = this.hoverPost.isFullscreen() || this.hoverPost.hasFocus() && ["Enter", "ArrowLeft", "ArrowRight"].includes(event.key);
+    _onVideoKey(event, hoverPost) {
+      const isPlayers = hoverPost.isFullscreen() || hoverPost.hasFocus() && ["Enter", "ArrowLeft", "ArrowRight"].includes(event.key);
       const isOurs = ["Escape", " "].includes(event.key) && !hasModifier(event);
       if (!isOurs && !isPlayers) return false;
       event.stopImmediatePropagation();
@@ -98436,9 +99643,9 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       event.preventDefault();
       if (event.key === "Escape") {
         ignoreHeldKey("Escape");
-        this.hoverPost.hide();
+        hoverPost.hide();
       } else if (!event.repeat) {
-        this.hoverPost.togglePlay();
+        hoverPost.togglePlay();
       }
       return true;
     }
@@ -98451,8 +99658,15 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       if (this.panel.itemOf(target2) && !target2.closest(".bsky-nav-bar-post")) event.preventDefault();
     }
     _onClick(event) {
-      if (this.hoverPost.el.contains(event.target)) {
-        this._onHoverPostClick(event);
+      const previews = [this.hoverPost, this.hoverTopicPost];
+      const preview = previews.find((hoverPost) => hoverPost?.el.contains(event.target));
+      if (preview) {
+        this._onHoverPostClick(event, preview);
+        return;
+      }
+      const { posts } = this.ticker;
+      if (posts.link.contains(event.target)) {
+        this._follow(event, posts.item);
         return;
       }
       if (!this.panel.el.contains(event.target)) return;
@@ -98476,10 +99690,10 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       else if (item?.row) this._goTo(item, event.target);
     }
     /** The post under the mouse shows its media itself; its links leave the panel. */
-    _onHoverPostClick(event) {
+    _onHoverPostClick(event, hoverPost) {
       if (!event.target.closest("a")) return;
-      if (!hasModifier(event) && this.hoverPost.openMedia(event.target)) event.preventDefault();
-      else this._follow(event, this.hoverPost.item);
+      if (!hasModifier(event) && hoverPost.openMedia(event.target)) event.preventDefault();
+      else this._follow(event, hoverPost.item);
     }
     /** A press on a row reads its post, as moving to it does; other links are followed. */
     _onLink(event, item) {
@@ -98624,7 +99838,9 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
         { keys: ["Alt+B"], description: "Collapse/expand left sidebar" },
         { keys: ["Alt+w"], description: "Watched threads" },
         { keys: ["b"], description: "Go to what's new in the status bar, or close it" },
-        { keys: ["t"], description: "Go to the list of trending topics, or close it", when: hasTopicsBar }
+        { keys: ["t"], description: "Go to the list of trending topics, or close it", when: hasTopicsBar },
+        { keys: [">", "<"], description: "Next/previous topic in the topics bar", when: hasTopicsBar },
+        { keys: ["}", "{"], description: "Next/previous post of that topic", when: hasTopicPosts }
       ]
     },
     "What's New (in the status bar)": {
@@ -102264,245 +103480,6 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       topics: kept,
       removedIds: topics.filter((topic) => removed.has(topic)).map((topic) => topic.topicId)
     };
-  }
-  const MIN_SHARING_ACCOUNTS = 3;
-  const MAX_LINKED_PAGES = 3;
-  const POST_URI$1 = /^at:\/\/[^/]+\/app\.bsky\.feed\.post\/[^/]+$/;
-  const ADDRESS_TEXT = /^(?:https?:\/\/)?(?:[\p{L}\p{N}_-]+\.)+\p{L}[\p{L}\p{N}-]+(?:(?:[/:?#…]|\.{3})\S*)?$/iu;
-  const LINK_FEATURE = "app.bsky.richtext.facet#link";
-  const GIF_HOSTS = ["tenor.com", "klipy.com", "giphy.com"];
-  const YOUTUBE_HOSTS = ["youtube.com", "m.youtube.com"];
-  const YOUTUBE_VIDEO_PATH = /^\/(?:shorts|live|embed)\/(?!(?:videoseries|live_stream)$)([^/]+)$/;
-  const SHARING_PARAMS = new Set(
-    "fbclid gclid mc_cid mc_eid igshid si smid smtyp ref ref_src ref_url referringsource share shared st reflink unlocked_article_code gift giftcopy taid cmpid cmp partner guccounter mibextid ocid xtor googsrc".split(" ")
-  );
-  const TWITTER_HOSTS = ["x.com", "twitter.com", "mobile.twitter.com"];
-  const ARCHIVED_ADDRESS = /^\/web\/(?:\d[^/]*\/)?(.+)$/;
-  const SCRIPT_NAME = /\.(?:php|cgi|aspx?|jsp)$/i;
-  const PROFILE_PAGES = [
-    /^youtube\.com\/(?:(?:c|channel|user)\/)?[^/]+(?:\/(?:videos|featured|shorts|streams|playlists|community|about))?$/,
-    /^music\.youtube\.com\/channel\/[^/]+$/,
-    /^patreon\.com\/(?:cw?\/)?[^/]+(?:\/posts)?$/,
-    /^(?:x|twitter|instagram|facebook|ko-fi)\.com\/[^/]+$/,
-    /^facebook\.com\/people\/[^/]+\/[^/]+$/,
-    /^(?:tiktok\.com|threads\.(?:net|com)|substack\.com)\/@[^/]+$/,
-    /^bsky\.app\/profile\/[^/]+$/,
-    /^linktr\.ee\/[^/]+$/
-  ];
-  const PAGES_BY_PARAM = [
-    {
-      page: /^facebook\.com\/(?:watch|(?:photo|video|story|permalink)(?:\.php)?)$/,
-      params: ["v", "fbid", "story_fbid", "id"]
-    },
-    { page: /^youtube\.com\/playlist$/, params: ["list"] }
-  ];
-  const stringOrNull = (value) => typeof value === "string" && value ? value : null;
-  const arrayOrEmpty = (value) => Array.isArray(value) ? value : [];
-  function embedType(embed2) {
-    return typeof embed2?.$type === "string" ? embed2.$type.replace(/#view$/, "") : "";
-  }
-  function quoteIn(embed2) {
-    const type = embedType(embed2);
-    let uri2 = null;
-    if (type === "app.bsky.embed.record") uri2 = embed2.record?.uri;
-    if (type === "app.bsky.embed.recordWithMedia") uri2 = embed2.record?.record?.uri;
-    return typeof uri2 === "string" && POST_URI$1.test(uri2) ? uri2 : null;
-  }
-  function cardIn(embed2) {
-    const media = embedType(embed2) === "app.bsky.embed.recordWithMedia" ? embed2.media : embed2;
-    return embedType(media) === "app.bsky.embed.external" ? stringOrNull(media.external?.uri) : null;
-  }
-  function linkFeatures(facet) {
-    return arrayOrEmpty(facet?.features).filter((feature) => feature?.$type === LINK_FEATURE);
-  }
-  function linksIn(postView) {
-    const record = postView?.record;
-    const card = cardIn(record?.embed) ?? cardIn(postView?.embed);
-    const inText = arrayOrEmpty(record?.facets).flatMap(linkFeatures);
-    return [card, ...inText.map((feature) => feature.uri)];
-  }
-  function youtubeVideoId(host2, path, params2) {
-    if (host2 === "youtu.be") return path.split("/")[1] || null;
-    if (!YOUTUBE_HOSTS.includes(host2)) return null;
-    if (path === "/watch") return params2.get("v") || null;
-    return path.match(YOUTUBE_VIDEO_PATH)?.[1] ?? null;
-  }
-  function identifiesArticle(path) {
-    const name = path.split("/").pop();
-    const title = name.replace(/\.[a-z0-9]+$/i, "");
-    const wordCount = title.split(/[-_]+/).filter(Boolean).length;
-    const hasNumber = /\d{6}/.test(title);
-    if (SCRIPT_NAME.test(name)) return hasNumber && wordCount >= 4;
-    return wordCount >= 3 || hasNumber;
-  }
-  function isSharingParam(host2, name, value) {
-    const lower = name.toLowerCase();
-    if (SHARING_PARAMS.has(lower) || /^(?:utm|at)_/.test(lower)) return true;
-    if (lower === "s") return TWITTER_HOSTS.includes(host2);
-    if (lower === "source") return !/^\d+$/.test(value);
-    return lower === "cid" && !/\d/.test(value);
-  }
-  function distinguishingQuery(url, host2) {
-    const { searchParams } = new URL(url);
-    const kept = [...searchParams].filter(([name, value]) => !isSharingParam(host2, name, value));
-    for (const name of [...searchParams.keys()]) searchParams.delete(name);
-    for (const [name, value] of kept) searchParams.append(name, value);
-    searchParams.sort();
-    return kept.length > 0 ? `?${searchParams}` : "";
-  }
-  function isProfilePage(host2, path, searchParams) {
-    const page = host2.replace(/^(?:m|mobile)\./, "") + path;
-    const byParam = PAGES_BY_PARAM.find((entry) => entry.page.test(page));
-    if (byParam) return !byParam.params.some((name) => searchParams.get(name));
-    return PROFILE_PAGES.some((pattern) => pattern.test(page));
-  }
-  function archivedAddress({ host: host2, pathname, search }) {
-    const address = host2 === "web.archive.org" && pathname.match(ARCHIVED_ADDRESS)?.[1];
-    if (!address) return null;
-    return (/^https?:/i.test(address) ? address : `http://${address}`) + search;
-  }
-  function normalizeLink(url) {
-    let parsed;
-    try {
-      parsed = new URL(url);
-    } catch {
-      return null;
-    }
-    if (!["http:", "https:"].includes(parsed.protocol)) return null;
-    const original = archivedAddress(parsed);
-    if (original) return normalizeLink(original);
-    const host2 = parsed.host.replace(/^www\./, "");
-    if (GIF_HOSTS.some((gifHost) => host2 === gifHost || host2.endsWith(`.${gifHost}`))) return null;
-    const path = parsed.pathname.replace(/\/+$/, "");
-    const videoId = youtubeVideoId(host2, path, parsed.searchParams);
-    if (videoId) return `youtube.com/watch?v=${videoId}`;
-    if (YOUTUBE_HOSTS.includes(host2) && ["/watch", "/shorts"].includes(path)) return null;
-    if (isProfilePage(host2, path, parsed.searchParams)) return null;
-    const query = identifiesArticle(path) ? "" : distinguishingQuery(url, host2);
-    return path || query ? host2 + path + query : null;
-  }
-  function factsOf(postView) {
-    const record = postView?.record;
-    const links2 = linksIn(postView).map(normalizeLink).filter(Boolean);
-    return {
-      uri: stringOrNull(postView?.uri),
-      authorDid: stringOrNull(postView?.author?.did),
-      replyRoot: stringOrNull(record?.reply?.root?.uri),
-      replyParent: stringOrNull(record?.reply?.parent?.uri),
-      quote: quoteIn(record?.embed) ?? quoteIn(postView?.embed),
-      links: [...new Set(links2)]
-    };
-  }
-  function addTo(map, key, value) {
-    const values = map.get(key);
-    if (values) values.push(value);
-    else map.set(key, [value]);
-  }
-  function addSharer(sharers, key, did2) {
-    const accounts = sharers.get(key);
-    if (accounts) accounts.add(did2);
-    else sharers.set(key, /* @__PURE__ */ new Set([did2]));
-  }
-  function sharedKeys(sharers) {
-    return [...sharers.keys()].filter((key) => sharers.get(key).size >= MIN_SHARING_ACCOUNTS);
-  }
-  function addShared(map, sharers, topic) {
-    for (const key of sharedKeys(sharers)) addTo(map, key, topic);
-  }
-  function sharedUrls(postViews) {
-    const sharers = /* @__PURE__ */ new Map();
-    const addresses = /* @__PURE__ */ new Map();
-    for (const postView of postViews) {
-      const did2 = stringOrNull(postView?.author?.did);
-      if (!did2) continue;
-      for (const url of linksIn(postView)) {
-        const page = normalizeLink(url);
-        if (!page) continue;
-        addSharer(sharers, page, did2);
-        addTo(addresses, page, new URL(url).href);
-      }
-    }
-    const pages = sharedKeys(sharers).sort((a2, b2) => sharers.get(b2).size - sharers.get(a2).size);
-    return [...new Set(pages.flatMap((page) => addresses.get(page)))];
-  }
-  function hasOwnWords(record) {
-    const text = new TextEncoder().encode(stringOrNull(record?.text) ?? "");
-    const rest = text.slice();
-    for (const facet of arrayOrEmpty(record?.facets)) {
-      const { byteStart, byteEnd } = facet?.index ?? {};
-      if (!Number.isInteger(byteStart) || !Number.isInteger(byteEnd)) continue;
-      if (byteStart < 0 || byteStart >= byteEnd) continue;
-      if (linkFeatures(facet).length === 0) continue;
-      const linkText = new TextDecoder().decode(text.subarray(byteStart, byteEnd));
-      if (ADDRESS_TEXT.test(linkText)) rest.fill(32, byteStart, byteEnd);
-    }
-    const words = new TextDecoder().decode(rest).replace(/https?:\/\/\S+/gi, " ");
-    return /[\p{L}\p{N}]/u.test(words);
-  }
-  function isWorthListing(postView, via) {
-    if (factsOf(postView).links.length > MAX_LINKED_PAGES) return false;
-    return via !== "link" || hasOwnWords(postView?.record);
-  }
-  function buildTopicIndex(topics) {
-    const index2 = {
-      listed: /* @__PURE__ */ new Map(),
-      urisByRkey: /* @__PURE__ */ new Map(),
-      quotes: /* @__PURE__ */ new Map(),
-      links: /* @__PURE__ */ new Map()
-    };
-    const lastListAt = Math.max(...topics.map((topic) => topic.listedAt ?? -Infinity));
-    for (const { topicId, name, description, rank, listedAt, posts } of topics) {
-      const isRanked = lastListAt === -Infinity || listedAt === lastListAt;
-      const topic = { topicId, name, description, rank: isRanked ? rank : null };
-      const quoteSharers = /* @__PURE__ */ new Map();
-      const linkSharers = /* @__PURE__ */ new Map();
-      const postsByUri = new Map(posts.map((post) => [post.uri, post]));
-      for (const { uri: uri2, quote, links: links2 } of postsByUri.values()) {
-        const [, , did2, , rkey] = uri2.split("/");
-        if (!index2.listed.has(uri2)) addTo(index2.urisByRkey, rkey, uri2);
-        addTo(index2.listed, uri2, topic);
-        if (quote) addSharer(quoteSharers, quote, did2);
-        for (const link of links2) addSharer(linkSharers, link, did2);
-      }
-      addShared(index2.quotes, quoteSharers, topic);
-      addShared(index2.links, linkSharers, topic);
-    }
-    return index2;
-  }
-  function compareTags(a2, b2) {
-    if (a2.reason === "listed" !== (b2.reason === "listed")) return a2.reason === "listed" ? -1 : 1;
-    return (a2.rank ?? Number.MAX_VALUE) - (b2.rank ?? Number.MAX_VALUE);
-  }
-  function toTags(matches) {
-    const tags = /* @__PURE__ */ new Map();
-    for (const [reason, topics] of matches) {
-      for (const topic of topics ?? []) {
-        if (!tags.has(topic.topicId)) tags.set(topic.topicId, { ...topic, reason });
-      }
-    }
-    return [...tags.values()].sort(compareTags);
-  }
-  function continuesThread(facts, rootFacts) {
-    return Boolean(
-      rootFacts?.uri && facts.replyRoot === rootFacts.uri && facts.authorDid && facts.authorDid === rootFacts.authorDid
-    );
-  }
-  function tagsForFacts(facts, index2, { rootFacts } = {}) {
-    return toTags([
-      ["listed", index2.listed.get(facts.uri)],
-      ["thread", index2.listed.get(facts.replyRoot)],
-      ["thread", index2.listed.get(facts.replyParent)],
-      ["quote", index2.listed.get(facts.quote)],
-      ["quote", index2.quotes.get(facts.quote)],
-      ...facts.links.map((link) => ["link", index2.links.get(link)]),
-      ["continues", continuesThread(facts, rootFacts) ? tagsForFacts(rootFacts, index2) : []]
-    ]);
-  }
-  function tagsForId(rkey, index2, authorDid) {
-    const uris = index2.urisByRkey.get(rkey) ?? [];
-    return toTags(
-      uris.filter((uri2) => !authorDid || uri2.startsWith(`at://${authorDid}/`)).map((uri2) => ["listed", index2.listed.get(uri2)])
-    );
   }
   const TAGS_CHANGED_EVENT = "bsky-nav-tags-changed";
   const READ_INTERVAL_MS = 25 * 60 * 1e3;
@@ -112202,7 +113179,7 @@ ${rule}`;
   }
   const ZOOM_SEGMENT_STATE_CLASSES = "feed-map-segment-read feed-map-segment-current feed-map-segment-empty feed-map-segment-ratioed feed-map-segment-new-boundary " + HEAT_CLASSES;
   function renderZoomSegment(handler, $segment, segmentState, options) {
-    const { item, hasItem, isCurrent, engData, isNewBoundary } = segmentState;
+    const { item, hasItem, isCurrent: isCurrent2, engData, isNewBoundary } = segmentState;
     const {
       heatmapMode,
       heatLevelOf,
@@ -112227,7 +113204,7 @@ ${rule}`;
     if (isRead) {
       $segment.addClass("feed-map-segment-read");
     }
-    if (isCurrent) {
+    if (isCurrent2) {
       $segment.addClass("feed-map-segment-current");
     }
     if (isNewBoundary) {
@@ -112326,7 +113303,7 @@ ${rule}`;
     if (engData?.engagement?.unrolledCount > 0) {
       const unrolledCount = engData.engagement.unrolledCount;
       const totalPosts = unrolledCount + 1;
-      const currentThreadIndex = isCurrent && handler.threadIndex != null ? handler.threadIndex : -1;
+      const currentThreadIndex = isCurrent2 && handler.threadIndex != null ? handler.threadIndex : -1;
       let segmentsHtml = "";
       for (let i2 = 0; i2 < totalPosts; i2++) {
         const isVisited = i2 <= currentThreadIndex;
@@ -115079,7 +116056,7 @@ ${rule}`;
         }
         $segment.removeClass("feed-map-segment-virtualized");
         const isRead = $(item).hasClass("item-read");
-        const isCurrent = i2 === currentDisplayIndex;
+        const isCurrent2 = i2 === currentDisplayIndex;
         $segment.removeClass(
           "feed-map-segment-read feed-map-segment-current feed-map-segment-ratioed " + HEAT_CLASSES
         );
@@ -115087,7 +116064,7 @@ ${rule}`;
         if (isRead) {
           $segment.addClass("feed-map-segment-read");
         }
-        if (isCurrent) {
+        if (isCurrent2) {
           $segment.addClass("feed-map-segment-current");
         }
         if (engagementData[actualIndex]?.engagement?.isRatioed) {
@@ -115107,7 +116084,7 @@ ${rule}`;
         if (isAdvancedStyle && engagementData[actualIndex]?.engagement?.unrolledCount > 0) {
           const unrolledCount = engagementData[actualIndex].engagement.unrolledCount;
           const totalPosts = unrolledCount + 1;
-          const currentThreadIndex = isCurrent && this.threadIndex != null ? this.threadIndex : -1;
+          const currentThreadIndex = isCurrent2 && this.threadIndex != null ? this.threadIndex : -1;
           let segmentsHtml = "";
           for (let i3 = 0; i3 < totalPosts; i3++) {
             const isVisited = i3 <= currentThreadIndex;
@@ -116872,7 +117849,7 @@ ${rule}`;
       this.newReplyJump = jump;
       const item = $(this.items[stop.anchorIndex]);
       const replyPosition = () => this.getSidecarReplies().get().findIndex((reply2) => rkeyOfUri$1(reply2.dataset.uri) === stop.key);
-      const isCurrent = () => this.newReplyJump === jump && this.isSelectedPost(item);
+      const isCurrent2 = () => this.newReplyJump === jump && this.isSelectedPost(item);
       if (this.config.get("fixedSidecarVisible") === false) {
         this.config.set("fixedSidecarVisible", true);
         this.config.save();
@@ -116895,13 +117872,13 @@ ${rule}`;
       try {
         for (let tries = 0; !shown && tries < SIDECAR_JUMP_TRIES; tries++) {
           if (tries > 0) await new Promise((resolve) => setTimeout(resolve, SIDECAR_JUMP_RETRY_MS));
-          if (!isCurrent()) break;
+          if (!isCurrent2()) break;
           setLevel();
           const onThisPost = this.getSidecarContainer().is(":visible") && (!this.isFixedSidecar() || this._currentSidecarPostId === this.postIdForItem(item));
           if (!onThisPost || !await this.renderSidecarLevel()) {
             await this.showSidecar(item, thread, true);
           }
-          if (!isCurrent()) break;
+          if (!isCurrent2()) break;
           const index2 = replyPosition();
           if (index2 >= 0 && this.getSidecarContainer().is(":visible")) {
             this.focusSidecarReply(index2);
@@ -116911,7 +117888,7 @@ ${rule}`;
       } catch (error) {
         console.warn("[bsky-nav] Failed to show the new reply in the sidecar:", error);
       }
-      const abandoned = !isCurrent();
+      const abandoned = !isCurrent2();
       if (this.newReplyJump === jump) this.newReplyJump = null;
       if (shown || abandoned) return;
       const reply = this.newRepliesElsewhere().find(({ rkey }) => rkey === stop.key);
@@ -117723,7 +118700,7 @@ ${rule}`;
         news: {
           did: news.did,
           ids: strings(news.ids),
-          ...timeOf$3(news.seenUntil) > 0 && { seenUntil: news.seenUntil }
+          ...timeOf$4(news.seenUntil) > 0 && { seenUntil: news.seenUntil }
         }
       }
     };
@@ -117983,7 +118960,7 @@ ${rule}`;
               <div id="globalPreferencesIndicator" class="toolbar-icon" title="Settings"><img class="indicator-image preferences-icon-overlay" src="${icons.preferencesOutline}"/></div>
             </div>
           </div>
-          <div class="bsky-nav-topics-place"><div class="bsky-nav-bar-topics" hidden></div></div>
+          <div class="bsky-nav-topics-place"><div class="bsky-nav-bar-topics" hidden></div><div class="bsky-nav-bar-topic-posts" hidden></div></div>
         </div>
       </div>
     `);
@@ -117994,7 +118971,8 @@ ${rule}`;
         tasks: find(".bsky-nav-bar-tasks"),
         info: find(".bsky-nav-bar-info"),
         controls: find(".bsky-nav-bar-controls"),
-        topics: find(".bsky-nav-bar-topics")
+        topics: find(".bsky-nav-bar-topics"),
+        topicPosts: find(".bsky-nav-bar-topic-posts")
       };
       this.pageName = find(".bsky-nav-bar-page-name");
       this.statusBar.find("#globalPreferencesIndicator").on("click", () => this.config.open());
@@ -119504,6 +120482,34 @@ ${rule}`;
           }
         }
         return hidden2;
+      },
+      async getViews(topicId) {
+        let page;
+        try {
+          page = await readPage(topicId);
+        } catch (error) {
+          if (isGoneError(error)) return [];
+          throw error;
+        }
+        const views = distinctViews(page.feed.map(({ post }) => post));
+        rememberAuthorsOf(views);
+        return filterViews(views).shown;
+      },
+      async getAccounts(dids) {
+        const profiles = await client.getProfiles(dids);
+        const accounts = /* @__PURE__ */ new Map();
+        for (const { did: did2, followersCount, viewer } of profiles) {
+          if (!isPublic && viewer) rememberAuthor(did2, viewer);
+          accounts.set(did2, { followers: followersCount, isFollowed: Boolean(viewer?.following) });
+        }
+        return accounts;
+      },
+      canShow(view) {
+        if (isPublic) return !isLoggedInOnly(view);
+        const { did: did2, viewer } = view.author;
+        if (isHiding(viewer)) return false;
+        const known = authors.get(did2);
+        return known ? !known.hidden : Boolean(viewer);
       }
     };
   }
@@ -121351,10 +122357,11 @@ ${rule}`;
         fetch: (...args) => window.fetch(...args),
         timers: storage.timers
       });
+      const topicSource = createTopicSource({ api, publicApi, timers: storage.timers });
       topicService.init({
         store: new RecordStore({ ...storage, adapter: topicAdapter }),
         muteStore: new RecordStore({ ...storage, adapter: muteAdapter }),
-        source: createTopicSource({ api, publicApi, timers: storage.timers }),
+        source: topicSource,
         ...topicSettings(config),
         getSettings: storedTopicSettings,
         getTagReads: () => tagService.getTagReads(),
@@ -121472,10 +122479,13 @@ ${rule}`;
           }),
           getNewsStyle: () => config.get("barNews"),
           getButtonStyle: () => config.get("barButtonStyle"),
+          topicSource,
+          isTimedOut: (handle2) => handlers.feed.isTimedOut(handle2),
           getTopicsBar: () => ({
             isOn: hasTopicsBar(config),
             place: topicsPlaceOf(config.get("topicsBarPosition")),
             seconds: tickerSeconds(config.get("topicsBarSeconds")),
+            postCount: tickerPosts(config.get("topicsBarPosts")),
             isReduced: prefersReducedMotion(config)
           })
         });

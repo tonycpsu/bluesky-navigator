@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  hasTopicPosts,
   hasTopicsBar,
   nextTopicId,
+  tickerPosts,
   tickerSeconds,
   tickerTopics,
 } from '../../src/bar/tickerTopics.js';
@@ -22,6 +24,7 @@ const list = (trends, { muted = [], fresh = [], watched = [] } = {}) =>
     isHidden: (id) => muted.includes(id),
     isNew: (id) => fresh.includes(id),
     isWatched: (id) => watched.includes(id),
+    earlierName: ({ topicId }) => (topicId === 'renamed' ? 'Before' : ''),
   });
 const ids = (topics) => topics.map(({ topicId }) => topicId);
 
@@ -105,4 +108,17 @@ test('there is a topics bar only with the trending topics on', () => {
   assert.equal(hasTopicsBar(config({ topicsBar: true, trendingTopics: true })), true);
   assert.equal(hasTopicsBar(config({ topicsBar: true, trendingTopics: false })), false);
   assert.equal(hasTopicsBar(config({ trendingTopics: true })), false);
+});
+
+test('the posts per topic are a whole number from 0 to 5', () => {
+  const given = [0, '3', 2.9, 9, -1, '', undefined, 'x'];
+  assert.deepEqual(given.map(tickerPosts), [0, 3, 2, 5, 0, 0, 0, 0]);
+});
+
+test('posts are shown only with the topics bar on, and with more than 0', () => {
+  const shown = (values) => hasTopicPosts({ get: (key) => values[key] });
+  const on = { topicsBar: true, trendingTopics: true };
+  assert.equal(shown({ ...on, topicsBarPosts: '2' }), true);
+  assert.equal(shown({ ...on, topicsBarPosts: 0 }), false);
+  assert.equal(shown({ topicsBar: true, topicsBarPosts: 2 }), false);
 });

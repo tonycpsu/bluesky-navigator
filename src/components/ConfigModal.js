@@ -459,6 +459,15 @@ const CONFIG_SCHEMA = {
         help: 'How long the topics bar shows each topic. A long description always scrolls to its end first',
         showWhen: { trendingTopics: true, topicsBar: true },
       },
+      topicsBarPosts: {
+        label: 'Posts per topic',
+        type: 'number',
+        default: 0,
+        min: 0,
+        max: 5,
+        help: 'Show up to this many posts of each topic in a second line, one after the other: first the one most others respond to, then lively ones about the topic. Each stays as long as a topic does, and the next topic comes after the last one. 0 shows none. Uses up to 5 requests per topic, at most every 10 minutes',
+        showWhen: { trendingTopics: true, topicsBar: true },
+      },
       topicAlerts: {
         label: 'Alert on new trending topics',
         type: 'checkbox',

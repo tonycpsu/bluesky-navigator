@@ -48,6 +48,7 @@ test('parseTrends maps fields and ranks by position', () => {
         category: 'politics',
         status: 'cooling',
         link: '/topic/1',
+        startedAt: '2026-12-20T10:00:00.000Z',
         postCount: 5,
       },
       { topic: '2', displayName: 'Two', status: 'brand-new-status' },
@@ -60,6 +61,7 @@ test('parseTrends maps fields and ranks by position', () => {
     category: 'politics',
     status: 'cooling',
     link: '/topic/1',
+    startedAt: '2026-12-20T10:00:00.000Z',
     postCount: 5,
     rank: 1,
   });
@@ -70,6 +72,7 @@ test('parseTrends maps fields and ranks by position', () => {
     category: '',
     status: 'brand-new-status',
     link: '',
+    startedAt: '',
     postCount: 0,
     rank: 2,
   });

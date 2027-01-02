@@ -7750,6 +7750,10 @@ div#bsky-navigator-toolbar > .bsky-nav-topics-place {
 
 .bsky-nav-topics-place-page > .bsky-nav-bar-topics {
   border-top: 0;
+}
+
+/* Below the last of its lines */
+.bsky-nav-topics-place-page > :is(.bsky-nav-bar-topics:has(+ [hidden]), .bsky-nav-bar-topic-posts) {
   border-bottom: 1px solid var(--bsky-nav-border);
 }
 
@@ -7922,9 +7926,58 @@ html.bsky-nav-bar-full-width .bsky-nav-left-nav-toggle {
   text-overflow: ellipsis;
 }
 
+/* The second line, for the topic's posts (src/bar/PostLine.js). It keeps its height without any. */
+.bsky-nav-bar-topic-posts {
+  height: 26px;
+}
+
+.bsky-nav-bar-topic-posts[hidden],
+.bsky-nav-bar-topic-post[hidden] {
+  display: none;
+}
+
+/* The text begins where the topic's name does, after the icon */
+.bsky-nav-bar-topic-post {
+  box-sizing: border-box;
+  display: flex;
+  height: 26px;
+  padding: 0 12px 0 32px;
+  color: var(--bsky-nav-text);
+  font-size: var(--bsky-nav-font-sm);
+  line-height: 26px;
+  text-decoration: none;
+}
+
+.bsky-nav-bar-topic-post:hover {
+  background-color: var(--bsky-nav-bg-subtle);
+}
+
+.bsky-nav-bar-topic-post:focus-visible {
+  outline: var(--bsky-nav-ring-width) solid var(--bsky-nav-accent);
+  outline-offset: -2px;
+}
+
+.bsky-nav-bar-topic-post .bsky-nav-bar-topic-name {
+  font-weight: 600;
+}
+
+/* What the post is to the others, before the author's name */
+.bsky-nav-bar-topic-post .bsky-nav-bar-topic-new {
+  margin: 0 4px 0 0;
+  color: var(--bsky-nav-text-medium);
+  font-size: inherit;
+  text-transform: none;
+}
+
 /* High enough to tap */
 @media only screen and (max-width: 800px) {
   .bsky-nav-bar-topic {
+    height: 40px;
+    line-height: 40px;
+  }
+
+  .bsky-nav-bar-topic-posts,
+  .bsky-nav-bar-topic-post {
     height: 40px;
     line-height: 40px;
   }

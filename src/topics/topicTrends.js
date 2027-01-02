@@ -1,6 +1,8 @@
 // Pure helpers for the trending list: reading it, matching the user's filters, remembering
 // which topics have been seen and collecting new ones into an hourly digest.
 
+import { noteNames } from './topicNames.js';
+
 /** The account whose feeds the trending topics are. */
 export const TRENDING_DID = 'did:plc:qrz3lhbyuxbeilrc6nekdqme';
 
@@ -70,6 +72,7 @@ export function parseTrends(data) {
       category: t.category ?? '',
       status: t.status ?? '',
       link: t.link ?? '',
+      startedAt: t.startedAt ?? '',
       postCount: t.postCount ?? 0,
       rank: i + 1,
     }));
@@ -122,8 +125,8 @@ export function matchesFilters(trend, { keywords = [], categories = [] } = {}) {
  * has not been on the list in the last 30 days. Pending ones that left the list over 24 hours ago
  * are dropped, so they can't pile up while none can be announced. The first list read is only
  * recorded, as is the first one after memory that can't be used.
- * @param {object|null|undefined} memory `{ version, ids, pending, held, lastDigestAt }`, or
- *   nothing before the first list
+ * @param {object|null|undefined} memory `{ version, ids, pending, held, lastDigestAt,
+ *   names }`, or nothing before the first list. `names` are those of `noteNames`
  * @param {object[]} trends Trend[]
  * @param {{nowMs: number, filters: {keywords: string[], categories: string[]},
  *   excludedIds: Set<string>, alertsOn: boolean}} options `excludedIds` are topics never to alert
@@ -169,6 +172,7 @@ export function noteTrends(memory, trends, { nowMs, filters, excludedIds, alerts
       pending: alertsOn ? [...pending.values()].filter((t) => !excludedIds.has(t.topicId)) : [],
       held: first || !alertsOn ? [] : heldMatches(memory),
       lastDigestAt: first ? nowIso : memory.lastDigestAt,
+      names: noteNames(memory?.names, trends, nowMs),
     },
     matches,
   };

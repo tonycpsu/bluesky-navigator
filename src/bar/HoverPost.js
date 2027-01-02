@@ -1,6 +1,6 @@
 // The post of the row the mouse is on in the notification bar's panel, or the one that a heading of
 // likes is about. It shows right above, whole, as in the replies sidecar, with its links, media and
-// buttons. Looking at it there doesn't mark it read.
+// buttons. Looking at it there doesn't mark it read. The topics bar has another one for its posts.
 
 import { MediaViewer } from '../components/MediaViewer.js';
 import { VIDEO_LINK_SELECTOR, playVideo } from '../playVideo.js';
@@ -31,13 +31,16 @@ export class HoverPost {
    *   null if it is gone, or undefined if it can't be shown
    * @param {(item: object) => boolean} options.isOpen whether the item's post is open in the panel
    * @param {() => void} options.focusPanel gives the panel's current item the keyboard focus back
+   * @param {(isActive: boolean) => void} [options.onToggle] called as a post is to show, and once
+   *   there is none
    */
-  constructor({ panel, itemOf, load, isOpen, focusPanel }) {
+  constructor({ panel, itemOf, load, isOpen, focusPanel, onToggle = () => {} }) {
     this.panel = panel;
     this.itemOf = itemOf;
     this.load = load;
     this.isOpen = isOpen;
     this.focusPanel = focusPanel;
+    this.onToggle = onToggle;
     /** The item whose post shows, or is loading, or null. */
     this.item = null;
     /** The id of the item the mouse has just come to, whose post is due soon, or null. */
@@ -88,12 +91,21 @@ export class HoverPost {
 
   hide() {
     this._wait();
+    const wasActive = this.item !== null;
     this.item = null;
     this._empty();
+    if (wasActive) this.onToggle(false);
+  }
+
+  /** Show the post of an item without the mouse, once the keyboard focus has come to it. */
+  showFor(item) {
+    if (item.id !== this.item?.id) this._show(item);
   }
 
   /** After the panel has changed: hide the post if its row is gone, or shows the post itself. */
   update() {
+    // The mouse has just come to one that is gone
+    if (this.nextId !== null && !this._rowOf(this.nextId)) this._wait();
     if (!this.item) return;
     if (!this._row() || this.isOpen(this.item)) this.hide();
     else this._place();
@@ -101,7 +113,12 @@ export class HoverPost {
 
   /** Whether the post stays wherever the mouse goes: its video plays or a menu is open from it. */
   isHeld() {
-    return this.isPlaying() || this._hasMenu();
+    return this.isPlaying() || this.hasMenu();
+  }
+
+  /** Whether a menu is open from the post. */
+  hasMenu() {
+    return isRepostMenuOpenFrom(this.el) || this.el.contains(watchMenuAnchor());
   }
 
   /** Whether there is a video in the post that was started, also if it is paused now. */
@@ -160,10 +177,6 @@ export class HoverPost {
 
   // Internals
 
-  _hasMenu() {
-    return isRepostMenuOpenFrom(this.el) || this.el.contains(watchMenuAnchor());
-  }
-
   /** Leave the keyboard focus in the panel, if it is there as the post is pressed. */
   _keepFocus() {
     let isPressed = false;
@@ -173,7 +186,7 @@ export class HoverPost {
       ({ target }) => {
         isPressed = this.el.contains(target);
         // The menu has had the focus since the press that opened it
-        if (this._hasMenu()) return;
+        if (this.hasMenu()) return;
         if (isPressed && !this.hasFocus()) {
           this.isPanelFocus = this.panel.contains(document.activeElement);
         }
@@ -189,7 +202,7 @@ export class HoverPost {
         if (!isPressed) return;
         isPressed = false;
         window.setTimeout(() => {
-          if (document.activeElement === document.body && !this._hasMenu()) this._giveBackFocus();
+          if (document.activeElement === document.body && !this.hasMenu()) this._giveBackFocus();
         }, 0);
       },
       true
@@ -205,7 +218,7 @@ export class HoverPost {
     // Something else on the page has it now, such as Bluesky's composer: the post would cover that.
     // Not Bluesky's repost button and its menu, which a repost of a post on the page goes through.
     document.addEventListener('focusin', ({ target }) => {
-      const isHere = this.panel.contains(target) || this.el.contains(target) || this._hasMenu();
+      const isHere = this.panel.contains(target) || this.el.contains(target) || this.hasMenu();
       const isRepost = target.closest(`[role="menu"], ${NATIVE_REPOST_SELECTOR}`);
       if (this.item && !isHere && !isRepost) this.hide();
     });
@@ -225,7 +238,11 @@ export class HoverPost {
   }
 
   _row() {
-    return this.panel.querySelector(`[data-bar-key="${window.CSS.escape(this.item.id)}"]`);
+    return this._rowOf(this.item.id);
+  }
+
+  _rowOf(id) {
+    return this.panel.querySelector(`[data-bar-key="${window.CSS.escape(id)}"]`);
   }
 
   /** Call back later, in place of what was to happen before; without arguments nothing will. */
@@ -270,6 +287,7 @@ export class HoverPost {
     this._wait();
     this._empty();
     this.item = item;
+    this.onToggle(true);
     const html = await this.load(postOf(item));
     // The mouse has moved on, or the post was opened meanwhile
     if (this.item !== item || this.isOpen(item) || !this._row()) return;

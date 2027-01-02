@@ -295,6 +295,21 @@ for 5 seconds (**Seconds per topic**, 2 to 60), and longer if its description ha
 end. The line waits while the mouse is over it. With reduced
 motion on nothing rolls or scrolls, and a long description is in the tooltip.
 
+Bluesky renames topics as a story goes on, while most posts are still about what it was. For 6 hours
+after a topic has turned to something else, its earlier name follows the new one: "· earlier: …".
+
+**Posts per topic** (0 to 5, 0 by default) adds a line below with posts of the topic, one after the
+other, before the next topic comes. First comes the post most others respond to, marked **Source** or
+**Most quoted**, or one with the article most of them share; then lively ones about the topic, each by
+another author. If enough new posts are about a topic's new name, one of them comes first. The line is
+empty if nothing tells what a topic is about, as with memes. Rest the mouse on a post to see all of it
+and to like or repost it; click it to open its page. Posts with content warnings and authors in a
+timeout are left out, and with an app password also accounts you have muted or blocked. This takes up
+to 5 requests per topic, at most every 10 minutes.
+
+To go through the bar yourself, press `>` and `<` for the next and previous topic, and `}` and `{` for
+the next and previous post of that topic. They work on every page, and go around at the ends.
+
 **Topics bar position** puts the line in one of three places:
 
 - **Bottom status bar** (the default)

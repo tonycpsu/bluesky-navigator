@@ -25,6 +25,7 @@ import {
   noteMuteRead,
   removeMute,
 } from './topicMutes.js';
+import { earlierNameOf } from './topicNames.js';
 import {
   TOPIC_TOMBSTONE_TTL_MS,
   applyFoundPosts,
@@ -374,6 +375,15 @@ export class TopicService {
     const { ids, firstMs } = this._remembered();
     const seenMs = Date.parse(ids[topicId]?.firstSeenAt);
     return seenMs > firstMs && !(seenMs <= Date.parse(this.visitBoundary));
+  }
+
+  /**
+   * What a trending topic was called before, if that was something else in the last hours.
+   * @param {{topicId: string, name: string}} trend
+   * @returns {string} '' if there is none
+   */
+  earlierName(trend) {
+    return earlierNameOf(this._read(MEMORY_GM_KEY)?.names, trend, this.now());
   }
 
   /**

@@ -1,6 +1,6 @@
 // ShortcutOverlay.js - Keyboard shortcuts help modal
 
-import { hasTopicsBar } from '../bar/tickerTopics.js';
+import { hasTopicPosts, hasTopicsBar } from '../bar/tickerTopics.js';
 import { announceToScreenReader, escapeHtml, getAnimationDuration } from '../utils.js';
 
 /**
@@ -28,6 +28,8 @@ const SHORTCUTS = {
       { keys: ['Alt+w'], description: 'Watched threads' },
       { keys: ['b'], description: "Go to what's new in the status bar, or close it" },
       { keys: ['t'], description: 'Go to the list of trending topics, or close it', when: hasTopicsBar },
+      { keys: ['>', '<'], description: 'Next/previous topic in the topics bar', when: hasTopicsBar },
+      { keys: ['}', '{'], description: 'Next/previous post of that topic', when: hasTopicPosts },
     ],
   },
   "What's New (in the status bar)": {

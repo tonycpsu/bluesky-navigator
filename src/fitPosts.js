@@ -3,6 +3,7 @@
 // as --bsky-nav-fit-height. All capping is CSS under body.bsky-nav-fit-posts.
 import constants from './constants.js';
 import { LAYOUT_CHANGED_EVENT } from './components/LeftSidebar.js';
+import { pageTopHeight } from './bar/TopicsBarPlace.js';
 
 export const FIT_HEIGHT_VAR = '--bsky-nav-fit-height';
 export const FIT_BODY_CLASS = 'bsky-nav-fit-posts';
@@ -15,6 +16,7 @@ const FIT_ITEM_SELECTOR = '.item:not(.item .item)';
 const TOOLBAR_SELECTOR = '#bsky-navigator-toolbar, #bsky-navigator-global-toolbar';
 // On a profile, profilePager wraps the header, tabs and the whole feed, so only its
 // sticky [role="tablist"] strip counts as a bar.
+const TOPICS_SELECTOR = '.bsky-nav-topics-place';
 const TAB_BAR_SELECTOR =
   'div[data-testid="profilePager"] [role="tablist"], div[data-testid="homeScreenFeedTabs"]';
 // Below this the cap would make posts unreadable; leave them uncapped instead
@@ -57,7 +59,7 @@ const MOBILE_MAX_WIDTH = 800;
 
 /**
  * Height of the toolbar at the top (fixed position, not scroll-dependent).
- * Includes any sticky tab bars (profile page, home feed tabs).
+ * Includes any sticky tab bars (profile page, home feed tabs), and the topics bar above all that.
  */
 export function measureToolbarHeight() {
   let height = 0;
@@ -78,7 +80,7 @@ export function measureToolbarHeight() {
   const focusRingSpace = 4;
 
   // Return at least a minimum height
-  return Math.max(height, 60) + focusRingSpace;
+  return pageTopHeight() + Math.max(height, 60) + focusRingSpace;
 }
 
 /**
@@ -308,7 +310,7 @@ function startWatcher() {
   const observe = () => {
     const bars = [
       ...document.querySelectorAll(
-        `${TOOLBAR_SELECTOR}, ${constants.BAR_ROW_SELECTOR}, ${TAB_BAR_SELECTOR}`
+        `${TOOLBAR_SELECTOR}, ${constants.BAR_ROW_SELECTOR}, ${TAB_BAR_SELECTOR}, ${TOPICS_SELECTOR}`
       ),
     ];
     if (bars.length === observed.length && bars.every((el, i) => el === observed[i])) return;

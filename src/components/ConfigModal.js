@@ -445,9 +445,9 @@ const CONFIG_SCHEMA = {
       topicsBarPosition: {
         label: 'Topics bar position',
         type: 'select',
-        options: ['Top toolbar', 'Bottom status bar'],
+        options: ['Top of page', 'Top toolbar', 'Bottom status bar'],
         default: 'Bottom status bar',
-        help: 'Where to show the topics bar. At the top it is below the feed map, if that is there too. Pages without a toolbar have it in the status bar',
+        help: 'Where to show the topics bar. Top of page: above everything else, on every page. Top toolbar: below the feed map, if that is there too; pages without a toolbar have it in the status bar',
         showWhen: { trendingTopics: true, topicsBar: true },
       },
       topicsBarSeconds: {

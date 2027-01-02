@@ -23,6 +23,7 @@ import {
 import { NotificationBar } from './bar/NotificationBar.js';
 import { PendingClears } from './bar/PendingClears.js';
 import { hasTopicsBar, tickerSeconds } from './bar/tickerTopics.js';
+import { topicsPlaceOf } from './bar/TopicsBarPlace.js';
 import UIManager from './components/UIManager.js';
 import DefaultUIAdapter from './components/ui-adapters/DefaultUIAdapter.js';
 import FeedUIAdapter from './components/ui-adapters/FeedUIAdapter.js';
@@ -1250,7 +1251,7 @@ function startNavigator() {
         getButtonStyle: () => config.get('barButtonStyle'),
         getTopicsBar: () => ({
           isOn: hasTopicsBar(config),
-          isTop: config.get('topicsBarPosition') === 'Top toolbar',
+          place: topicsPlaceOf(config.get('topicsBarPosition')),
           seconds: tickerSeconds(config.get('topicsBarSeconds')),
           isReduced: utils.prefersReducedMotion(config),
         }),

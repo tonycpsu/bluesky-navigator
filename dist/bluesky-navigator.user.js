@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        bluesky-navigator
 // @description Adds Vim-like navigation, read/unread post-tracking, and other features to Bluesky
-// @version     1.0.107+743.ebdf12b5
+// @version     1.0.108+744.7fa592ce
 // @author      https://bsky.app/profile/tonyc.org
 // @namespace   https://tonyc.org/
 // @match       https://bsky.app/*
@@ -53068,9 +53068,9 @@
         topicsBarPosition: {
           label: "Topics bar position",
           type: "select",
-          options: ["Top toolbar", "Bottom status bar"],
+          options: ["Top of page", "Top toolbar", "Bottom status bar"],
           default: "Bottom status bar",
-          help: "Where to show the topics bar. At the top it is below the feed map, if that is there too. Pages without a toolbar have it in the status bar",
+          help: "Where to show the topics bar. Top of page: above everything else, on every page. Top toolbar: below the feed map, if that is there too; pages without a toolbar have it in the status bar",
           showWhen: { trendingTopics: true, topicsBar: true }
         },
         topicsBarSeconds: {
@@ -56158,6 +56158,10 @@ div[data-testid="postThreadScreen"] .sidecar-replies {
   /* The room for the bar at the end of the page: its height, or more for a while after it got
      lower (followCenterColumn.js) */
   --bsky-nav-page-end: 0px;
+  /* The height of the topics bar where it is at the top of the page (src/bar/TopicsBarPlace.js),
+     which all else begins below, and that of its list while open there */
+  --bsky-nav-page-top: 0px;
+  --bsky-nav-top-panel-height: 0px;
 
   /* Z-index hierarchy (ascending order)
      Use these variables for consistent stacking:
@@ -56488,7 +56492,7 @@ div#bsky-navigator-toolbar {
     display: flex;
     flex-direction: column;
     position: sticky;
-    top: 0;
+    top: var(--bsky-nav-page-top);
     width: 100%;
     background-color: var(--bsky-nav-bg);
     color: var(--bsky-nav-text);
@@ -58107,7 +58111,7 @@ button.sidecar-action.sidecar-action-pending {
 
 .new-posts-pill {
   position: fixed;
-  top: 80px;
+  top: calc(80px + var(--bsky-nav-page-top));
   left: 50%;
   transform: translateX(-50%);
   display: flex;
@@ -63059,8 +63063,8 @@ body:has(> .bsky-nav-mute-toast) > .sync-toast:not(.bsky-nav-mute-toast) {
   gap: 10px;
   box-sizing: border-box;
   max-width: 400px;
-  max-height: calc(100vh - var(--bsky-nav-toasts-top) - var(--bsky-nav-toasts-bottom));
-  max-height: calc(100dvh - var(--bsky-nav-toasts-top) - var(--bsky-nav-toasts-bottom));
+  max-height: calc(100vh - var(--bsky-nav-page-top) - var(--bsky-nav-toasts-top) - var(--bsky-nav-toasts-bottom));
+  max-height: calc(100dvh - var(--bsky-nav-page-top) - var(--bsky-nav-toasts-top) - var(--bsky-nav-toasts-bottom));
   padding: 8px 10px;
   overflow: hidden auto;
   overscroll-behavior: contain;
@@ -63072,6 +63076,7 @@ body:has(> .bsky-nav-mute-toast) > .sync-toast:not(.bsky-nav-mute-toast) {
 .bsky-nav-toast-container:is(.top-right, .top-left) {
   --bsky-nav-toasts-top: clamp(0px, calc(100vh - var(--bsky-nav-bar-top) - 144px), 62px);
 
+  margin-top: var(--bsky-nav-page-top);
   top: var(--bsky-nav-toasts-top);
 }
 
@@ -63289,7 +63294,7 @@ html:not([data-bsky-nav-theme="dim"]):not([data-bsky-nav-theme="dark"]) .bsky-na
 /* Status toasts: screenshot success / partial / error notifications */
 .bsky-nav-status-toast {
   position: fixed;
-  top: 20px;
+  top: calc(20px + var(--bsky-nav-page-top));
   right: 20px;
   z-index: 10000;
   padding: 10px 20px;
@@ -63407,7 +63412,7 @@ html:not([data-bsky-nav-theme="dim"]):not([data-bsky-nav-theme="dark"]) .bsky-na
   display: flex;
   flex-direction: column;
   position: sticky;
-  top: 0;
+  top: var(--bsky-nav-page-top);
   width: 100%;
   background-color: var(--bsky-nav-bg);
   border-bottom: 1px solid var(--bsky-nav-border);
@@ -63449,7 +63454,7 @@ body:not(.bsky-nav-route-messages) main[role="main"] [style*="min-height: 100dvh
    scroll, and that would be too low to use where the panel leaves little room. */
 body:not(.bsky-nav-route-messages)
   div[style*="position: fixed"][style*="left: 50%"]:is([style*="width: 330px"], [style*="width: 280px"]) {
-  max-height: calc(100vh - var(--bsky-nav-bar-top)) !important;
+  max-height: calc(100vh - var(--bsky-nav-bar-top) - var(--bsky-nav-page-top)) !important;
   overflow: hidden auto;
   scrollbar-width: thin;
 }
@@ -63813,6 +63818,64 @@ div#bsky-navigator-toolbar > .bsky-nav-topics-place {
   position: relative;
   width: 100%;
   font-family: var(--bsky-nav-font-family);
+}
+
+/* At the top of the page: fixed there, with the edges of the status bar, its parent, and like that
+   below Bluesky's dialogs, drawer and image viewer */
+.bsky-nav-topics-place-page {
+  box-sizing: border-box;
+  position: fixed;
+  top: 0;
+  left: inherit;
+  right: inherit;
+  width: inherit;
+  background-color: var(--bsky-nav-bg);
+}
+
+.bsky-nav-topics-place-page > .bsky-nav-bar-topics {
+  border-top: 0;
+  border-bottom: 1px solid var(--bsky-nav-border);
+}
+
+/* Bluesky's pages begin below it, and are that much lower, or short ones would scroll */
+main[role="main"] {
+  margin-top: var(--bsky-nav-page-top);
+}
+
+main[role="main"] [style*="min-height: 100dvh"] {
+  min-height: calc(100dvh - var(--bsky-nav-page-top)) !important;
+}
+
+/* So do their headers, which stick or are fixed to the window's top */
+main[role="main"] :is([style*="position: sticky"], [style*="position: fixed"]):is([style*=" top: 0px"], [style^="top: 0px"]) {
+  top: var(--bsky-nav-page-top) !important;
+}
+
+/* Bluesky's right column: it comes later than the bar, and would cover the open list */
+body:not(.bsky-nav-route-messages)
+  div[style*="position: fixed"][style*="left: 50%"]:is([style*="width: 330px"], [style*="width: 280px"]) {
+  margin-top: var(--bsky-nav-page-top);
+  clip-path: inset(var(--bsky-nav-top-panel-height) 0 0 0);
+}
+
+/* In the body, this would be on top of the list */
+body:has(.bsky-nav-topics-place-page > .bsky-nav-bar-panel-top:not([hidden])) .new-posts-pill {
+  visibility: hidden;
+}
+
+/* The left nav, where the line is as wide as the window. Auto-hidden, it slides in over the line. */
+html.bsky-nav-bar-full-width body:not(.bsky-nav-left-nav-autohide) nav[role="navigation"][style*="translateX(-100%)"] {
+  top: var(--bsky-nav-page-top) !important;
+  height: calc(100% - var(--bsky-nav-page-top)) !important;
+}
+
+html.bsky-nav-bar-full-width .bsky-nav-left-nav-toggle {
+  margin-top: var(--bsky-nav-page-top);
+}
+
+/* The sidecar's line goes behind the topics bar, as behind the status bar */
+.fixed-sidecar-connector {
+  clip-path: inset(var(--bsky-nav-page-top) 0 0 0);
 }
 
 /* The link, and the bell, Mute and \xD7 of the topic beside it */
@@ -85482,6 +85545,7 @@ ${hint}`;
       return "";
     }
   }
+  const FULL_WIDTH_CLASS = "bsky-nav-bar-full-width";
   const HEIGHT_VAR$1 = "--bsky-nav-bar-height";
   const PAGE_END_VAR = "--bsky-nav-page-end";
   const NARROW_QUERY = "(max-width: 800px)";
@@ -85524,6 +85588,7 @@ ${hint}`;
       }
       const rect = column?.getBoundingClientRect();
       bar.style.left = rect ? `${rect.left}px` : "";
+      document.documentElement.classList.toggle(FULL_WIDTH_CLASS, !rect);
       const isNarrow = window.matchMedia(NARROW_QUERY).matches;
       bar.style.width = rect && isNarrow ? `${rect.width}px` : "";
       const own = bar.getBoundingClientRect();
@@ -85564,14 +85629,112 @@ ${hint}`;
         window.removeEventListener("resize", schedule);
         document.removeEventListener(LAYOUT_CHANGED_EVENT, schedule);
         document.documentElement.style.removeProperty(HEIGHT_VAR$1);
+        document.documentElement.classList.remove(FULL_WIDTH_CLASS);
       }
     };
+  }
+  const TOOLBAR_ID = "bsky-navigator-toolbar";
+  const PAGE_TOP_CLASS = "bsky-nav-topics-place-page";
+  const PAGE_TOP_VAR = "--bsky-nav-page-top";
+  function pageTopHeight() {
+    return parseFloat(document.documentElement.style.getPropertyValue(PAGE_TOP_VAR)) || 0;
+  }
+  function keepPostsInPlace(change) {
+    const main = document.querySelector(constants.MAIN_SELECTOR);
+    if (!main || window.scrollY === 0) {
+      change();
+      return;
+    }
+    const { style: style2 } = document.documentElement;
+    const before = main.getBoundingClientRect().top;
+    style2.overflowAnchor = "none";
+    change();
+    const top = main.getBoundingClientRect().top - before;
+    window.scrollBy({ top, behavior: "instant" });
+    window.requestAnimationFrame(() => style2.removeProperty("overflow-anchor"));
+  }
+  function topicsPlaceOf(position) {
+    if (position === "Top toolbar") return "toolbar";
+    return position === "Top of page" ? "page" : "bar";
+  }
+  class TopicsBarPlace {
+    /**
+     * @param {HTMLElement} el what moves: the line, and its list, which opens from it. It is in the
+     *   status bar's summary
+     * @param {object} options
+     * @param {(how: {isTop: boolean, isOther: boolean}) => void} options.onMoved called after each
+     *   move. `isTop`: the list has to open downward. `isOther`: it has changed between the three places
+     */
+    constructor(el, { onMoved }) {
+      this.el = el;
+      this.home = el.parentElement;
+      this.onMoved = onMoved;
+      this.wanted = "bar";
+      this.place = "bar";
+      this.toolbar = null;
+      this.isDrawn = false;
+      this.mutations = new window.MutationObserver(() => this._place());
+      this.sizes = new window.ResizeObserver((entries) => {
+        const isDrawn = entries.at(-1).contentRect.width > 0;
+        if (isDrawn === this.isDrawn) return;
+        this.isDrawn = isDrawn;
+        window.requestAnimationFrame(() => this._place());
+      });
+      new window.ResizeObserver(() => this._publishHeight()).observe(el);
+    }
+    /** @param {'toolbar'|'page'|'bar'} wanted where it goes, if the page has that */
+    setWanted(wanted) {
+      if (wanted !== this.wanted) {
+        this.wanted = wanted;
+        if (wanted === "toolbar") {
+          this.mutations.observe(document.body, { childList: true, subtree: true });
+        } else this.mutations.disconnect();
+      }
+      this._place();
+    }
+    // Internals
+    /** The toolbar of the page shown, or null. This is asked for with every change of the page. */
+    _findToolbar() {
+      const toolbar = this.wanted === "toolbar" ? document.getElementById(TOOLBAR_ID) : null;
+      if (toolbar !== this.toolbar) {
+        this.sizes.disconnect();
+        this.toolbar = toolbar;
+        this.isDrawn = Boolean(toolbar);
+        if (toolbar) this.sizes.observe(toolbar);
+      }
+      return this.isDrawn ? toolbar : null;
+    }
+    _place() {
+      const { el } = this;
+      const toolbar = this._findToolbar();
+      const isPage = this.wanted === "page";
+      const parent = toolbar ?? (isPage ? this.home.parentElement : this.home);
+      if (el.parentElement === parent && (!toolbar || toolbar.lastElementChild === el)) return;
+      const place = toolbar ? "toolbar" : isPage ? "page" : "bar";
+      const isOther = place !== this.place;
+      const focused = el.contains(document.activeElement) ? document.activeElement : null;
+      this.place = place;
+      parent.append(el);
+      el.classList.toggle(PAGE_TOP_CLASS, isPage);
+      this._publishHeight();
+      focused?.focus({ preventScroll: true });
+      this.onMoved({ isTop: place !== "bar", isOther });
+    }
+    _publishHeight() {
+      const height = this.place === "page" ? this.el.getBoundingClientRect().height : 0;
+      if (height === pageTopHeight()) return;
+      keepPostsInPlace(() => document.documentElement.style.setProperty(PAGE_TOP_VAR, `${height}px`));
+      document.dispatchEvent(
+        new window.CustomEvent(BAR_CHANGED_EVENT, { detail: { isMoved: true } })
+      );
+    }
   }
   const PANEL_CLASS$1 = "bsky-nav-bar-panel";
   const TOP_CLASS = "bsky-nav-bar-panel-top";
   const BOTTOM_PANEL_SELECTOR = `.${PANEL_CLASS$1}:not([hidden], .${TOP_CLASS})`;
   const TOP_PANEL_SELECTOR = `.${TOP_CLASS}:not([hidden])`;
   const HEIGHT_VAR = "--bsky-nav-bar-panel-height";
+  const TOP_HEIGHT_VAR = "--bsky-nav-top-panel-height";
   const SLOT = "data-bar-slot";
   const FOCUSABLE = 'a, button:not([data-bar-action="fold"])';
   const OPEN_ATTR = "data-bar-open";
@@ -85644,6 +85807,9 @@ ${hint}`;
       new window.ResizeObserver(() => {
         const height = document.querySelector(BOTTOM_PANEL_SELECTOR)?.offsetHeight ?? 0;
         document.documentElement.style.setProperty(HEIGHT_VAR, `${height}px`);
+        const atPageTop = document.querySelector(`.${PAGE_TOP_CLASS} > ${TOP_PANEL_SELECTOR}`);
+        const topHeight = atPageTop?.offsetHeight ?? 0;
+        document.documentElement.style.setProperty(TOP_HEIGHT_VAR, `${topHeight}px`);
         document.dispatchEvent(new window.CustomEvent(BAR_CHANGED_EVENT));
       }).observe(this.el);
       this.el.addEventListener("pointerenter", (event) => {
@@ -96825,65 +96991,6 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
     const seconds = Number(value) || DEFAULT_SECONDS;
     return Math.min(MAX_SECONDS, Math.max(MIN_SECONDS, seconds));
   }
-  const TOOLBAR_ID = "bsky-navigator-toolbar";
-  class TopicsBarPlace {
-    /**
-     * @param {HTMLElement} el what moves: the line, and its list, which opens from it
-     * @param {object} options
-     * @param {(how: {isTop: boolean, isOther: boolean}) => void} options.onMoved called after each
-     *   move. `isOther`: it has changed between the toolbar and the status bar
-     */
-    constructor(el, { onMoved }) {
-      this.el = el;
-      this.home = el.parentElement;
-      this.onMoved = onMoved;
-      this.isWanted = false;
-      this.isTop = false;
-      this.toolbar = null;
-      this.isDrawn = false;
-      this.mutations = new window.MutationObserver(() => this._place());
-      this.sizes = new window.ResizeObserver((entries) => {
-        const isDrawn = entries.at(-1).contentRect.width > 0;
-        if (isDrawn === this.isDrawn) return;
-        this.isDrawn = isDrawn;
-        window.requestAnimationFrame(() => this._place());
-      });
-    }
-    /** Say whether it goes to the top. */
-    setWanted(isWanted) {
-      if (isWanted !== this.isWanted) {
-        this.isWanted = isWanted;
-        if (isWanted) this.mutations.observe(document.body, { childList: true, subtree: true });
-        else this.mutations.disconnect();
-      }
-      this._place();
-    }
-    // Internals
-    /** The toolbar of the page shown, or null. This is asked for with every change of the page. */
-    _findToolbar() {
-      const toolbar = this.isWanted ? document.getElementById(TOOLBAR_ID) : null;
-      if (toolbar !== this.toolbar) {
-        this.sizes.disconnect();
-        this.toolbar = toolbar;
-        this.isDrawn = Boolean(toolbar);
-        if (toolbar) this.sizes.observe(toolbar);
-      }
-      return this.isDrawn ? toolbar : null;
-    }
-    _place() {
-      const { el } = this;
-      const toolbar = this._findToolbar();
-      const parent = toolbar ?? this.home;
-      if (el.parentElement === parent && (!toolbar || toolbar.lastElementChild === el)) return;
-      const isTop = Boolean(toolbar);
-      const isOther = isTop !== this.isTop;
-      const focused = el.contains(document.activeElement) ? document.activeElement : null;
-      this.isTop = isTop;
-      parent.append(el);
-      focused?.focus({ preventScroll: true });
-      this.onMoved({ isTop, isOther });
-    }
-  }
   const GROUP = { key: "topics", kind: "topics" };
   const topicItemId = (topicId) => `topic:${topicId}`;
   function updateListed(listed2, topics, isWatched) {
@@ -97606,7 +97713,7 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
      * @param {() => object} options.renderOptions for `renderPostHtml`
      * @param {() => 'Summary'|'Buttons'} options.getNewsStyle how the row shows what is new
      * @param {() => string} options.getButtonStyle how those buttons look, as in the settings
-     * @param {() => {isOn: boolean, isTop: boolean, seconds: number, isReduced: boolean}}
+     * @param {() => {isOn: boolean, place: string, seconds: number, isReduced: boolean}}
      *   options.getTopicsBar whether the trending topics have a line, whether it is in the toolbar, how long each is shown, and whether nothing may move
      */
     init({
@@ -98029,7 +98136,7 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
     /** The line of topics, and their list. */
     _renderTopics() {
       const { topicService: topicService2 } = this;
-      const { isOn, isTop, seconds, isReduced } = this.getTopicsBar();
+      const { isOn, place, seconds, isReduced } = this.getTopicsBar();
       const isHidden2 = (topicId) => topicService2.isMuted(topicId) || topicService2.isDismissed(topicId);
       let topics = [];
       if (isOn && topicService2.isEnabled()) {
@@ -98040,7 +98147,7 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
           isWatched: (topicId) => topicService2.isWatched(topicId)
         });
       }
-      this.topicsPlace.setWanted(isOn && isTop);
+      this.topicsPlace.setWanted(isOn ? place : "bar");
       this.ticker.update({ topics, seconds, isReduced });
       this.topicsList.update({
         isOn,
@@ -99719,6 +99826,7 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
   const FIT_MORE_CLASS = "bsky-nav-fit-more";
   const FIT_ITEM_SELECTOR = ".item:not(.item .item)";
   const TOOLBAR_SELECTOR = "#bsky-navigator-toolbar, #bsky-navigator-global-toolbar";
+  const TOPICS_SELECTOR = ".bsky-nav-topics-place";
   const TAB_BAR_SELECTOR = 'div[data-testid="profilePager"] [role="tablist"], div[data-testid="homeScreenFeedTabs"]';
   const MIN_FIT_HEIGHT = 150;
   const FIT_SCROLL_SLACK = 4;
@@ -99747,7 +99855,7 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       height += tabBar.outerHeight(true) || 0;
     }
     const focusRingSpace = 4;
-    return Math.max(height, 60) + focusRingSpace;
+    return pageTopHeight() + Math.max(height, 60) + focusRingSpace;
   }
   function measureStatusBarHeight() {
     const statusBar = $(constants.BAR_ROW_SELECTOR);
@@ -99913,7 +100021,7 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
     const observe = () => {
       const bars = [
         ...document.querySelectorAll(
-          `${TOOLBAR_SELECTOR}, ${constants.BAR_ROW_SELECTOR}, ${TAB_BAR_SELECTOR}`
+          `${TOOLBAR_SELECTOR}, ${constants.BAR_ROW_SELECTOR}, ${TAB_BAR_SELECTOR}, ${TOPICS_SELECTOR}`
         )
       ];
       if (bars.length === observed.length && bars.every((el, i2) => el === observed[i2])) return;
@@ -104610,10 +104718,16 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       const rect = $item[0].getBoundingClientRect();
       const barTop = this.getBarTop();
       const isBehindBar = rect.top >= barTop;
-      const lowest = isBehindBar ? window.innerHeight : barTop - toggle[0].offsetHeight - 8;
+      const height = toggle[0].offsetHeight;
+      const lowest = isBehindBar ? window.innerHeight : barTop - height - 8;
+      let top = isBehindBar ? lowest : Math.min(rect.top + 8, lowest);
+      const pageTop = pageTopHeight();
+      if (pageTop > 0 && top < pageTop + 8) {
+        top = rect.bottom < pageTop + height ? -height : pageTop + 8;
+      }
       toggle.css({
         position: "fixed",
-        top: `${isBehindBar ? lowest : Math.min(rect.top + 8, lowest)}px`,
+        top: `${top}px`,
         left: `${rect.right + 8}px`,
         right: "auto"
       });
@@ -117064,7 +117178,7 @@ ${rule}`;
     getToolbarHeight() {
       const header = $('div[data-testid="postThreadScreen"] > div:visible').eq(0);
       if (!header.length) return super.getToolbarHeight();
-      return header.outerHeight() + 4;
+      return pageTopHeight() + header.outerHeight() + 4;
     }
     handleInput(event) {
       if (isUserTyping()) {
@@ -119855,9 +119969,9 @@ ${rule}`;
         (el) => el.closest("[data-topic-id]").getAttribute("data-topic-id") === topicId
       );
     }
-    /** The panel's top padding, which is the height of Bluesky's fixed header. */
+    /** Where Bluesky's fixed header ends: its height is the panel's top padding. */
     _headerHeight() {
-      return parseFloat(this.panelEl.style.paddingTop) || 0;
+      return pageTopHeight() + (parseFloat(this.panelEl.style.paddingTop) || 0);
     }
     /**
      * The topic rows whose place on screen a redraw should keep, best first: the one just acted
@@ -121360,7 +121474,7 @@ ${rule}`;
           getButtonStyle: () => config.get("barButtonStyle"),
           getTopicsBar: () => ({
             isOn: hasTopicsBar(config),
-            isTop: config.get("topicsBarPosition") === "Top toolbar",
+            place: topicsPlaceOf(config.get("topicsBarPosition")),
             seconds: tickerSeconds(config.get("topicsBarSeconds")),
             isReduced: prefersReducedMotion(config)
           })

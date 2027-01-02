@@ -62,6 +62,7 @@ import { MediaViewer } from '../components/MediaViewer.js';
 import { JumpButton } from '../components/JumpButton.js';
 import { BOTTOM_PANEL_SELECTOR, TOP_PANEL_SELECTOR } from '../bar/BarPanel.js';
 import { hasTopicsBar } from '../bar/tickerTopics.js';
+import { pageTopHeight } from '../bar/TopicsBarPlace.js';
 import { NavigableList } from '../utils/NavigableList.js';
 import { isDarkTheme, getThemeBackground } from '../theme.js';
 import { WATCH_CHANGED_EVENT } from '../watch/WatchService.js';
@@ -1826,11 +1827,19 @@ export class ItemHandler extends Handler {
     // It stays above the status bar while its post begins there, and goes below the window with it
     const barTop = this.getBarTop();
     const isBehindBar = rect.top >= barTop;
-    const lowest = isBehindBar ? window.innerHeight : barTop - toggle[0].offsetHeight - 8;
+    const height = toggle[0].offsetHeight;
+    const lowest = isBehindBar ? window.innerHeight : barTop - height - 8;
+    let top = isBehindBar ? lowest : Math.min(rect.top + 8, lowest);
+    // A topics bar at the top of the page covers it no more than it covers that: it stays below until
+    // the end of its post is there, and then goes
+    const pageTop = pageTopHeight();
+    if (pageTop > 0 && top < pageTop + 8) {
+      top = rect.bottom < pageTop + height ? -height : pageTop + 8;
+    }
 
     toggle.css({
       position: 'fixed',
-      top: `${isBehindBar ? lowest : Math.min(rect.top + 8, lowest)}px`,
+      top: `${top}px`,
       left: `${rect.right + 8}px`,
       right: 'auto'
     });

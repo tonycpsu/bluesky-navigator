@@ -2,6 +2,7 @@
 // lists watched threads and their unseen replies, then watched and muted topics and the trending
 // list. All DOM work lives here; the markup comes from watchedList.js and topics/topicsPanel.js.
 
+import { pageTopHeight } from '../bar/TopicsBarPlace.js';
 import { guardButtonKeys, keepKeysOn } from '../buttonKeys.js';
 import { waitForElement } from '../utils.js';
 import { mutedCount } from '../topics/muteCounts.js';
@@ -581,9 +582,9 @@ export class WatchedTab {
     );
   }
 
-  /** The panel's top padding, which is the height of Bluesky's fixed header. */
+  /** Where Bluesky's fixed header ends: its height is the panel's top padding. */
   _headerHeight() {
-    return parseFloat(this.panelEl.style.paddingTop) || 0;
+    return pageTopHeight() + (parseFloat(this.panelEl.style.paddingTop) || 0);
   }
 
   /**

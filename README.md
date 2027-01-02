@@ -295,9 +295,15 @@ for 5 seconds (**Seconds per topic**, 2 to 60), and longer if its description ha
 end. The line waits while the mouse is over it. With reduced
 motion on nothing rolls or scrolls, and a long description is in the tooltip.
 
-**Topics bar position** puts the line at the bottom, in the status bar (the default), or at the top, in
-the toolbar below the feed map, where its list opens downward. Pages without a toolbar, such as a post
-or Notifications, always have it in the status bar.
+**Topics bar position** puts the line in one of three places:
+
+- **Bottom status bar** (the default)
+- **Top toolbar**: below the feed map. Pages without a toolbar, such as a post or Notifications, have it
+  in the status bar.
+- **Top of page**: above everything else, on every page, as wide as the status bar. The page begins
+  below it.
+
+In both places at the top its list opens downward.
 
 Click the line, or press `t`, to open the list of all these topics, on the one shown;
 the same again, or `Esc`, closes it. There a click or `Enter` opens a topic's page, and the bell (`w`)

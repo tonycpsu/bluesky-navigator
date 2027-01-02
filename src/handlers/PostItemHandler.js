@@ -1,6 +1,7 @@
 // PostItemHandler.js - Handler for individual post/thread pages
 
 import { ItemHandler, headerRowOf, isHidden, postOfHref } from './ItemHandler.js';
+import { pageTopHeight } from '../bar/TopicsBarPlace.js';
 import { isUserTyping, isModalOpen, announceToScreenReader } from '../utils.js';
 import { PENDING_QUOTE_KEY, PENDING_REPLY_KEY } from '../pendingComposer.js';
 import { TIMESTAMP_LINK_SELECTOR } from '../timestampAge.js';
@@ -1069,7 +1070,7 @@ export class PostItemHandler extends ItemHandler {
     const header = $('div[data-testid="postThreadScreen"] > div:visible').eq(0);
     if (!header.length) return super.getToolbarHeight();
     // Room for the focus ring, as measureToolbarHeight leaves
-    return header.outerHeight() + 4;
+    return pageTopHeight() + header.outerHeight() + 4;
   }
 
   handleInput(event) {

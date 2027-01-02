@@ -5,6 +5,8 @@ import constants from '../constants.js';
 import { waitForElement } from '../utils.js';
 import { LAYOUT_CHANGED_EVENT, visibleCenterColumn } from './LeftSidebar.js';
 
+/** On the document while the bar is as wide as the window, over Bluesky's left nav. */
+const FULL_WIDTH_CLASS = 'bsky-nav-bar-full-width';
 const HEIGHT_VAR = '--bsky-nav-bar-height';
 /** The room kept free for the bar at the end of the page (see `keepPageEnd`). */
 const PAGE_END_VAR = '--bsky-nav-page-end';
@@ -75,6 +77,7 @@ export function followCenterColumn(bar, summary) {
     }
     const rect = column?.getBoundingClientRect();
     bar.style.left = rect ? `${rect.left}px` : '';
+    document.documentElement.classList.toggle(FULL_WIDTH_CLASS, !rect);
     const isNarrow = window.matchMedia(NARROW_QUERY).matches;
     bar.style.width = rect && isNarrow ? `${rect.width}px` : '';
     // The column can get wider, or the window wider or higher, with the bar's left edge staying
@@ -124,6 +127,7 @@ export function followCenterColumn(bar, summary) {
       window.removeEventListener('resize', schedule);
       document.removeEventListener(LAYOUT_CHANGED_EVENT, schedule);
       document.documentElement.style.removeProperty(HEIGHT_VAR);
+      document.documentElement.classList.remove(FULL_WIDTH_CLASS);
     },
   };
 }

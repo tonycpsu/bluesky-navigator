@@ -143,7 +143,9 @@ Asked for: "add a visual indicator of position in list of topics and posts like 
 suitable". The look is a **(call)**:
 
 - **Topics:** a short thin bar for each at the right end of the line, before the buttons, also without
-  posts. The current one is taller and has the accent color. In windows up to 800px it is a number, "3/25".
+  posts. The current one is taller and has the accent color. In windows up to 800px there are none,
+  nor the buttons beside them: the text needs the room, and the list of topics has the buttons. "Source" and
+  the like are icons there, and "new" is a dot.
 - **Posts:** a small ring for each at the right end of theirs, the current one filled.
 - They sit still while the text rolls and scrolls, and change at once. The room for posts is that of the
   most there can be, so the text keeps its place from topic to topic.

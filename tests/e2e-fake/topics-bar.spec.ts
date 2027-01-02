@@ -737,18 +737,16 @@ test.describe('the buttons in the line', () => {
   test.describe('on a phone', () => {
     test.use({ mobile: true });
 
-    test('both always show, 40px to tap', async ({ page, fake }) => {
+    test('they are in the list, as the text needs the room', async ({ page, fake }) => {
       await expect(nameOf(page)).toHaveText('Comet');
-      for (const button of [watchOf(page), muteOf(page)]) {
-        const box = (await button.boundingBox())!;
-        expect([box.width, box.height]).toEqual([40, 40]);
-        expect(box.x + box.width).toBeLessThanOrEqual(390);
+      for (const name of ['watch', 'mute', 'remove']) {
+        await expect(page.locator(`${LINE} .bsky-nav-bar-${name}`)).toBeHidden();
       }
-      expect(await opacityOf(page, 'watch')).toBe('1');
-      expect(await opacityOf(page, 'mute')).toBe('1');
-      // × is in the list
-      await expect(page.locator(`${LINE} .bsky-nav-bar-remove`)).toBeHidden();
-      await muteOf(page).tap();
+      await nameOf(page).tap();
+      const inList = (name: string) =>
+        page.locator(`#bsky-nav-topics-list .bsky-nav-bar-${name}`).first();
+      await expect(inList('watch')).toBeVisible();
+      await inList('mute').tap();
       await expect(nameOf(page)).toHaveText('Rail strike');
       expect(await mutedIds(fake)).toEqual(['comet']);
     });

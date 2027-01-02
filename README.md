@@ -291,7 +291,8 @@ chooses their look: soft pills, underlined tabs, outlined chips or Windows 95.
 **Topics bar** (Settings > Topics, off by default) adds a second line to the bar that shows
 what is trending, one topic after the other: its name in bold and its description. The topics you
 haven't seen on the trending list come first, marked **new**, and muted ones are left out. The bars at
-the right show which one it is, in narrow windows a number such as 3/25. Each stays
+the right show which one it is. Narrow windows, as on phones, leave these and the buttons beside them
+out for the text, and have a dot for **new**; tap the topic for the list, which has the buttons. Each stays
 for 5 seconds (**Seconds per topic**, 2 to 60), and longer if its description has to scroll to its
 end. The line waits while the mouse is over it. With reduced
 motion on nothing rolls or scrolls, and a long description is in the tooltip.
@@ -311,7 +312,8 @@ next topic comes:
 
 **Posts per topic** (1 to 5, 3 by default) is how many there are at most. First comes the post most others respond to, marked **Source** or
 **Most quoted**, or one with the article most of them share; then lively ones about the topic, each by
-another author. If enough new posts are about a topic's new name, one of them comes first. Dots
+another author. In narrow windows a flag stands for **Source**, a quote mark for **Most quoted** and a page
+for a shared article. If enough new posts are about a topic's new name, one of them comes first. Dots
 show which post it is. There are none if nothing tells what a topic is about, as with
 memes. Rest the mouse on a post in the line to see all of it
 and to like or repost it; click it to open its page. Posts with content warnings and authors in a

@@ -97,7 +97,8 @@ export class RollingLine {
   /**
    * Show the next one from its start. While paused only what the reader asks for rolls, as one can go
    * at any time.
-   * @param {{name: string, mark: string, text: string}} content
+   * @param {{name: string, mark: string, markIcon?: string, text: string}} content `markIcon`: HTML,
+   *   in place of the mark's words in narrow windows (style.css)
    * @param {{isRolling?: boolean, isAsked?: boolean, by?: number}} [options] `isAsked`: by a key. `by`
    *   -1: it is the one before, and comes from above
    */
@@ -207,14 +208,19 @@ export class RollingLine {
     this.roll = null;
   }
 
-  _fill({ name, mark, text }) {
+  _fill({ name, mark, markIcon = '', text }) {
     const set = (node, value) => {
       if (node.textContent !== value) node.textContent = value;
     };
     // The spaces are for screen readers and the tooltip
     const isMarkFirst = this.item.firstChild === this.mark;
     set(this.name, name);
-    set(this.mark, mark && (isMarkFirst ? `${mark} ` : ` ${mark}`));
+    const markText = mark && (isMarkFirst ? `${mark} ` : ` ${mark}`);
+    if (this.mark.textContent !== markText) {
+      this.mark.innerHTML = markText && markIcon;
+      if (markText)
+        addNode('span', 'bsky-nav-bar-topic-mark-text', this.mark).textContent = markText;
+    }
     set(this.description, text && ` ${text}`);
   }
 

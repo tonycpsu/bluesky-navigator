@@ -7,6 +7,10 @@ const DEFAULT_SECONDS = 5;
 const MIN_SECONDS = 2;
 const MAX_SECONDS = 60;
 const MAX_POSTS = 5;
+const DEFAULT_POSTS = 3;
+/** The values of `topicsBarPostsPlace` besides 'None': in the line below the topic and beside the feed. */
+const LINE_PLACES = ['Below the topic', 'Both'];
+const PREVIEW_PLACES = ['Right of the feed', 'Both'];
 
 /**
  * Whether the settings say there is a topics bar.
@@ -23,7 +27,17 @@ export function hasTopicsBar(config) {
  * @returns {boolean}
  */
 export function hasTopicPosts(config) {
-  return hasTopicsBar(config) && tickerPosts(config.get('topicsBarPosts')) > 0;
+  const { hasPostLine, hasPreview } = postPlaces(config.get('topicsBarPostsPlace'));
+  return hasTopicsBar(config) && (hasPostLine || hasPreview);
+}
+
+/**
+ * Where the settings have the posts of the topics.
+ * @param {string} place the value of `topicsBarPostsPlace`
+ * @returns {{hasPostLine: boolean, hasPreview: boolean}} neither for no posts
+ */
+export function postPlaces(place) {
+  return { hasPostLine: LINE_PLACES.includes(place), hasPreview: PREVIEW_PLACES.includes(place) };
 }
 
 /**
@@ -80,10 +94,12 @@ export function tickerSeconds(value) {
 }
 
 /**
- * How many posts of each topic are shown. As with the seconds, the value can be anything.
+ * How many posts of each topic are shown, where the settings have any. As with the seconds, the value
+ * can be anything.
  * @param {string|number} value
- * @returns {number} from 0, which means no line for them
+ * @returns {number}
  */
 export function tickerPosts(value) {
-  return Math.min(MAX_POSTS, Math.max(0, Math.floor(Number(value) || 0)));
+  const count = Math.floor(Number(value) || DEFAULT_POSTS);
+  return Math.min(MAX_POSTS, Math.max(1, count));
 }

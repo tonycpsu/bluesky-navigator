@@ -94,22 +94,23 @@ export class TopicTicker {
    * @param {object[]} options.topics as from `tickerTopics`
    * @param {number} options.seconds how long each is shown at least
    * @param {boolean} options.isReduced whether nothing may move
-   * @param {number} options.postCount how many posts of each are shown, 0 for no line of them
+   * @param {number} options.postCount how many posts of each are gone through, 0 for none
+   * @param {boolean} options.hasPostLine whether they have a line
    */
-  update({ topics, seconds, isReduced, postCount }) {
+  update({ topics, seconds, isReduced, postCount, hasPostLine }) {
     const previousIds = this.topics.map(({ topicId }) => topicId);
     const ids = topics.map(({ topicId }) => topicId);
     this.topics = topics;
     this.postCount = postCount;
     this.line.set({ seconds, isReduced });
-    this.posts.line.set({ seconds, isReduced });
+    this.posts.line.set({ seconds, isReduced, isDrawn: hasPostLine });
     for (const el of [this.el, this.posts.el]) el.classList.toggle(REDUCED_CLASS, isReduced);
     if (topics.length === 0) {
       this._clear();
       return;
     }
     this.el.hidden = false;
-    this.posts.setMost(postCount);
+    this.posts.setMost(postCount, hasPostLine);
     if (this.currentId === null) this._show(ids[0], { isRolling: false });
     else if (!ids.includes(this.currentId)) {
       this._show(nextTopicId(ids, this.currentId, previousIds));
@@ -167,6 +168,16 @@ export class TopicTicker {
   /** Hold what is shown while the post is open in full, and say that it is. */
   setPostOpen(isOpen) {
     this._notePause('post', isOpen);
+  }
+
+  /** The same while the reader is at the post beside the feed. */
+  setPreviewHeld(isHeld) {
+    this._notePause('preview', isHeld);
+  }
+
+  /** The name of the topic shown, or ''. */
+  get topicName() {
+    return this._topic()?.name ?? '';
   }
 
   /** Give Mute the focus. @returns {boolean} false if the line is hidden */

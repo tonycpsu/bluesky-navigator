@@ -62,6 +62,7 @@ import { MediaViewer } from '../components/MediaViewer.js';
 import { JumpButton } from '../components/JumpButton.js';
 import { BOTTOM_PANEL_SELECTOR, TOP_PANEL_SELECTOR } from '../bar/BarPanel.js';
 import { hasTopicsBar } from '../bar/tickerTopics.js';
+import { topicPreviewEnd } from '../bar/TopicPostPreview.js';
 import { pageTopHeight } from '../bar/TopicsBarPlace.js';
 import { NavigableList } from '../utils/NavigableList.js';
 import { isDarkTheme, getThemeBackground } from '../theme.js';
@@ -1587,9 +1588,9 @@ export class ItemHandler extends Handler {
       return r.width >= 100 && r.right < window.innerWidth - minPanelWidth;
     });
 
-    // Use consistent top position (below toolbar)
+    // Use consistent top position (below toolbar, and the post of the topics bar)
     const toolbarHeight = this.getToolbarHeight() || 60;
-    const top = toolbarHeight + 8;
+    const top = Math.max(toolbarHeight, topicPreviewEnd()) + 8;
     const gap = 16; // Gap between feed and sidecar
     const edgeMargin = 16; // Gap between sidecar and window edge
     // The panel fills the space to the right of the feed, capped at

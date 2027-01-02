@@ -78,6 +78,21 @@ div[data-testid="postThreadScreen"] .sidecar-replies {
      which all else begins below, and that of its list while open there */
   --bsky-nav-page-top: 0px;
   --bsky-nav-top-panel-height: 0px;
+  /* Where the post that the topics bar has beside the feed ends, from the top of the window, and how
+     much of the bar's line it is over (src/bar/TopicPostPreview.js sets both while it is there) */
+  --bsky-nav-topic-preview-end: 0px;
+  --bsky-nav-topic-preview-width: 0px;
+  /* The topics bar and its post beside the feed have a surface of their own, to tell them from the
+     page and as one thing. Gray, as blue is for the selected post, and darker than read posts. Opaque, as posts scroll behind it. */
+  --bsky-nav-topics-bg: color-mix(in srgb, var(--bsky-nav-bg-muted), var(--bsky-nav-bg-strong));
+  --bsky-nav-topics-bg-hover: var(--bsky-nav-bg-strong);
+  --bsky-nav-topics-border: color-mix(in srgb, var(--bsky-nav-border-strong), var(--bsky-nav-text-low));
+  /* What is less important on it, darker than elsewhere as the gray takes contrast */
+  --bsky-nav-topics-text-medium: color-mix(in srgb, var(--bsky-nav-text) 65%, var(--bsky-nav-text-medium));
+  --bsky-nav-topics-text-low: var(--bsky-nav-text-medium);
+  --bsky-nav-topics-link: color-mix(in srgb, var(--bsky-nav-text) 25%, var(--bsky-nav-link));
+  /* Bluesky's right column begins below both. It has 20px of its own above the search field. */
+  --bsky-nav-right-column-top: max(var(--bsky-nav-page-top), var(--bsky-nav-topic-preview-end) - 4px);
 
   /* Z-index hierarchy (ascending order)
      Use these variables for consistent stacking:
@@ -7370,7 +7385,7 @@ body:not(.bsky-nav-route-messages) main[role="main"] [style*="min-height: 100dvh
    scroll, and that would be too low to use where the panel leaves little room. */
 body:not(.bsky-nav-route-messages)
   div[style*="position: fixed"][style*="left: 50%"]:is([style*="width: 330px"], [style*="width: 280px"]) {
-  max-height: calc(100vh - var(--bsky-nav-bar-top) - var(--bsky-nav-page-top)) !important;
+  max-height: calc(100vh - var(--bsky-nav-bar-top) - var(--bsky-nav-right-column-top)) !important;
   overflow: hidden auto;
   scrollbar-width: thin;
 }
@@ -7754,7 +7769,7 @@ div#bsky-navigator-toolbar > .bsky-nav-topics-place {
 
 /* Below the last of its lines */
 .bsky-nav-topics-place-page > :is(.bsky-nav-bar-topics:has(+ [hidden]), .bsky-nav-bar-topic-posts) {
-  border-bottom: 1px solid var(--bsky-nav-border);
+  border-bottom: 1px solid var(--bsky-nav-topics-border);
 }
 
 /* Bluesky's pages begin below it, and are that much lower, or short ones would scroll */
@@ -7774,8 +7789,10 @@ main[role="main"] :is([style*="position: sticky"], [style*="position: fixed"]):i
 /* Bluesky's right column: it comes later than the bar, and would cover the open list */
 body:not(.bsky-nav-route-messages)
   div[style*="position: fixed"][style*="left: 50%"]:is([style*="width: 330px"], [style*="width: 280px"]) {
-  margin-top: var(--bsky-nav-page-top);
-  clip-path: inset(var(--bsky-nav-top-panel-height) 0 0 0);
+  margin-top: var(--bsky-nav-right-column-top);
+  clip-path: inset(
+    max(0px, var(--bsky-nav-page-top) + var(--bsky-nav-top-panel-height) - var(--bsky-nav-right-column-top)) 0 0 0
+  );
 }
 
 /* In the body, this would be on top of the list */
@@ -7803,7 +7820,8 @@ html.bsky-nav-bar-full-width .bsky-nav-left-nav-toggle {
   padding-right: 8px;
   display: flex;
   align-items: center;
-  border-top: 1px solid var(--bsky-nav-border);
+  border-top: 1px solid var(--bsky-nav-topics-border);
+  background-color: var(--bsky-nav-topics-bg);
 }
 
 .bsky-nav-bar-topics[hidden] {
@@ -7840,7 +7858,7 @@ html.bsky-nav-bar-full-width .bsky-nav-left-nav-toggle {
 }
 
 .bsky-nav-bar-topic:hover {
-  background-color: var(--bsky-nav-bg-subtle);
+  background-color: var(--bsky-nav-topics-bg-hover);
 }
 
 .bsky-nav-bar-topic:focus-visible {
@@ -7917,7 +7935,7 @@ html.bsky-nav-bar-full-width .bsky-nav-left-nav-toggle {
 .bsky-nav-bar-topic-description {
   display: block;
   width: max-content;
-  color: var(--bsky-nav-text-medium);
+  color: var(--bsky-nav-text);
 }
 
 .bsky-nav-bar-topics-still .bsky-nav-bar-topic-description {
@@ -7928,6 +7946,7 @@ html.bsky-nav-bar-full-width .bsky-nav-left-nav-toggle {
 
 /* The second line, for the topic's posts (src/bar/PostLine.js). It keeps its height without any. */
 .bsky-nav-bar-topic-posts {
+  background-color: var(--bsky-nav-topics-bg);
   display: flex;
   align-items: center;
   height: 26px;
@@ -8631,6 +8650,368 @@ button.bsky-nav-bar-main[aria-expanded="true"]::before {
   box-shadow: var(--bsky-nav-shadow-md);
   color: var(--bsky-nav-text);
   font-family: var(--bsky-nav-font-family);
+}
+
+/* The post of the topics bar beside the feed (src/bar/TopicPostPreview.js, which sets its place and
+   --height): small, and whole at its normal size when it is open, over the sidecar */
+.bsky-nav-bar-topic-preview {
+  z-index: 0;
+  width: auto;
+  height: var(--height);
+  /* Above the status bar and its open panel */
+  max-height: calc(100vh - var(--bsky-nav-bar-top) - 16px);
+  border-color: var(--bsky-nav-topics-border);
+  background-color: var(--bsky-nav-topics-bg);
+  box-shadow: none;
+}
+
+.bsky-nav-bar-topic-preview-open {
+  z-index: calc(var(--z-panel) + 1);
+  height: auto;
+  min-height: var(--height);
+  max-height: min(70vh, 100vh - var(--bsky-nav-bar-top) - 16px);
+  box-shadow: var(--bsky-nav-shadow-md);
+}
+
+.bsky-nav-bar-topic-preview-post {
+  height: 100%;
+}
+
+/* Over the one that comes, while both fade */
+.bsky-nav-bar-topic-preview-leaving {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* The topic it is about, in the line with the author, as far right as that goes */
+.bsky-nav-bar-topic-preview-topic {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  align-self: center;
+  gap: 4px;
+  min-width: 72px;
+  max-width: 45%;
+  margin-left: auto;
+  color: var(--bsky-nav-link);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 15px;
+}
+
+.bsky-nav-bar-topic-preview-icon {
+  display: flex;
+  flex: none;
+}
+
+.bsky-nav-bar-topic-preview-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bsky-nav-bar-topic-preview-topic > .bsky-nav-bar-marks {
+  margin: 0 0 0 4px;
+}
+
+/* Open, it is a heading above the post */
+.bsky-nav-bar-topic-preview-open .bsky-nav-bar-topic-preview-topic {
+  flex: 0 0 100%;
+  order: -1;
+  max-width: none;
+  margin: 0 0 4px;
+}
+
+/* A part of the topics bar at the top of the page: the line below that runs on around it, and nothing
+   is between the two above that line. What is left of its border there is cut out, not its shadow. */
+.bsky-nav-bar-topic-preview-joined {
+  --line: calc(var(--bsky-nav-page-top) - 1px);
+  border-top: 0;
+  border-radius: 0 0 var(--bsky-nav-radius-md) var(--bsky-nav-radius-md);
+  clip-path: polygon(
+    1px 0,
+    calc(100% + 40px) 0,
+    calc(100% + 40px) calc(100% + 40px),
+    -40px calc(100% + 40px),
+    -40px var(--line),
+    1px var(--line)
+  );
+}
+
+.bsky-nav-bar-topic-preview-to-edge {
+  border-right: 0;
+  border-bottom-right-radius: 0;
+}
+
+.bsky-nav-topics-place-page > :is(.bsky-nav-bar-topics, .bsky-nav-bar-topic-posts) {
+  padding-right: var(--bsky-nav-topic-preview-width);
+}
+
+/* The list of topics that hangs from the bar goes over it */
+html:has(.bsky-nav-topics-place-page > .bsky-nav-bar-panel-top:not([hidden])) .bsky-nav-bar-topic-preview {
+  clip-path: inset(0 0 calc(100% - var(--bsky-nav-page-top)) 0);
+  pointer-events: none;
+}
+
+:is(.bsky-nav-bar-topics, .bsky-nav-bar-topic-posts, .bsky-nav-bar-topic-preview) {
+  --bsky-nav-text-medium: var(--bsky-nav-topics-text-medium);
+  --bsky-nav-text-low: var(--bsky-nav-topics-text-low);
+  --bsky-nav-link: var(--bsky-nav-topics-link);
+}
+
+.bsky-nav-bar-topic-preview :is(.sidecar-embed-external, .sidecar-embed-quote) {
+  --bsky-nav-border: var(--bsky-nav-topics-border);
+}
+
+/* The mouse on either shows that they belong together */
+@media (hover: hover) {
+  html:has(.bsky-nav-bar-topic-preview:not([hidden]):hover) :is(.bsky-nav-bar-topics, .bsky-nav-bar-topic-posts),
+  html:has(.bsky-nav-bar-topic-preview:not([hidden])) :is(.bsky-nav-bar-topics, .bsky-nav-bar-topic-posts):hover,
+  html:has(:is(.bsky-nav-bar-topics, .bsky-nav-bar-topic-posts):hover) .bsky-nav-bar-topic-preview:not(.bsky-nav-bar-topic-preview-open),
+  .bsky-nav-bar-topic-preview:hover:not(.bsky-nav-bar-topic-preview-open) {
+    background-color: var(--bsky-nav-topics-bg-hover);
+  }
+}
+
+.bsky-nav-bar-topic-preview:not(.bsky-nav-bar-topic-preview-open) {
+  overflow: hidden;
+
+  .sidecar-post {
+    height: 100%;
+    gap: 8px;
+    padding: 5px 8px;
+  }
+
+  &.bsky-nav-bar-topic-preview-joined .sidecar-post {
+    padding-inline: 15px 16px;
+  }
+
+  .sidecar-post-avatar-col,
+  .sidecar-post-avatar {
+    width: 24px;
+    height: 24px;
+  }
+
+  .sidecar-post-main {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .sidecar-post-header {
+    flex: none;
+    flex-wrap: nowrap;
+    padding-bottom: 1px;
+    font-size: 12px;
+  }
+
+  .sidecar-post-username {
+    line-height: 15px;
+  }
+
+  /* The topic needs the room more. Then the time gives way first, whose age comes first in it. */
+  .sidecar-post-handle-link {
+    display: none;
+  }
+
+  .sidecar-post-byline {
+    flex: none;
+    max-width: 50%;
+  }
+
+  .sidecar-post-name-link {
+    flex-shrink: 1;
+    max-width: none;
+  }
+
+  .sidecar-post-timestamp {
+    display: block;
+    flex: 0 1000 auto;
+    min-width: 3ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* The text, and a quote or a link's card below it; photos and videos are beside them */
+  .sidecar-post-body {
+    container-type: size;
+    display: grid;
+    flex: 1;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 4px 8px;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .sidecar-post-content {
+    grid-area: 1 / 1;
+    /* Whole lines only */
+    max-height: round(down, 100cqh, 15px);
+    margin: 0;
+    overflow: hidden;
+    font-size: 12px;
+    line-height: 15px;
+  }
+
+  .sidecar-post-body:has(> .sidecar-embed-quote, > .sidecar-embed-external) > .sidecar-post-content {
+    max-height: max(30px, round(down, 100cqh - 54px, 15px));
+  }
+
+  /* All of one photo or video in its own shape, in as much room as that fills */
+  .sidecar-embed-images,
+  .sidecar-embed-video,
+  .bsky-nav-video {
+    grid-area: 1 / 2 / -1 / 3;
+    align-self: start;
+    margin: 0;
+  }
+
+  .sidecar-embed-images[data-count='1'],
+  .sidecar-embed-video {
+    width: fit-content;
+    max-width: none;
+    max-height: none;
+  }
+
+  .sidecar-embed-images[data-count='1'] img,
+  .sidecar-embed-video img {
+    width: auto;
+    height: auto;
+    max-width: 40cqw;
+    max-height: 100cqh;
+  }
+
+  .sidecar-embed-video-blank {
+    width: min(30cqw, 100cqh * 16 / 9);
+  }
+
+  .bsky-nav-video {
+    width: 40cqw;
+    max-height: 100cqh;
+  }
+
+  /* Several are cut to fit, as at their normal size */
+  .sidecar-embed-images:not([data-count='1']) {
+    --shape: 1.5;
+    width: min(40cqw, 100cqh * var(--shape));
+    height: auto;
+    max-height: none;
+    aspect-ratio: var(--shape);
+  }
+
+  .sidecar-embed-images[data-count='2'] {
+    --shape: 2;
+  }
+
+  /* The clear border is its padding, as text that is cut off would show in a real one */
+  .sidecar-embed-quote {
+    position: relative;
+    grid-area: 2 / 1;
+    align-self: start;
+    max-height: calc(round(down, 100% - 7px, 15px) + 6px);
+    margin: 1px;
+    padding: 0 5px;
+    border: 3px solid transparent;
+    border-radius: 8px;
+    box-shadow: 0 0 0 1px var(--bsky-nav-border);
+    font-size: 12px;
+    line-height: 15px;
+  }
+
+  /* One paragraph: the name, then the text */
+  .sidecar-quote-author,
+  .sidecar-quote-displayname,
+  .sidecar-quote-content {
+    display: inline;
+    font-size: inherit;
+    line-height: inherit;
+    white-space: normal;
+  }
+
+  .sidecar-quote-avatar {
+    display: inline-block;
+    width: 13px;
+    height: 13px;
+    margin-right: 3px;
+    vertical-align: -2px;
+  }
+
+  .sidecar-quote-displayname::after {
+    content: ':';
+  }
+
+  .sidecar-quote-handle {
+    display: none;
+  }
+
+  .sidecar-embed-quote:has(> .sidecar-quote-media) {
+    min-height: calc(round(down, min(30px, 100% - 7px), 15px) + 6px);
+    padding-right: 54px;
+  }
+
+  .sidecar-quote-media {
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: 46px;
+    margin: 0;
+  }
+
+  .sidecar-quote-media img {
+    width: 100%;
+    height: 100%;
+  }
+
+  .sidecar-quote-media img ~ img {
+    display: none;
+  }
+
+  .sidecar-embed-external {
+    display: flex;
+    grid-area: 2 / 1;
+    align-self: start;
+    max-height: min(100%, 50px);
+    margin: 0;
+    border-radius: 8px;
+  }
+
+  .sidecar-external-thumb {
+    flex: none;
+    width: 72px;
+    aspect-ratio: auto;
+  }
+
+  .sidecar-external-info {
+    gap: 0;
+    justify-content: center;
+    min-width: 0;
+    padding: 2px 6px;
+  }
+
+  .sidecar-external-title {
+    flex: none;
+    font-size: 12px;
+    line-height: 15px;
+  }
+
+  .sidecar-external-description {
+    display: none;
+  }
+
+  /* With a low header there is room for one line of the card */
+  @container (max-height: 90px) {
+    .sidecar-external-title {
+      -webkit-line-clamp: 1;
+    }
+
+    .sidecar-external-domain {
+      display: none;
+    }
+  }
+
+  .sidecar-post-footer {
+    display: none;
+  }
 }
 
 .bsky-nav-bar-hover-post[hidden] {

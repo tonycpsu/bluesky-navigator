@@ -69,6 +69,7 @@ const ON = {
   topicsBar: true,
   topicsBarSeconds: 2,
   topicsBarPosts: 2,
+  topicsBarPostsPlace: 'Below the topic',
 };
 const HELD = { ...ON, topicsBarSeconds: 60 };
 test.use({ world, settings: ON, gmValues: trending(BRIDGE, COMET) });
@@ -96,7 +97,7 @@ function watchReads(page: Page) {
 }
 
 test.describe('as the settings come', () => {
-  test.use({ settings: { ...HELD, topicsBarPosts: undefined } });
+  test.use({ settings: { ...HELD, topicsBarPosts: undefined, topicsBarPostsPlace: undefined } });
 
   test('there is no second line, nor a request for it, until the settings say so', async ({
     page,
@@ -110,14 +111,17 @@ test.describe('as the settings come', () => {
     await page.waitForTimeout(500);
     expect(read).toEqual([]);
 
-    await changeSettings(page, { topicsBarPosts: '2' });
+    await changeSettings(page, {
+      topicsBarPostsPlace: 'Below the topic',
+      topicsBarPosts: '2',
+    });
     await expect(posts(page)).toBeVisible();
     await expect(post(page)).toContainText('Harbor Bridge is closed after cracks');
     expect(await heightOf(page, `${BAR} .bsky-nav-bar-summary`)).toBeCloseTo(low + 26, 0);
     // That of the topic shown and the next one
     await expect.poll(() => read).toEqual(['bridge', 'comet']);
 
-    await changeSettings(page, { topicsBarPosts: '0' });
+    await changeSettings(page, { topicsBarPostsPlace: 'None' });
     await expect(posts(page)).toBeHidden();
     expect(await heightOf(page, `${BAR} .bsky-nav-bar-summary`)).toBe(low);
   });
@@ -327,7 +331,7 @@ test.describe('on a phone', () => {
 
 test.describe('a topic that Bluesky renames', () => {
   const ROUND_MS = 10 * 60_000;
-  test.use({ settings: { ...HELD, topicsBarPosts: 0 }, gmValues: trending(BRIDGE) });
+  test.use({ settings: { ...HELD, topicsBarPostsPlace: 'None' }, gmValues: trending(BRIDGE) });
 
   test('has its earlier name after the new one, if it is about something else', async ({
     page,
@@ -578,7 +582,7 @@ test.describe('the keys', () => {
   });
 
   test.describe('without posts', () => {
-    test.use({ settings: { ...HELD, topicsBarPosts: 0 } });
+    test.use({ settings: { ...HELD, topicsBarPostsPlace: 'None' } });
 
     test('only those for topics work and are in the help', async ({ page }) => {
       await ready(page);
@@ -666,7 +670,11 @@ test.describe('the marks', () => {
 
   for (const mobile of [false, true]) {
     test.describe(`of 25 topics, ${mobile ? 'on a phone' : 'on a desktop'}`, () => {
-      test.use({ settings: { ...HELD, topicsBarPosts: 0 }, gmValues: trending(...MANY), mobile });
+      test.use({
+        settings: { ...HELD, topicsBarPostsPlace: 'None' },
+        gmValues: trending(...MANY),
+        mobile,
+      });
 
       test('have room beside the text, also without posts', async ({ page }) => {
         await ready(page);

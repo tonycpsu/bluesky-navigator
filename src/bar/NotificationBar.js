@@ -63,6 +63,7 @@ import { PostLoader } from './PostLoader.js';
 import { TASK_SELECTOR, TaskButtons } from './TaskButtons.js';
 import { tickerTopics } from './tickerTopics.js';
 import { TopicsBarPlace } from './TopicsBarPlace.js';
+import { TopicPostPreview } from './TopicPostPreview.js';
 import { TOGGLE_TOPICS_EVENT, TopicsList } from './TopicsList.js';
 import { TICKER_SELECTOR, TopicTicker } from './TopicTicker.js';
 
@@ -138,11 +139,12 @@ export class NotificationBar {
     this.newsShown = false;
     // The TaskButtons beside it, which show nothing unless the settings say so
     this.tasks = null;
-    // The TopicTicker in the line below the row, the TopicPosts it shows, and the HoverPost of those,
-    // once there are any
+    // The TopicTicker in the line below the row, the TopicPosts it shows, and what shows those whole:
+    // the HoverPost of their line and the TopicPostPreview beside the feed, once the settings want them
     this.ticker = null;
     this.topicPosts = null;
     this.hoverTopicPost = null;
+    this.topicPreview = null;
     // When a key last went through them
     this.steppedAt = 0;
     // The TopicsList that opens from there
@@ -183,8 +185,9 @@ export class NotificationBar {
    * @param {object} options.topicSource from `createTopicSource`
    * @param {(handle: string) => boolean} options.isTimedOut whether an author is in a timeout
    * @param {() => {isOn: boolean, place: string, seconds: number, postCount: number,
-   *   isReduced: boolean}} options.getTopicsBar whether the trending topics have a line, where it is,
-   *   how long each is shown, how many posts of each are, and whether nothing may move
+   *   hasPostLine: boolean, hasPreview: boolean, isReduced: boolean}} options.getTopicsBar whether the
+   *   trending topics have a line, where it is, how long each is shown, how many posts of each are,
+   *   whether those are in a line and beside the feed, and whether nothing may move
    */
   init({
     watchService,
@@ -260,7 +263,10 @@ export class NotificationBar {
       postsEl: topicPosts,
       onPostsNeeded: (topicIds) => this.topicPosts.want(topicIds),
       postsOf: (topicId) => this.topicPosts.get(topicId),
-      onPostChange: () => this.hoverTopicPost?.update(),
+      onPostChange: () => {
+        this.hoverTopicPost?.update();
+        this._updatePreview();
+      },
       onPress: (topicId, options) => this._toggleTopics(topicId, options),
       onWatch: ({ trend, name }) => {
         if (this._toggleWatch({ ...trend, name })) this._render();
@@ -677,24 +683,55 @@ export class NotificationBar {
       panel: posts.el,
       itemOf: (target) => (posts.row.contains(target) ? posts.item : undefined),
       load: (uri) => this._postHtml(uri),
-      isOpen: () => false,
+      // It is beside the feed then
+      isOpen: () => Boolean(this.topicPreview?.hasRoom),
       focusPanel: () => posts.link.focus({ preventScroll: true }),
       onToggle: (isActive) => this.ticker.setPostOpen(isActive),
     });
     posts.link.addEventListener('focus', () => {
-      if (posts.link.matches(':focus-visible')) this.hoverTopicPost.showFor(posts.item);
+      if (posts.link.matches(':focus-visible')) this._fullTopicPost().showFor(posts.item);
     });
     posts.link.addEventListener('blur', () => {
       // A press on its text takes the focus for a moment
-      const { hoverTopicPost: preview } = this;
+      const preview = this._fullTopicPost();
       if (!preview.isHeld() && !preview.el.matches(':hover')) preview.hide();
     });
+  }
+
+  /** What shows a post of the topics bar whole: what it has beside the feed, if there is room. */
+  _fullTopicPost() {
+    return this.topicPreview?.hasRoom ? this.topicPreview : this.hoverTopicPost;
+  }
+
+  _makePreview() {
+    const { posts } = this.ticker;
+    return new TopicPostPreview({
+      panel: posts.el,
+      focusPanel: () => posts.link.focus({ preventScroll: true }),
+      load: (uri) => {
+        const uris = posts.posts.map((post) => post.uri);
+        return this._postHtml(uri, uris.slice(uris.indexOf(uri) + 1));
+      },
+      onHold: (isHeld) => this.ticker.setPreviewHeld(isHeld),
+      onRoom: () => this._scheduleRender(),
+    });
+  }
+
+  /** Have the post beside the feed be that of the topics bar. */
+  _updatePreview() {
+    const { ticker, topicPreview } = this;
+    if (!topicPreview || !ticker) return;
+    const { posts, topicName: name } = ticker;
+    // The line says itself which of the posts it is
+    const position = posts.el.hidden ? posts.position : null;
+    topicPreview.show(topicPreview.hasRoom ? posts.item : undefined, { name, position });
   }
 
   /** The line of topics, and their list. */
   _renderTopics() {
     const { topicService } = this;
-    const { isOn, place, seconds, postCount, isReduced } = this.getTopicsBar();
+    const { isOn, place, seconds, postCount, hasPostLine, hasPreview, isReduced } =
+      this.getTopicsBar();
     const isHidden = (topicId) =>
       topicService.isMuted(topicId) || topicService.isDismissed(topicId);
     let topics = [];
@@ -709,8 +746,20 @@ export class NotificationBar {
       });
     }
     this.topicsPlace.setWanted(isOn ? place : 'bar');
-    if (postCount > 0 && !this.hoverTopicPost) this._previewTopicPosts();
-    this.ticker.update({ topics, seconds, isReduced, postCount });
+    if (hasPostLine && !this.hoverTopicPost) this._previewTopicPosts();
+    if (hasPreview) this.topicPreview ??= this._makePreview();
+    this.topicPreview?.set({ isOn: hasPreview && topics.length > 0, isReduced });
+    // Without room beside the feed, posts that only go there aren't read
+    const hasPosts = hasPostLine || Boolean(this.topicPreview?.hasRoom);
+    this.ticker.update({
+      topics,
+      seconds,
+      isReduced,
+      postCount: hasPosts ? postCount : 0,
+      hasPostLine,
+    });
+    this.hoverTopicPost?.update();
+    this._updatePreview();
     this.topicsList.update({
       isOn,
       topics,
@@ -825,10 +874,11 @@ export class NotificationBar {
     if (!step || isUserTyping() || isModalOpen() || watchMenuAnchor()) return;
     // On some keyboards AltGr types these, which counts as Ctrl and Alt on Windows
     if (!event.getModifierState('AltGraph') && (event.ctrlKey || event.altKey)) return;
-    const { ticker, hoverTopicPost: preview } = this;
+    const { ticker } = this;
+    const preview = this._fullTopicPost();
     if (event.metaKey || preview?.hasMenu() || preview?.isFullscreen()) return;
     const isTooSoon = event.repeat && event.timeStamp - this.steppedAt < STEP_MS;
-    const wasOpen = preview && (preview.item || preview.nextId !== null);
+    const wasOpen = preview?.isWanted;
     const [method, by] = step;
     if (!isTooSoon) {
       if (!ticker[method](by)) return;
@@ -841,8 +891,8 @@ export class NotificationBar {
 
   /** Escape closes the post shown for the topics bar; a video in it has more keys. */
   _onTopicPostKey(event) {
-    const preview = this.hoverTopicPost;
-    if (!preview?.item || isUserTyping() || isModalOpen() || watchMenuAnchor()) return false;
+    const preview = this._fullTopicPost();
+    if (!preview?.isActive || isUserTyping() || isModalOpen() || watchMenuAnchor()) return false;
     if (preview.isPlaying()) return this._onVideoKey(event, preview);
     if (event.key !== 'Escape' || hasModifier(event) || isRepostMenuOpenFrom(preview.el))
       return false;
@@ -1097,7 +1147,7 @@ export class NotificationBar {
   }
 
   _onClick(event) {
-    const previews = [this.hoverPost, this.hoverTopicPost];
+    const previews = [this.hoverPost, this.hoverTopicPost, this.topicPreview];
     const preview = previews.find((hoverPost) => hoverPost?.el.contains(event.target));
     if (preview) {
       this._onHoverPostClick(event, preview);
@@ -1255,6 +1305,7 @@ export class NotificationBar {
   _closeAll() {
     this.close({ restoreFocus: false });
     this.topicsList.close({ restoreFocus: false });
+    this.topicPreview?.hide();
   }
 
   /** A link that opens here, not in a new tab, leaves the panel; other clicks are the browser's. */

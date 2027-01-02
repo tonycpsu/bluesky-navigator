@@ -71,6 +71,23 @@ const NORMALIZED_SUPERSEDED = Object.fromEntries(
 );
 
 /**
+ * Whether the topics bar has posts was a part of their number, `topicsBarPosts`, with 0 for none. Now
+ * `topicsBarPostsPlace` says that, and where they are: below the topic is where they were.
+ * Returns `stored` itself when nothing needs to happen.
+ */
+export function migrateTopicPosts(stored) {
+  if (stored === null || typeof stored !== 'object' || Array.isArray(stored)) return stored;
+  const { topicsBarPosts: count, topicsBarPostsPlace: place } = stored;
+  if (place !== undefined || count === undefined) return stored;
+  if (Math.floor(Number(count) || 0) > 0) {
+    return { ...stored, topicsBarPostsPlace: 'Below the topic' };
+  }
+  const migrated = { ...stored, topicsBarPostsPlace: 'None' };
+  delete migrated.topicsBarPosts;
+  return migrated;
+}
+
+/**
  * Drop stored values that equal a previously shipped default so the new default applies.
  * Runs once (tracked by _styleDefaultsVersion). Removed pairs are kept in
  * _styleDefaultsBackup. Returns `stored` itself when nothing needs to happen.

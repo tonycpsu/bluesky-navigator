@@ -16,3 +16,12 @@ test('showWhenMatches handles single-key conditions', () => {
   assert.equal(showWhenMatches({ mode: 'Advanced' }, lookup({ mode: 'Basic' })), false);
   assert.equal(showWhenMatches({ on: true }, lookup({})), false);
 });
+
+test('of several values one is enough', () => {
+  const showWhen = { bar: true, place: ['Below', 'Both'] };
+  const shown = (values) => showWhenMatches(showWhen, (key) => values[key]);
+  assert.equal(shown({ bar: true, place: 'Both' }), true);
+  assert.equal(shown({ bar: true, place: 'None' }), false);
+  assert.equal(shown({ bar: true }), false);
+  assert.equal(shown({ bar: false, place: 'Below' }), false);
+});

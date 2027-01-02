@@ -2,11 +2,7 @@
 // likes is about. It shows right above, whole, as in the replies sidecar, with its links, media and
 // buttons. Looking at it there doesn't mark it read. The topics bar has another one for its posts.
 
-import { MediaViewer } from '../components/MediaViewer.js';
-import { VIDEO_LINK_SELECTOR, playVideo } from '../playVideo.js';
-import { NATIVE_REPOST_SELECTOR, isRepostMenuOpenFrom } from '../sidecarActions.js';
-import { watchMenuAnchor } from '../watch/watchMenu.js';
-import { FAILED_NOTE, GONE_NOTE, showRenderedPost } from './OpenPost.js';
+import { FloatingPost, postContent } from './FloatingPost.js';
 
 /** How long the mouse rests on a row before its post shows, so that passing over rows is quiet. */
 const SHOW_MS = 300;
@@ -22,7 +18,7 @@ function postOf(item) {
   return item?.id === item?.group.key ? item?.group.postUri : undefined;
 }
 
-export class HoverPost {
+export class HoverPost extends FloatingPost {
   /**
    * @param {object} options
    * @param {HTMLElement} options.panel
@@ -35,39 +31,23 @@ export class HoverPost {
    *   there is none
    */
   constructor({ panel, itemOf, load, isOpen, focusPanel, onToggle = () => {} }) {
-    this.panel = panel;
+    super({ panel, focusPanel });
     this.itemOf = itemOf;
     this.load = load;
     this.isOpen = isOpen;
-    this.focusPanel = focusPanel;
     this.onToggle = onToggle;
     /** The item whose post shows, or is loading, or null. */
     this.item = null;
     /** The id of the item the mouse has just come to, whose post is due soon, or null. */
     this.nextId = null;
     this.timer = null;
-    /** Stops the video playing in the post, or null. */
-    this.stopVideo = null;
-    /** Whether the panel had the keyboard focus as the post was pressed, and gets it back. */
-    this.isPanelFocus = false;
-    this.viewer = new MediaViewer();
-    window.addEventListener('popstate', () => this.viewer.hide());
     /** Where the mouse was last: rows that move under it are no move of the reader's. */
     this.mouse = { x: -1, y: -1 };
 
-    this.el = document.createElement('div');
-    this.el.className = 'bsky-nav-bar-hover-post';
-    this.el.hidden = true;
-    // For the mouse only: with the keyboard, going to the row opens the post
-    this.el.setAttribute('aria-hidden', 'true');
-    // The repost menu gives the focus back to its button, and so to the panel
-    this.el.setAttribute('data-bsky-nav-keep-focus', '');
-    document.body.append(this.el);
     // An image that has loaded makes it higher; these events don't bubble
     this.el.addEventListener('load', () => this._place(), true);
     this.el.addEventListener('mouseenter', () => this._wait());
     this.el.addEventListener('mouseleave', () => this._hideSoon());
-    this._keepFocus();
 
     panel.addEventListener('pointermove', (event) => {
       const { clientX: x, clientY: y } = event;
@@ -87,6 +67,15 @@ export class HoverPost {
       if (this.isPlaying()) this._place();
       else this.hide();
     });
+  }
+
+  get isActive() {
+    return this.item !== null;
+  }
+
+  /** Whether a post shows, loads or is due for the mouse. */
+  get isWanted() {
+    return this.isActive || this.nextId !== null;
   }
 
   hide() {
@@ -111,122 +100,7 @@ export class HoverPost {
     else this._place();
   }
 
-  /** Whether the post stays wherever the mouse goes: its video plays or a menu is open from it. */
-  isHeld() {
-    return this.isPlaying() || this.hasMenu();
-  }
-
-  /** Whether a menu is open from the post. */
-  hasMenu() {
-    return isRepostMenuOpenFrom(this.el) || this.el.contains(watchMenuAnchor());
-  }
-
-  /** Whether there is a video in the post that was started, also if it is paused now. */
-  isPlaying() {
-    return Boolean(this.stopVideo);
-  }
-
-  isFullscreen() {
-    return this.el.contains(document.fullscreenElement);
-  }
-
-  /** Pause the video or go on. */
-  togglePlay() {
-    const video = this.el.querySelector('video');
-    if (video.paused) video.play().catch(() => {});
-    else video.pause();
-  }
-
-  /** Whether the post has the keyboard focus, as when the controls of its video were pressed. */
-  hasFocus() {
-    return this.el.contains(document.activeElement);
-  }
-
-  /**
-   * Show an image or play a video of the post here.
-   * @param {Element} target what was clicked
-   * @returns {boolean} whether it was one of those
-   */
-  openMedia(target) {
-    const videoLink = target.closest(VIDEO_LINK_SELECTOR);
-    if (videoLink) {
-      this.stopVideo = playVideo(videoLink, {
-        onChange: () => {
-          // It couldn't be played, and may have had the focus
-          if (!this.el.querySelector('video')) {
-            this.stopVideo = null;
-            if (document.activeElement === document.body) this._giveBackFocus();
-          }
-          this._place();
-        },
-      });
-      if (!this.el.querySelector('video')) this.stopVideo = null;
-      return true;
-    }
-    const image = target.closest('a.sidecar-embed-image');
-    if (!image) return false;
-    const images = [...this.el.querySelectorAll('a.sidecar-embed-image')];
-    const media = images.map((link) => {
-      const { src, alt } = link.querySelector('img');
-      return { kind: 'image', thumb: src, fullsize: link.href, alt, postIndex: 0, postCount: 1 };
-    });
-    this.hide();
-    this.viewer.show(media, images.indexOf(image));
-    return true;
-  }
-
   // Internals
-
-  /** Leave the keyboard focus in the panel, if it is there as the post is pressed. */
-  _keepFocus() {
-    let isPressed = false;
-    // On window, as the repost menu closes there on a press beside it, and later than this
-    window.addEventListener(
-      'pointerdown',
-      ({ target }) => {
-        isPressed = this.el.contains(target);
-        // The menu has had the focus since the press that opened it
-        if (this.hasMenu()) return;
-        if (isPressed && !this.hasFocus()) {
-          this.isPanelFocus = this.panel.contains(document.activeElement);
-        }
-        // The mouse leaving the post doesn't end a video, but a press elsewhere does
-        if (!isPressed && this.isPlaying()) this.hide();
-      },
-      true
-    );
-    // Also released outside the post, after text was selected. Once the click has done its work.
-    window.addEventListener(
-      'mouseup',
-      () => {
-        if (!isPressed) return;
-        isPressed = false;
-        window.setTimeout(() => {
-          if (document.activeElement === document.body && !this.hasMenu()) this._giveBackFocus();
-        }, 0);
-      },
-      true
-    );
-    // Text can be selected
-    this.el.addEventListener('mousedown', (event) => {
-      if (event.target.closest('a, button')) event.preventDefault();
-    });
-    // The controls of a video keep it while they are used: their menu would close
-    this.el.addEventListener('focusin', ({ target }) => {
-      if (!target.matches('video')) this._giveBackFocus();
-    });
-    // Something else on the page has it now, such as Bluesky's composer: the post would cover that.
-    // Not Bluesky's repost button and its menu, which a repost of a post on the page goes through.
-    document.addEventListener('focusin', ({ target }) => {
-      const isHere = this.panel.contains(target) || this.el.contains(target) || this.hasMenu();
-      const isRepost = target.closest(`[role="menu"], ${NATIVE_REPOST_SELECTOR}`);
-      if (this.item && !isHere && !isRepost) this.hide();
-    });
-  }
-
-  _giveBackFocus() {
-    if (this.isPanelFocus) this.focusPanel();
-  }
 
   _empty() {
     const hadFocus = this.hasFocus();
@@ -291,15 +165,7 @@ export class HoverPost {
     const html = await this.load(postOf(item));
     // The mouse has moved on, or the post was opened meanwhile
     if (this.item !== item || this.isOpen(item) || !this._row()) return;
-    if (html) {
-      showRenderedPost(this.el, html);
-      this.el.querySelectorAll('a, button').forEach((control) => (control.tabIndex = -1));
-    } else {
-      const note = document.createElement('p');
-      note.className = 'bsky-nav-bar-hover-note';
-      note.textContent = html === null ? GONE_NOTE : FAILED_NOTE;
-      this.el.replaceChildren(note);
-    }
+    this.el.replaceChildren(...postContent(html));
     this.el.hidden = false;
     this._place();
   }

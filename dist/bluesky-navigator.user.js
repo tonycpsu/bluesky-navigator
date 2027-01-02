@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        bluesky-navigator
 // @description Adds Vim-like navigation, read/unread post-tracking, and other features to Bluesky
-// @version     1.0.112+747.9f87f07b
+// @version     1.0.113+748.a87a5265
 // @author      https://bsky.app/profile/tonyc.org
 // @namespace   https://tonyc.org/
 // @match       https://bsky.app/*
@@ -70958,7 +70958,7 @@ ${piece.url}`;
   const FETCH_LIMIT = 100;
   const MAX_PAGES$1 = 3;
   const MAX_ANSWER_PAGES = 2;
-  const CATCH_UP_MS$1 = 5 * 60 * 1e3;
+  const CATCH_UP_MS$2 = 5 * 60 * 1e3;
   const SUBJECT_WAIT_MS = 3 * 1e3;
   const MAX_TOASTS = 20;
   const COUNT_LIMIT = 40;
@@ -71415,7 +71415,7 @@ ${piece.url}`;
       const isShort = ({ notifications = [], cursor }) => Boolean(cursor) && !notifications.some((n2) => timeOf$4(n2?.indexedAt) <= fromMs);
       if (!isShort(first)) return first;
       const sinceMs = this.timers.now() - timeOf$4(partialAtOf(stored));
-      if (sinceMs >= 0 && sinceMs < CATCH_UP_MS$1) return { ...first, isPartial: true };
+      if (sinceMs >= 0 && sinceMs < CATCH_UP_MS$2) return { ...first, isPartial: true };
       let pages = first;
       let answers = { notifications: [] };
       const more = async ({ notifications, cursor }, reasons) => {
@@ -81923,7 +81923,7 @@ ${piece.url}`;
   const MATCHES_CLAIM_GM_KEY = "bluesky_navigator_topic_matches_claim";
   const ALERT_CLAIM_GM_KEY = "bluesky_navigator_topic_alert_claim";
   const TRENDING_VERSION = 1;
-  const CATCH_UP_MS = 60 * 1e3;
+  const CATCH_UP_MS$1 = 60 * 1e3;
   const VISIT_GAP_MS = 30 * 60 * 1e3;
   const ROUND_WAIT_MS = 25 * 1e3;
   const JOIN_MS = 30 * 60 * 1e3;
@@ -82772,7 +82772,7 @@ ${piece.url}`;
         this._showMatches();
         if (!this.poller.watchedPartRunning) this._alert();
         this._scheduleCatchUp();
-      }, CATCH_UP_MS);
+      }, CATCH_UP_MS$1);
     }
     _storedTexts() {
       const keys = [
@@ -102793,6 +102793,9 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       this.activeElement.querySelectorAll(".swipe-indicator").forEach((el) => el.remove());
     }
   }
+  const MOVING_MS = 150;
+  const LATE_MS = 30;
+  const CATCH_UP_MS = 50;
   class BottomSheet {
     constructor(config2, itemHandler) {
       this.config = config2;
@@ -102806,11 +102809,17 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       this.startX = 0;
       this.startY = 0;
       this.moveThreshold = 10;
+      this.scrolledAt = -Infinity;
+      this.isPressable = false;
       this.handleLongPressStart = this.handleLongPressStart.bind(this);
       this.handleLongPressMove = this.handleLongPressMove.bind(this);
       this.handleLongPressEnd = this.handleLongPressEnd.bind(this);
       this.handleScroll = this.handleScroll.bind(this);
       this.hide = this.hide.bind(this);
+      window.addEventListener("scroll", () => this.scrolledAt = performance.now(), {
+        passive: true,
+        capture: true
+      });
     }
     /**
      * Initialize long press detection on an item
@@ -102835,31 +102844,41 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
         this.handleLongPressEnd();
         return;
       }
+      this.handleLongPressEnd();
+      if (this.isVisible || performance.now() - this.scrolledAt < MOVING_MS) return;
       const touch = e2.touches[0];
       this.startX = touch.clientX;
       this.startY = touch.clientY;
       this.currentItem = e2.currentTarget;
       document.addEventListener("touchmove", this.handleLongPressMove, { passive: true });
       window.addEventListener("scroll", this.handleScroll, { passive: true, capture: true });
+      this._showAfter(this.longPressDuration);
+    }
+    /** Show the sheet then, unless the finger moves or the page scrolls before. */
+    _showAfter(ms2) {
+      const due = performance.now() + ms2;
       this.longPressTimer = setTimeout(() => {
-        this.show(this.currentItem);
-      }, this.longPressDuration);
+        this.longPressTimer = null;
+        if (performance.now() - due > LATE_MS) this._showAfter(CATCH_UP_MS);
+        else this.show(this.currentItem);
+      }, ms2);
     }
     handleLongPressMove(e2) {
       if (e2.touches.length !== 1) {
         this.handleLongPressEnd();
         return;
       }
-      if (!this.longPressTimer) return;
+      if (!this.longPressTimer && !this.isVisible) return;
       const touch = e2.touches[0];
       const deltaX = Math.abs(touch.clientX - this.startX);
       const deltaY = Math.abs(touch.clientY - this.startY);
       if (deltaX > this.moveThreshold || deltaY > this.moveThreshold) {
         this.handleLongPressEnd();
+        this.hide();
       }
     }
     handleScroll() {
-      this.handleLongPressEnd();
+      if (!this.isVisible) this.handleLongPressEnd();
     }
     handleLongPressEnd() {
       document.removeEventListener("touchmove", this.handleLongPressMove);
@@ -102876,18 +102895,28 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       if (this.isVisible) return;
       this.currentItem = item;
       this.isVisible = true;
+      this.isPressable = false;
       this.backdropElement = document.createElement("div");
       this.backdropElement.className = "bottom-sheet-backdrop";
-      this.backdropElement.addEventListener("click", this.hide);
       this.sheetElement = this.createSheet();
-      document.body.appendChild(this.backdropElement);
-      document.body.appendChild(this.sheetElement);
+      for (const el of [this.backdropElement, this.sheetElement]) {
+        el.addEventListener("pointerdown", () => this.isPressable = true);
+        el.addEventListener("click", (event) => this._dropEarlyClick(event), true);
+        document.body.appendChild(el);
+      }
+      this.backdropElement.addEventListener("click", this.hide);
       document.body.style.overflow = "hidden";
       requestAnimationFrame(() => {
         this.backdropElement.classList.add("bottom-sheet-backdrop-visible");
         this.sheetElement.classList.add("bottom-sheet-visible");
       });
       announceToScreenReader$2("Action sheet opened. Select an action or tap outside to close.");
+    }
+    /** Lifting the finger that opened the sheet can click what has come under it. Keys have no pointer. */
+    _dropEarlyClick(event) {
+      if (this.isPressable || event.detail === 0) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
     }
     /**
      * Hide the bottom sheet
@@ -102924,12 +102953,14 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       sheet.innerHTML = `
       <div class="bottom-sheet-handle"></div>
       <div class="bottom-sheet-content">
-        ${actions.map((action) => `
+        ${actions.map(
+        (action) => `
           <button class="bottom-sheet-action" data-action="${action.id}">
             <span class="bottom-sheet-action-icon">${action.icon}</span>
             <span class="bottom-sheet-action-label">${action.label}</span>
           </button>
-        `).join("")}
+        `
+      ).join("")}
       </div>
       <button class="bottom-sheet-cancel">Cancel</button>
     `;
@@ -102996,7 +103027,7 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
           $(this.currentItem).find('button[data-testid="replyBtn"]').click();
           break;
         case "open":
-          this.itemHandler.openItem(this.currentItem);
+          $(this.currentItem).click();
           break;
         case "markRead": {
           const index2 = this.itemHandler.getIndexFromItem(this.currentItem);

@@ -2,6 +2,13 @@
 
 import { announceToScreenReader, getAnimationDuration } from '../utils.js';
 
+/** A finger that comes this soon after the page moved is there to stop it. */
+const MOVING_MS = 150;
+/** A timer this late means that the page was busy. Moves of the finger may be waiting then. */
+const LATE_MS = 30;
+/** How long those moves get to arrive. */
+const CATCH_UP_MS = 50;
+
 /**
  * Bottom sheet component for mobile actions
  * Triggered by long press on posts
@@ -19,12 +26,19 @@ export class BottomSheet {
     this.startX = 0;
     this.startY = 0;
     this.moveThreshold = 10; // pixels of movement to cancel long press
+    this.scrolledAt = -Infinity;
+    // Whether what is pressed in the sheet counts: not the finger that opened it, as it is lifted
+    this.isPressable = false;
 
     this.handleLongPressStart = this.handleLongPressStart.bind(this);
     this.handleLongPressMove = this.handleLongPressMove.bind(this);
     this.handleLongPressEnd = this.handleLongPressEnd.bind(this);
     this.handleScroll = this.handleScroll.bind(this);
     this.hide = this.hide.bind(this);
+    window.addEventListener('scroll', () => (this.scrolledAt = performance.now()), {
+      passive: true,
+      capture: true,
+    });
   }
 
   /**
@@ -55,6 +69,9 @@ export class BottomSheet {
       this.handleLongPressEnd();
       return;
     }
+    // One that is still waiting could no longer be stopped
+    this.handleLongPressEnd();
+    if (this.isVisible || performance.now() - this.scrolledAt < MOVING_MS) return;
 
     const touch = e.touches[0];
     this.startX = touch.clientX;
@@ -65,9 +82,17 @@ export class BottomSheet {
     document.addEventListener('touchmove', this.handleLongPressMove, { passive: true });
     window.addEventListener('scroll', this.handleScroll, { passive: true, capture: true });
 
+    this._showAfter(this.longPressDuration);
+  }
+
+  /** Show the sheet then, unless the finger moves or the page scrolls before. */
+  _showAfter(ms) {
+    const due = performance.now() + ms;
     this.longPressTimer = setTimeout(() => {
-      this.show(this.currentItem);
-    }, this.longPressDuration);
+      this.longPressTimer = null;
+      if (performance.now() - due > LATE_MS) this._showAfter(CATCH_UP_MS);
+      else this.show(this.currentItem);
+    }, ms);
   }
 
   handleLongPressMove(e) {
@@ -76,7 +101,7 @@ export class BottomSheet {
       this.handleLongPressEnd();
       return;
     }
-    if (!this.longPressTimer) return;
+    if (!this.longPressTimer && !this.isVisible) return;
 
     const touch = e.touches[0];
     const deltaX = Math.abs(touch.clientX - this.startX);
@@ -85,12 +110,14 @@ export class BottomSheet {
     // Cancel long press if finger moved beyond threshold
     if (deltaX > this.moveThreshold || deltaY > this.moveThreshold) {
       this.handleLongPressEnd();
+      // The finger only rested before it scrolled or swiped
+      this.hide();
     }
   }
 
   handleScroll() {
-    // Any scroll cancels long press
-    this.handleLongPressEnd();
+    // Any scroll cancels long press. With the sheet open the finger is still followed.
+    if (!this.isVisible) this.handleLongPressEnd();
   }
 
   handleLongPressEnd() {
@@ -112,17 +139,21 @@ export class BottomSheet {
 
     this.currentItem = item;
     this.isVisible = true;
+    this.isPressable = false;
 
     // Create backdrop
     this.backdropElement = document.createElement('div');
     this.backdropElement.className = 'bottom-sheet-backdrop';
-    this.backdropElement.addEventListener('click', this.hide);
 
     // Create sheet
     this.sheetElement = this.createSheet();
 
-    document.body.appendChild(this.backdropElement);
-    document.body.appendChild(this.sheetElement);
+    for (const el of [this.backdropElement, this.sheetElement]) {
+      el.addEventListener('pointerdown', () => (this.isPressable = true));
+      el.addEventListener('click', (event) => this._dropEarlyClick(event), true);
+      document.body.appendChild(el);
+    }
+    this.backdropElement.addEventListener('click', this.hide);
 
     // Prevent body scroll
     document.body.style.overflow = 'hidden';
@@ -134,6 +165,13 @@ export class BottomSheet {
     });
 
     announceToScreenReader('Action sheet opened. Select an action or tap outside to close.');
+  }
+
+  /** Lifting the finger that opened the sheet can click what has come under it. Keys have no pointer. */
+  _dropEarlyClick(event) {
+    if (this.isPressable || event.detail === 0) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
   }
 
   /**
@@ -180,12 +218,16 @@ export class BottomSheet {
     sheet.innerHTML = `
       <div class="bottom-sheet-handle"></div>
       <div class="bottom-sheet-content">
-        ${actions.map(action => `
+        ${actions
+          .map(
+            (action) => `
           <button class="bottom-sheet-action" data-action="${action.id}">
             <span class="bottom-sheet-action-icon">${action.icon}</span>
             <span class="bottom-sheet-action-label">${action.label}</span>
           </button>
-        `).join('')}
+        `
+          )
+          .join('')}
       </div>
       <button class="bottom-sheet-cancel">Cancel</button>
     `;
@@ -193,7 +235,7 @@ export class BottomSheet {
     // Event listeners
     sheet.querySelector('.bottom-sheet-cancel').addEventListener('click', this.hide);
 
-    sheet.querySelectorAll('.bottom-sheet-action').forEach(btn => {
+    sheet.querySelectorAll('.bottom-sheet-action').forEach((btn) => {
       btn.addEventListener('click', (e) => {
         const actionId = e.currentTarget.dataset.action;
         this.executeAction(actionId);
@@ -212,33 +254,33 @@ export class BottomSheet {
       {
         id: 'like',
         icon: '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>',
-        label: 'Like'
+        label: 'Like',
       },
       {
         id: 'repost',
         icon: '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></svg>',
-        label: 'Repost'
+        label: 'Repost',
       },
       {
         id: 'reply',
         icon: '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M10 9V5l-7 7 7 7v-4.1c5 0 8.5 1.6 11 5.1-1-5-4-10-11-11z"/></svg>',
-        label: 'Reply'
+        label: 'Reply',
       },
       {
         id: 'open',
         icon: '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M19 19H5V5h7V3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z"/></svg>',
-        label: 'Open post'
+        label: 'Open post',
       },
       {
         id: 'markRead',
         icon: '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>',
-        label: 'Mark as read'
+        label: 'Mark as read',
       },
       {
         id: 'screenshot',
         icon: '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>',
-        label: 'Screenshot'
-      }
+        label: 'Screenshot',
+      },
     ];
   }
 
@@ -261,7 +303,7 @@ export class BottomSheet {
         $(this.currentItem).find('button[data-testid="replyBtn"]').click();
         break;
       case 'open':
-        this.itemHandler.openItem(this.currentItem);
+        $(this.currentItem).click();
         break;
       case 'markRead': {
         const index = this.itemHandler.getIndexFromItem(this.currentItem);

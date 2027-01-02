@@ -9,7 +9,7 @@ const config = { get: () => undefined };
 // jQuery, which the components use as a global: every method can be called, and does nothing
 const jq = new Proxy({}, { get: () => () => jq });
 globalThis.$ = () => jq;
-globalThis.window = { matchMedia: () => ({ matches: false }) };
+globalThis.window = { matchMedia: () => ({ matches: false }), addEventListener: () => {} };
 
 /** An item handler whose list no longer has the post touched; `calls` is what it was asked. */
 function handlerWithoutPost() {

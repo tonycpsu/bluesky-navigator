@@ -17,6 +17,7 @@ import {
 import { showMuteToast } from '../topics/muteToast.js';
 import { muteTopic } from '../topics/muteTopic.js';
 import { LIMIT_MESSAGE, TOPICS_OFF_MESSAGE } from '../topics/topicsPanel.js';
+import { TopicPosts } from '../topics/TopicPosts.js';
 import { TOPICS_CHANGED_EVENT } from '../topics/TopicService.js';
 import { announceToScreenReader, isModalOpen, isUserTyping } from '../utils.js';
 import { REAL_TIMERS } from '../watch/pollerTools.js';
@@ -73,6 +74,14 @@ const TOGGLE_CLASS = 'bsky-nav-bar-toggle';
 const OPEN_KEY = 'bsky-nav-bar-open';
 /** How often the times in the open panel are brought up to date. */
 const TIMES_MS = 60 * 1000;
+/** The keys that go through the topics bar, and the least time between two steps of a held one. */
+const STEP_KEYS = new Map([
+  ['}', ['stepTopic', 1]],
+  ['{', ['stepTopic', -1]],
+  [']', ['stepPost', 1]],
+  ['[', ['stepPost', -1]],
+]);
+const STEP_MS = 450;
 /** Where the bar has no room for the page's counts, which are in the panel then (as in style.css). */
 const NARROW = '(max-width: 800px)';
 
@@ -129,8 +138,13 @@ export class NotificationBar {
     this.newsShown = false;
     // The TaskButtons beside it, which show nothing unless the settings say so
     this.tasks = null;
-    // The TopicTicker in the line below the row
+    // The TopicTicker in the line below the row, the TopicPosts it shows, and the HoverPost of those,
+    // once there are any
     this.ticker = null;
+    this.topicPosts = null;
+    this.hoverTopicPost = null;
+    // When a key last went through them
+    this.steppedAt = 0;
     // The TopicsList that opens from there
     this.topicsList = null;
     // The TopicsBarPlace of both
@@ -166,8 +180,11 @@ export class NotificationBar {
    * @param {() => object} options.renderOptions for `renderPostHtml`
    * @param {() => 'Summary'|'Buttons'} options.getNewsStyle how the row shows what is new
    * @param {() => string} options.getButtonStyle how those buttons look, as in the settings
-   * @param {() => {isOn: boolean, place: string, seconds: number, isReduced: boolean}}
-   *   options.getTopicsBar whether the trending topics have a line, whether it is in the toolbar, how long each is shown, and whether nothing may move
+   * @param {object} options.topicSource from `createTopicSource`
+   * @param {(handle: string) => boolean} options.isTimedOut whether an author is in a timeout
+   * @param {() => {isOn: boolean, place: string, seconds: number, postCount: number,
+   *   isReduced: boolean}} options.getTopicsBar whether the trending topics have a line, where it is,
+   *   how long each is shown, how many posts of each are, and whether nothing may move
    */
   init({
     watchService,
@@ -182,6 +199,8 @@ export class NotificationBar {
     renderOptions,
     getNewsStyle,
     getButtonStyle,
+    topicSource,
+    isTimedOut,
     getTopicsBar,
   }) {
     this.watchService = watchService;
@@ -223,14 +242,25 @@ export class NotificationBar {
       once: true,
     });
     uiManager.setToggle(this.button);
-    const { news, tasks, info, controls, topics } = uiManager.getBarSections();
+    const { news, tasks, info, controls, topics, topicPosts } = uiManager.getBarSections();
     this.tasks = new TaskButtons(tasks, {
       onPress: (key) => this._goToGroup(key),
       onMore: (key) => this._showGroup(key),
       onFocusLost: () => this.button.focus({ preventScroll: true }),
     });
     const summary = news.closest('.bsky-nav-bar-summary');
+    this.topicPosts = new TopicPosts({
+      source: topicSource,
+      getTrends: () => topicService.getTrends(),
+      earlierName: (trend) => topicService.earlierName(trend),
+      isTimedOut,
+      onRead: () => this._scheduleRender(),
+    });
     this.ticker = new TopicTicker(topics, {
+      postsEl: topicPosts,
+      onPostsNeeded: (topicIds) => this.topicPosts.want(topicIds),
+      postsOf: (topicId) => this.topicPosts.get(topicId),
+      onPostChange: () => this.hoverTopicPost?.update(),
       onPress: (topicId, options) => this._toggleTopics(topicId, options),
       onWatch: ({ trend, name }) => {
         if (this._toggleWatch({ ...trend, name })) this._render();
@@ -242,6 +272,8 @@ export class NotificationBar {
       },
       onFocusLost: () => this.button.focus({ preventScroll: true }),
     });
+    // Ahead of the keys of both panels, which keep all others from the page
+    window.addEventListener('keydown', (event) => this._onStepKey(event), true);
     this.topicsList = new TopicsList({
       closeOther: () => this.close({ restoreFocus: false }),
       onToggle: (isOpen) => this.ticker.setListOpen(isOpen),
@@ -263,13 +295,13 @@ export class NotificationBar {
       },
       giveFocusBack: (element) => this._giveFocusBack(element),
       getRoom: () => ({
-        top: topics.getBoundingClientRect().bottom,
+        top: topics.parentElement.getBoundingClientRect().bottom,
         bottom: summary.getBoundingClientRect().top,
       }),
       onOther: () => this.open(),
       onAltW: () => this._openWatchedTab(),
     });
-    topics.after(this.topicsList.panel.el);
+    topicPosts.after(this.topicsList.panel.el);
     this.topicsPlace = new TopicsBarPlace(topics.parentElement, {
       onMoved: ({ isTop, isOther }) => {
         this.ticker.moved();
@@ -638,10 +670,31 @@ export class NotificationBar {
     this._renderTopics();
   }
 
+  /** Show the post in the topics bar in full for the mouse and the keyboard focus. */
+  _previewTopicPosts() {
+    const { posts } = this.ticker;
+    this.hoverTopicPost = new HoverPost({
+      panel: posts.el,
+      itemOf: (target) => (posts.row.contains(target) ? posts.item : undefined),
+      load: (uri) => this._postHtml(uri),
+      isOpen: () => false,
+      focusPanel: () => posts.link.focus({ preventScroll: true }),
+      onToggle: (isActive) => this.ticker.setPostOpen(isActive),
+    });
+    posts.link.addEventListener('focus', () => {
+      if (posts.link.matches(':focus-visible')) this.hoverTopicPost.showFor(posts.item);
+    });
+    posts.link.addEventListener('blur', () => {
+      // A press on its text takes the focus for a moment
+      const { hoverTopicPost: preview } = this;
+      if (!preview.isHeld() && !preview.el.matches(':hover')) preview.hide();
+    });
+  }
+
   /** The line of topics, and their list. */
   _renderTopics() {
     const { topicService } = this;
-    const { isOn, place, seconds, isReduced } = this.getTopicsBar();
+    const { isOn, place, seconds, postCount, isReduced } = this.getTopicsBar();
     const isHidden = (topicId) =>
       topicService.isMuted(topicId) || topicService.isDismissed(topicId);
     let topics = [];
@@ -652,10 +705,12 @@ export class NotificationBar {
         isHidden,
         isNew: (topicId) => topicService.isNewSinceOpened(topicId),
         isWatched: (topicId) => topicService.isWatched(topicId),
+        earlierName: (trend) => topicService.earlierName(trend),
       });
     }
     this.topicsPlace.setWanted(isOn ? place : 'bar');
-    this.ticker.update({ topics, seconds, isReduced });
+    if (postCount > 0 && !this.hoverTopicPost) this._previewTopicPosts();
+    this.ticker.update({ topics, seconds, isReduced, postCount });
     this.topicsList.update({
       isOn,
       topics,
@@ -764,12 +819,47 @@ export class NotificationBar {
     this.noteCount(count, { isLoading: this.isLoadingNews });
   }
 
+  /** Go through the topics bar by a key, wherever the focus is. A post shown in full is the line's. */
+  _onStepKey(event) {
+    const step = STEP_KEYS.get(event.key);
+    if (!step || isUserTyping() || isModalOpen() || watchMenuAnchor()) return;
+    // On some keyboards AltGr types these, which counts as Ctrl and Alt on Windows
+    if (!event.getModifierState('AltGraph') && (event.ctrlKey || event.altKey)) return;
+    const { ticker, hoverTopicPost: preview } = this;
+    if (event.metaKey || preview?.hasMenu() || preview?.isFullscreen()) return;
+    const isTooSoon = event.repeat && event.timeStamp - this.steppedAt < STEP_MS;
+    const wasOpen = preview && (preview.item || preview.nextId !== null);
+    const [method, by] = step;
+    if (!isTooSoon) {
+      if (!ticker[method](by)) return;
+      this.steppedAt = event.timeStamp;
+      if (wasOpen && ticker.posts.item) preview.showFor(ticker.posts.item);
+    }
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }
+
+  /** Escape closes the post shown for the topics bar; a video in it has more keys. */
+  _onTopicPostKey(event) {
+    const preview = this.hoverTopicPost;
+    if (!preview?.item || isUserTyping() || isModalOpen() || watchMenuAnchor()) return false;
+    if (preview.isPlaying()) return this._onVideoKey(event, preview);
+    if (event.key !== 'Escape' || hasModifier(event) || isRepostMenuOpenFrom(preview.el))
+      return false;
+    event.stopImmediatePropagation();
+    event.preventDefault();
+    ignoreHeldKey('Escape');
+    preview.hide();
+    return true;
+  }
+
   _onKeydown(event) {
+    if (this._onTopicPostKey(event)) return;
     // A menu opened from the panel, a dialog or a text field has the focus itself
     if (!this.isOpen || isUserTyping() || isModalOpen()) return;
     // A bell's menu has them, whose own listener comes after this one
     if (watchMenuAnchor()) return;
-    if (this.hoverPost.isPlaying() && this._onVideoKey(event)) return;
+    if (this.hoverPost.isPlaying() && this._onVideoKey(event, this.hoverPost)) return;
     if (!this.panel.hasFocus() && !this.hoverPost.hasFocus()) return;
     const { panel } = this;
     const onPress = (action) => () => !event.repeat && action();
@@ -974,13 +1064,15 @@ export class NotificationBar {
   /**
    * The keys for a video playing in the post under the mouse, wherever the focus is: Escape ends it
    * and leaves the panel open, and Space pauses it. On the full screen it has all the others too.
+   * @param {KeyboardEvent} event
+   * @param {HoverPost} hoverPost the one with the video
    * @returns {boolean} whether the key was one of those
    */
-  _onVideoKey(event) {
+  _onVideoKey(event, hoverPost) {
     // With the focus on the player Enter presses its controls, and the arrows seek
     const isPlayers =
-      this.hoverPost.isFullscreen() ||
-      (this.hoverPost.hasFocus() && ['Enter', 'ArrowLeft', 'ArrowRight'].includes(event.key));
+      hoverPost.isFullscreen() ||
+      (hoverPost.hasFocus() && ['Enter', 'ArrowLeft', 'ArrowRight'].includes(event.key));
     const isOurs = ['Escape', ' '].includes(event.key) && !hasModifier(event);
     if (!isOurs && !isPlayers) return false;
     event.stopImmediatePropagation();
@@ -988,9 +1080,9 @@ export class NotificationBar {
     event.preventDefault();
     if (event.key === 'Escape') {
       ignoreHeldKey('Escape');
-      this.hoverPost.hide();
+      hoverPost.hide();
     } else if (!event.repeat) {
-      this.hoverPost.togglePlay();
+      hoverPost.togglePlay();
     }
     return true;
   }
@@ -1005,8 +1097,15 @@ export class NotificationBar {
   }
 
   _onClick(event) {
-    if (this.hoverPost.el.contains(event.target)) {
-      this._onHoverPostClick(event);
+    const previews = [this.hoverPost, this.hoverTopicPost];
+    const preview = previews.find((hoverPost) => hoverPost?.el.contains(event.target));
+    if (preview) {
+      this._onHoverPostClick(event, preview);
+      return;
+    }
+    const { posts } = this.ticker;
+    if (posts.link.contains(event.target)) {
+      this._follow(event, posts.item);
       return;
     }
     if (!this.panel.el.contains(event.target)) return;
@@ -1033,10 +1132,10 @@ export class NotificationBar {
   }
 
   /** The post under the mouse shows its media itself; its links leave the panel. */
-  _onHoverPostClick(event) {
+  _onHoverPostClick(event, hoverPost) {
     if (!event.target.closest('a')) return;
-    if (!hasModifier(event) && this.hoverPost.openMedia(event.target)) event.preventDefault();
-    else this._follow(event, this.hoverPost.item);
+    if (!hasModifier(event) && hoverPost.openMedia(event.target)) event.preventDefault();
+    else this._follow(event, hoverPost.item);
   }
 
   /** A press on a row reads its post, as moving to it does; other links are followed. */

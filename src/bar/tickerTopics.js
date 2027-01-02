@@ -6,6 +6,7 @@ import { trendFields } from './barModel.js';
 const DEFAULT_SECONDS = 5;
 const MIN_SECONDS = 2;
 const MAX_SECONDS = 60;
+const MAX_POSTS = 5;
 
 /**
  * Whether the settings say there is a topics bar.
@@ -17,16 +18,26 @@ export function hasTopicsBar(config) {
 }
 
 /**
+ * Whether they say that posts are shown with the topics.
+ * @param {{get: (key: string) => any}} config
+ * @returns {boolean}
+ */
+export function hasTopicPosts(config) {
+  return hasTopicsBar(config) && tickerPosts(config.get('topicsBarPosts')) > 0;
+}
+
+/**
  * The topics to go through: all but those muted or dismissed, the new ones first, each part by rank.
  * @param {object[]} trends Trend[]
  * @param {object} options
  * @param {(topicId: string) => boolean} options.isHidden whether the reader has muted or dismissed it
  * @param {(topicId: string) => boolean} options.isNew
  * @param {(topicId: string) => boolean} options.isWatched
+ * @param {(trend: object) => string} options.earlierName what it was called before, or ''
  * @returns {{topicId: string, name: string, text: string, href: string, isNew: boolean,
- *   isWatched: boolean, trend: object}[]}
+ *   isWatched: boolean, earlier: string, trend: object}[]}
  */
-export function tickerTopics(trends, { isHidden, isNew, isWatched }) {
+export function tickerTopics(trends, { isHidden, isNew, isWatched, earlierName }) {
   return trends
     .filter(({ topicId }) => !isHidden(topicId))
     .sort((a, b) => a.rank - b.rank)
@@ -35,6 +46,7 @@ export function tickerTopics(trends, { isHidden, isNew, isWatched }) {
       ...trendFields(trend),
       isNew: isNew(trend.topicId),
       isWatched: isWatched(trend.topicId),
+      earlier: earlierName(trend),
       trend,
     }))
     .sort((a, b) => b.isNew - a.isNew);
@@ -65,4 +77,13 @@ export function nextTopicId(ids, currentId, previousIds = []) {
 export function tickerSeconds(value) {
   const seconds = Number(value) || DEFAULT_SECONDS;
   return Math.min(MAX_SECONDS, Math.max(MIN_SECONDS, seconds));
+}
+
+/**
+ * How many posts of each topic are shown. As with the seconds, the value can be anything.
+ * @param {string|number} value
+ * @returns {number} from 0, which means no line for them
+ */
+export function tickerPosts(value) {
+  return Math.min(MAX_POSTS, Math.max(0, Math.floor(Number(value) || 0)));
 }

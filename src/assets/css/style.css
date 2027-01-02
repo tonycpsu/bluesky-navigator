@@ -7750,6 +7750,10 @@ div#bsky-navigator-toolbar > .bsky-nav-topics-place {
 
 .bsky-nav-topics-place-page > .bsky-nav-bar-topics {
   border-top: 0;
+}
+
+/* Below the last of its lines */
+.bsky-nav-topics-place-page > :is(.bsky-nav-bar-topics:has(+ [hidden]), .bsky-nav-bar-topic-posts) {
   border-bottom: 1px solid var(--bsky-nav-border);
 }
 
@@ -7922,9 +7926,144 @@ html.bsky-nav-bar-full-width .bsky-nav-left-nav-toggle {
   text-overflow: ellipsis;
 }
 
+/* The second line, for the topic's posts (src/bar/PostLine.js). It keeps its height without any. */
+.bsky-nav-bar-topic-posts {
+  display: flex;
+  align-items: center;
+  height: 26px;
+}
+
+.bsky-nav-bar-topic-post-row {
+  flex: 1;
+  min-width: 0;
+}
+
+.bsky-nav-bar-topic-posts[hidden],
+.bsky-nav-bar-topic-post[hidden] {
+  display: none;
+}
+
+/* Where the reader is among the topics and the posts (src/bar/PositionMarks.js) */
+.bsky-nav-bar-marks {
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+  align-items: center;
+  margin: 0 8px;
+  color: var(--bsky-nav-text-medium);
+  font-size: var(--bsky-nav-font-xs);
+  pointer-events: none;
+}
+
+.bsky-nav-bar-marks[hidden] {
+  display: none;
+}
+
+.bsky-nav-bar-marks-list {
+  display: flex;
+  align-items: center;
+}
+
+.bsky-nav-bar-marks-number {
+  display: none;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.bsky-nav-bar-mark {
+  box-sizing: border-box;
+  background-color: var(--bsky-nav-text-low);
+}
+
+.bsky-nav-bar-marks-bars .bsky-nav-bar-mark {
+  width: 2px;
+  height: 6px;
+  margin-left: 3px;
+}
+
+/* Wider into its gap, so that nothing moves */
+.bsky-nav-bar-marks-bars .bsky-nav-bar-mark[data-current] {
+  width: 3px;
+  height: 14px;
+  margin-left: 2px;
+  background-color: var(--bsky-nav-accent);
+}
+
+/* With the room of the most there can be: topics have fewer posts at times */
+.bsky-nav-bar-marks-dots {
+  width: calc(var(--bsky-nav-marks-room) * 10px);
+}
+
+.bsky-nav-bar-marks-dots .bsky-nav-bar-mark {
+  width: 6px;
+  height: 6px;
+  margin-left: 4px;
+  border: 1px solid var(--bsky-nav-text-low);
+  border-radius: 50%;
+  background-color: transparent;
+}
+
+.bsky-nav-bar-marks-dots .bsky-nav-bar-mark[data-current] {
+  border-color: var(--bsky-nav-accent);
+  background-color: var(--bsky-nav-accent);
+}
+
+@media only screen and (max-width: 800px) {
+  .bsky-nav-bar-marks-bars .bsky-nav-bar-marks-list {
+    display: none;
+  }
+
+  .bsky-nav-bar-marks-number {
+    display: block;
+  }
+
+  .bsky-nav-bar-marks-dots .bsky-nav-bar-marks-number {
+    display: none;
+  }
+}
+
+/* The text begins where the topic's name does, after the icon */
+.bsky-nav-bar-topic-post {
+  box-sizing: border-box;
+  display: flex;
+  height: 26px;
+  padding: 0 12px 0 32px;
+  color: var(--bsky-nav-text);
+  font-size: var(--bsky-nav-font-sm);
+  line-height: 26px;
+  text-decoration: none;
+}
+
+.bsky-nav-bar-topic-post:hover {
+  background-color: var(--bsky-nav-bg-subtle);
+}
+
+.bsky-nav-bar-topic-post:focus-visible {
+  outline: var(--bsky-nav-ring-width) solid var(--bsky-nav-accent);
+  outline-offset: -2px;
+}
+
+.bsky-nav-bar-topic-post .bsky-nav-bar-topic-name {
+  font-weight: 600;
+}
+
+/* What the post is to the others, before the author's name */
+.bsky-nav-bar-topic-post .bsky-nav-bar-topic-new {
+  margin: 0 4px 0 0;
+  color: var(--bsky-nav-text-medium);
+  font-size: inherit;
+  text-transform: none;
+}
+
 /* High enough to tap */
 @media only screen and (max-width: 800px) {
   .bsky-nav-bar-topic {
+    height: 40px;
+    line-height: 40px;
+  }
+
+  .bsky-nav-bar-topic-posts,
+  .bsky-nav-bar-topic-post {
     height: 40px;
     line-height: 40px;
   }

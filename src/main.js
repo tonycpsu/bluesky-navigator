@@ -22,7 +22,7 @@ import {
 
 import { NotificationBar } from './bar/NotificationBar.js';
 import { PendingClears } from './bar/PendingClears.js';
-import { hasTopicsBar, tickerSeconds } from './bar/tickerTopics.js';
+import { hasTopicsBar, tickerPosts, tickerSeconds } from './bar/tickerTopics.js';
 import { topicsPlaceOf } from './bar/TopicsBarPlace.js';
 import UIManager from './components/UIManager.js';
 import DefaultUIAdapter from './components/ui-adapters/DefaultUIAdapter.js';
@@ -1102,10 +1102,11 @@ function startNavigator() {
       fetch: (...args) => window.fetch(...args),
       timers: storage.timers,
     });
+    const topicSource = createTopicSource({ api, publicApi, timers: storage.timers });
     topicService.init({
       store: new RecordStore({ ...storage, adapter: topicAdapter }),
       muteStore: new RecordStore({ ...storage, adapter: muteAdapter }),
-      source: createTopicSource({ api, publicApi, timers: storage.timers }),
+      source: topicSource,
       ...topicSettings(config),
       getSettings: storedTopicSettings,
       getTagReads: () => tagService.getTagReads(),
@@ -1249,10 +1250,13 @@ function startNavigator() {
         }),
         getNewsStyle: () => config.get('barNews'),
         getButtonStyle: () => config.get('barButtonStyle'),
+        topicSource,
+        isTimedOut: (handle) => handlers.feed.isTimedOut(handle),
         getTopicsBar: () => ({
           isOn: hasTopicsBar(config),
           place: topicsPlaceOf(config.get('topicsBarPosition')),
           seconds: tickerSeconds(config.get('topicsBarSeconds')),
+          postCount: tickerPosts(config.get('topicsBarPosts')),
           isReduced: utils.prefersReducedMotion(config),
         }),
       });

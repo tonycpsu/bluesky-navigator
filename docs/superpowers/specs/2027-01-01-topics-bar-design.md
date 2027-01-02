@@ -33,6 +33,7 @@ default 5, and should never cycle to next if it's still scrolling a long descrip
   plus 50 ms per character of the name (5 s at most), scroll once to the
   end at 40 px/s, wait 2.5 s. The next topic comes when both the seconds and the scrolling are done.
   It rolls up into view from below, as the one before leaves at the top.
+- **Position:** bars at the right show which topic it is; see 2027-01-01-topic-posts-design.md.
 - **One topic:** no rolling. A long text scrolls again each time its seconds are over, from the start.
   **(call)**
 - **None**, topics off or the setting off: no line, and the bar has its old height.

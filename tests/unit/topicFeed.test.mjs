@@ -842,3 +842,44 @@ test('a 429 on a search pauses the other requests too, in both modes', async () 
     assert.equal(calls.length, 1);
   }
 });
+
+test('getViews gives the posts of one page, without those that must not be shown', async () => {
+  const feed = [view(1), view(1), view(2, { viewer: { muted: true } })];
+  const login = loginSource({ getFeed: () => ({ feed, cursor: 'more' }) });
+  assert.deepEqual(uris(await login.source.getViews('t1')), ['p1']);
+  assert.equal(login.calls.length, 1);
+
+  const labels = [{ val: '!no-unauthenticated' }];
+  const open = publicSource(() => [200, { feed: [view(1), view(3, { authorLabels: labels })] }]);
+  assert.deepEqual(uris(await open.source.getViews('t1')), ['p1']);
+
+  const gone = publicSource(() => [400, { error: 'UnknownFeed' }]);
+  assert.deepEqual(await gone.source.getViews('t1'), []);
+  await assert.rejects(publicSource(() => [500, {}]).source.getViews('t1'), { status: 500 });
+});
+
+test('a quoted post is shown only once its author is known not to be hidden', async () => {
+  const quoted = (n, viewer) => view(n, { viewer }).post;
+  const { source } = loginSource({
+    getProfiles: () => ({
+      profiles: [
+        { did: 'did:plc:a1', followersCount: 7, viewer: { following: 'at://x' } },
+        { did: 'did:plc:a2', viewer: { blockedBy: true } },
+      ],
+    }),
+  });
+  assert.equal(source.canShow(quoted(1, null)), false);
+  assert.equal(source.canShow(quoted(3, { muted: false })), true);
+  assert.equal(source.canShow(quoted(3, { muted: true })), false);
+  const accounts = await source.getAccounts(['did:plc:a1', 'did:plc:a2']);
+  assert.deepEqual(accounts.get('did:plc:a1'), { followers: 7, isFollowed: true });
+  assert.equal(source.canShow(quoted(1, null)), true);
+  assert.equal(source.canShow(quoted(2, null)), false);
+  // What the profile says is newer than what came with the quote
+  assert.equal(source.canShow(quoted(2, { muted: false })), false);
+
+  const open = publicSource(() => [200, {}]).source;
+  assert.equal(open.canShow(quoted(1, null)), true);
+  const labels = [{ val: '!no-unauthenticated' }];
+  assert.equal(open.canShow(view(1, { authorLabels: labels }).post), false);
+});

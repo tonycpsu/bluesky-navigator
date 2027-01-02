@@ -201,6 +201,13 @@ function oldestOf(views) {
  *   public mode, where that isn't known. `inTurn(request)` runs each request when it may be made,
  *   and rejects if it may not. Answers, also those that came with a feed, are used for 10 minutes.
  *   Throws if any account couldn't be checked; those that were are remembered.
+ * - `getViews(topicId)`: one page of a topic's feed as Bluesky's post views, each once, without those
+ *   that must not be shown. None if the feed no longer exists; throws if the request fails.
+ * - `getAccounts(dids)`: what up to 25 accounts are to the reader, by DID: how many followers they
+ *   have, and whether the reader follows them (only with a login). One request; throws if it fails.
+ * - `canShow(view)`: whether a post view may be shown, also that of a quoted post, whose author need
+ *   not be in the feed. With a login this is false until `getAccounts` or the view itself has said
+ *   that they aren't muted or blocked.
  * @param {object} options
  * @param {import('../api.js').BlueskyAPI} [options.api] undefined without an app password
  * @param {typeof fetch} [options.fetch] used only without an api
@@ -219,7 +226,11 @@ function oldestOf(views) {
  *     Promise<{posts: object[], hiddenAuthors: string[], cursor: string | null,
  *       oldestAt: number | null}>,
  *   getHiddenAuthors: (dids: string[],
- *     inTurn: (request: () => Promise<any>) => Promise<any>) => Promise<string[]>}}
+ *     inTurn: (request: () => Promise<any>) => Promise<any>) => Promise<string[]>,
+ *   getViews: (topicId: string) => Promise<object[]>,
+ *   getAccounts: (dids: string[]) =>
+ *     Promise<Map<string, {followers: number|undefined, isFollowed: boolean}>>,
+ *   canShow: (view: object) => boolean}}
  */
 export function createTopicSource({
   api,
@@ -354,6 +365,35 @@ export function createTopicSource({
         }
       }
       return hidden;
+    },
+    async getViews(topicId) {
+      let page;
+      try {
+        page = await readPage(topicId);
+      } catch (error) {
+        if (isGoneError(error)) return [];
+        throw error;
+      }
+      const views = distinctViews(page.feed.map(({ post }) => post));
+      rememberAuthorsOf(views);
+      return filterViews(views).shown;
+    },
+    async getAccounts(dids) {
+      const profiles = await client.getProfiles(dids);
+      const accounts = new Map();
+      for (const { did, followersCount, viewer } of profiles) {
+        if (!isPublic && viewer) rememberAuthor(did, viewer);
+        accounts.set(did, { followers: followersCount, isFollowed: Boolean(viewer?.following) });
+      }
+      return accounts;
+    },
+    canShow(view) {
+      if (isPublic) return !isLoggedInOnly(view);
+      const { did, viewer } = view.author;
+      if (isHiding(viewer)) return false;
+      // Newer than what the feed said, and the only word on an author without a viewer
+      const known = authors.get(did);
+      return known ? !known.hidden : Boolean(viewer);
     },
   };
 }

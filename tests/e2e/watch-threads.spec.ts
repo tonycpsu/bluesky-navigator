@@ -9,6 +9,7 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from '../fixtures/index.js';
 import { FeedPage } from '../shared/pages/FeedPage.js';
+import { logPageStateOnFailure } from '../shared/pageState.js';
 
 const NOTIF_SCREEN = '[data-testid="notificationsScreen"]';
 const WATCHED_TAB = `${NOTIF_SCREEN} .bsky-nav-watched-tab`;
@@ -32,6 +33,8 @@ test.describe('Watched tab', () => {
     const feedPage = new FeedPage(authenticatedPage);
     await feedPage.waitForReady();
   });
+
+  test.afterEach(({ authenticatedPage: page }, testInfo) => logPageStateOnFailure(page, testInfo));
 
   test("selecting another tab restores Bluesky's list", async ({ authenticatedPage: page }) => {
     const feedPage = new FeedPage(page);

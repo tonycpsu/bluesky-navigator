@@ -2,8 +2,16 @@
 // stays empty while there are none, and keeps its height then. It is hidden, and goes on, where the
 // settings have the posts beside the feed only.
 
+import { iconSvg } from './barHtml.js';
 import { PositionMarks } from './PositionMarks.js';
 import { RollingLine, addNode } from './RollingLine.js';
+
+/** For what a post is to the others, by its label (topicPicks.js): a flag, a quote and a page. */
+const LABEL_ICONS = {
+  Source: iconSvg('M5 22V4M5 4h13l-3 4.5 3 4.5H5'),
+  'Most quoted': iconSvg('M10 7H4v6h6zM10 13c0 3-2 4-4 4.5M20 7h-6v6h6zM20 13c0 3-2 4-4 4.5'),
+  'Shared article': iconSvg('M4 3h16v18H4zM8 8h8M8 12h8M8 16h5'),
+};
 
 export const POST_LINK_CLASS = 'bsky-nav-bar-topic-post';
 
@@ -115,7 +123,12 @@ export class PostLine {
 
   _content() {
     const { label, author, text } = this.post;
-    return { name: text ? `${author}:` : author, mark: label && `${label} ·`, text };
+    return {
+      name: text ? `${author}:` : author,
+      mark: label && `${label} ·`,
+      markIcon: LABEL_ICONS[label],
+      text,
+    };
   }
 
   _mark() {

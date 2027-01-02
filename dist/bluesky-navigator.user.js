@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        bluesky-navigator
 // @description Adds Vim-like navigation, read/unread post-tracking, and other features to Bluesky
-// @version     1.0.111+746.a533da60
+// @version     1.0.112+747.9f87f07b
 // @author      https://bsky.app/profile/tonyc.org
 // @namespace   https://tonyc.org/
 // @match       https://bsky.app/*
@@ -63953,9 +63953,13 @@ html.bsky-nav-bar-full-width .bsky-nav-left-nav-toggle {
   }
 }
 
-/* On narrow screens the description needs its room, and the list has it */
+/* On narrow screens the text needs all the room, and the list of topics has the buttons */
 @media only screen and (max-width: 800px) {
-  .bsky-nav-bar-topics > .bsky-nav-bar-remove {
+  .bsky-nav-bar-topics {
+    padding-right: 0;
+  }
+
+  .bsky-nav-bar-topics > :is(button, .bsky-nav-bar-marks) {
     display: none;
   }
 }
@@ -64101,12 +64105,6 @@ html.bsky-nav-bar-full-width .bsky-nav-left-nav-toggle {
   align-items: center;
 }
 
-.bsky-nav-bar-marks-number {
-  display: none;
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-}
-
 .bsky-nav-bar-mark {
   box-sizing: border-box;
   background-color: var(--bsky-nav-text-low);
@@ -64145,20 +64143,6 @@ html.bsky-nav-bar-full-width .bsky-nav-left-nav-toggle {
   background-color: var(--bsky-nav-accent);
 }
 
-@media only screen and (max-width: 800px) {
-  .bsky-nav-bar-marks-bars .bsky-nav-bar-marks-list {
-    display: none;
-  }
-
-  .bsky-nav-bar-marks-number {
-    display: block;
-  }
-
-  .bsky-nav-bar-marks-dots .bsky-nav-bar-marks-number {
-    display: none;
-  }
-}
-
 /* The text begins where the topic's name does, after the icon */
 .bsky-nav-bar-topic-post {
   box-sizing: border-box;
@@ -64172,7 +64156,7 @@ html.bsky-nav-bar-full-width .bsky-nav-left-nav-toggle {
 }
 
 .bsky-nav-bar-topic-post:hover {
-  background-color: var(--bsky-nav-bg-subtle);
+  background-color: var(--bsky-nav-topics-bg-hover);
 }
 
 .bsky-nav-bar-topic-post:focus-visible {
@@ -64190,6 +64174,38 @@ html.bsky-nav-bar-full-width .bsky-nav-left-nav-toggle {
   color: var(--bsky-nav-text-medium);
   font-size: inherit;
   text-transform: none;
+}
+
+/* Words where there is room for them, in narrow windows an icon, or a dot for a new topic */
+.bsky-nav-bar-topic-new > svg {
+  display: none;
+}
+
+@media only screen and (max-width: 800px) {
+  .bsky-nav-bar-topic-new:not(:empty) {
+    display: flex;
+    align-items: center;
+  }
+
+  .bsky-nav-bar-topic-new > svg {
+    display: block;
+  }
+
+  .bsky-nav-bar-topic-mark-text {
+    font-size: 0;
+  }
+
+  .bsky-nav-bar-topic .bsky-nav-bar-topic-new:not(:empty)::after {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background-color: currentColor;
+    content: '';
+  }
+
+  .bsky-nav-bar-topic-post {
+    padding: 0 4px 0 12px;
+  }
 }
 
 /* High enough to tap */
@@ -98753,7 +98769,8 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
     /**
      * Show the next one from its start. While paused only what the reader asks for rolls, as one can go
      * at any time.
-     * @param {{name: string, mark: string, text: string}} content
+     * @param {{name: string, mark: string, markIcon?: string, text: string}} content `markIcon`: HTML,
+     *   in place of the mark's words in narrow windows (style.css)
      * @param {{isRolling?: boolean, isAsked?: boolean, by?: number}} [options] `isAsked`: by a key. `by`
      *   -1: it is the one before, and comes from above
      */
@@ -98850,13 +98867,18 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       this.roll.leaving.remove();
       this.roll = null;
     }
-    _fill({ name, mark, text }) {
+    _fill({ name, mark, markIcon = "", text }) {
       const set = (node, value) => {
         if (node.textContent !== value) node.textContent = value;
       };
       const isMarkFirst = this.item.firstChild === this.mark;
       set(this.name, name);
-      set(this.mark, mark && (isMarkFirst ? `${mark} ` : ` ${mark}`));
+      const markText = mark && (isMarkFirst ? `${mark} ` : ` ${mark}`);
+      if (this.mark.textContent !== markText) {
+        this.mark.innerHTML = markText && markIcon;
+        if (markText)
+          addNode("span", "bsky-nav-bar-topic-mark-text", this.mark).textContent = markText;
+      }
       set(this.description, text && ` ${text}`);
     }
     /** See how far the description reaches beyond its place now, and scroll as far as that takes. */
@@ -98930,7 +98952,6 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       this.el = addNode("span", `bsky-nav-bar-marks bsky-nav-bar-marks-${look}`, parent);
       this.el.setAttribute("aria-hidden", "true");
       this.list = addNode("span", "bsky-nav-bar-marks-list", this.el);
-      this.number = addNode("span", "bsky-nav-bar-marks-number", this.el);
       this.el.hidden = true;
     }
     /**
@@ -98941,15 +98962,12 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
      */
     show({ count: count2, at: at2, room = count2 }) {
       this.el.hidden = room < 2;
-      const { list, number } = this;
+      const { list } = this;
       const shown = count2 < 2 ? 0 : count2;
       while (list.children.length > shown) list.lastElementChild.remove();
       while (list.children.length < shown) addNode("i", "bsky-nav-bar-mark", list);
       [...list.children].forEach((mark, i2) => mark.toggleAttribute("data-current", i2 === at2));
       this.el.style.setProperty("--bsky-nav-marks-room", String(room));
-      const text = shown ? `${at2 + 1}/${count2}` : "";
-      if (number.textContent !== text) number.textContent = text;
-      number.style.minWidth = `${2 * String(count2).length + 1}ch`;
     }
   }
   const MAX_WIDTH_PX = 560;
@@ -99551,6 +99569,11 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
       else this._draw({ byReader: true });
     }
   }
+  const LABEL_ICONS = {
+    Source: iconSvg("M5 22V4M5 4h13l-3 4.5 3 4.5H5"),
+    "Most quoted": iconSvg("M10 7H4v6h6zM10 13c0 3-2 4-4 4.5M20 7h-6v6h6zM20 13c0 3-2 4-4 4.5"),
+    "Shared article": iconSvg("M4 3h16v18H4zM8 8h8M8 12h8M8 16h5")
+  };
   const POST_LINK_CLASS = "bsky-nav-bar-topic-post";
   class PostLine {
     /**
@@ -99646,7 +99669,12 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
     // Internals
     _content() {
       const { label, author, text } = this.post;
-      return { name: text ? `${author}:` : author, mark: label && `${label} \xB7`, text };
+      return {
+        name: text ? `${author}:` : author,
+        mark: label && `${label} \xB7`,
+        markIcon: LABEL_ICONS[label],
+        text
+      };
     }
     _mark() {
       this.marks.show(this.position);
@@ -99818,9 +99846,9 @@ transfer tracks: ${Re(i2, ((t3, e3) => "initSegment" === t3 ? void 0 : e3))}}`),
     get topicName() {
       return this._topic()?.name ?? "";
     }
-    /** Give Mute the focus. @returns {boolean} false if the line is hidden */
+    /** Give Mute the focus. @returns {boolean} false if it is hidden, as in narrow windows */
     focusMute() {
-      if (this.el.hidden) return false;
+      if (this.mute.getClientRects().length === 0) return false;
       this.mute.focus({ preventScroll: true });
       return true;
     }

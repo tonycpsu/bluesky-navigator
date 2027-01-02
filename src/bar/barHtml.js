@@ -374,7 +374,7 @@ export function summaryHtml({ count, newest, groups, isOpen, isTaskbar }) {
 
 export const TRENDING_SVG =
   '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8M15 7h6v6"/></svg>';
-const iconSvg = (path, attrs = '') =>
+export const iconSvg = (path, attrs = '') =>
   `<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"${attrs}><path d="${path}"/></svg>`;
 // Both, as a group can get its first like later: style.css shows one of them
 const LIKES_SVG =

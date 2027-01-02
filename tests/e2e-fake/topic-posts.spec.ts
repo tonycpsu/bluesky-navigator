@@ -327,6 +327,25 @@ test.describe('on a phone', () => {
     await expect(link(page)).toHaveAttribute('href', sourcePath);
     await expect(link(page)).not.toHaveAttribute('href', sourcePath);
   });
+
+  test('an icon stands for what the post is, and a dot for a new topic', async ({ page }) => {
+    await expect(post(page)).toHaveText(`Source · Orla Finch: ${HOSTILE}`);
+    const mark = post(page).locator('.bsky-nav-bar-topic-new');
+    await expect(mark.locator('svg')).toBeVisible();
+    expect((await mark.boundingBox())!.width).toBeLessThan(20);
+  });
+
+  test.describe('with a new topic', () => {
+    test.use({ settings: HELD, gmValues: trending({ ...BRIDGE, isNew: true }, COMET) });
+
+    test('the word gives way to a dot', async ({ page }) => {
+      const mark = page.locator(`${TOPIC} ${CURRENT} .bsky-nav-bar-topic-new`);
+      await expect(mark).toHaveText('new');
+      const { width } = (await mark.boundingBox())!;
+      expect(width).toBeGreaterThan(0);
+      expect(width).toBeLessThan(12);
+    });
+  });
 });
 
 test.describe('a topic that Bluesky renames', () => {
@@ -668,33 +687,37 @@ test.describe('the marks', () => {
     });
   });
 
-  for (const mobile of [false, true]) {
-    test.describe(`of 25 topics, ${mobile ? 'on a phone' : 'on a desktop'}`, () => {
-      test.use({
-        settings: { ...HELD, topicsBarPostsPlace: 'None' },
-        gmValues: trending(...MANY),
-        mobile,
-      });
+  test.describe('of 25 topics', () => {
+    test.use({
+      settings: { ...HELD, topicsBarPostsPlace: 'None' },
+      gmValues: trending(...MANY),
+    });
 
-      test('have room beside the text, also without posts', async ({ page }) => {
-        await ready(page);
-        const bar = page.locator(`${TOPIC} .bsky-nav-bar-marks`);
-        await expect.poll(() => marks(page, TOPIC)).toEqual([25, 0]);
-        const number = bar.locator('.bsky-nav-bar-marks-number');
-        await expect(number).toBeVisible({ visible: mobile });
-        await expect(number).toHaveText('1/25');
-        const before = (await bar.boundingBox())!;
-        await page.keyboard.press('{');
-        await expect(number).toHaveText('25/25');
-        expect(await marks(page, TOPIC)).toEqual([25, 24]);
-        const after = (await bar.boundingBox())!;
-        expect(after.x).toBeCloseTo(before.x, 0);
-        expect(after.width).toBeCloseTo(before.width, 0);
+    test('have room beside the text, also without posts', async ({ page }) => {
+      await ready(page);
+      const bar = page.locator(`${TOPIC} .bsky-nav-bar-marks`);
+      await expect.poll(() => marks(page, TOPIC)).toEqual([25, 0]);
+      const before = (await bar.boundingBox())!;
+      await page.keyboard.press('{');
+      await expect.poll(() => marks(page, TOPIC)).toEqual([25, 24]);
+      const after = (await bar.boundingBox())!;
+      expect(after.x).toBeCloseTo(before.x, 0);
+      expect(after.width).toBeCloseTo(before.width, 0);
+      const text = (await page.locator(`${TOPIC} a`).boundingBox())!;
+      expect(text.x + text.width).toBeLessThanOrEqual(after.x);
+      expect(text.width).toBeGreaterThan(300);
+      expect(await heightOf(page, `${TOPIC} a`)).toBe(26);
+    });
+
+    test.describe('on a phone', () => {
+      test.use({ mobile: true });
+
+      test('give way to the text', async ({ page }) => {
+        await expect(topic(page)).toBeVisible();
+        await expect(page.locator(`${TOPIC} .bsky-nav-bar-marks`)).toBeHidden();
         const text = (await page.locator(`${TOPIC} a`).boundingBox())!;
-        expect(text.x + text.width).toBeLessThanOrEqual(after.x);
-        expect(text.width).toBeGreaterThan(mobile ? 200 : 300);
-        expect(await heightOf(page, `${TOPIC} a`)).toBe(mobile ? 40 : 26);
+        expect([text.width, text.height]).toEqual([390, 40]);
       });
     });
-  }
+  });
 });

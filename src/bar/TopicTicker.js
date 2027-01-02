@@ -180,9 +180,9 @@ export class TopicTicker {
     return this._topic()?.name ?? '';
   }
 
-  /** Give Mute the focus. @returns {boolean} false if the line is hidden */
+  /** Give Mute the focus. @returns {boolean} false if it is hidden, as in narrow windows */
   focusMute() {
-    if (this.el.hidden) return false;
+    if (this.mute.getClientRects().length === 0) return false;
     this.mute.focus({ preventScroll: true });
     return true;
   }
